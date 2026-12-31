@@ -1,4 +1,5 @@
 //! Sends queued follow-ups in order, and recalls earlier prompts.
+use alera_gpui_desktop::editor_chat_context::words_only;
 use super::{
     chat_sending::{last_turn_end, turn_active, SubmitRoute},
     prompt_queue::Prompt,
@@ -11,7 +12,7 @@ impl LocalSession {
         self.chat.files.ready = prompt.files;
         self.chat.project = prompt.project;
         self.draft
-            .update(cx, |input, cx| input.set_query(&prompt.text, cx));
+            .update(cx, |input, cx| input.set_query(words_only(&prompt.text), cx));
     }
 
     pub(super) fn draft_is_empty(&self, cx: &gpui::App) -> bool {
@@ -161,6 +162,9 @@ impl NativeManagementPanel {
     }
 
     pub(super) fn clear_queue(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.selected.clone() {
+            self.forget_sent_editor(&id);
+        }
         let Some(local) = self.selected.as_ref().and_then(|id| self.local.get_mut(id)) else {
             return;
         };
@@ -200,6 +204,10 @@ impl NativeManagementPanel {
     }
 
     pub(super) fn take_queued(&mut self, index: usize, edit: bool, cx: &mut Context<Self>) {
+        // What never leaves was not received either.
+        if let Some(id) = self.selected.clone() {
+            self.forget_sent_editor(&id);
+        }
         let Some(local) = self.selected.as_ref().and_then(|id| self.local.get_mut(id)) else {
             return;
         };
@@ -226,13 +234,13 @@ impl NativeManagementPanel {
             .chat
             .outgoing
             .iter()
-            .map(|outgoing| outgoing.prompt.text.as_str())
+            .map(|outgoing| words_only(&outgoing.prompt.text))
             .chain(
                 messages
                     .iter()
                     .rev()
                     .filter(|message| message.kind == "You" && !message.text.is_empty())
-                    .map(|message| message.text.as_str()),
+                    .map(|message| words_only(&message.text)),
             )
             .collect::<Vec<_>>();
         prompts.dedup();
@@ -261,7 +269,7 @@ impl NativeManagementPanel {
             .iter()
             .rev()
             .filter(|message| message.mine() && !message.text.is_empty())
-            .map(|message| message.text.as_str())
+            .map(|message| words_only(&message.text))
             .collect::<Vec<_>>();
         texts.dedup();
         let Some(text) = rooms.recall.step(&texts, input.query(), older) else {

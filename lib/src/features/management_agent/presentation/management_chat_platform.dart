@@ -9,6 +9,7 @@ import 'package:alera/src/features/agent_status/presentation/agent_identity_icon
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
 import 'package:alera/src/features/management_agent/application/management_chat_files.dart';
+import 'package:alera/src/features/management_agent/application/management_editor_context_source.dart';
 import 'package:alera/src/features/management_agent/application/management_open_agents.dart';
 import 'package:alera/src/features/management_agent/presentation/management_file_views.dart';
 import 'package:alera/src/features/management_agent/presentation/management_review_view.dart';
@@ -38,7 +39,31 @@ ManagementChatPlatform managementDesktopChatPlatform(
   VoidCallback? openRoom,
   VoidCallback? onWorkerShown,
   ManagementChatIdentity? identity,
+  bool besideEditor = false,
 }) => ManagementChatPlatform(
+  editorContext: DesktopEditorContextSource(
+    attaching: besideEditor,
+    state: () => ref.read(workbenchControllerProvider),
+    editors: ref.read(editorSessionRegistryProvider),
+    openContext: (attached) => openManagementWorkspaceFile(
+      ref.read(workbenchControllerProvider.notifier),
+      ref.read(workbenchControllerProvider),
+      attached.absolutePath,
+      line: attached.selectionStart ?? attached.visibleStart,
+      editors: ref.read(editorSessionRegistryProvider),
+    ),
+    // A chat in the work area covers the file that the change is about.
+    openForReview: (attached) async {
+      ref.read(globalAgentDashboardNavigationProvider.notifier).close();
+      ref.read(managementBotTabsProvider.notifier).showWorkspace();
+      await openManagementWorkspaceFile(
+        ref.read(workbenchControllerProvider.notifier),
+        ref.read(workbenchControllerProvider),
+        attached.absolutePath,
+        editors: ref.read(editorSessionRegistryProvider),
+      );
+    },
+  ),
   pickFiles: () async => [
     for (final file in await openFiles()) ManagementAttachment.file(file.path),
   ],

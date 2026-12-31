@@ -5,6 +5,8 @@ export 'src/management_attention.dart';
 export 'src/management_bot.dart';
 export 'src/management_bot_listing.dart';
 export 'src/management_cache.dart';
+export 'src/management_editor_assist.dart';
+export 'src/management_editor_context.dart';
 export 'src/management_file_link.dart';
 export 'src/management_handoff.dart';
 export 'src/management_lead_approval.dart';

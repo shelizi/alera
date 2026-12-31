@@ -88,6 +88,15 @@ extension _WorkspaceEditorTextActions on _WorkspaceEditorSurfaceState {
         ),
       ]);
     }
+    if (widget.tab.filePath != null) {
+      items.add(
+        code_forge.CustomContextMenu(
+          label: context.tr('Ask AI'),
+          description: '',
+          onPress: () => _openEditorAssist(),
+        ),
+      );
+    }
     final textActions = _editorTextActionMenuItems(context);
     if (textActions != null) {
       items.addAll(textActions);

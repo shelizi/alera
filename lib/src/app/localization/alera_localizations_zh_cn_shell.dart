@@ -340,6 +340,8 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Rebase Current Branch?': '要 Rebase 当前分支吗？',
   'Rebase': 'Rebase',
   'File saved': '文件已保存',
+  'Ask AI': '询问 AI',
+  'Editor Assistant': '编辑助手',
   'Go to Definition': '跳转到定义',
   'Find References': '查找引用',
   'Open the definition for the symbol at the editor cursor.': '打开编辑器光标所在符号的定义。',

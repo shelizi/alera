@@ -138,7 +138,13 @@ impl NativeManagementPanel {
         if !draft.update(cx, |input, cx| input.form_action_ready(window, cx)) {
             return;
         }
-        let text = draft.read(cx).query().to_owned();
+        let words = draft.read(cx).query().to_owned();
+        // Only a running Agent is known to keep what it was sent.
+        let key = self
+            .view_scope()
+            .filter(|_| matches!(self.phase(), "ready" | "queued" | "running"))
+            .map(|scope| alera_gpui_desktop::editor_assist::conversation_sent_key(&id, &scope.generation));
+        let text = self.with_shown_editor(&words, key.as_deref(), 65536, cx);
         draft.update(cx, |input, cx| input.set_query("", cx));
         let chat = &mut self.local.get_mut(&id).unwrap().chat;
         chat.recall = PromptRecall::default();
@@ -382,6 +388,7 @@ impl NativeManagementPanel {
 
     /// Never overwrites something written in the meantime.
     fn return_prompt(&mut self, id: &str, prompt: Prompt, cx: &mut Context<Self>) {
+        self.forget_sent_editor(id);
         let Some(local) = self.local.get_mut(id) else {
             return;
         };

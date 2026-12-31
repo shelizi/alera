@@ -1,0 +1,476 @@
+//! What the box shows and which keys it takes.
+use super::geometry::{Layout, Measured};
+use super::*;
+use crate::native_components::action_button;
+use alera_gpui_desktop::editor_assist::{edit_reply, EditLines};
+use alera_gpui_desktop::editor_chat_context::is_secret_path;
+use gpui::{anchored, deferred, Anchor, ClipboardItem};
+use gpui_kit::component::input::{Escape, MoveUp, RangeDecoration, RangeDecorationStyle};
+
+const WIDTH: f32 = 460.;
+const HEIGHT: f32 = 480.;
+const LEAST_HEIGHT: f32 = 120.;
+/// Room below the range that is enough to stay there.
+const ENOUGH_BELOW: f32 = 240.;
+// The difference colors of the change, on the dark editor.
+const REMOVED_FILL: u32 = 0xe5484d40;
+const ADDED_BACKGROUND: u32 = 0x17301f;
+
+impl AssistBox {
+    fn context_line(
+        &self,
+        editor: &NativeEditor,
+        layout: &Layout,
+        cx: &Context<Self>,
+    ) -> Option<gpui::Div> {
+        if self.left_out {
+            return None;
+        }
+        let (_, path) = editor.assist_tab()?;
+        let name = path.file_name()?.to_string_lossy().into_owned();
+        let label = if let Some((first, last)) = layout.selected {
+            let (first, last) = (first.to_string(), last.to_string());
+            let source = if first == last {
+                "{name}, line {start}"
+            } else {
+                "{name}, lines {start}-{end}"
+            };
+            management_template(
+                self.locale,
+                source,
+                &[("name", &name), ("start", &first), ("end", &last)],
+            )
+        } else {
+            name
+        };
+        let secret = is_secret_path(&path.to_string_lossy()) && !self.secret;
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(div().min_w_0().truncate().child(label))
+                .when(secret, |line| {
+                    line.child(self.link(
+                        "editor-assist-secret",
+                        "Attach Anyway",
+                        cx,
+                        |this, _, cx| {
+                            this.secret = true;
+                            cx.notify();
+                        },
+                    ))
+                })
+                .child(self.link(
+                    "editor-assist-leave-out",
+                    "Leave Out This Time",
+                    cx,
+                    |this, _, cx| {
+                        this.left_out = true;
+                        cx.notify();
+                    },
+                )),
+        )
+    }
+
+    fn link(
+        &self,
+        id: &'static str,
+        label: &str,
+        cx: &Context<Self>,
+        run: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
+        div()
+            .id(id)
+            .flex_shrink_0()
+            .cursor_pointer()
+            .hover(|style| style.text_color(rgb(TEXT)))
+            .child(management_tr(self.locale, label))
+            .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)))
+    }
+
+    fn note(&self, text: String) -> gpui::Div {
+        div().text_xs().text_color(rgb(MUTED)).child(text)
+    }
+
+    fn model_picker(&self, session: &AssistSession, cx: &Context<Self>) -> Option<gpui::Div> {
+        let current = self.model.clone().or_else(|| session.model.clone())?;
+        let name = |value: &str| {
+            let found = session.models.iter().find(|(id, _)| id == value);
+            found.map_or_else(|| value.to_owned(), |(_, name)| name.clone())
+        };
+        let button = div()
+            .id("editor-assist-model")
+            .cursor_pointer()
+            .hover(|style| style.text_color(rgb(TEXT)))
+            .child(name(&current))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.models_open = !this.models_open;
+                cx.notify();
+            }));
+        let choices = self.models_open.then(|| {
+            div()
+                .id("editor-assist-models")
+                .max_h(px(160.))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .child(div().child(management_tr(self.locale, "Model for This Time")))
+                .children(
+                    session
+                        .models
+                        .iter()
+                        .enumerate()
+                        .map(|(index, (value, name))| {
+                            let value = value.clone();
+                            div()
+                                .id(("editor-assist-model-choice", index))
+                                .px_2()
+                                .cursor_pointer()
+                                .hover(|style| style.text_color(rgb(TEXT)))
+                                .child(name.clone())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.model = Some(value.clone());
+                                    this.models_open = false;
+                                    cx.notify();
+                                }))
+                        }),
+                )
+        });
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(button)
+                .children(choices),
+        )
+    }
+
+    /// The change as a list, where there is no text widget to draw it in: a
+    /// file with mixed line breaks is shown without one.
+    fn listed(&self, lines: &EditLines) -> gpui::Stateful<gpui::Div> {
+        let fill: gpui::Hsla = gpui::rgba(REMOVED_FILL).into();
+        div()
+            .id("editor-assist-lines")
+            .max_h(px(200.))
+            .overflow_y_scroll()
+            .text_xs()
+            .font_family("JetBrains Mono")
+            .children(
+                lines
+                    .removed
+                    .iter()
+                    .map(|line| div().bg(fill).child(format!("- {line}"))),
+            )
+            .children(
+                lines
+                    .added
+                    .iter()
+                    .map(|line| div().bg(rgb(ADDED_BACKGROUND)).child(format!("+ {line}"))),
+            )
+    }
+
+    fn panel(&self, editor: &NativeEditor, layout: &Layout, cx: &Context<Self>) -> gpui::Div {
+        let session_entity = self.session.clone();
+        let session = session_entity.read(cx);
+        let locale = self.locale;
+        let refused = layout.refused;
+        let t = |source: &str| management_tr(locale, source);
+        let (busy, needs_approval, conversation) = (
+            session.busy(),
+            session.needs_approval,
+            session.conversation.clone(),
+        );
+        let error = session
+            .error
+            .as_deref()
+            .or_else(|| session.queue.error(&self.tab_id))
+            .map(t);
+        let missing = session.missing_model.as_ref().map(|missing| {
+            management_template(
+                locale,
+                "The model {model} is not offered here, so {actual} is used.",
+                &[
+                    ("model", missing),
+                    ("actual", session.model.as_deref().unwrap_or_default()),
+                ],
+            )
+        });
+        let waiting = session.waiting_words();
+        let answer = session
+            .queue
+            .reply(&self.tab_id)
+            .map(|reply| edit_reply(reply.0).answer)
+            .filter(|answer| !answer.is_empty());
+        let step = session.since.elapsed().as_millis() as u64 / 175;
+        let picker = self.model_picker(session, cx);
+        let mut buttons = div().flex().flex_wrap().items_center().gap_1();
+        if let Some(shown) = &self.shown {
+            if refused.is_none() {
+                buttons = buttons.child(
+                    action_button("editor-assist-accept", t("Accept"), true, false)
+                        .on_click(cx.listener(|this, _, window, cx| this.accept(window, cx))),
+                );
+            } else {
+                let proposal = shown.proposal.to_string();
+                buttons = buttons.child(
+                    action_button("editor-assist-copy", t("Copy"), false, false).on_click(
+                        move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(proposal.clone()));
+                        },
+                    ),
+                );
+            }
+            buttons = buttons.child(
+                action_button("editor-assist-discard", t("Discard"), false, false)
+                    .on_click(cx.listener(|this, _, _, cx| this.discard(cx))),
+            );
+        }
+        if busy {
+            buttons = buttons.child(
+                action_button("editor-assist-cancel", t("Cancel"), false, false).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.session
+                            .update(cx, |session, cx| session.cancel_current(cx))
+                    }),
+                ),
+            );
+        }
+        if let Some(conversation) = conversation {
+            buttons = buttons.child(
+                action_button("editor-assist-open-chat", t("Open in Chat"), false, false).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        let edit_id = this.shown.as_ref().map(|shown| shown.edit_id.clone());
+                        let conversation = conversation.clone();
+                        let _ = this.view.update(cx, |view, cx| {
+                            view.show_editor_assist_chat(&conversation, edit_id, cx)
+                        });
+                    }),
+                ),
+            );
+        }
+        buttons = buttons
+            .child(
+                action_button(
+                    "editor-assist-start-over",
+                    t("Clear and Start Over"),
+                    false,
+                    false,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.discard(cx);
+                    this.session
+                        .update(cx, |session, cx| session.clear_and_start_over(cx));
+                })),
+            )
+            .child(
+                action_button("editor-assist-close", t("Close"), false, false)
+                    .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .children(self.context_line(editor, layout, cx))
+            .child(
+                div()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(rgb(BORDER_ACTIVE))
+                    .p_1()
+                    .child(self.input.clone()),
+            )
+            .when(!waiting.is_empty(), |panel| {
+                panel.child(self.note(t("Waiting for the Current Request")))
+            })
+            .children(waiting.into_iter().enumerate().map(|(index, words)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_xs()
+                    .child(div().flex_1().min_w_0().truncate().child(words))
+                    .child(
+                        div()
+                            .id(("editor-assist-waiting", index))
+                            .cursor_pointer()
+                            .text_color(rgb(MUTED))
+                            .child(t("Cancel"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.session
+                                    .update(cx, |session, cx| session.cancel_waiting(index, cx));
+                            })),
+                    )
+            }))
+            .when(busy, |panel| {
+                panel.child(crate::native_ui_icons::stepped_spinner(14., step, MUTED))
+            })
+            .when(needs_approval, |panel| {
+                panel.child(self.note(t("The Agent asks for approval. Answer it in the chat.")))
+            })
+            .children(error.map(|error| self.note(error)))
+            .children(missing.map(|missing| self.note(missing)))
+            .children(answer.map(|answer| {
+                div()
+                    .id("editor-assist-answer")
+                    .max_h(px(200.))
+                    .overflow_y_scroll()
+                    .text_xs()
+                    .child(answer)
+            }))
+            .children(refused.filter(|_| self.shown.is_some()).map(|reason| {
+                self.note(if reason == REOPENED {
+                    tr(locale, reason)
+                } else {
+                    t(reason)
+                })
+            }))
+            .children(
+                layout
+                    .lines
+                    .as_ref()
+                    .filter(|_| self.shown.is_some() && editor.assist_kit().is_none())
+                    .map(|lines| self.listed(lines)),
+            )
+            .children(picker)
+            .child(buttons)
+    }
+}
+
+impl gpui::Render for AssistBox {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(editor) = self.editor.upgrade() else {
+            return div().into_any_element();
+        };
+        // Each tab has its own box, and only the one in front shows it.
+        if editor
+            .read(cx)
+            .assist_tab()
+            .is_none_or(|(front, _)| front != self.instance)
+        {
+            return div().into_any_element();
+        }
+        let state = editor.read(cx).assist_kit();
+        self.watch_widget(state, window, cx);
+        let layout = self.layout(editor.read(cx), cx);
+        let Some(measured) = self.measure(editor.read(cx), &layout, cx) else {
+            return div().into_any_element();
+        };
+        if let Some((_, marks)) = &self.marks {
+            let fill: gpui::Hsla = gpui::rgba(REMOVED_FILL).into();
+            let removed = layout.removed.iter().map(|range| {
+                RangeDecoration::new(range.clone())
+                    .with_style(RangeDecorationStyle::Fill)
+                    .with_color(fill)
+            });
+            // Only repaints the editor when the marks change.
+            marks.set(removed.collect(), cx);
+        }
+        let panel = self.panel(editor.read(cx), &layout, cx);
+        let Measured {
+            view: view_bounds,
+            top,
+            bottom,
+            left,
+            added: block,
+        } = measured;
+
+        let width = (view_bounds.size.width - px(16.))
+            .min(px(WIDTH))
+            .max(px(0.));
+        let below = view_bounds.bottom() - bottom;
+        let above = top - view_bounds.top();
+        let under = below >= px(ENOUGH_BELOW) || below >= above;
+        let room = if under { below } else { above };
+        let height = (room - px(12.)).max(px(LEAST_HEIGHT)).min(px(HEIGHT));
+        let x = left
+            .min(view_bounds.right() - width - px(8.))
+            .max(view_bounds.left() + px(8.));
+        let (position, corner) = if under {
+            (point(x, bottom + px(4.)), Anchor::TopLeft)
+        } else {
+            (point(x, top - px(4.)), Anchor::BottomLeft)
+        };
+        let added = block.map(|block| {
+            let height = block.line_height;
+            let block_view = div()
+                .id("editor-assist-added")
+                .occlude()
+                .w(block.bounds.size.width)
+                .h(block.bounds.size.height)
+                .overflow_y_scroll()
+                .bg(rgb(ADDED_BACKGROUND))
+                .font_family("JetBrains Mono")
+                .text_sm()
+                .text_color(rgb(TEXT))
+                .children(
+                    block
+                        .lines
+                        .into_iter()
+                        .map(move |line| div().h(height).whitespace_nowrap().child(line)),
+                );
+            deferred(anchored().position(block.bounds.origin).child(block_view)).with_priority(1)
+        });
+        let surface = div()
+            .id("editor-assist")
+            .key_context("AleraEditorAssist")
+            .occlude()
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                let key = &event.keystroke;
+                let held = &key.modifiers;
+                let input = this.input.read(cx);
+                if !input.focus_handle(cx).is_focused(window)
+                    || input.composing()
+                    || held.shift
+                    || held.control
+                    || held.alt
+                    || held.platform
+                    || (key.key != "enter" && key.key != "return")
+                {
+                    return;
+                }
+                if input.query().is_empty() && this.shown.is_some() {
+                    this.accept(window, cx);
+                } else {
+                    this.submit(window, cx);
+                }
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                if this.recall_request(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                // The shown change goes first, then the box.
+                if this.shown.is_some() {
+                    this.discard(cx);
+                } else {
+                    this.close(window, cx);
+                }
+                cx.stop_propagation();
+            }))
+            .w(width)
+            .max_h(height)
+            .overflow_y_scroll()
+            .p_2()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(rgb(BORDER_ACTIVE))
+            .bg(rgb(ELEVATED))
+            .text_color(rgb(TEXT))
+            .shadow_lg()
+            .child(panel);
+        div()
+            .children(added)
+            .child(
+                deferred(anchored().position(position).anchor(corner).child(surface))
+                    .with_priority(2),
+            )
+            .into_any_element()
+    }
+}

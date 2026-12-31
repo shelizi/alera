@@ -59,6 +59,9 @@ mod editor_text_actions_ui;
 use editor_text_actions_ui::TextActionsUi;
 #[path = "editor_context_menu_ui.rs"]
 mod editor_context_menu_ui;
+#[path = "editor_assist_hooks.rs"]
+mod editor_assist_hooks;
+use crate::native_editor_assist::AssistBox;
 pub(super) use editor_find_ui::ShowFind;
 
 #[path = "editor_line_presentation.rs"]
@@ -109,7 +112,8 @@ actions!(
         NextEditorTab,
         PreviousEditorTab,
         NewUntitledTab,
-        CloseCurrentEditorTab
+        CloseCurrentEditorTab,
+        AskEditorAi
     ]
 );
 
@@ -327,6 +331,8 @@ pub struct NativeEditor {
     kit_editor_enabled: bool,
     locale: alera_gpui_desktop::native_i18n::UiLocale,
     kit_editor: Option<KitFileEditor>,
+    /// The Ctrl+I box of one of the tabs.
+    assist: Option<Entity<AssistBox>>,
     find: EditorFindUi,
     go_to_line: GoToLineUi,
     outline: OutlineUi,
@@ -450,6 +456,7 @@ impl NativeEditor {
             popup_menu_generation: 0,
             locale: Default::default(),
             input_mount_epoch: 0,
+            assist: None,
             workspace_save_as_guard: None,
             language_navigation: None,
             keep_scroll_on_reset: false,
@@ -923,6 +930,32 @@ impl NativeEditor {
             return None;
         }
         self.tabs.content_for_instance(instance).map(alera_gpui_desktop::native_language_server::navigation_text_hash)
+    }
+
+    /// The file in front, for the chat at the lower right. None for scratch
+    /// text and while input is still on its way into the document.
+    /// The second number changes when the tab is mounted anew.
+    pub fn chat_view(&self, cx: &App) -> Option<(u64, u64, alera_gpui_desktop::editor_chat_context::EditorView<'_>)> {
+        let instance = self.active_tab_instance()?;
+        let path = self.tabs.file_path_for_instance(instance)?.to_path_buf();
+        let document = self.tabs.document()?;
+        let visible = self.kit_editor.as_ref().and_then(|kit| kit.state.read(cx).visible_row_range());
+        Some((
+            instance,
+            self.input_mount_epoch,
+            alera_gpui_desktop::editor_chat_context::EditorView {
+                path,
+                content: document.content(),
+                selection: document.selection(),
+                visible,
+                dirty: document.is_dirty(),
+            },
+        ))
+    }
+
+    /// While an input method composes, the document is behind what is shown.
+    pub fn chat_input_pending(&self, cx: &App) -> bool {
+        self.kit_has_pending_input(cx)
     }
 
     pub fn status_text(&self) -> &str {
@@ -2429,6 +2462,8 @@ impl Render for NativeEditor {
                     );
                 surface.into_any_element()
             }).children(outline))
+            // Outside of the editor surface, whose keys must not reach its input.
+            .children(self.assist.clone())
             .into_any_element()
     }
 }

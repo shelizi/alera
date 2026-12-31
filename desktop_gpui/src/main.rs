@@ -8,6 +8,7 @@ mod native_branch_range_ui;
 mod native_compared_file_ui;
 mod native_components;
 mod native_diagram_preview_ui;
+mod native_editor_assist;
 mod native_editor_host_ui;
 mod native_explorer_files_ui;
 mod native_explorer_list_ui;
@@ -16343,6 +16344,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::composer_terminal_shortcut))
             .on_action(cx.listener(Self::toggle_projects_sidebar_shortcut))
             .on_action(cx.listener(Self::toggle_management_shortcut))
+            .on_action(cx.listener(Self::ask_editor_ai))
             .on_action(cx.listener(|view, _: &NavigateWorkspaceBack, window, cx| view.navigate_workspace_shortcut(false, window, cx)))
             .on_action(cx.listener(|view, _: &NavigateWorkspaceForward, window, cx| view.navigate_workspace_shortcut(true, window, cx)))
             .on_action(cx.listener(|view, _: &NextMixedTab, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Next, window, cx)))

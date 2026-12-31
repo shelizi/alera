@@ -1,5 +1,6 @@
 //! How one message of the group chat looks. Everything about it lies in its
 //! card: the heading, the words, the files, and then what became of it.
+use alera_gpui_desktop::editor_chat_context::{split_editor_context, words_only};
 use super::{
     rooms_peer,
     rooms_close_question::{asks_to_close, host_words, is_no_answer},
@@ -273,6 +274,10 @@ impl NativeManagementPanel {
         {
             entry = entry.child(self.room_words(message, cx));
         }
+        if let (_, Some(context)) = split_editor_context(&message.text) {
+            let id = format!("management-room-editor-{}", message.id);
+            entry = entry.child(div().flex().child(self.editor_context_card(&id, &context, cx)));
+        }
         let changes = self.room_changes(message, cx);
         entry = entry.children(changes.map(|card| card.when(!mine, |card| card.pl(px(20.)))));
         entry = entry.children(files.map(|files| files.when(!mine, |files| files.pl(px(20.)))));
@@ -502,8 +507,8 @@ impl NativeManagementPanel {
         let Some((used, limit)) = message.wakes else {
             let asked = message.quote.as_ref().filter(|_| message.mine());
             return match asked.is_some_and(|(_, text)| asks_to_close(text)) {
-                true => self.t(&message.text),
-                false if message.mine() => message.text.clone(),
+                true => self.t(words_only(&message.text)),
+                false if message.mine() => words_only(&message.text).to_owned(),
                 false => host_words(self.locale, &message.text),
             };
         };

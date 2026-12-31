@@ -161,6 +161,12 @@ class ManagementRoomsController extends ChangeNotifier {
   Timer? _leadAgain;
   ManagementLeadLook? _leadCheck;
 
+  /// Told when a message written here may never reach its recipient: taken
+  /// back, or not sent.
+  void Function()? onLost;
+  final _lost = <String>{};
+  final _posted = <String>{};
+
   /// In the order in which they were sent.
   List<ManagementRoomOutgoing> _outgoing = [];
   Future<void> _line = Future.value();
@@ -1013,6 +1019,7 @@ class ManagementRoomsController extends ChangeNotifier {
 
   Future<bool> takeBack(ManagementRoomMessage message) => _act(() async {
     await client.recallRoomMessage(message.id);
+    onLost?.call();
     if (_project != null) await _loadMessages();
   }, 'The message could not be taken back.');
 
@@ -1310,6 +1317,7 @@ class ManagementRoomsController extends ChangeNotifier {
       sentAt: DateTime.now(),
     );
     _outgoing.add(outgoing);
+    _posted.add(outgoing.id);
     lastSent = outgoing.id;
     _send(outgoing);
     return true;
@@ -1318,6 +1326,7 @@ class ManagementRoomsController extends ChangeNotifier {
   /// One after the other, so the Host stores them in this order. A start takes
   /// long and holds up nothing.
   void _send(ManagementRoomOutgoing outgoing) {
+    _lost.remove(outgoing.id);
     outgoing.problem = null;
     _error = null;
     _notify();
@@ -1430,7 +1439,8 @@ class ManagementRoomsController extends ChangeNotifier {
               choice: outgoing.choice,
               attachments: outgoing.attachments,
             ));
-      if (outgoing.text.isNotEmpty) _sent.add(outgoing.text);
+      final words = managementWordsOnly(outgoing.text);
+      if (words.isNotEmpty) _sent.add(words);
       if (stored != null && stored.held) _held[stored.id] = outgoing;
       if (outgoing.remote != null) {
         _sentElsewhere[outgoing.id] = outgoing;
@@ -1474,11 +1484,16 @@ class ManagementRoomsController extends ChangeNotifier {
     _notify();
   }
 
-  Future<bool> cancel(ManagementRoomMessage message) => _act(
-    () => client.cancelRoomMessage(message.id),
-    'The message is already on its way.',
-    reasons: isFurtherRemoteMessage(message),
-  );
+  Future<bool> cancel(ManagementRoomMessage message) async {
+    final cancelled = await _act(
+      () => client.cancelRoomMessage(message.id),
+      'The message is already on its way.',
+      reasons: isFurtherRemoteMessage(message),
+    );
+    if (cancelled) onLost?.call();
+    return cancelled;
+  }
+
   Future<bool> sendNow(ManagementRoomMessage message) async {
     final sent = await _act(
       () => client.sendRoomMessageNow(message.id),
@@ -1962,7 +1977,23 @@ class ManagementRoomsController extends ChangeNotifier {
   }
 
   void _notify() {
+    _tellLost();
     if (!_disposed) notifyListeners();
+  }
+
+  void _tellLost() {
+    final failed = [
+      for (final outgoing in _outgoing)
+        if (outgoing.problem != null) outgoing.id,
+      if (_posted.isNotEmpty)
+        for (final message in _messages)
+          if (_posted.contains(message.id) &&
+              message.delivery == ManagementRoomDelivery.failed)
+            message.id,
+    ];
+    for (final id in failed) {
+      if (_lost.add(id)) onLost?.call();
+    }
   }
 
   @override

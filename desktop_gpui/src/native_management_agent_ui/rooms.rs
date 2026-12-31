@@ -321,7 +321,7 @@ fn room_row(key: String, layout: u64) -> ManagementHistoryRow {
 
 /// The words of a message as `text` puts them, with what is known about those it refers to.
 pub(super) fn cited_words(message: &RoomMessage, text: &str) -> Vec<MarkdownBlock> {
-    let mut words = management_markdown::parse(text);
+    let mut words = management_markdown::parse(alera_gpui_desktop::editor_chat_context::words_only(text));
     cite(&mut words, &message.citations);
     link_files(&mut words, &message.file_links);
     words
@@ -1195,6 +1195,31 @@ impl NativeManagementPanel {
         }
         let to_worker = self.rooms.target.as_ref().is_some_and(|target| !target.bot);
         let filter = self.rooms.worktree.clone();
+        // What the editor shows stays on this computer for work done elsewhere.
+        let text = match self.remote_start() {
+            Some(_) => text,
+            // The most that the Host takes for a worker and for a Bot. A
+            // worker also gets the paths of the files, and both have to fit.
+            None => {
+                let files = self.rooms.files.ready.len();
+                let max = match to_worker || self.rooms.starts {
+                    true if files > 0 => 4096usize.saturating_sub(32 + files * 320),
+                    true => 4096,
+                    false => 16 * 1024,
+                };
+                // Only one known recipient that already runs keeps what it
+                // gets. Anything else is sent the text every time.
+                let recipients: Vec<&str> = self
+                    .rooms
+                    .target
+                    .iter()
+                    .map(|target| target.id.as_str())
+                    .chain(self.rooms.also_to.iter().map(|_| ""))
+                    .collect();
+                let key = alera_gpui_desktop::editor_assist::room_sent_key(&recipients, self.rooms.starts);
+                self.with_shown_editor(&text, key.as_deref(), max, cx)
+            }
+        };
         let message = RoomDraft {
             id: uuid::Uuid::new_v4().to_string(),
             workspace_id: filter.filter(|_| !to_worker && project == room),

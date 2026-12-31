@@ -1119,6 +1119,7 @@ impl Workbench {
                     | "Agent Titles"
                     | "Agent Work Reports"
                     | "Speech Messages"
+                    | "Editor Assistant"
             )
         {
             return Some(self.render_ai_assist_settings_row(row.title, cx));

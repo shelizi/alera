@@ -286,6 +286,7 @@ impl EditorDraftStore {
                 doc.content = strip(saved.unsaved);
             }
         }
+        doc.touched();
         let cursor = doc.content.len();
         doc.selection = cursor..cursor;
         doc.anchor = None;
@@ -386,6 +387,9 @@ pub struct EditorDocument {
     scratch_revision: Cell<u64>,
     scratch_synced_content: Option<RefCell<String>>,
     content: String,
+    /// Changes with `content` and is never shared by two documents, so what was
+    /// worked out from the text can be kept.
+    version: u64,
     original: Option<String>,
     /// How the file is stored on disk, kept by every save.
     encoding: TextEncoding,
@@ -412,6 +416,11 @@ struct EditorSnapshot {
     anchor: Option<usize>,
 }
 
+fn next_version() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 impl EditorDocument {
     pub fn open(root: impl AsRef<Path>, file: impl AsRef<Path>) -> io::Result<Self> {
         Self::open_with_encoding(root, file, None)
@@ -435,6 +444,7 @@ impl EditorDocument {
             scratch_synced_content: None,
             original: Some(content.clone()),
             content,
+            version: next_version(),
             encoding,
             requested_encoding,
             selection: cursor..cursor,
@@ -457,6 +467,7 @@ impl EditorDocument {
             scratch_revision: Cell::new(0),
             scratch_synced_content: Some(RefCell::new(String::new())),
             content: String::new(),
+            version: next_version(),
             original: None,
             encoding: TextEncoding::Utf8,
             requested_encoding: None,
@@ -521,6 +532,7 @@ impl EditorDocument {
             return title_changed;
         }
         self.content = remote.content.clone();
+        self.touched();
         self.scratch_revision.set(remote.scratch_revision.get());
         self.set_scratch_synced_content(&remote.content);
         self.selection.start = self.selection.start.min(self.content.len());
@@ -552,6 +564,14 @@ impl EditorDocument {
     pub fn root(&self) -> &Path {
         &self.root
     }
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    fn touched(&mut self) {
+        self.version = next_version();
+    }
+
     pub fn content(&self) -> &str {
         &self.content
     }
@@ -580,6 +600,7 @@ impl EditorDocument {
         let (line, column) = self.line_column();
         self.original = Some(disk.text.clone());
         self.content = disk.text;
+        self.touched();
         let lines = EditorLineIndex::new(&self.content);
         let range = lines
             .line_range(&self.content, line.min(lines.line_count() - 1))
@@ -653,6 +674,7 @@ impl EditorDocument {
 
     fn restore_snapshot(&mut self, snapshot: EditorSnapshot) {
         self.content = snapshot.text;
+        self.touched();
         self.selection = snapshot.selection;
         self.anchor = snapshot.anchor;
         self.desired_column = None;
@@ -784,6 +806,7 @@ impl EditorDocument {
             let before = self.snapshot();
             self.content.clear();
             self.content.push_str(text);
+            self.touched();
             self.selection = selection.clone();
             self.anchor = (reversed && !selection.is_empty()).then_some(selection.end);
             self.desired_column = None;
@@ -1162,6 +1185,7 @@ impl EditorDocument {
             ));
         }
         self.content.replace_range(range.clone(), text);
+        self.touched();
         let cursor = range.start + text.len();
         self.selection = cursor..cursor;
         self.anchor = None;

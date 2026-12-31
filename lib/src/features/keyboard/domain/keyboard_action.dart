@@ -63,6 +63,7 @@ enum KeyboardActionId {
   toggleTerminalComposer,
   replaceInFiles,
   saveFile,
+  editorAssist,
   goToDefinition,
   goToImplementation,
   findReferences,
@@ -339,6 +340,14 @@ const List<KeybindingDefinition> keybindingDefinitions = <KeybindingDefinition>[
     description: 'Save the active editor file.',
     defaultBindings: .uniform(<String>['Mod+S']),
     searchKeywords: <String>['editor', 'write'],
+  ),
+  KeybindingDefinition(
+    id: .editorAssist,
+    label: 'Ask AI',
+    group: .editor,
+    description: 'Ask about the file or describe a change next to the cursor.',
+    defaultBindings: .uniform(<String>['Mod+I']),
+    searchKeywords: <String>['editor', 'ai', 'assist'],
   ),
   KeybindingDefinition(
     id: .goToDefinition,

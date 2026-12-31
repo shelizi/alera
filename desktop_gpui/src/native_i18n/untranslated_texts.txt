@@ -287,3 +287,5 @@
 # A record the apps compare, and an answer of the Host that is only looked for.
 "Marked as done by the user in Alera."
 "Message not found."
+# Asked of the Agent with the message, not shown.
+@editor_assist.rs

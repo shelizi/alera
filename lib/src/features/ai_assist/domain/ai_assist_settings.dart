@@ -14,7 +14,8 @@ enum AiAssistOperation(this.key) {
   workspaceIdentity('workspaceIdentity'),
   agentTitle('agentTitle'),
   agentWorkReport('agentWorkReport'),
-  speechMessage('speechMessage');
+  speechMessage('speechMessage'),
+  editorAssist('editorAssist');
 
   final String key;
 
@@ -28,6 +29,7 @@ enum AiAssistOperation(this.key) {
     AiAssistOperation.agentTitle => 'Agent Titles',
     AiAssistOperation.agentWorkReport => 'Agent Work Reports',
     AiAssistOperation.speechMessage => 'Speech Messages',
+    AiAssistOperation.editorAssist => 'Editor Assistant',
   };
 }
 

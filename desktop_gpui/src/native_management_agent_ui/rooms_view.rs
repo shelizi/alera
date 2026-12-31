@@ -762,6 +762,7 @@ impl NativeManagementPanel {
                     .child(format!("↪ {text}"))
             }))
             .children(several)
+            .children(self.editor_context_bar(cx))
             .children(self.draft_files(&self.rooms.files, false, cx))
             .child(draft)
             .child(

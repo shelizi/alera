@@ -15,6 +15,7 @@ import 'src/management_chat_find.dart';
 import 'src/management_chat_name.dart';
 export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
+import 'src/management_editor_context_card.dart';
 import 'src/management_chat_agent_picker.dart';
 import 'src/management_chat_cards.dart';
 import 'src/management_chat_chrome.dart';
@@ -52,6 +53,7 @@ export 'src/management_bot_labels.dart'
     show managementBotIcons, managementBotProviderName;
 export 'src/management_bot_work_controller.dart';
 export 'src/management_chat_platform.dart';
+export 'src/management_editor_context_card.dart';
 export 'src/management_composer_editor.dart'
     show
         ManagementComposerBuilder,
@@ -472,6 +474,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           cache: () => _cache,
           isCurrent: _isCurrent,
           findFiles: widget.platform.findFiles,
+          editorContext: () => widget.platform.editorContext,
           run: _run,
           refresh: _refresh,
           syncDraft: _syncDraft,
@@ -1025,6 +1028,26 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _findingEarlier = false;
       if (mounted) setState(() {});
     }
+  }
+
+  /// Goes to the request that the editor's prompt box asked to see.
+  void _showWanted(String? id) {
+    if (id == null) return;
+    final source = widget.platform.editorContext;
+    final wanted = source?.wanted(id);
+    if (wanted == null) return;
+    final message = _cache?.messages
+        .where(
+          (message) =>
+              message.kind == 'user' &&
+              message.text.contains('alera-edit:$wanted'),
+        )
+        .lastOrNull;
+    if (message == null) return;
+    source!.shown();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _sessionId == id) _showMessage(message.key!);
+    });
   }
 
   /// Unfolds and scrolls to one message of the loaded history.
@@ -2440,7 +2463,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             bottom: ManagementTranscriptRow.stepGap,
           ),
           child: ManagementUserBubble(
-            text: outgoing.text,
+            text: managementSplitEditorContext(outgoing.text).words,
+            editorContext: managementSplitEditorContext(outgoing.text).context,
             attachments: outgoing.attachments,
             project: outgoing.project?.name,
             touch: _touch,
@@ -2681,9 +2705,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         _setDraft(id, _memory.queue(id).removeAt(index));
         _draftFocus.requestFocus();
       }),
-      onDeleteQueued: (index) =>
-          setState(() => _memory.queue(id).removeAt(index)),
-      onClearQueue: () => setState(_memory.queue(id).clear),
+      onDeleteQueued: (index) => setState(() {
+        widget.platform.editorContext?.forget(id);
+        _memory.queue(id).removeAt(index);
+      }),
+      onClearQueue: () => setState(() {
+        widget.platform.editorContext?.forget(id);
+        _memory.queue(id).clear();
+      }),
       canResume: _canSubmitDraft,
       onResumeQueue: () => _resumeQueue(id),
     );
@@ -2969,25 +2998,28 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   ),
                   child: ManagementColumn(
                     child: _composer(
-                      buildManagementComposerBox(
-                        context,
-                        editing: _editing != null,
-                        busy: _busy,
-                        onCancelEdit: _stopEditing,
-                        attached: _attached,
-                        localFiles: !_mobile,
-                        picturesAsLinks: _status['imagesSupported'] == false,
-                        onRemoveAttachment: (item) => setState(
-                          () => _memory.saveAttachments(id, [
-                            for (final kept in _attached)
-                              if (!identical(kept, item)) kept,
-                          ]),
+                      withManagementEditorContextBar(
+                        widget.platform.editorContext,
+                        buildManagementComposerBox(
+                          context,
+                          editing: _editing != null,
+                          busy: _busy,
+                          onCancelEdit: _stopEditing,
+                          attached: _attached,
+                          localFiles: !_mobile,
+                          picturesAsLinks: _status['imagesSupported'] == false,
+                          onRemoveAttachment: (item) => setState(
+                            () => _memory.saveAttachments(id, [
+                              for (final kept in _attached)
+                                if (!identical(kept, item)) kept,
+                            ]),
+                          ),
+                          draftField: _draftField(id, archived),
+                          configPending: _configPending,
+                          configChangeError:
+                              _status['configChangeError'] as String?,
+                          footer: _composerFooter(scope, archived),
                         ),
-                        draftField: _draftField(id, archived),
-                        configPending: _configPending,
-                        configChangeError:
-                            _status['configChangeError'] as String?,
-                        footer: _composerFooter(scope, archived),
                       ),
                     ),
                   ),
@@ -3081,7 +3113,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _tailMessage = null;
     _tailSessionId = null;
     _look();
-    final panel = ManagementFileScope(
+    _showWanted(_sessionId);
+    final files = ManagementFileScope(
       access: _files,
       child: Material(
         color: Theme.of(context).colorScheme.surface,
@@ -3265,6 +3298,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           ],
         ),
       ),
+    );
+    final panel = ManagementEditorContextScope(
+      source: widget.platform.editorContext,
+      child: files,
     );
     // Also for texts that are marked one by one, and what they open.
     return DefaultSelectionStyle.merge(

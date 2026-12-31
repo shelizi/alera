@@ -3,6 +3,7 @@ import 'package:alera/src/features/management_agent/application/management_bot_t
 import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
 import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
 import 'package:alera/src/features/management_agent/presentation/management_desktop_web_links.dart';
+import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/material.dart';
@@ -59,6 +60,12 @@ class ManagementDesktopPanel extends ConsumerWidget {
     final chats = ref.read(managementBotTabsProvider.notifier);
     final memory = chats.memory;
     final client = ManagementAgentClient(host.runtimeRequest);
+    // The label above the composer follows the tab in front.
+    ref.watch(
+      workbenchControllerProvider.select(
+        (state) => (state.activeWorkspaceId, state.activeWorkspaceTab?.id),
+      ),
+    );
     return ManagementDesktopWebLinks(
       child: ManagementAgentPanel(
         key: ObjectKey(host),
@@ -78,6 +85,7 @@ class ManagementDesktopPanel extends ConsumerWidget {
         platform: managementDesktopChatPlatform(
           ref,
           client,
+          besideEditor: true,
           openRoom: () {
             chats.showRoom(memory.selectedRoom ?? '');
             onContinueInWorkArea();

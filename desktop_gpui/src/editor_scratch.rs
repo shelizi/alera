@@ -194,6 +194,7 @@ impl EditorDraftStore {
         document.set_scratch_revision(saved.revision);
         document.set_scratch_synced_content(saved.synced_content.as_deref().unwrap_or(""));
         document.content = saved.unsaved;
+        document.touched();
         let cursor = document.content.len();
         document.selection = cursor..cursor;
         Ok(document)

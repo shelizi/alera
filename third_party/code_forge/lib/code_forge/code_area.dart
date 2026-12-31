@@ -627,6 +627,13 @@ class _CodeForgeState extends State<CodeForge> with TickerProviderStateMixin {
       return null;
     };
 
+    _controller.getRangeRectInViewport = (start, end) {
+      final renderObject = _codeFieldKey.currentContext?.findRenderObject();
+      return renderObject is _CodeFieldRenderer
+          ? renderObject.rectOfRange(start, end)
+          : null;
+    };
+
     _controller.getTextOffsetForFloatingCursorPosition = (Offset position) {
       final renderObject = _codeFieldKey.currentContext?.findRenderObject();
       if (renderObject is _CodeFieldRenderer) {
@@ -7883,6 +7890,37 @@ class _CodeFieldRenderer extends RenderBox implements MouseTrackerAnnotation {
   }
 
   Offset getCaretOffset() => _getCaretInfo().offset;
+
+  Rect? rectOfRange(int start, int end) {
+    if (!vscrollController.hasClients || controller.lineCount == 0) return null;
+    final folds = _hasActiveFolds;
+    final first = controller.getLineAtOffset(start.clamp(0, controller.length));
+    final last = controller.getLineAtOffset(end.clamp(0, controller.length));
+    final shift = (innerPadding?.top ?? 0) - vscrollController.offset;
+    var left = _gutterWidth + (innerPadding?.left ?? 0);
+    if (start == end &&
+        start == controller.selection.extentOffset &&
+        hscrollController.hasClients) {
+      left += _getCaretInfo().offset.dx - _effectiveHScroll;
+    }
+    // The next line starts below wrapped rows and inserted virtual rows.
+    final bottom = last + 1 < controller.lineCount
+        ? _getTextLineTop(last + 1, folds)
+        : _getTextLineTop(last, folds) +
+              _lineHeight +
+              _getVirtualRemovedVisualOffset(last + 1) -
+              _getVirtualRemovedVisualOffset(last);
+    // Virtual rows right above belong to the range too.
+    final above = first > 0 ? _getVirtualRemovedVisualOffset(first - 1) : 0.0;
+    return Rect.fromLTRB(
+      left,
+      _getTextLineTop(first, folds) -
+          (_getVirtualRemovedVisualOffset(first) - above) +
+          shift,
+      size.width,
+      bottom + shift,
+    );
+  }
 
   void _updateImeGeometry() {
     final conn = controller.connection;

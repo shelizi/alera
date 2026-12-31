@@ -43,6 +43,8 @@ impl Workbench {
         editor: &Entity<NativeEditor>,
         cx: &mut Context<Self>,
     ) {
+        cx.observe(editor, |view, _, cx| view.push_editor_chat_context(cx))
+            .detach();
         let parent = cx.entity().downgrade();
         let own_id = editor.entity_id();
         let guard = std::rc::Rc::new(move |path: &Path, cx: &App| {

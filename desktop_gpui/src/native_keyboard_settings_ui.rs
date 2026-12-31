@@ -82,6 +82,7 @@ fn managed_action(id: &str) -> Option<Box<dyn Action>> {
         "findInFiles" => Box::new(ToggleContentSearch),
         "replaceInFiles" => Box::new(ReplaceInFiles),
         "saveFile" => Box::new(editor_ui::SaveFile),
+        "editorAssist" => Box::new(editor_ui::AskEditorAi),
         "goToDefinition" => Box::new(GoToDefinition),
         "goToImplementation" => Box::new(GoToImplementation),
         "findReferences" => Box::new(FindTextReferences),
@@ -125,7 +126,7 @@ fn workspace_folder_key(keys: &str) -> bool {
 fn binding_context(def: &ClassicShortcut, terminal_first: bool, keys: &str) -> String {
     let mut context = match def.id {
         "saveFile" => "(AleraGpuiEditor || AleraKitEditor)".to_owned(),
-        "reloadDocument" | "goToDefinition" | "goToImplementation" | "findReferences" => "(AleraGpuiEditor || AleraKitEditor) && !!AleraGpuiWorkbench".to_owned(),
+        "editorAssist" | "reloadDocument" | "goToDefinition" | "goToImplementation" | "findReferences" => "(AleraGpuiEditor || AleraKitEditor) && !!AleraGpuiWorkbench".to_owned(),
         "findInTerminal" | "toggleTerminalComposer" => "!!AleraGpuiWorkbench && (!!AleraGpuiTerminalRaw || !!AleraGpuiTerminalInput || !!AleraGpuiTerminalTool)".to_owned(),
         "toggleManagementAgent" => "(!!AleraGpuiWorkbench || !!AleraGpuiManagementWindow)".to_owned(),
         _ => "!!AleraGpuiWorkbench".to_owned(),

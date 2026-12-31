@@ -1,0 +1,43 @@
+[
+  {
+    "name": "a Bot conversation",
+    "conversation": "s1",
+    "generation": "g1",
+    "key": "s1:g1"
+  },
+  {
+    "name": "group chat to one recipient",
+    "room": true,
+    "recipients": [
+      "bot-a"
+    ],
+    "startsWorker": false,
+    "key": "room:bot-a"
+  },
+  {
+    "name": "group chat to several",
+    "room": true,
+    "recipients": [
+      "bot-a",
+      "bot-b"
+    ],
+    "startsWorker": false,
+    "key": null
+  },
+  {
+    "name": "a worker that starts",
+    "room": true,
+    "recipients": [
+      "profile-1"
+    ],
+    "startsWorker": true,
+    "key": null
+  },
+  {
+    "name": "recipient not known",
+    "room": true,
+    "recipients": [],
+    "startsWorker": false,
+    "key": null
+  }
+]

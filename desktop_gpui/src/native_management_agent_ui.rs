@@ -73,6 +73,7 @@ mod composer_queue;
 mod composer_tray;
 mod composer_view;
 mod dock_place;
+mod editor_context_ui;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod dock_place_smoke;
 mod effort_slider;
@@ -289,6 +290,8 @@ pub(super) struct NativeManagementPanel {
     projects: Vec<chat_project::ChatProject>,
     /// The worktree the main window is at.
     open_place: Option<open_place::OpenPlace>,
+    /// The editor tab in front, for the dock only.
+    editor_beside: editor_context_ui::EditorBeside,
     expanded: bool,
     mode: Mode,
     busy: bool,
@@ -594,6 +597,7 @@ impl NativeManagementPanel {
             drag_generation: 0,
             projects: Vec::new(),
             open_place: None,
+            editor_beside: Default::default(),
             expanded: false,
             mode: Mode::Chat,
             busy: false,
@@ -2159,6 +2163,9 @@ impl Workbench {
                 panel
             });
             bots::follow_bot_forms(&panel, cx);
+            // The label above the composer follows which pane is in front.
+            // The editors tell of their own changes.
+            cx.observe_self(Self::push_editor_chat_context).detach();
             // Management polling often repaints its own dock. Propagate only
             // real changes to the compact shared Bot index.
             let mut sidebar = panel.read(cx).projects_bots_snapshot(cx);

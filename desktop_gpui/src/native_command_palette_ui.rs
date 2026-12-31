@@ -37,6 +37,7 @@ enum PaletteRoute {
     Reload,
     NewTerminal,
     CloseTab,
+    AskEditorAi,
     SelectTab(TabShortcut),
     Split(PaneDirection),
     CloseSplit,
@@ -59,6 +60,7 @@ fn route(id: &str) -> Option<PaletteRoute> {
         "findInFiles" => PaletteRoute::SearchFiles,
         "replaceInFiles" => PaletteRoute::ReplaceFiles,
         "saveFile" => PaletteRoute::Save,
+        "editorAssist" => PaletteRoute::AskEditorAi,
         "goToDefinition" => PaletteRoute::Definition,
         "goToImplementation" => PaletteRoute::Implementation,
         "findReferences" => PaletteRoute::References,
@@ -151,7 +153,7 @@ impl Workbench {
                 origin.pane,
                 native_terminal_tools_ui::TerminalToolKind::Composer,
             ),
-            PaletteRoute::Save => self.palette_live_editor(origin, cx),
+            PaletteRoute::Save | PaletteRoute::AskEditorAi => self.palette_live_editor(origin, cx),
             PaletteRoute::References | PaletteRoute::Definition | PaletteRoute::Implementation | PaletteRoute::Reload => {
                 self.palette_live_editor(origin, cx)
                     && origin
@@ -436,6 +438,7 @@ impl Workbench {
                 self.replace_in_files_shortcut(&ReplaceInFiles, window, cx)
             }
             PaletteRoute::Save => self.save_editor(cx),
+            PaletteRoute::AskEditorAi => self.open_focused_editor_assist(window, cx),
             PaletteRoute::References => self.run_language_navigation(alera_gpui_desktop::native_language_server::NavigationKind::References, window, cx),
             PaletteRoute::Definition => self.run_language_navigation(alera_gpui_desktop::native_language_server::NavigationKind::Definition, window, cx),
             PaletteRoute::Implementation => self.run_language_navigation(alera_gpui_desktop::native_language_server::NavigationKind::Implementation, window, cx),

@@ -1,0 +1,82 @@
+[
+  {
+    "name": "whole lines keep their last line break",
+    "text": "a\nb\nc\n",
+    "start": 2,
+    "end": 4,
+    "proposal": "B",
+    "inserted": "B\n"
+  },
+  {
+    "name": "part of a line",
+    "text": "a b c",
+    "start": 2,
+    "end": 3,
+    "proposal": "x",
+    "inserted": "x"
+  },
+  {
+    "name": "deleting whole lines",
+    "text": "a\nb\nc\n",
+    "start": 2,
+    "end": 4,
+    "proposal": "",
+    "inserted": ""
+  },
+  {
+    "name": "insertion before a line",
+    "text": "a\nb\n",
+    "start": 2,
+    "end": 2,
+    "proposal": "x",
+    "inserted": "x\n"
+  },
+  {
+    "name": "insertion at the end of a line",
+    "text": "a\nb\n",
+    "start": 1,
+    "end": 1,
+    "proposal": "x",
+    "inserted": "x"
+  },
+  {
+    "name": "crlf files stay crlf",
+    "text": "a\r\nb\r\n",
+    "start": 0,
+    "end": 3,
+    "proposal": "x\ny",
+    "inserted": "x\r\ny\r\n"
+  },
+  {
+    "name": "after an emoji",
+    "text": "😀 a\nbb\n",
+    "start": 5,
+    "end": 8,
+    "proposal": "cc",
+    "inserted": "cc\n"
+  },
+  {
+    "name": "insertion at the start of the file",
+    "text": "a\n",
+    "start": 0,
+    "end": 0,
+    "proposal": "x",
+    "inserted": "x\n"
+  },
+  {
+    "name": "insertion at the end of the file",
+    "text": "a\n",
+    "start": 2,
+    "end": 2,
+    "proposal": "x",
+    "inserted": "x"
+  },
+  {
+    "name": "replacing the last line without a line break",
+    "text": "a\nb",
+    "start": 2,
+    "end": 3,
+    "proposal": "c",
+    "inserted": "c"
+  }
+]

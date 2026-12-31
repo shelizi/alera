@@ -102,12 +102,13 @@ pub enum NativeAiAssistOperation {
     AgentTitle,
     AgentWorkReport,
     SpeechMessage,
+    EditorAssist,
 }
 
 impl NativeAiAssistOperation {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::MergeConflicts, Self::PullRequestDetails, Self::ReadingDiff,
-        Self::WorkspaceIdentity, Self::AgentTitle, Self::AgentWorkReport, Self::SpeechMessage,
+        Self::WorkspaceIdentity, Self::AgentTitle, Self::AgentWorkReport, Self::SpeechMessage, Self::EditorAssist,
     ];
 
     pub fn key(self) -> &'static str {
@@ -119,6 +120,7 @@ impl NativeAiAssistOperation {
             Self::AgentTitle => "agentTitle",
             Self::AgentWorkReport => "agentWorkReport",
             Self::SpeechMessage => "speechMessage",
+            Self::EditorAssist => "editorAssist",
         }
     }
 
@@ -131,6 +133,7 @@ impl NativeAiAssistOperation {
             Self::AgentTitle => "Agent Titles",
             Self::AgentWorkReport => "Agent Work Reports",
             Self::SpeechMessage => "Speech Messages",
+            Self::EditorAssist => "Editor Assistant",
         }
     }
 
@@ -146,6 +149,9 @@ impl NativeAiAssistOperation {
         } else if self == Self::AgentWorkReport {
             // Exactly the Host's read-only/no-tools summary adapters.
             matches!(agent, "codex" | "claude" | "pi" | "vibe")
+        } else if self == Self::EditorAssist {
+            // Those that can hold a management conversation.
+            matches!(agent, "codex" | "claude" | "agy" | "devin" | "grok" | "pi" | "vibe")
         } else {
             agent != "custom" && AI_ASSIST_AGENTS.contains(&agent)
         }
@@ -239,7 +245,7 @@ impl NativeAiAssistSnapshot {
     pub fn operation_agent_available(&self, operation: NativeAiAssistOperation) -> bool {
         self.operations.contains_key(&operation)
             && (operation.allows_agent(self.effective_operation_agent(operation))
-                || (!operation.diff_only() && !matches!(operation, NativeAiAssistOperation::AgentWorkReport | NativeAiAssistOperation::SpeechMessage)
+                || (!operation.diff_only() && !matches!(operation, NativeAiAssistOperation::AgentWorkReport | NativeAiAssistOperation::SpeechMessage | NativeAiAssistOperation::EditorAssist)
                     && self.effective_operation_agent(operation) == "custom"))
     }
 

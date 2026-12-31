@@ -40,6 +40,7 @@ class _AiAssistSettingsPaneState extends ConsumerState<AiAssistSettingsPane> {
         AiAssistOperation.agentTitle,
         AiAssistOperation.agentWorkReport,
         AiAssistOperation.speechMessage,
+        AiAssistOperation.editorAssist,
       ];
 
   final Map<AgentType, _AiAssistModelDiscoveryState> _discovery =
@@ -454,10 +455,22 @@ class _AiAssistSettingsPaneState extends ConsumerState<AiAssistSettingsPane> {
                 AgentType.pi,
                 AgentType.vibe,
               ]
+            : operation == AiAssistOperation.editorAssist
+            // Those that can hold a management conversation.
+            ? const <AgentType>[
+                AgentType.codex,
+                AgentType.claude,
+                AgentType.agy,
+                AgentType.devin,
+                AgentType.grok,
+                AgentType.pi,
+                AgentType.vibe,
+              ]
             : (isReadingDiff ? diffOnlyAiAssistAgentTypes : null),
         allowGlobal: !isReadingDiff || globalSupported,
         allowCustom:
             operation != AiAssistOperation.speechMessage &&
+            operation != AiAssistOperation.editorAssist &&
             operation != AiAssistOperation.mergeConflicts &&
             operation != AiAssistOperation.agentWorkReport,
         onChanged: (choice) =>

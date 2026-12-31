@@ -453,6 +453,7 @@ impl Render for NativeManagementPanel {
             self.prepare_find(cx);
             self.sync_history_rows();
             self.reveal_find();
+            self.reveal_wanted_edit();
             if self.follow {
                 self.follow = false;
                 if let Some(local) = self.selected.as_deref().and_then(|id| self.local.get(id)) {

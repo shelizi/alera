@@ -9,6 +9,13 @@ class EditorSessionRegistry extends ChangeNotifier
   // A transient mount/edit/unmount must invalidate an in-flight fallback.
   int _mcpObservationEpoch = 0;
   int get mcpObservationEpoch => _mcpObservationEpoch;
+
+  /// Raised when the selection of a mounted editor changes.
+  final ValueNotifier<int> viewRevision = ValueNotifier<int>(0);
+
+  EditorSelectionView? editorViewFor(String tabId) =>
+      _sessions[tabId]?.view?.call();
+
   final Map<
     String,
     ({WorkspaceEditorRevealTarget target, Completer<bool> done})
@@ -60,6 +67,9 @@ class EditorSessionRegistry extends ChangeNotifier
   void register(String tabId, EditorSessionHandle handle) {
     _sessions[tabId] = handle;
     _mcpObservationEpoch++;
+    if (_pendingProposals.remove(tabId) case (final target, final proposal)) {
+      scheduleMicrotask(() => showProposal(target, proposal));
+    }
   }
 
   void unregister(String tabId, EditorSessionHandle handle) {
@@ -76,6 +86,24 @@ class EditorSessionRegistry extends ChangeNotifier
 
   Future<void> save(String tabId) async {
     await _sessions[tabId]?.save();
+  }
+
+  /// What each change that was asked for is about, until its tab is closed.
+  final editTargets = <String, EditorEditTarget>{};
+
+  /// Told when a tab is closed.
+  final closedListeners = <void Function(String tabId)>[];
+
+  final _pendingProposals = <String, (EditorEditTarget, String)>{};
+
+  /// Shows [proposal] now, or once the editor of its tab is there.
+  void showProposal(EditorEditTarget target, String proposal) {
+    final show = _sessions[target.tabId]?.showProposal;
+    if (show != null) {
+      show(target, proposal);
+    } else {
+      _pendingProposals[target.tabId] = (target, proposal);
+    }
   }
 
   Future<void> runNavigationCommand(
@@ -447,6 +475,11 @@ class EditorSessionRegistry extends ChangeNotifier
 
   @override
   void forget(String tabId) {
+    editTargets.removeWhere((_, target) => target.tabId == tabId);
+    _pendingProposals.remove(tabId);
+    for (final listener in [...closedListeners]) {
+      listener(tabId);
+    }
     final pendingReveal = _pendingRevealAcks.remove(tabId);
     if (pendingReveal != null && !pendingReveal.done.isCompleted) {
       pendingReveal.done.complete(false);
@@ -567,12 +600,40 @@ class const EditorSessionHandle({
   final Future<void> Function()? reload,
   final Future<void> Function(EditorSessionNavigationCommand command)?
   runNavigationCommand,
+  final EditorSelectionView Function()? view,
+  final void Function(EditorEditTarget target, String proposal)? showProposal,
+});
+
+/// The selection and the visible lines of an editor, counted from 1.
+typedef EditorSelectionView = ({
+  int? selectionStart,
+  int? selectionEnd,
+  String selection,
+  int? startOffset,
+  int? endOffset,
+  int? cursorLine,
+  int? visibleStart,
+  int? visibleEnd,
 });
 
 enum EditorSessionNavigationCommand {
   goToDefinition,
   goToImplementation,
   findReferences,
+  editorAssist,
+}
+
+/// The text a change was asked about: offsets into [text] when it was asked.
+class const EditorEditTarget({
+  required final String tabId,
+  required final String workspaceId,
+  required final String path,
+  required final String absolutePath,
+  required final int start,
+  required final int end,
+  required final String text,
+}) {
+  String get original => text.substring(start, end);
 }
 
 class const WorkspaceEditorRevealTarget({

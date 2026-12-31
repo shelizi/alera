@@ -40,6 +40,7 @@ impl Group {
             Self::Operation(NativeAiAssistOperation::AgentTitle) => "ai-assist-title",
             Self::Operation(NativeAiAssistOperation::AgentWorkReport) => "ai-assist-report",
             Self::Operation(NativeAiAssistOperation::SpeechMessage) => "ai-assist-speech",
+            Self::Operation(NativeAiAssistOperation::EditorAssist) => "ai-assist-editor",
         }
     }
 
@@ -54,6 +55,7 @@ impl Group {
             Self::Operation(NativeAiAssistOperation::AgentTitle) => "ai-assist-title-refresh",
             Self::Operation(NativeAiAssistOperation::AgentWorkReport) => "ai-assist-report-refresh",
             Self::Operation(NativeAiAssistOperation::SpeechMessage) => "ai-assist-speech-refresh",
+            Self::Operation(NativeAiAssistOperation::EditorAssist) => "ai-assist-editor-refresh",
         }
     }
 
@@ -68,6 +70,7 @@ impl Group {
             Self::Operation(NativeAiAssistOperation::AgentTitle) => "ai-assist-edit-title",
             Self::Operation(NativeAiAssistOperation::AgentWorkReport) => "ai-assist-edit-report",
             Self::Operation(NativeAiAssistOperation::SpeechMessage) => "ai-assist-edit-speech",
+            Self::Operation(NativeAiAssistOperation::EditorAssist) => "ai-assist-edit-editor",
         }
     }
 

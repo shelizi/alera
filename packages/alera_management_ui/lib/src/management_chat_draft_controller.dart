@@ -5,6 +5,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import 'management_editor_context_card.dart';
 import 'management_host_reason.dart';
 import 'management_next_message.dart';
 import 'management_recall.dart';
@@ -51,6 +52,7 @@ final class ManagementChatDraftController {
       String query,
     )?
     findFiles,
+    ManagementEditorContextSource? Function()? editorContext,
     required Future<void> Function(Future<void> Function() action) run,
     required Future<void> Function() refresh,
     required void Function(String id) syncDraft,
@@ -91,6 +93,7 @@ final class ManagementChatDraftController {
        _cache = cache,
        _isCurrent = isCurrent,
        _findFiles = findFiles,
+       _editorContext = editorContext,
        _run = run,
        _refresh = refresh,
        _syncDraft = syncDraft,
@@ -109,6 +112,7 @@ final class ManagementChatDraftController {
        _setState = setState;
 
   final ManagementAgentClient Function() _client;
+  final ManagementEditorContextSource? Function()? _editorContext;
   final ManagementSessionMemory Function() _memory;
   final TextEditingController draft;
   final FocusNode draftFocus;
@@ -224,12 +228,18 @@ final class ManagementChatDraftController {
   }
 
   void setDraft(String id, ManagementDraftMessage message) {
+    // What never left was not received either.
+    _editorContext?.call()?.forget(id);
     _memory()
-      ..saveDraft(id, message.text)
+      ..saveDraft(id, _words(message.text))
       ..saveAttachments(id, message.attachments)
       ..saveProject(id, message.project);
     if (_sessionId() == id) _syncDraft(id);
   }
+
+  /// A message that goes back into the composer loses what was attached to
+  /// it. The next send takes what the editor shows by then.
+  String _words(String sent) => managementSplitEditorContext(sent).words;
 
   void quote(String text) {
     final before = draft.text.trimRight();
@@ -516,17 +526,27 @@ final class ManagementChatDraftController {
       return;
     }
     final queue = _memory().queue(id);
-    final message = ManagementDraftMessage(
-      text,
-      attached,
-      _memory().project(id),
-    );
     final currentEdit = editing;
     final now =
         canSubmitDraft &&
         (currentEdit != null || queue.isEmpty || queue.paused);
     if (!now && (currentEdit != null || !canQueueDraft)) return;
-    if (utf8.encode(text).length > 65536) {
+    final source = _editorContext?.call();
+    final message = ManagementDraftMessage(
+      source?.compose(
+            text,
+            // Only a running Agent is known to keep what it was sent. One that
+            // is started again gets the text again.
+            conversation:
+                const {'ready', 'queued', 'running'}.contains(_phase())
+                ? '$id:${_generation()}'
+                : null,
+          ) ??
+          text,
+      attached,
+      _memory().project(id),
+    );
+    if (utf8.encode(message.text).length > 65536) {
       _setState(() => _onError('Prompt exceeds the 64 KiB limit.'));
       return;
     }
@@ -581,13 +601,14 @@ final class ManagementChatDraftController {
   }
 
   void giveBack(String id, ManagementDraftMessage message) {
+    _editorContext?.call()?.forget(id);
     _memory().setOutgoing(id, null);
     if (_memory().draft(id).isEmpty &&
         _memory().attachments(id).isEmpty &&
         _memory().project(id) == null) {
       if (_disposed()) {
         _memory()
-          ..saveDraft(id, message.text)
+          ..saveDraft(id, _words(message.text))
           ..saveAttachments(id, message.attachments)
           ..saveProject(id, message.project);
       } else {
@@ -714,7 +735,8 @@ final class ManagementChatDraftController {
           for (final message
               in _cache()?.messages ?? const <ManagementMessage>[])
             if (message.kind == 'user') message.text,
-          ?_memory().outgoing(_sessionId() ?? '')?.text,
+          if (_memory().outgoing(_sessionId() ?? '')?.text case final sent?)
+            managementWordsOnly(sent),
         ],
       )
       ? KeyEventResult.handled

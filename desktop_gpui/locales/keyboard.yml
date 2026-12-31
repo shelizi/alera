@@ -179,6 +179,16 @@ _version: 2
   zh-TW: "儲存檔案"
   zh-CN: "保存文件"
   ja: "ファイルを保存"
+"Ask AI":
+  en: "Ask AI"
+  zh-TW: "詢問 AI"
+  zh-CN: "询问 AI"
+  ja: "AI に質問"
+"Ask about the file or describe a change next to the cursor.":
+  en: "Ask about the file or describe a change next to the cursor."
+  zh-TW: "在游標旁詢問這個檔案，或描述要做的修改。"
+  zh-CN: "在光标旁询问这个文件，或描述要做的修改。"
+  ja: "カーソルの横で、ファイルについて質問するか変更内容を指示します。"
 "Go to Definition":
   en: "Go to Definition"
   zh-TW: "跳至定義"

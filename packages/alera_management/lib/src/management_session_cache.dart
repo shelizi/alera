@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'management_editor_context.dart';
 import 'management_places.dart';
 import 'management_room.dart';
 
@@ -196,9 +197,37 @@ class ManagementMessage {
     this.attachments = const [],
     this.actionId,
     this.project,
+    this.editorContext,
+    this.sent,
   });
+
+  /// A message of a person, with what was attached to it set apart.
+  factory ManagementMessage.fromUser(
+    String sent, {
+    String? key,
+    List<ManagementAttachment> attachments = const [],
+    ManagementProjectRef? project,
+  }) {
+    final parts = managementSplitEditorContext(sent);
+    return ManagementMessage(
+      'user',
+      parts.words,
+      key: key,
+      attachments: attachments,
+      project: project,
+      editorContext: parts.context,
+      sent: sent,
+    );
+  }
+
   final String kind;
+
+  /// Without [editorContext].
   final String text;
+  final ManagementEditorContext? editorContext;
+
+  /// The text as it was sent, when it differs from [text].
+  final String? sent;
   final ManagementToolCall? tool;
 
   /// First contributing event, independent of its current page position.
@@ -626,7 +655,9 @@ class ManagementSessionCache {
     void flush() {
       if (chunk != null && chunk!.isNotEmpty) {
         messages.add(
-          ManagementMessage(lastKind!, chunk.toString(), key: chunkKey),
+          lastKind == 'user'
+              ? ManagementMessage.fromUser(chunk.toString(), key: chunkKey)
+              : ManagementMessage(lastKind!, chunk.toString(), key: chunkKey),
         );
       }
       chunk = null;
@@ -739,8 +770,7 @@ class ManagementSessionCache {
           } else {
             flush();
             messages.add(
-              ManagementMessage(
-                'user',
+              ManagementMessage.fromUser(
                 event['text'] as String? ?? '',
                 key: '${e.generation}:${e.cursor}',
                 attachments: attachments,
@@ -843,7 +873,7 @@ class ManagementOutgoing {
   bool arrivedIn(List<ManagementMessage> messages) => messages.any(
     (message) =>
         message.kind == 'user' &&
-        message.text == text &&
+        (message.sent ?? message.text) == text &&
         !_known.contains(message.key),
   );
 }

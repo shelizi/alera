@@ -411,10 +411,15 @@ extension _WorkspaceEditorSave on _WorkspaceEditorSurfaceState {
   }
 
   void _handleControllerChanged() {
+    _redrawAssistAfterChange();
     if (_suppressControllerChangeHandling) {
       return;
     }
     _scheduleSelectedOccurrencesForSelection();
+    if (_controller.selection != _lastToldSelection) {
+      _lastToldSelection = _controller.selection;
+      _editorSessions.viewRevision.value++;
+    }
     final documentVersion = _controller.documentVersion;
     if (!workspaceEditorShouldSyncControllerText(
       previousDocumentVersion: _lastObservedDocumentVersion,

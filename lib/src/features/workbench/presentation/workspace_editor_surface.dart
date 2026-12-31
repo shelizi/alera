@@ -5,12 +5,19 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/forms/alera_text_actions_scope.dart';
+import 'package:alera/src/features/editor_assist/application/editor_assist_runner.dart';
+import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/application/management_editor_context_source.dart';
+import 'package:alera/src/features/workbench/presentation/editor_assist_box.dart';
+import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/design_system/forms/alera_text_field.dart';
 import 'package:alera/src/design_system/icons/alera_file_icon.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
@@ -46,6 +53,8 @@ import 'package:alera/src/features/workbench/presentation/workspace_native_docum
 import 'package:alera/src/rust/api/workspace_files.dart' as native;
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 import 'package:alera/src/shared/infra/git/git_providers.dart';
+import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:code_forge/code_forge.dart' as code_forge;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -56,6 +65,7 @@ import 'package:path/path.dart' as p;
 import 'package:re_highlight/languages/all.dart';
 import 'package:re_highlight/re_highlight.dart';
 
+part 'workspace_editor_assist.dart';
 part 'workspace_editor_language_registry.dart';
 part 'workspace_editor_comments.dart';
 part 'workspace_editor_language_intelligence.dart';
@@ -122,6 +132,19 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   bool _stateRefreshQueued = false;
   WorkspaceEditorPerformanceProfile? _lastPerformanceProfile;
   Offset? _lastSecondaryTapGlobalPosition;
+  _EditorAssistOpen? _assist;
+
+  /// The text that the shown difference was drawn over.
+  String? _assistDrawn;
+
+  /// Counts changes of the text while the prompt box is open.
+  final _assistEdits = ValueNotifier<int>(0);
+
+  void _rebuildForAssist(VoidCallback change) {
+    if (!mounted) return;
+    setState(change);
+  }
+
   int _loadRequestId = 0;
   int _revealSequence = 0;
   late int _lastObservedDocumentVersion;
@@ -134,6 +157,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   Timer? _outlineRefreshTimer;
   Timer? _selectionOccurrenceTimer;
   int _lastOccurrenceSelectionStart = -1;
+  TextSelection? _lastToldSelection;
   int _lastOccurrenceSelectionEnd = -1;
   int _lastOccurrenceDocumentVersion = -1;
   bool _hasPendingDocumentSnapshot = false;
@@ -181,6 +205,8 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
       save: _save,
       discard: _discardChanges,
       snapshotText: () => _controller.text,
+      view: _selectionView,
+      showProposal: _showProposal,
       isReadyForMcpRead: () => mounted && !_loading && _loadError == null,
       reveal: _revealOrDefer,
       reload: _reloadFromDiskAfterExternalChange,
@@ -189,6 +215,9 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
         EditorSessionNavigationCommand.goToImplementation =>
           _goToImplementation(),
         EditorSessionNavigationCommand.findReferences => _findReferences(),
+        EditorSessionNavigationCommand.editorAssist => Future<void>.sync(
+          () => _openEditorAssist(fromKey: true),
+        ),
       },
     );
     _controller.addListener(_handleControllerChanged);
@@ -324,6 +353,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     _undoController.dispose();
     _controller.dispose();
     _verticalScrollController.dispose();
+    _assistEdits.dispose();
     _horizontalScrollController.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -636,6 +666,10 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
                 ),
               ),
             ),
+          ),
+          ?_editorAssistOverlay(
+            context,
+            large: performanceProfile.largeFilePerformanceMode,
           ),
           if (_saving)
             const Positioned(
