@@ -1,0 +1,342 @@
+{
+  "20 Agents can be followed at the same time. Stop following one of them first": [
+    "最多同時納入 20 個 Agent，請先取消其中一個。",
+    "最多同时纳入 20 个 Agent，请先取消其中一个。",
+    "同時に追加できるエージェントは 20 件までです。先に 1 件外してください。"
+  ],
+  "A lead gave this work to another computer. Do this on the computer.": [
+    "這項工作是組長派到另一台電腦的，請在電腦上操作。",
+    "这项工作是组长派到另一台电脑的，请在电脑上操作。",
+    "リードが別のコンピューターに出した作業です。コンピューターで操作してください。"
+  ],
+  "Accept this work on the computer it runs on.": [
+    "請在執行這項工作的電腦上驗收。",
+    "请在执行这项工作的电脑上验收。",
+    "この作業は実行しているコンピューターで承認してください。"
+  ],
+  "Action ID": [
+    "操作 ID",
+    "操作 ID",
+    "操作 ID"
+  ],
+  "Alera closed before it was finished, so it is not certain whether this work will be accepted. Check it and ask again.": [
+    "還沒完成 Alera 就關閉了，不確定這項工作是否會驗收。請查看後再操作一次。",
+    "还没完成 Alera 就关闭了，不确定这项工作是否会验收。请查看后再操作一次。",
+    "完了前に Alera が終了したため、この作業が受け入れられるかは不明です。確認してもう一度依頼してください。"
+  ],
+  "Alera closed before it was finished, so it is not certain whether this work will be taken back. Check it and ask again.": [
+    "還沒完成 Alera 就關閉了，不確定這項工作是否會收回。請查看後再操作一次。",
+    "还没完成 Alera 就关闭了，不确定这项工作是否会收回。请查看后再操作一次。",
+    "完了前に Alera が終了したため、この作業が取り戻されるかは不明です。確認してもう一度依頼してください。"
+  ],
+  "An Agent can only be closed on the computer.": [
+    "Host 版本較舊，只能在電腦上關閉 Agent。",
+    "Host 版本较旧，只能在电脑上关闭 Agent。",
+    "Host が古いため、Agent はパソコンでのみ閉じられます。"
+  ],
+  "Answer short questions yourself. Do only quick work yourself and give everything long, also long tests, to an Agent. For work on a project, make a short plan, hand each part to an Agent that suits it and check what comes back. Use any suitable Agent that is already open. Otherwise start a new one, Claude if none is named. When you pass a message on, quote the user's words and add a short summary: what to do, what is decided and what the Agent needs to know.": [
+    "簡單的問題自己回答，只有簡單、很快能完成的事才自己做。專案的工作先列出簡短計畫，把每一部分派給合適的 Agent，並檢查交回來的結果。長時間的任務（包括長時間測試）都交給 Agent。已經開啟合適的 Agent 就派給它，不限哪一種；沒有合適的才另開新的，沒有特別指名時使用 Claude。轉達訊息時附上使用者原話，再加一段簡短彙總：要做什麼、已做的決定、Agent 需要知道的現況。",
+    "简单的问题自己回答，只有简单、很快能完成的事才自己做。项目的工作先列出简短计划，把每一部分派给合适的 Agent，并检查交回来的结果。长时间的任务（包括长时间测试）都交给 Agent。已经打开合适的 Agent 就派给它，不限哪一种；没有合适的才另开新的，没有特别指名时使用 Claude。转达消息时附上用户原话，再加一段简短汇总：要做什么、已做的决定、Agent 需要知道的现状。",
+    "簡単な質問には自分で答え、自分で行うのは簡単ですぐ終わる作業だけにします。プロジェクトの作業は短い計画を立て、各部分を適した Agent に渡し、結果を確認します。長いテストを含む時間のかかる作業は Agent に任せます。適した Agent がすでに開いていれば、種類を問わずそれに渡します。なければ新しく開き、指名がなければ Claude を使います。メッセージを伝えるときは、ユーザーの言葉をそのまま載せ、短い要約を添えます: やること、決まったこと、Agent に必要な現状。"
+  ],
+  "Answer short questions yourself. Do only quick work yourself and give long work, including tests, to an Agent. For a project, plan briefly, hand each part to a suitable Agent and check the result. Use an open Agent when it fits, otherwise start one, Claude if none is named. When you pass a message on, quote the user and add what to do, what is decided, and what the Agent needs. Before a large task, check alera.list_agent_quotas and skip an Agent that is nearly out.": [
+    "簡單的問題自己回答，只有很快能完成的事才自己做，較長的工作（包括測試）都交給 Agent。專案先簡短計畫，把每一部分派給合適的 Agent 並檢查結果。已經開啟合適的 Agent 就用它，否則另開，沒有指名時用 Claude。轉達時附上使用者原話，並寫要做什麼、已做的決定、Agent 需要知道的現況。派大工作前先用 alera.list_agent_quotas 看額度，快用完的 Agent 不派。",
+    "简单的问题自己回答，只有很快能完成的事才自己做，较长的工作（包括测试）都交给 Agent。项目先简短计划，把每一部分派给合适的 Agent 并检查结果。已经打开合适的 Agent 就用它，否则另开，没有指名时用 Claude。转达时附上用户原话，并写要做什么、已做的决定、Agent 需要知道的现状。派大工作前先用 alera.list_agent_quotas 看额度，快用完的 Agent 不派。",
+    "短い質問には自分で答え、自分で行うのはすぐ終わる作業だけにして、テストを含む長い作業は Agent に任せます。プロジェクトは短い計画を立て、各部分を適した Agent に渡して結果を確認します。適した Agent が開いていればそれを使い、なければ新しく開き、指名がなければ Claude を使います。伝えるときはユーザーの言葉をそのまま載せ、やること、決まったこと、Agent に必要な現状を添えます。大きな作業の前に alera.list_agent_quotas で残量を見て、残りが少ない Agent には渡しません。"
+  ],
+  "Ask Management Agent…": [
+    "詢問管理代理…",
+    "询问管理代理…",
+    "管理エージェントに質問…"
+  ],
+  "Ask about this file or describe a change": [
+    "詢問這個檔案，或描述要改什麼",
+    "询问这个文件，或描述要改什么",
+    "このファイルについて質問するか、変更内容を入力"
+  ],
+  "Browse receipt history": [
+    "瀏覽操作回執歷史",
+    "浏览操作回执历史",
+    "操作履歴を表示"
+  ],
+  "Cancel send": [
+    "取消送出",
+    "取消发送",
+    "送信をキャンセル"
+  ],
+  "Cancel turn": [
+    "取消本輪對話",
+    "取消本轮会话",
+    "ターンをキャンセル"
+  ],
+  "Changed {count} file": [
+    "修改 {count} 個檔案",
+    "修改 {count} 个文件",
+    "{count} 件のファイルを変更"
+  ],
+  "Changed {count} files": [
+    "修改 {count} 個檔案",
+    "修改 {count} 个文件",
+    "{count} 件のファイルを変更"
+  ],
+  "Checking management access...": [
+    "正在檢查管理權限…",
+    "正在检查管理权限…",
+    "管理アクセスを確認中…"
+  ],
+  "Choose Agent": [
+    "選擇 Agent",
+    "选择代理",
+    "エージェントを選択"
+  ],
+  "Choose Agent (new session)": [
+    "選擇 Agent（新對話）",
+    "选择 Agent（新对话）",
+    "エージェントを選択（新規セッション）"
+  ],
+  "Choose a management Agent.": [
+    "請選擇管理 Agent。",
+    "请选择管理 Agent。",
+    "管理 Agent を選択してください。"
+  ],
+  "Could not read saved receipts. Refresh history to retry.": [
+    "無法讀取已儲存回執，請重新整理歷史後重試。",
+    "无法读取已保存回执，请刷新历史后重试。",
+    "保存済みレシートを取得できません。履歴を更新して再試行してください。"
+  ],
+  "Could not refresh Management Agent. Cached history is read-only until reconnected.": [
+    "無法重新整理管理代理，重新連線前僅可唯讀檢視快取歷史。",
+    "无法刷新管理代理，重新连接前仅可只读查看缓存历史。",
+    "管理エージェントを更新できません。再接続まで履歴は読み取り専用です。"
+  ],
+  "Could not verify which picker item is highlighted.": [
+    "無法確定選單目前選在哪一列。",
+    "无法确定菜单目前选在哪一行。",
+    "メニューのどの行が選択されているか確認できませんでした。"
+  ],
+  "Currently open": [
+    "目前開啟",
+    "当前打开",
+    "現在開いている場所"
+  ],
+  "Disconnected · cached history only": [
+    "已斷線 · 僅顯示快取歷史",
+    "已断开 · 仅显示缓存历史",
+    "切断中 · キャッシュ履歴のみ"
+  ],
+  "Enable paired mobile management access in the desktop Management Agent settings.": [
+    "請於桌面管理代理設定啟用已配對手機的管理權限。",
+    "请在桌面管理代理设置启用已配对手机的管理权限。",
+    "デスクトップの管理エージェント設定でモバイル管理アクセスを有効にしてください。"
+  ],
+  "Enter to send · Shift+Enter for newline": [
+    "Enter 送出 · Shift+Enter 換行",
+    "Enter 发送 · Shift+Enter 换行",
+    "Enter で送信 · Shift+Enter で改行"
+  ],
+  "Files cannot be sent to another computer yet.": [
+    "目前還不能把檔案傳到另一台電腦。",
+    "目前还不能把文件发送到另一台电脑。",
+    "別のコンピューターへのファイル送信にはまだ対応していません。"
+  ],
+  "Find exact receipt": [
+    "查找指定回執",
+    "查找指定回执",
+    "指定レシートを検索"
+  ],
+  "Git could not tell whether its worktree has open changes.": [
+    "Git 無法判斷它的 Worktree 是否還有未提交的修改。",
+    "Git 无法判断它的工作树是否还有未提交的修改。",
+    "ワークツリーに未コミットの変更があるか Git で確認できませんでした。"
+  ],
+  "Hide archived": [
+    "隱藏已封存",
+    "隐藏已归档",
+    "アーカイブを非表示"
+  ],
+  "It is still working.": [
+    "它還在工作。",
+    "它还在工作。",
+    "まだ作業中です。"
+  ],
+  "It waits for an answer in its Terminal.": [
+    "它正在終端機等待回答。",
+    "它正在终端等待回答。",
+    "ターミナルで回答を待っています。"
+  ],
+  "Latest": [
+    "最新訊息",
+    "最新消息",
+    "最新へ"
+  ],
+  "Management Agent · {pending} pending · {unread} new results": [
+    "管理代理 · {pending} 項待處理 · {unread} 項新結果",
+    "管理代理 · {pending} 项待处理 · {unread} 项新结果",
+    "管理エージェント · 保留 {pending} 件 · 新しい結果 {unread} 件"
+  ],
+  "Management access could not be verified.": [
+    "無法驗證管理存取權限。",
+    "无法验证管理访问权限。",
+    "管理アクセスを確認できません。"
+  ],
+  "Message {agent}…": [
+    "傳訊息給 {agent}…",
+    "发消息给 {agent}…",
+    "{agent} にメッセージ…"
+  ],
+  "New with options": [
+    "選擇代理建立對話",
+    "选择代理创建会话",
+    "オプション付きで作成"
+  ],
+  "Only one-time decisions are available.": [
+    "僅允許一次性決定。",
+    "仅允许一次性决定。",
+    "一度限りの判断のみ可能です。"
+  ],
+  "Prompt submission is awaiting acknowledgement.": [
+    "等待確認訊息已送出。",
+    "等待确认消息已发送。",
+    "メッセージ送信の確認を待っています。"
+  ],
+  "Read-only access": [
+    "唯讀存取",
+    "只读访问",
+    "読み取り専用アクセス"
+  ],
+  "Request failed or its outcome is unknown. Inspect current state before retrying.": [
+    "請求失敗或結果未知。重試前請確認目前狀態。",
+    "请求失败或结果未知。重试前请确认当前状态。",
+    "要求が失敗したか結果が不明です。再試行前に状態を確認してください。"
+  ],
+  "Saved action receipts ({count})": [
+    "已儲存操作回執（{count}）",
+    "已保存操作回执（{count}）",
+    "保存済み操作レシート（{count}）"
+  ],
+  "Send this again on the computer.": [
+    "請在電腦上重新送出。",
+    "请在电脑上重新发送。",
+    "コンピューターで再送信してください。"
+  ],
+  "Session creation is pending. Retry using the same session ID.": [
+    "對話建立尚未確認。重試會使用相同 ID。",
+    "会话创建尚未确认。重试会使用相同 ID。",
+    "セッション作成は保留中です。同じ ID で再試行します。"
+  ],
+  "Sessions ({count}/{total})": [
+    "對話（{count}/{total}）",
+    "会话（{count}/{total}）",
+    "セッション（{count}/{total}）"
+  ],
+  "The Agent has not read the messages before this one yet.": [
+    "Agent 還沒讀完前面的訊息，讀了就會送出這一則。",
+    "Agent 还没读完前面的消息，读了就会发送这一条。",
+    "エージェントは前のメッセージをまだ読んでいません。"
+  ],
+  "The Agent runs a command. The message is sent when that is done.": [
+    "Agent 正在執行指令，結束後就會送出這則訊息。",
+    "Agent 正在执行指令，结束后就会发送这条消息。",
+    "エージェントがコマンドを実行中です。終了後に送信されます。"
+  ],
+  "The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.": [
+    "Agent 的終端機正顯示問題或核准要求，只有使用者能回答。沒有送出任何內容。",
+    "Agent 的终端正显示问题或批准请求，只有用户能回答。没有发送任何内容。",
+    "Agent のターミナルに、ユーザーだけが答えられる質問または承認が表示されています。何も送信されていません。"
+  ],
+  "The Agent waits for an answer. The message is sent after that.": [
+    "Agent 正在等你回答，之後才會送出這則訊息。",
+    "Agent 正在等你回答，之后才会发送这条消息。",
+    "エージェントが回答を待っています。メッセージはその後に送信されます。"
+  ],
+  "The Host identity changed or is no longer available.": [
+    "Host 識別已變更或無法使用。",
+    "Host 标识已变更或无法使用。",
+    "Host の識別情報が変更されたか利用できません。"
+  ],
+  "The Terminal of this Agent was moved to another worktree.": [
+    "這個 Agent 的終端機已移到另一個 Worktree。",
+    "这个 Agent 的终端已移到另一个工作树。",
+    "この Agent のターミナルは別のワークツリーに移動されました。"
+  ],
+  "The computer is slow to answer. Trying again...": [
+    "電腦回應較慢，正在重試…",
+    "电脑响应较慢，正在重试…",
+    "コンピューターの応答が遅いため、再試行しています…"
+  ],
+  "The worktree is being changed.": [
+    "這個 Worktree 正在變更中，請稍後再試。",
+    "这个工作树正在更改中，请稍后再试。",
+    "ワークツリーは変更中です。後でもう一度お試しください。"
+  ],
+  "The worktree of this Agent is archived.": [
+    "這個 Agent 的 Worktree 已封存。",
+    "这个 Agent 的工作树已归档。",
+    "この Agent のワークツリーはアーカイブされています。"
+  ],
+  "This Agent did not start, so there is no conversation to go on with.": [
+    "這個 Agent 沒有啟動，所以沒有可以接續的對話。",
+    "这个 Agent 没有启动，所以没有可以接续的对话。",
+    "この Agent は起動しなかったため、続きから始められる会話がありません。"
+  ],
+  "This Agent takes no message while it works. It is sent when the turn is done.": [
+    "這個 Agent 工作中不能收訊息，這一輪結束後就會送出。",
+    "这个 Agent 工作中不能接收消息，这一轮结束后就会发送。",
+    "このエージェントは作業中にメッセージを受け取れません。ターンの終了後に送信されます。"
+  ],
+  "Too many archived editor assistant conversations.": [
+    "封存的編輯助手對話太多。",
+    "归档的编辑助手对话过多。",
+    "アーカイブ済みの編集アシスタントの会話が多すぎます。"
+  ],
+  "Update the desktop Host to use Management Agent.": [
+    "請更新桌面 Host 以使用管理代理。",
+    "请更新桌面 Host 以使用管理代理。",
+    "管理エージェントを使用するにはデスクトップ Host を更新してください。"
+  ],
+  "Work on another computer takes no further messages yet.": [
+    "目前還不能傳後續訊息給另一台電腦上的工作。",
+    "目前还不能给另一台电脑上的工作发送后续消息。",
+    "別のコンピューターの作業への追加メッセージにはまだ対応していません。"
+  ],
+  "expired": [
+    "已到期",
+    "已过期",
+    "期限切れ"
+  ],
+  "max_tokens": [
+    "達到 token 上限",
+    "达到 token 上限",
+    "トークン上限"
+  ],
+  "max_turn_requests": [
+    "達到輪次請求上限",
+    "达到轮次请求上限",
+    "ターン要求上限"
+  ],
+  "refusal": [
+    "已拒絕",
+    "已拒绝",
+    "拒否"
+  ],
+  "{count} Waiting for Your Answer": [
+    "{count} 個等你回答",
+    "{count} 个等你回答",
+    "{count} 件回答待ち"
+  ],
+  "{count} completed tool calls": [
+    "{count} 個已完成的工具呼叫",
+    "{count} 个已完成的工具调用",
+    "完了したツール呼び出し {count} 件"
+  ],
+  "{count} queued, sent when this turn ends": [
+    "已排隊 {count} 則，這一輪結束後送出",
+    "已排队 {count} 条，这一轮结束后发送",
+    "{count} 件待機中、このターンの終了後に送信"
+  ],
+  "{pending} pending approvals · {unread} unread results": [
+    "{pending} 項待審核 · {unread} 項未讀結果",
+    "{pending} 项待审核 · {unread} 项未读结果",
+    "承認待ち {pending} 件 · 未読 {unread} 件"
+  ]
+}

@@ -1,4 +1,4 @@
-// Regenerate the Flutter table from the JSON catalog shared with GPUI.
+// Regenerate the Flutter table from the JSON catalogs shared with GPUI.
 // From the package root: dart run tool/generate_management_localizations.dart
 import 'dart:convert';
 import 'dart:io';
@@ -6,21 +6,58 @@ import 'dart:io';
 String literal(String value) =>
     "'${value.replaceAll(r'\', r'\\').replaceAll("'", r"\'").replaceAll(r'$', r'\$').replaceAll('\r', r'\r').replaceAll('\n', r'\n').replaceAll('\t', r'\t')}'";
 
+/// A sentence may be in one file only, once, and each file stays sorted, so
+/// that two branches seldom add at the same place.
+Map<String, dynamic> readCatalogs(Directory folder) {
+  final files =
+      folder
+          .listSync()
+          .whereType<File>()
+          .where((file) => file.path.endsWith('.json'))
+          .toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+  final all = <String, dynamic>{};
+  final seen = <String>{};
+  for (final file in files) {
+    String? last;
+    // The reviver sees every key, also one that the map would drop.
+    final entries = jsonDecode(
+      file.readAsStringSync(),
+      reviver: (key, value) {
+        if (key is String) {
+          if (!seen.add(key)) {
+            throw FormatException('Twice: $key (${file.path})');
+          }
+          if (last != null && last!.compareTo(key) > 0) {
+            throw FormatException('Not sorted: $key (${file.path})');
+          }
+          last = key;
+        }
+        return value;
+      },
+    ) as Map<String, dynamic>;
+    all.addAll(entries);
+  }
+  return all;
+}
+
 void main() {
   final root = Platform.script.resolve('../');
-  final catalog = File.fromUri(root.resolve('l10n/management_strings.json'));
   final output = File.fromUri(root.resolve('lib/src/management_strings.dart'));
-  final entries =
-      jsonDecode(catalog.readAsStringSync()) as Map<String, dynamic>;
+  final entries = readCatalogs(
+    Directory.fromUri(root.resolve('l10n/management_strings/')),
+  );
   final placeholder = RegExp(r'\{([a-zA-Z][a-zA-Z0-9]*)\}');
   String names(String text) =>
       (placeholder.allMatches(text).map((m) => m.group(1)!).toList()..sort())
           .join(',');
   final generated = StringBuffer(
-    '// Generated from l10n/management_strings.json; keep the catalogs in sync.\n'
+    '// Generated from l10n/management_strings/; do not edit or merge by hand.\n'
     'const managementStrings = <String, List<String>>{\n',
   );
-  for (final entry in entries.entries) {
+  // One order for all files, so that where a sentence lives changes nothing.
+  for (final entry
+      in entries.entries.toList()..sort((a, b) => a.key.compareTo(b.key))) {
     final values = entry.value;
     if (values is! List ||
         values.length != 3 ||
