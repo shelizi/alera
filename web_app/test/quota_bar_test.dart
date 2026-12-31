@@ -97,4 +97,41 @@ void main() {
     }
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('quota card shows and advances the provider reading time', (
+    tester,
+  ) async {
+    final now = DateTime.now().toUtc();
+    final snapshot = QuotaSnapshot.fromJson({
+      'provider': 'codex',
+      'accountId': 'default',
+      'displayName': 'Codex',
+      'status': 'ok',
+      'updatedAt': now
+          .subtract(const Duration(seconds: 30))
+          .millisecondsSinceEpoch,
+      'windows': <Object?>[],
+      'buckets': <Object?>[],
+      'amounts': <Object?>[],
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          agentQuotasProvider.overrideWithBuild((_, _) async => [snapshot]),
+          workbenchLayoutStoreProvider.overrideWithValue(_Layouts()),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: QuotaCard(runtimeId: 'host')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Updated 30 seconds ago'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Updated 31 seconds ago'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 
 import 'dart:async';
@@ -25,6 +27,8 @@ class const AgentQuotasView({
 }) extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final hostId = this.hostId;
+    final dense = this.dense;
     final quotas = ref.watch(agentQuotaControllerProvider(hostId));
     final settings = ref.watch(hostSettingsControllerProvider(hostId)).value;
     final quotaValue = quotas.value;
@@ -51,9 +55,45 @@ class const _QuotaList({
   required final QuotaSettings? settings,
   required final bool dense,
   required final Future<void> Function() onRefresh,
-}) extends ConsumerWidget {
+}) extends ConsumerStatefulWidget {
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_QuotaList> createState() => _QuotaListState();
+}
+
+class _QuotaListState extends ConsumerState<_QuotaList> {
+  Timer? _relativeTimeTimer;
+  var _tickerEnabled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tickerEnabled = TickerMode.of(context);
+    if (tickerEnabled == _tickerEnabled &&
+        (_relativeTimeTimer != null) == tickerEnabled) {
+      return;
+    }
+    _tickerEnabled = tickerEnabled;
+    _relativeTimeTimer?.cancel();
+    _relativeTimeTimer = tickerEnabled
+        ? Timer.periodic(const Duration(seconds: 1), (_) {
+            if (mounted && _tickerEnabled) setState(() {});
+          })
+        : null;
+  }
+
+  @override
+  void dispose() {
+    _relativeTimeTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.state;
+    final hostId = widget.hostId;
+    final settings = widget.settings;
+    final dense = widget.dense;
+    final onRefresh = widget.onRefresh;
     final snapshots = sortedQuotaSnapshots(state.snapshots, settings: settings);
     return RefreshIndicator(
       onRefresh: onRefresh,
@@ -230,6 +270,11 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
     final resetCredits = snapshot.provider == 'codex'
         ? snapshot.rateLimitResetCredits
         : null;
+    final updatedAt = quotaUpdatedAtLabel(
+      context,
+      snapshot,
+      DateTime.now().toUtc(),
+    );
     return Card(
       child: Padding(
         // The refresh button brings its own space at the top and the right.
@@ -283,6 +328,22 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
                 ),
               ],
             ),
+            if (updatedAt != null)
+              Padding(
+                padding: dense
+                    ? const EdgeInsets.only(
+                        right: AleraTokens.space12,
+                        bottom: AleraTokens.space8,
+                      )
+                    : const EdgeInsets.only(top: AleraTokens.space4),
+                child: Text(
+                  updatedAt,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: AleraTokens.foregroundMuted),
+                ),
+              ),
             if (dense)
               for (final meter in meters)
                 Padding(
@@ -598,6 +659,18 @@ class const _QuotaError({
   }
 }
 
+String? quotaUpdatedAtLabel(
+  BuildContext context,
+  QuotaSnapshot snapshot,
+  DateTime now,
+) {
+  if (snapshot.status != 'ok' && snapshot.status != 'stale') return null;
+  if (snapshot.updatedAt.millisecondsSinceEpoch <= 0) return null;
+  return mobileText(context, 'Updated {time}', {
+    'time': quotaRelativeTime(context, snapshot.updatedAt, now: now),
+  });
+}
+
 String? _resetLabel(BuildContext context, QuotaMeter meter) {
   final reset = meter.resetsAt;
   if (reset == null) return meter.resetDescription;
@@ -615,13 +688,19 @@ String? _resetLabel(BuildContext context, QuotaMeter meter) {
   );
 }
 
-String quotaRelativeTime(BuildContext context, DateTime value) {
-  final difference = DateTime.now().toUtc().difference(value);
-  if (difference.inSeconds < 60) return mobileText(context, 'Just now');
-  if (difference.inMinutes < 60) {
-    return mobileText(context, '{minutes}m Ago', {
-      'minutes': difference.inMinutes,
-    });
+String quotaRelativeTime(
+  BuildContext context,
+  DateTime value, {
+  DateTime? now,
+}) {
+  final difference = (now ?? DateTime.now().toUtc()).difference(value.toUtc());
+  final seconds = difference.inSeconds < 1 ? 1 : difference.inSeconds;
+  if (seconds < 60) {
+    return mobileText(context, '{seconds}s Ago', {'seconds': seconds});
   }
-  return mobileText(context, '{hours}h Ago', {'hours': difference.inHours});
+  final minutes = seconds ~/ 60;
+  if (minutes < 60) {
+    return mobileText(context, '{minutes}m Ago', {'minutes': minutes});
+  }
+  return mobileText(context, '{hours}h Ago', {'hours': seconds ~/ 3600});
 }

@@ -3207,11 +3207,7 @@ const mobileStrings = <String, List<String>>{
     'ご自身のプライベートクラウドサーバーを入力してください。',
   ],
   'Download link copied.': ['已複製下載連結。', '已复制下载链接。', 'ダウンロードリンクをコピーしました。'],
-  'Could not open the web page.': [
-    '無法開啟網頁。',
-    '无法打开网页。',
-    'ウェブページを開けませんでした。',
-  ],
+  'Could not open the web page.': ['無法開啟網頁。', '无法打开网页。', 'ウェブページを開けませんでした。'],
   'Could not open the download.': ['無法開啟下載。', '无法打开下载。', 'ダウンロードを開けませんでした。'],
   'Update available': ['有可用更新', '有可用更新', 'アップデートがあります'],
   'Alera {version} is available. Downloading opens the APK in your device\'s browser, and Android asks to install it.':
@@ -3727,6 +3723,7 @@ const mobileStrings = <String, List<String>>{
     '{hours} 時間 {minutes} 分後にリセット',
   ],
   'Just now': ['剛剛', '刚刚', 'たった今'],
+  '{seconds}s Ago': ['{seconds} 秒前', '{seconds} 秒前', '{seconds} 秒前'],
   '{minutes}m Ago': ['{minutes} 分鐘前', '{minutes} 分钟前', '{minutes} 分前'],
   '{days}d Ago': ['{days} 天前', '{days} 天前', '{days} 日前'],
   '{hours}h Ago': ['{hours} 小時前', '{hours} 小时前', '{hours} 時間前'],

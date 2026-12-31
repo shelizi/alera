@@ -227,6 +227,9 @@ impl Workbench {
         self.with_status_bar(cx, |bar, cx| {
             bar.refresh_agent_quotas_if_due(cx);
             bar.refresh_runtime_host_if_due(cx);
+            if bar.quota_surface_visible() {
+                cx.notify();
+            }
         });
     }
 

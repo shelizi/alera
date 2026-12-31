@@ -362,6 +362,7 @@ mod quota_ui_tests {
     use super::{
         classic_agent_svg_bytes, light_current_color_icon, quota_badge_fill,
         quota_hover_status_label, quota_hover_value_label, quota_lowest_remaining_percent,
+        quota_updated_at_label,
         quota_overview_name, quota_overview_name_color, quota_overview_status, quota_pin_icon,
         quota_pin_tooltip, quota_reading_color, quota_remaining_bar_fraction, toggle_unpinned_keys,
         QuotaReading, QuotaSnapshot, UiIcon,
@@ -419,6 +420,46 @@ mod quota_ui_tests {
             true,
             false
         ));
+    }
+
+    #[test]
+    fn quota_updated_age_uses_each_reading_time_and_hides_unread_rows() {
+        let snapshot = QuotaSnapshot {
+            provider: "codex".into(),
+            account_id: "default".into(),
+            display_name: "Codex".into(),
+            status: "stale".into(),
+            error: Some("timeout".into()),
+            windows: Vec::new(),
+            buckets: Vec::new(),
+            amounts: Vec::new(),
+            data_quality: None,
+            updated_at: Some(1_000),
+        };
+        assert_eq!(
+            quota_updated_at_label(UiLocale::English, &snapshot, 31_000).as_deref(),
+            Some("Updated 30 seconds ago")
+        );
+        assert_eq!(
+            quota_updated_at_label(
+                UiLocale::TraditionalChinese,
+                &snapshot,
+                301_000
+            )
+            .as_deref(),
+            Some("5 分鐘前更新")
+        );
+        assert_eq!(
+            quota_updated_at_label(UiLocale::Japanese, &snapshot, 7_201_000).as_deref(),
+            Some("2 時間前に更新")
+        );
+
+        let mut unread = snapshot.clone();
+        unread.status = "error".into();
+        assert_eq!(quota_updated_at_label(UiLocale::English, &unread, 31_000), None);
+        unread.status = "ok".into();
+        unread.updated_at = Some(0);
+        assert_eq!(quota_updated_at_label(UiLocale::English, &unread, 31_000), None);
     }
 
     #[test]
@@ -694,6 +735,46 @@ fn quota_remaining_color(status: &str, remaining_percent: Option<f64>) -> u32 {
         },
         _ => AGENT_BLOCKED,
     }
+}
+
+fn quota_updated_at_label(
+    locale: UiLocale,
+    snapshot: &QuotaSnapshot,
+    now_ms: i64,
+) -> Option<String> {
+    if !matches!(snapshot.status.as_str(), "ok" | "stale") {
+        return None;
+    }
+    let updated_at = snapshot.updated_at.filter(|value| *value > 0)?;
+    let elapsed_seconds = now_ms.saturating_sub(updated_at).max(1_000) / 1_000;
+    let (key, count) = if elapsed_seconds < 60 {
+        if elapsed_seconds == 1 {
+            ("Updated 1 second ago", 1)
+        } else {
+            ("Updated {seconds} seconds ago", elapsed_seconds)
+        }
+    } else if elapsed_seconds / 60 < 60 {
+        let minutes = elapsed_seconds / 60;
+        if minutes == 1 {
+            ("Updated 1 minute ago", 1)
+        } else {
+            ("Updated {minutes} minutes ago", minutes)
+        }
+    } else {
+        let hours = elapsed_seconds / 3_600;
+        if hours == 1 {
+            ("Updated 1 hour ago", 1)
+        } else {
+            ("Updated {hours} hours ago", hours)
+        }
+    };
+    let value = count.to_string();
+    Some(
+        tr(locale, key)
+            .replace("{seconds}", &value)
+            .replace("{minutes}", &value)
+            .replace("{hours}", &value),
+    )
 }
 
 /// Classic hover badge. Ok stays "Live" unless the host marked the sample estimated.
@@ -2438,6 +2519,11 @@ impl StatusBar {
                 );
                 let status_label =
                     quota_hover_status_label(&snapshot.status, snapshot.data_quality.as_deref());
+                let updated_at = quota_updated_at_label(
+                    locale,
+                    &snapshot,
+                    chrono::Utc::now().timestamp_millis(),
+                );
                 let empty = visible_readings.is_empty() && extra_progress.is_none();
                 let empty_message = snapshot
                     .error
@@ -2497,6 +2583,14 @@ impl StatusBar {
                                 owner.clone(),
                             )),
                     )
+                    .when_some(updated_at, |section, label| {
+                        section.child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(rgb(MUTED))
+                                .child(label),
+                        )
+                    })
                     .when(empty, |section| {
                         section.child(
                             div()

@@ -1584,6 +1584,36 @@ _version: 2
   zh-TW: "無法取得配額資料"
   zh-CN: "无法取得配额数据"
   ja: "使用枠のデータを取得できません"
+"Updated 1 second ago":
+  en: "Updated 1 second ago"
+  zh-TW: "1 秒前更新"
+  zh-CN: "1 秒前更新"
+  ja: "1 秒前に更新"
+"Updated {seconds} seconds ago":
+  en: "Updated {seconds} seconds ago"
+  zh-TW: "{seconds} 秒前更新"
+  zh-CN: "{seconds} 秒前更新"
+  ja: "{seconds} 秒前に更新"
+"Updated 1 minute ago":
+  en: "Updated 1 minute ago"
+  zh-TW: "1 分鐘前更新"
+  zh-CN: "1 分钟前更新"
+  ja: "1 分前に更新"
+"Updated {minutes} minutes ago":
+  en: "Updated {minutes} minutes ago"
+  zh-TW: "{minutes} 分鐘前更新"
+  zh-CN: "{minutes} 分钟前更新"
+  ja: "{minutes} 分前に更新"
+"Updated 1 hour ago":
+  en: "Updated 1 hour ago"
+  zh-TW: "1 小時前更新"
+  zh-CN: "1 小时前更新"
+  ja: "1 時間前に更新"
+"Updated {hours} hours ago":
+  en: "Updated {hours} hours ago"
+  zh-TW: "{hours} 小時前更新"
+  zh-CN: "{hours} 小时前更新"
+  ja: "{hours} 時間前に更新"
 "Extra":
   en: "Extra"
   zh-TW: "額外"

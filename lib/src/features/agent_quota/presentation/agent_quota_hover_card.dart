@@ -10,7 +10,28 @@ class const _AgentQuotaHoverCard({
   final AgentQuotaInlineActions actions = const AgentQuotaInlineActions(),
   final AgentQuotaSnapshotRefresh? onRefreshSnapshot,
   final bool snapshotRefreshEnabled = true,
-}) extends StatelessWidget {
+}) extends StatefulWidget {
+  @override
+  State<_AgentQuotaHoverCard> createState() => _AgentQuotaHoverCardState();
+}
+
+class _AgentQuotaHoverCardState extends State<_AgentQuotaHoverCard> {
+  Timer? _relativeTimeTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _relativeTimeTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _relativeTimeTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -35,7 +56,7 @@ class const _AgentQuotaHoverCard({
             mainAxisSize: .min,
             crossAxisAlignment: .stretch,
             children: <Widget>[
-              if (snapshots.isEmpty)
+              if (widget.snapshots.isEmpty)
                 Padding(
                   padding: const EdgeInsets.all(AleraTokens.space12),
                   child: Text(
@@ -44,16 +65,17 @@ class const _AgentQuotaHoverCard({
                         ?.copyWith(color: AleraTokens.foregroundMuted),
                   ),
                 ),
-              for (final (index, snapshot) in snapshots.indexed) ...<Widget>[
+              for (final (index, snapshot)
+                  in widget.snapshots.indexed) ...<Widget>[
                 if (index > 0)
                   const Divider(height: 1, color: AleraTokens.border),
                 _AgentQuotaHoverSection(
                   snapshot: snapshot,
-                  profileLabel: profileLabels[snapshot.key],
-                  hostId: hostId,
-                  actions: actions,
-                  onRefreshSnapshot: onRefreshSnapshot,
-                  refreshEnabled: snapshotRefreshEnabled,
+                  profileLabel: widget.profileLabels[snapshot.key],
+                  hostId: widget.hostId,
+                  actions: widget.actions,
+                  onRefreshSnapshot: widget.onRefreshSnapshot,
+                  refreshEnabled: widget.snapshotRefreshEnabled,
                 ),
               ],
             ],
@@ -76,6 +98,11 @@ class const _AgentQuotaHoverSection({
   Widget build(BuildContext context) {
     final entries = _quotaHoverEntries(snapshot);
     final statusColor = _quotaColor(snapshot.status, snapshot.remainingPercent);
+    final updatedAt = _quotaUpdatedAtLabel(
+      context,
+      snapshot,
+      DateTime.now().toUtc(),
+    );
     return Padding(
       padding: const EdgeInsets.all(AleraTokens.space12),
       child: Column(
@@ -127,6 +154,14 @@ class const _AgentQuotaHoverSection({
               ],
             ],
           ),
+          if (updatedAt != null) ...<Widget>[
+            const SizedBox(height: AleraTokens.space4),
+            Text(
+              updatedAt,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: AleraTokens.foregroundMuted),
+            ),
+          ],
           const SizedBox(height: AleraTokens.space12),
           actions.buildAccountSwitch(hostId: hostId, snapshot: snapshot),
           if (entries.isEmpty)
@@ -158,6 +193,39 @@ class const _AgentQuotaHoverSection({
       ),
     );
   }
+}
+
+String? _quotaUpdatedAtLabel(
+  BuildContext context,
+  AgentQuotaSnapshot snapshot,
+  DateTime now,
+) {
+  if (snapshot.status != AgentQuotaStatus.ok &&
+      snapshot.status != AgentQuotaStatus.stale) {
+    return null;
+  }
+  if (snapshot.updatedAt.millisecondsSinceEpoch <= 0) return null;
+
+  final elapsed = now.toUtc().difference(snapshot.updatedAt.toUtc());
+  final seconds = elapsed.inSeconds < 1 ? 1 : elapsed.inSeconds;
+  if (seconds < 60) {
+    return context.trTemplate(
+      seconds == 1 ? 'Updated 1 second ago' : 'Updated {seconds} seconds ago',
+      {'seconds': '$seconds'},
+    );
+  }
+  final minutes = seconds ~/ 60;
+  if (minutes < 60) {
+    return context.trTemplate(
+      minutes == 1 ? 'Updated 1 minute ago' : 'Updated {minutes} minutes ago',
+      {'minutes': '$minutes'},
+    );
+  }
+  final hours = seconds ~/ 3600;
+  return context.trTemplate(
+    hours == 1 ? 'Updated 1 hour ago' : 'Updated {hours} hours ago',
+    {'hours': '$hours'},
+  );
 }
 
 bool _shouldOfferClaudeTui(AgentQuotaSnapshot snapshot) {
