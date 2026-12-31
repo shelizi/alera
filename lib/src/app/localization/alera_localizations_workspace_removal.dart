@@ -106,7 +106,8 @@ _traditionalChineseWorkspaceRemoval = <String, String>{
       '此資料夾不在 Alera 管理的位置。請確認是否要永久刪除。',
   'This permanently deletes the worktree folder of "{name}", including files ignored by Git. A worktree with uncommitted or untracked files is not deleted.':
       '這會永久刪除「{name}」的 Worktree 資料夾，包含被 Git 忽略的檔案。若有未提交或未追蹤的檔案則不會刪除。',
-  'The branch "{branch}" and its commits are kept.': '分支「{branch}」與其中的 Commit 會保留。',
+  'The branch "{branch}" and its commits are kept.':
+      '分支「{branch}」與其中的 Commit 會保留。',
   'All tabs will close and running terminals, agents, and their child processes will stop. Unsaved edits will be lost. If removal fails, stopped sessions will not restart automatically.':
       '所有分頁都會關閉，執行中的終端機、Agent 與其子程序都會停止，尚未儲存的編輯內容會遺失。若移除失敗，已停止的工作階段不會自動重新啟動。',
   'Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again.':

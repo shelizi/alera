@@ -13,8 +13,7 @@ void main() {
           restartsHistory: true,
           attachmentCount: 2,
           attachmentNotice: '2 attachments will be preserved.',
-          restartNotice:
-              'Files and actions already performed are not undone.',
+          restartNotice: 'Files and actions already performed are not undone.',
           title: 'Edit Message',
           messageLabel: 'Message',
           cancelLabel: 'Cancel',

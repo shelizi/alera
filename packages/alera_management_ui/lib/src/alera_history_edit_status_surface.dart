@@ -24,9 +24,8 @@ class const AleraHistoryEditStatusSurface({
           if (error != null)
             Text(
               error!,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: errorColor),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: errorColor),
             ),
           if (onRetry != null &&
               (phase == 'rolledBack' ||

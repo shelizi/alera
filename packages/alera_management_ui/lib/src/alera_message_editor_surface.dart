@@ -51,8 +51,7 @@ class AleraMessageEditorSurface extends StatefulWidget {
       _AleraMessageEditorSurfaceState();
 }
 
-class _AleraMessageEditorSurfaceState
-    extends State<AleraMessageEditorSurface> {
+class _AleraMessageEditorSurfaceState extends State<AleraMessageEditorSurface> {
   late final _input = TextEditingController(text: widget.text);
   bool _saving = false;
   String? _error;
