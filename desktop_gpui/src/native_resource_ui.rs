@@ -1,14 +1,13 @@
 use super::*;
 use crate::native_status_bar::StatusBar;
 use alera_gpui_desktop::native_i18n::tr;
-use alera_gpui_desktop::resource_monitor::{
-    keep_previous, memory, PersistedTerminalCheck, PersistedTerminalCounts, Snapshot, Usage,
-};
+use alera_gpui_desktop::resource_monitor::{keep_previous, memory, Snapshot, Usage};
 use alera_gpui_desktop::resource_navigation::{ProjectDisclosure, ResourceTabFocus, ResourceWorkspaceTarget};
 use alera_gpui_desktop::visual_tokens::FAINT;
 use gpui::{canvas, point, PathBuilder, SharedString};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{hover_card::HoverCard, popover::Popover, scroll::ScrollableElement as _};
+use std::collections::HashSet;
 use std::time::Instant;
 
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
@@ -21,7 +20,8 @@ const SPARKLINE_WIDTH: f32 = 48.0;
 const SPARKLINE_HEIGHT: f32 = 14.0;
 const CPU_COL_WIDTH: f32 = 56.0;
 const MEM_COL_WIDTH: f32 = 74.0;
-const ACTION_COL_WIDTH: f32 = 20.0;
+const ACTION_BUTTON_WIDTH: f32 = 20.0;
+const ACTION_COL_WIDTH: f32 = 42.0;
 const ABSENT_READING: &str = "-";
 const MAX_SPARKLINE_SAMPLES: usize = 24;
 
@@ -38,12 +38,21 @@ pub(super) struct Monitor {
     /// Owned here so the position survives a panel that had nothing to draw.
     scroll: gpui::ScrollHandle,
     ticket: u64,
-    assessment_epoch: u64,
-    assessment_scope: Option<(u64, String)>,
-    persisted: PersistedTerminalCheck,
+    panel_epoch: u64,
+    focus_scope: Option<(u64, String)>,
+    saved_terminal_session_ids: Option<HashSet<String>>,
+    terminating_sessions: HashSet<String>,
     projects: ProjectDisclosure,
     navigation_id: u64,
     navigation_busy: bool,
+}
+
+#[derive(Clone)]
+struct ResourceSessionTarget {
+    workspace_id: String,
+    tab_id: String,
+    session_id: String,
+    label: String,
 }
 
 impl Monitor {
@@ -281,7 +290,7 @@ fn render_resource_row(
 }
 
 impl Workbench {
-    fn resource_assessment_scope(&self) -> Option<(u64, String)> {
+    fn resource_focus_scope(&self) -> Option<(u64, String)> {
         let mut workspaces = self
             .runtime_catalog
             .as_ref()?
@@ -311,8 +320,8 @@ impl Workbench {
 
 impl StatusBar {
     /// Not for code that runs while the Workbench is being updated.
-    fn resource_scope(&self, cx: &App) -> Option<(u64, String)> {
-        self.workbench.upgrade()?.read(cx).resource_assessment_scope()
+    fn resource_focus_scope(&self, cx: &App) -> Option<(u64, String)> {
+        self.workbench.upgrade()?.read(cx).resource_focus_scope()
     }
 
     pub(super) fn refresh_resources(&mut self, cx: &mut Context<Self>) {
@@ -323,28 +332,42 @@ impl StatusBar {
         self.monitor.ticket = self.monitor.ticket.wrapping_add(1);
         let ticket = self.monitor.ticket;
         let expanded = self.monitor.open;
-        let assessment_epoch = self.monitor.assessment_epoch;
-        let assessment_scope = expanded.then(|| self.resource_scope(cx)).flatten();
+        let panel_epoch = self.monitor.panel_epoch;
+        let focus_scope = expanded.then(|| self.resource_focus_scope(cx)).flatten();
         let bridge = self.runtime_bridge(cx);
         cx.spawn(async move |owner, cx| {
             let result = cx
                 .background_spawn(async move {
-                    bridge
-                        .map(Ok)
-                        .unwrap_or_else(RuntimeCliBridge::discover)?
-                        .resource_snapshot(expanded)
+                    let bridge = bridge.map(Ok).unwrap_or_else(RuntimeCliBridge::discover)?;
+                    let snapshot = bridge.resource_snapshot(expanded)?;
+                    let terminal_session_ids = expanded
+                        .then(|| bridge.host_terminal_session_ids().ok())
+                        .flatten();
+                    Ok((snapshot, terminal_session_ids))
                 })
                 .await;
+            let (result, terminal_session_ids) = match result {
+                Ok((snapshot, terminal_session_ids)) => (Ok(snapshot), terminal_session_ids),
+                Err(error) => (Err(error), None),
+            };
             let Some(delay) = owner
                 .update(cx, |view, cx| {
-                    let current_scope = view.resource_scope(cx);
+                    let current_scope = view.resource_focus_scope(cx);
                     let m = &mut view.monitor;
                     m.busy = false;
-                    m.assessment_scope = if m.open
-                        && m.assessment_epoch == assessment_epoch
-                        && assessment_scope == current_scope
+                    m.focus_scope = if m.open
+                        && m.panel_epoch == panel_epoch
+                        && focus_scope == current_scope
                     {
-                        assessment_scope
+                        focus_scope
+                    } else {
+                        None
+                    };
+                    m.saved_terminal_session_ids = if m.open
+                        && m.panel_epoch == panel_epoch
+                        && expanded
+                    {
+                        terminal_session_ids
                     } else {
                         None
                     };
@@ -386,48 +409,175 @@ impl StatusBar {
         .detach();
     }
 
-    fn check_saved_terminal_links(&mut self, cx: &mut Context<Self>) {
-        let Some(scope) = self.resource_scope(cx) else {
-            return;
-        };
+    fn confirm_resource_session_termination(
+        &mut self,
+        target: ResourceSessionTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let saved_session_is_current = self
+            .monitor
+            .saved_terminal_session_ids
+            .as_ref()
+            .and_then(|ids| {
+                self.monitor.sample.as_ref().and_then(|snapshot| {
+                    snapshot.session_is_orphan(
+                        Some(ids),
+                        &target.workspace_id,
+                        &target.tab_id,
+                        &target.session_id,
+                    )
+                })
+            })
+            == Some(false);
         if !self.monitor.open
-            || self
-                .monitor
-                .sample
-                .as_ref()
-                .is_none_or(|sample| sample.warming)
-            || !self.monitor.persisted.start()
+            || window.has_active_dialog(cx)
+            || !saved_session_is_current
         {
             return;
         }
-        let epoch = self.monitor.assessment_epoch;
+        let locale = self.inputs.locale;
+        let owner = cx.entity().downgrade();
+        let description = tr(
+            locale,
+            "Force-quits {name}. Anything running in that terminal is lost.",
+        )
+        .replace("{name}", &target.label);
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let target = target.clone();
+            dialog
+                .title(tr(locale, "Close Terminal Session"))
+                .width(px(420.0))
+                .confirm()
+                .ok_text(tr(locale, "Close"))
+                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
+                .cancel_text(tr(locale, "Cancel"))
+                .description(div().min_w_0().text_sm().child(description.clone()))
+                .on_ok(move |_, _, cx| {
+                    let _ = owner.update(cx, |view, cx| {
+                        view.start_resource_session_termination(
+                            vec![target.clone()],
+                            false,
+                            false,
+                            cx,
+                        );
+                    });
+                    true
+                })
+        });
+    }
+
+    /// Verify against a fresh Host resource sweep and every persisted Host tab
+    /// immediately before closing. Bulk orphan cleanup skips sessions that
+    /// gained a saved tab after the list was rendered.
+    fn start_resource_session_termination(
+        &mut self,
+        targets: Vec<ResourceSessionTarget>,
+        expected_orphan: bool,
+        skip_stale: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.monitor.open {
+            return;
+        }
+        let (Some(snapshot), Some(saved_terminal_session_ids)) = (
+            self.monitor.sample.as_ref(),
+            self.monitor.saved_terminal_session_ids.as_ref(),
+        ) else {
+            return;
+        };
+        let mut seen = HashSet::new();
+        let mut eligible = Vec::new();
+        for target in targets {
+            if target.session_id.is_empty()
+                || !seen.insert(target.session_id.clone())
+                || self.monitor.terminating_sessions.contains(&target.session_id)
+            {
+                continue;
+            }
+            let matches_expected_kind = snapshot.session_is_orphan(
+                Some(saved_terminal_session_ids),
+                &target.workspace_id,
+                &target.tab_id,
+                &target.session_id,
+            ) == Some(expected_orphan);
+            if !matches_expected_kind {
+                if skip_stale {
+                    continue;
+                }
+                return;
+            }
+            eligible.push(target);
+        }
+        let targets = eligible;
+        if targets.is_empty() {
+            return;
+        }
+        self.monitor
+            .terminating_sessions
+            .extend(targets.iter().map(|target| target.session_id.clone()));
+        let target_ids: Vec<_> = targets
+            .iter()
+            .map(|target| target.session_id.clone())
+            .collect();
+        let panel_epoch = self.monitor.panel_epoch;
         let bridge = self.runtime_bridge(cx);
-        let workspace = scope.1.clone();
+        let owner = cx.entity().downgrade();
         cx.notify();
-        cx.spawn(async move |owner, cx| {
-            let counts = cx
+        cx.spawn(async move |_, cx| {
+            let result = cx
                 .background_spawn(async move {
-                    let bridge = bridge.or_else(|| RuntimeCliBridge::discover().ok())?;
-                    let value = bridge
-                        .management_relay()
-                        .request(
-                            "terminalClaims",
-                            serde_json::json!({"workspace": workspace}),
-                        )
-                        .ok()?;
-                    PersistedTerminalCounts::parse(value, &workspace)
+                    let bridge = bridge.map(Ok).unwrap_or_else(RuntimeCliBridge::discover)?;
+                    let snapshot = bridge.resource_snapshot(true)?;
+                    let saved_terminal_session_ids = bridge.host_terminal_session_ids()?;
+                    let mut first_error = None;
+                    for target in &targets {
+                        let is_orphan = snapshot.session_is_orphan(
+                            Some(&saved_terminal_session_ids),
+                            &target.workspace_id,
+                            &target.tab_id,
+                            &target.session_id,
+                        );
+                        if is_orphan != Some(expected_orphan) {
+                            if skip_stale {
+                                continue;
+                            }
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::WouldBlock,
+                                "Terminal ownership changed; refresh before closing",
+                            ));
+                        }
+                        if let Err(error) = bridge.close_resource_terminal(
+                            &target.session_id,
+                            &target.workspace_id,
+                            &target.tab_id,
+                        ) {
+                            if !skip_stale {
+                                return Err(error);
+                            }
+                            if first_error.is_none() {
+                                first_error = Some(error);
+                            }
+                        }
+                    }
+                    first_error.map_or(Ok(()), Err)
                 })
                 .await;
             let _ = owner.update(cx, |view, cx| {
-                let current = view.resource_scope(cx);
-                let monitor = &mut view.monitor;
-                monitor.persisted.finish(
-                    scope,
-                    current.as_ref(),
-                    monitor.open && monitor.assessment_epoch == epoch,
-                    counts,
-                    Instant::now(),
-                );
+                for session_id in target_ids {
+                    view.monitor.terminating_sessions.remove(&session_id);
+                }
+                view.monitor.saved_terminal_session_ids = None;
+                if let Err(error) = result {
+                    view.model.set_status(tr_message(
+                        view.inputs.locale,
+                        &format!("Resource session close refused: {error}"),
+                    ));
+                }
+                if view.monitor.panel_epoch == panel_epoch {
+                    view.refresh_resources(cx);
+                }
                 cx.notify();
             });
         })
@@ -449,9 +599,9 @@ impl StatusBar {
         if open {
             self.monitor.scroll.set_offset(point(px(0.0), px(0.0)));
         }
-        self.monitor.assessment_epoch = self.monitor.assessment_epoch.wrapping_add(1);
-        self.monitor.assessment_scope = None;
-        self.monitor.persisted.reset();
+        self.monitor.panel_epoch = self.monitor.panel_epoch.wrapping_add(1);
+        self.monitor.focus_scope = None;
+        self.monitor.saved_terminal_session_ids = None;
         self.monitor.navigation_id = self.monitor.navigation_id.wrapping_add(1);
         self.monitor.navigation_busy = false;
         if self.monitor.open {
@@ -467,7 +617,7 @@ impl StatusBar {
     /// The panel still shows what a row was clicked in.
     fn shows_resource_project(&self, panel_epoch: u64, project: &str) -> bool {
         let m = &self.monitor;
-        m.open && m.assessment_epoch == panel_epoch && !m.projects.is_collapsed(project)
+        m.open && m.panel_epoch == panel_epoch && !m.projects.is_collapsed(project)
     }
 
     fn end_resource_navigation(&mut self, cx: &mut Context<Self>) {
@@ -490,12 +640,12 @@ impl StatusBar {
             return;
         };
         let workbench = owner.read(cx);
-        let Some((generation, workspace)) = workbench.resource_assessment_scope() else {
+        let Some((generation, workspace)) = workbench.resource_focus_scope() else {
             return;
         };
         let m = &self.monitor;
         let Some(snapshot) = m.sample.as_ref().filter(|_| {
-            m.assessment_scope
+            m.focus_scope
                 .as_ref()
                 .is_some_and(|scope| scope.0 == generation && scope.1 == workspace)
         }) else {
@@ -977,52 +1127,6 @@ impl StatusBar {
                     )
                     .child(div().w(px(ACTION_COL_WIDTH)).flex_shrink_0()),
             );
-        let assessment = m.assessment_scope.as_ref().and_then(|scope| {
-            if workbench.resource_assessment_scope().as_ref() != Some(scope)
-                || workbench.terminals.session_list_is_stale()
-            {
-                return None;
-            }
-            s.window_tabs(
-                &scope.1,
-                workbench.terminals.tabs.iter().map(|tab| {
-                    (
-                        tab.workspace_id.as_str(),
-                        tab.tab_id.as_str(),
-                        tab.handle.as_str(),
-                    )
-                }),
-            )
-        });
-        let assessment_summary = assessment.map_or_else(
-            || t("Terminal tab assessment unavailable"),
-            |counts| {
-                format!(
-                    "{}: {} · {}: {}",
-                    t("Open in this window"),
-                    counts.open,
-                    t("Not open in this window"),
-                    counts.not_open,
-                )
-            },
-        );
-        let scope = workbench.resource_assessment_scope();
-        let persisted = m.persisted.latest(scope.as_ref(), Instant::now());
-        let saved_summary = if m.persisted.pending() {
-            t("Checking saved terminal links…")
-        } else {
-            match persisted {
-                Some(Some(counts)) => format!(
-                    "{}: {} · {}: {}",
-                    t("With a saved tab link"),
-                    counts.claimed,
-                    t("Without a saved tab link"),
-                    counts.unclaimed,
-                ),
-                Some(None) => t("Saved terminal links unavailable"),
-                None => t("Check the Host for saved terminal tab links."),
-            }
-        };
         let labels: std::collections::HashMap<_, _> = workbench
             .terminals
             .sessions
@@ -1046,12 +1150,30 @@ impl StatusBar {
             .map(|p| (p.id.as_str(), p.name.as_str()))
             .collect();
         let by_cpu = m.by_cpu && !s.warming;
-        let tree = s.groups(|id| workspaces.get(id).map(|w| w.project_id.as_str()), by_cpu);
-        let panel_epoch = m.assessment_epoch;
-        let collected_at = s.collected_at;
-        let focus_scope = scope
+        let orphan_session_ids = s.orphan_session_ids(m.saved_terminal_session_ids.as_ref());
+        let inventory_known = orphan_session_ids.is_some();
+        let orphan_ids: HashSet<_> = orphan_session_ids
             .as_ref()
-            .filter(|scope| m.assessment_scope.as_ref() == Some(*scope));
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        let orphan_sessions: Vec<_> = s
+            .sessions
+            .iter()
+            .filter(|session| session.running && orphan_ids.contains(&session.session_id))
+            .collect();
+        let tree = s.groups_excluding(
+            |id| workspaces.get(id).map(|w| w.project_id.as_str()),
+            by_cpu,
+            &orphan_ids,
+        );
+        let panel_epoch = m.panel_epoch;
+        let collected_at = s.collected_at;
+        let current_scope = workbench.resource_focus_scope();
+        let focus_scope = current_scope
+            .as_ref()
+            .filter(|scope| m.focus_scope.as_ref() == Some(*scope));
         let mut body = div()
             .id("resource-rows")
             .w_full()
@@ -1060,7 +1182,7 @@ impl StatusBar {
             .track_scroll(&m.scroll)
             .overflow_y_scroll();
         let sorted_projects = tree.sorted(by_cpu);
-        if sorted_projects.is_empty() {
+        if sorted_projects.is_empty() && orphan_sessions.is_empty() {
             body = body.child(
                 div()
                     .py(px(20.0))
@@ -1128,7 +1250,7 @@ impl StatusBar {
                     .on_click(cx.listener(move |view, _, _, cx| {
                         let monitor = &mut view.monitor;
                         if monitor.open
-                            && monitor.assessment_epoch == panel_epoch
+                            && monitor.panel_epoch == panel_epoch
                             && monitor
                                 .sample
                                 .as_ref()
@@ -1191,7 +1313,7 @@ impl StatusBar {
                         let pid_info = r
                             .shell_pid
                             .map(|p| format!("PID {p} · {} {}", r.usage.process_count, t("processes")));
-                        let (row_id, trailing, tooltip, clickable) = if focus.is_some() {
+                        let (row_id, mut trailing, tooltip, clickable) = if focus.is_some() {
                             let label = t("Focus Terminal");
                             let tip = match pid_info.as_deref() {
                                 Some(info) => format!("{label}: {} ({info})", r.tab_id),
@@ -1232,6 +1354,42 @@ impl StatusBar {
                                 false,
                             )
                         };
+                        let close_target = ResourceSessionTarget {
+                            workspace_id: r.workspace_id.clone(),
+                            tab_id: r.tab_id.clone(),
+                            session_id: r.session_id.clone(),
+                            label: agent.to_owned(),
+                        };
+                        let close_button = inventory_known.then(|| {
+                            icon_button(
+                                ("resource-session-close", r.session_id.clone()),
+                                UiIcon::Close,
+                                t("Close Terminal Session"),
+                                false,
+                            )
+                            .w(px(ACTION_BUTTON_WIDTH))
+                            .h(px(ACTION_BUTTON_WIDTH))
+                            .disabled(m.terminating_sessions.contains(&r.session_id))
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.confirm_resource_session_termination(
+                                    close_target.clone(),
+                                    window,
+                                    cx,
+                                );
+                            }))
+                            .into_any_element()
+                        });
+                        if trailing.is_some() || close_button.is_some() {
+                            trailing = Some(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(1.0))
+                                    .children(trailing)
+                                    .children(close_button)
+                                    .into_any_element(),
+                            );
+                        }
                         let mut session_row = render_resource_row(
                             ResourceRowOptions {
                                 id: row_id.into(),
@@ -1290,6 +1448,90 @@ impl StatusBar {
                 }
             }
         }
+        if !orphan_sessions.is_empty() {
+            body = body.child(
+                div()
+                    .border_t_1()
+                    .border_color(rgb(BORDER))
+                    .mt(px(4.0))
+                    .pt(px(4.0))
+                    .child(render_resource_row(
+                        ResourceRowOptions {
+                            id: "resource-orphan-terminals".into(),
+                            indent_px: 0.0,
+                            label: t("Unattributed Terminals"),
+                            suffix: None,
+                            subtitle: None,
+                            leading: None,
+                            bold: true,
+                            usage: &s.totals,
+                            measured: false,
+                            show_sparkline: false,
+                            trailing: None,
+                            tooltip: None,
+                            clickable: false,
+                        },
+                        s,
+                    )),
+            );
+            for session in &orphan_sessions {
+                let agent = labels
+                    .get(&(&session.session_id, &session.workspace_id, &session.tab_id))
+                    .copied()
+                    .unwrap_or("Terminal");
+                let target = ResourceSessionTarget {
+                    workspace_id: session.workspace_id.clone(),
+                    tab_id: session.tab_id.clone(),
+                    session_id: session.session_id.clone(),
+                    label: agent.to_owned(),
+                };
+                let pending = m.terminating_sessions.contains(&session.session_id);
+                let kill = icon_button(
+                    ("resource-orphan-kill", session.session_id.clone()),
+                    UiIcon::Close,
+                    t("Kill Orphan Terminal"),
+                    false,
+                )
+                .w(px(ACTION_BUTTON_WIDTH))
+                .h(px(ACTION_BUTTON_WIDTH))
+                .disabled(pending)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.start_resource_session_termination(
+                        vec![target.clone()],
+                        true,
+                        false,
+                        cx,
+                    );
+                }))
+                .into_any_element();
+                body = body.child(render_resource_row(
+                    ResourceRowOptions {
+                        id: format!("resource-orphan-session:{}", session.session_id).into(),
+                        indent_px: 12.0,
+                        label: agent.to_owned(),
+                        suffix: Some(session.tab_id.clone()),
+                        subtitle: None,
+                        leading: Some(
+                            div()
+                                .w(px(6.0))
+                                .h(px(6.0))
+                                .flex_shrink_0()
+                                .rounded_full()
+                                .bg(rgb(if session.running { AGENT_DONE } else { FAINT }))
+                                .into_any_element(),
+                        ),
+                        bold: false,
+                        usage: &session.usage,
+                        measured: session.measured,
+                        show_sparkline: true,
+                        trailing: Some(kill),
+                        tooltip: None,
+                        clickable: false,
+                    },
+                    s,
+                ));
+            }
+        }
         let alera_usage = process_usage_sum(s);
         let mut alera_section = div()
             .border_t_1()
@@ -1343,40 +1585,40 @@ impl StatusBar {
                 ));
             }
         }
-        let diagnostics = div()
-            .border_t_1()
-            .border_color(rgb(BORDER))
-            .bg(rgb(TOOLBAR))
-            .px(px(12.0))
-            .py(px(8.0))
+        let mut content = div()
+            .relative()
             .flex()
             .flex_col()
-            .gap(px(8.0))
-            .child(
+            .flex_1()
+            .min_h_0()
+            .child(body.child(alera_section))
+            .vertical_scrollbar(&m.scroll);
+        if !orphan_sessions.is_empty() {
+            let targets: Vec<_> = orphan_sessions
+                .iter()
+                .map(|session| ResourceSessionTarget {
+                    workspace_id: session.workspace_id.clone(),
+                    tab_id: session.tab_id.clone(),
+                    session_id: session.session_id.clone(),
+                    label: labels
+                        .get(&(&session.session_id, &session.workspace_id, &session.tab_id))
+                        .copied()
+                        .unwrap_or("Terminal")
+                        .to_owned(),
+                })
+                .collect();
+            let pending = targets
+                .iter()
+                .any(|target| m.terminating_sessions.contains(&target.session_id));
+            let count = targets.len();
+            content = content.child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(rgb(TEXT))
-                            .child(t("Terminal tabs in this workspace")),
-                    )
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &assessment_summary)))
-                    .child(
-                        div()
-                            .text_size(px(10.5))
-                            .text_color(rgb(FAINT))
-                            .child(t("Sessions may still be open in another window or app.")),
-                    ),
-            )
-            .child(
-                div()
+                    .flex_shrink_0()
                     .border_t_1()
                     .border_color(rgb(BORDER))
-                    .pt(px(8.0))
+                    .bg(rgb(TOOLBAR))
+                    .px(px(12.0))
+                    .py(px(6.0))
                     .flex()
                     .items_center()
                     .gap_2()
@@ -1384,49 +1626,30 @@ impl StatusBar {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(rgb(TEXT))
-                                    .child(t("Saved terminal links (Host)")),
-                            )
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &saved_summary)))
-                            .child(
-                                div()
-                                    .text_size(px(10.5))
-                                    .text_color(rgb(FAINT))
-                                    .child(t("No saved link does not mean the session is orphaned.")),
-                            ),
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(format!("{} · {count}", t("Unattributed Terminals"))),
                     )
                     .child(
                         native_components::action_button(
-                            "resource-persisted-claims",
-                            t("Check saved links"),
+                            "resource-kill-orphans",
+                            t("Kill All"),
                             false,
-                            false,
+                            true,
                         )
                         .small()
-                        .disabled(m.persisted.pending() || scope.is_none() || s.warming)
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.check_saved_terminal_links(cx)
+                        .disabled(pending)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.start_resource_session_termination(
+                                targets.clone(),
+                                true,
+                                true,
+                                cx,
+                            );
                         })),
                     ),
             );
-        panel
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .child(body.child(alera_section).child(diagnostics))
-                    .vertical_scrollbar(&m.scroll),
-            )
-            .into_any_element()
+        }
+        panel.child(content).into_any_element()
     }
 }

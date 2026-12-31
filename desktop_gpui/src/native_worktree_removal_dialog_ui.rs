@@ -69,7 +69,7 @@ impl Workbench {
         let owner = cx.entity().downgrade();
         let locale = self.settings_menu_locale;
         let delete_branch = std::rc::Rc::new(Cell::new(false));
-        let message = tr(locale, "This closes the terminals and Agents of \"{name}\" and permanently deletes its folder, including files ignored by Git. A folder with uncommitted or untracked files is not deleted.")
+        let message = tr(locale, "This closes the terminals and Agents of \"{name}\" and permanently deletes its folder, including files ignored by Git. A folder with uncommitted or untracked files is not deleted. Unsaved editor changes may be lost.")
             .replace("{name}", &name);
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let deleting = delete_branch.get();
