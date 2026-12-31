@@ -535,6 +535,52 @@ void registerAppLocalizationTailTests() {
     );
   });
 
+  test('every text of the device pages is translated', () {
+    final part = RegExp(r"'((?:[^'\\\n]|\\.)*)'");
+    final text = RegExp(
+      r"(?:(?:title|description|message|label|labelText|tooltip):|=>|tr\()\s*"
+      r"((?:'(?:[^'\\\n]|\\.)*'\s*)+)[,);]",
+    );
+    const panes = 'lib/src/features/settings/presentation/panes';
+    final missing = <String>{};
+    for (final file in ['mobile_devices_pane', 'mobile_gateway_group']) {
+      final source = File('$panes/$file.dart').readAsStringSync();
+      for (final match in text.allMatches(source)) {
+        final words = part.allMatches(match[1]!).map((it) => it[1]).join();
+        // Names of products, and texts whose values are filled in later.
+        if (!words.contains(' ') || words.contains(r'$')) continue;
+        for (final locale in supportedAleraLocales.skip(1)) {
+          if (AleraLocalizations(locale).translate(words) == words) {
+            missing.add('$locale: $words');
+          }
+        }
+      }
+    }
+    expect(missing, isEmpty);
+  });
+
+  test('values inside the texts of the device pages stay', () {
+    for (final locale in supportedAleraLocales.skip(1)) {
+      final l10n = AleraLocalizations(locale);
+      for (final (source, value) in [
+        ('Running · 100.64.0.1', '100.64.0.1'),
+        ('Connected - 100.64.0.2', '100.64.0.2'),
+        (
+          'ws:// endpoint port must match the enabled gateway port 8443',
+          '8443',
+        ),
+        (
+          'Devices connected to the same NetBird network can pair and connect. DNS: host.example; interface: wt0.',
+          'host.example',
+        ),
+      ]) {
+        final shown = l10n.translate(source);
+        expect(shown, isNot(source));
+        expect(shown, contains(value));
+      }
+    }
+  });
+
   test('Mobile Gateway runtime text routes through localization', () {
     final source = File(
       'lib/src/features/settings/presentation/panes/mobile_gateway_group.dart',

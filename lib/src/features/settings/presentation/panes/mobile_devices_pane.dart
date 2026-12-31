@@ -122,7 +122,7 @@ class _MobileDevicesSettingsPaneState
               if (_error != null) ...<Widget>[
                 const SizedBox(height: AleraTokens.space12),
                 Text(
-                  _error!,
+                  context.tr(_error!),
                   style: Theme.of(context).textTheme.bodySmall
                       ?.copyWith(color: AleraTokens.error),
                 ),
@@ -441,7 +441,9 @@ class _MobileDevicesSettingsPaneState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AleraConfirmDialog(
-        title: 'Revoke ${device.displayName}',
+        title: context.trTemplate('Revoke {name}', {
+          'name': device.displayName,
+        }),
         message:
             'The device loses access and active sessions disconnect '
             'immediately. This cannot be undone.',
@@ -465,7 +467,9 @@ class _MobileDevicesSettingsPaneState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AleraConfirmDialog(
-        title: 'Delete ${device.displayName}',
+        title: context.trTemplate('Delete {name}', {
+          'name': device.displayName,
+        }),
         message:
             'Permanently removes this revoked device record from the list. '
             'This cannot be undone.',

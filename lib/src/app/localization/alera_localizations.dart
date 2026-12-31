@@ -7,6 +7,7 @@ part 'alera_localizations_dynamic_ja.dart';
 part 'alera_localizations_dynamic_zh_cn.dart';
 part 'alera_localizations_code_review.dart';
 part 'alera_localizations_git_history.dart';
+part 'alera_localizations_device_access.dart';
 part 'alera_localizations_lead_settings.dart';
 part 'alera_localizations_peer_access.dart';
 part 'alera_localizations_merge_conflicts.dart';
@@ -143,6 +144,7 @@ class AleraLocalizations {
             _traditionalChineseSidebarReorder[source] ??
             _traditionalChineseTabMenu[source] ??
             _traditionalChineseSettingsExtra[source] ??
+            _translateDeviceAccess(source, _traditionalChineseDeviceAccess) ??
             _traditionalChineseLeadSettings[source] ??
             _traditionalChinesePeerAccess[source] ??
             _translateDynamicTraditionalChinese(source) ??
@@ -152,6 +154,7 @@ class AleraLocalizations {
             _simplifiedChineseSidebarReorder[source] ??
             _simplifiedChineseTabMenu[source] ??
             _simplifiedChineseSettingsExtra[source] ??
+            _translateDeviceAccess(source, _simplifiedChineseDeviceAccess) ??
             _simplifiedChineseLeadSettings[source] ??
             _simplifiedChinesePeerAccess[source] ??
             _translateDynamicSimplifiedChinese(source) ??
@@ -161,6 +164,7 @@ class AleraLocalizations {
             _japaneseSidebarReorder[source] ??
             _japaneseTabMenu[source] ??
             _japaneseSettingsExtra[source] ??
+            _translateDeviceAccess(source, _japaneseDeviceAccess) ??
             _japaneseLeadSettings[source] ??
             _japanesePeerAccess[source] ??
             _translateDynamicJapanese(source) ??
@@ -337,6 +341,7 @@ class AleraLocalizations {
           ..._traditionalChinese.keys,
           ..._traditionalChineseTabMenu.keys,
           ..._traditionalChineseSettingsExtra.keys,
+          ..._traditionalChineseDeviceAccess.keys,
           ..._traditionalChinesePeerAccess.keys,
         };
       case AppLanguage.simplifiedChinese:
@@ -344,6 +349,7 @@ class AleraLocalizations {
           ..._simplifiedChinese.keys,
           ..._simplifiedChineseTabMenu.keys,
           ..._simplifiedChineseSettingsExtra.keys,
+          ..._simplifiedChineseDeviceAccess.keys,
           ..._simplifiedChinesePeerAccess.keys,
         };
       case AppLanguage.japanese:
@@ -351,6 +357,7 @@ class AleraLocalizations {
           ..._japanese.keys,
           ..._japaneseTabMenu.keys,
           ..._japaneseSettingsExtra.keys,
+          ..._japaneseDeviceAccess.keys,
           ..._japanesePeerAccess.keys,
         };
       case AppLanguage.english:
