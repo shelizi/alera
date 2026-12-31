@@ -3,6 +3,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use alera_core::chat_diagram;
 use merman::render::HeadlessRenderer;
 use merman::MermaidConfig;
 use serde_json::json;
@@ -116,12 +117,22 @@ pub fn render_merman_source(
     } else {
         diagram_id.as_str()
     };
+    // `flutter_svg` reads no `<style>` and no `<marker>`, so the drawing is
+    // flattened. One that cannot be is shown as before, with colors patched by
+    // the app.
+    if let Ok(drawing) = chat_diagram::flatten(&draw(&source, diagram_id, "dark")?) {
+        return Ok(drawing.svg);
+    }
+    draw(&source, diagram_id, "neutral")
+}
+
+fn draw(source: &str, diagram_id: &str, theme: &str) -> Result<String, MermanViewerError> {
     HeadlessRenderer::new()
         .with_site_config(MermaidConfig::from_value(json!({
-            "theme": "neutral",
+            "theme": theme,
         })))
         .with_diagram_id(diagram_id)
-        .render_svg_resvg_safe_sync(&source)
+        .render_svg_resvg_safe_sync(source)
         .map_err(|error| MermanViewerError::new(MermanViewerErrorKind::Render, error.to_string()))?
         .ok_or_else(|| {
             MermanViewerError::new(
@@ -220,9 +231,7 @@ mod tests {
         .unwrap();
 
         assert!(rendered.svg.contains("<svg"));
-        assert!(rendered
-            .svg
-            .contains(".labelBkg{background-color:rgba(255, 255, 255, 0.5);}"));
+        assert!(!rendered.svg.contains("<style") && !rendered.svg.contains("<marker"));
         assert!(rendered
             .content_token
             .starts_with(&rendered.size.to_string()));

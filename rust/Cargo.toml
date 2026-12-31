@@ -20,7 +20,7 @@ default = []
 local-whisper = ["dep:whisper-rs"]
 
 [dependencies]
-alera-core = { path = "alera-core", default-features = false, features = ["async-process"] }
+alera-core = { path = "alera-core", default-features = false, features = ["async-process", "chat-diagram"] }
 flutter_rust_bridge = "=2.13.0"
 keepawake = "0.6.1"
 tokio = { version = "1.53.1", features = ["io-util", "net", "process", "rt-multi-thread", "sync", "time"] }
