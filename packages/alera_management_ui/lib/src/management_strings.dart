@@ -1242,8 +1242,16 @@ const managementStrings = <String, List<String>>{
   ],
   'Remove Attachment': ['移除附件', '移除附件', '添付を削除'],
   'Attach Files': ['附加檔案', '附加文件', 'ファイルを添付'],
-  '{name}, line {start}': ['{name} 第 {start} 行', '{name} 第 {start} 行', '{name} の {start} 行目'],
-  '{name}, lines {start}-{end}': ['{name} 第 {start}–{end} 行', '{name} 第 {start}–{end} 行', '{name} の {start}～{end} 行目'],
+  '{name}, line {start}': [
+    '{name} 第 {start} 行',
+    '{name} 第 {start} 行',
+    '{name} の {start} 行目',
+  ],
+  '{name}, lines {start}-{end}': [
+    '{name} 第 {start}–{end} 行',
+    '{name} 第 {start}–{end} 行',
+    '{name} の {start}～{end} 行目',
+  ],
   'Unsaved': ['未儲存', '未保存', '未保存'],
   'Selection not attached': ['未附選取文字', '未附选中文字', '選択テキストは添付しません'],
   'Selected Text': ['選取文字', '选中文字', '選択テキスト'],

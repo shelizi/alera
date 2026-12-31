@@ -78,8 +78,7 @@ class DesktopEditorContextSource implements ManagementEditorContextSource {
   }
 
   @override
-  void open(ManagementEditorContext context) =>
-      unawaited(openContext(context));
+  void open(ManagementEditorContext context) => unawaited(openContext(context));
 }
 
 /// Null unless the active tab shows a file of the workspace. A file from

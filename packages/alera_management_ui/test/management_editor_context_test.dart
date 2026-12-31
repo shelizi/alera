@@ -35,7 +35,11 @@ void main() {
   test('long text is cut until the message fits', () {
     final sent = managementWithEditorContext(
       'x',
-      ManagementEditorContext(tabId: 't', path: 'a.dart', selection: '字' * 9000),
+      ManagementEditorContext(
+        tabId: 't',
+        path: 'a.dart',
+        selection: '字' * 9000,
+      ),
       maxBytes: 4096,
     );
 
@@ -55,7 +59,11 @@ void main() {
     ]) {
       expect(managementIsSecretPath(path), isTrue, reason: path);
     }
-    for (final path in ['src/main.rs', '.github/workflows/ci.yml', 'env.dart']) {
+    for (final path in [
+      'src/main.rs',
+      '.github/workflows/ci.yml',
+      'env.dart',
+    ]) {
       expect(managementIsSecretPath(path), isFalse, reason: path);
     }
   });

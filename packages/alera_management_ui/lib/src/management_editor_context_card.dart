@@ -47,7 +47,10 @@ Widget withManagementEditorContextBar(
 ) => Column(
   mainAxisSize: MainAxisSize.min,
   crossAxisAlignment: CrossAxisAlignment.stretch,
-  children: [ManagementEditorContextBar(source: source), composer],
+  children: [
+    ManagementEditorContextBar(source: source),
+    composer,
+  ],
 );
 
 /// The label above the composer. Takes no room while there is nothing to say.
@@ -179,9 +182,7 @@ class _ManagementEditorContextCardState
                   onPressed: () => setState(() => _unfolded = !_unfolded),
                   iconSize: 14,
                   visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    _unfolded ? Icons.expand_less : Icons.expand_more,
-                  ),
+                  icon: Icon(_unfolded ? Icons.expand_less : Icons.expand_more),
                 ),
               if (widget.onRemove case final remove?)
                 IconButton(

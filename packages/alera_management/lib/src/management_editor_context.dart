@@ -124,8 +124,7 @@ class ManagementEditorContext {
       'path': final String path,
     }) {
       final map = json as Map;
-      String text(String key) =>
-          map[key] is String ? map[key] as String : '';
+      String text(String key) => map[key] is String ? map[key] as String : '';
       int? line(String key) => map[key] is int ? map[key] as int : null;
       return ManagementEditorContext(
         tabId: tabId,

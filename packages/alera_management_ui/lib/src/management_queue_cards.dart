@@ -279,9 +279,9 @@ class _QueuedRowState extends State<_QueuedRow> {
                   [
                     if (message.project case final about?) '# ${about.name}',
                     if (managementWordsOnly(message.text).trim().isNotEmpty)
-                      managementWordsOnly(
-                        message.text,
-                      ).trim().replaceAll(RegExp(r'\s+'), ' '),
+                      managementWordsOnly(message.text)
+                          .trim()
+                          .replaceAll(RegExp(r'\s+'), ' '),
                     if (message.attachments.isNotEmpty)
                       '📎 ${message.attachments.map((item) => item.name).join(', ')}',
                   ].join(' '),

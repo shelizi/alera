@@ -2971,24 +2971,24 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       withManagementEditorContextBar(
                         widget.platform.editorContext,
                         buildManagementComposerBox(
-                        context,
-                        editing: _editing != null,
-                        busy: _busy,
-                        onCancelEdit: _stopEditing,
-                        attached: _attached,
-                        localFiles: !_mobile,
-                        picturesAsLinks: _status['imagesSupported'] == false,
-                        onRemoveAttachment: (item) => setState(
-                          () => _memory.saveAttachments(id, [
-                            for (final kept in _attached)
-                              if (!identical(kept, item)) kept,
-                          ]),
-                        ),
-                        draftField: _draftField(id, archived),
-                        configPending: _configPending,
-                        configChangeError:
-                            _status['configChangeError'] as String?,
-                        footer: _composerFooter(scope, archived),
+                          context,
+                          editing: _editing != null,
+                          busy: _busy,
+                          onCancelEdit: _stopEditing,
+                          attached: _attached,
+                          localFiles: !_mobile,
+                          picturesAsLinks: _status['imagesSupported'] == false,
+                          onRemoveAttachment: (item) => setState(
+                            () => _memory.saveAttachments(id, [
+                              for (final kept in _attached)
+                                if (!identical(kept, item)) kept,
+                            ]),
+                          ),
+                          draftField: _draftField(id, archived),
+                          configPending: _configPending,
+                          configChangeError:
+                              _status['configChangeError'] as String?,
+                          footer: _composerFooter(scope, archived),
                         ),
                       ),
                     ),
