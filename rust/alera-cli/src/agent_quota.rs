@@ -481,6 +481,7 @@ include!("agent_quota/vibe.rs");
 include!("agent_quota/dispatch_reading.rs");
 include!("agent_quota/quota_pace.rs");
 include!("agent_quota/quota_exchange.rs");
+include!("agent_quota/quota_plan.rs");
 mod usage;
 pub(crate) use usage::{fetch_agent_usage, fetch_native_usage_profiles};
 

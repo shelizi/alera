@@ -285,6 +285,10 @@ fn project_snapshot(
             .and_then(history_account);
         let fetched_at = row.get("fetchedAt").and_then(Value::as_i64);
         attach_pace(&mut row, agent, account.as_deref(), fetched_at, earlier);
+        // The readings of several accounts without a name cannot be told apart.
+        if !several || account.as_deref() != Some(UNNAMED_ACCOUNT) {
+            attach_plan(&mut row, agent, account.as_deref(), fetched_at, earlier);
+        }
     }
     row
 }

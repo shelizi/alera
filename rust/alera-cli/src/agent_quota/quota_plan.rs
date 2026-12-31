@@ -1,0 +1,256 @@
+// What the lead can plan with: how a weekly quota can be used up until its
+// reset without running into the five-hour limit. Everything here is an
+// estimate, and what cannot be estimated is left out or named as missing.
+
+/// A projection over days needs more than one busy moment.
+const MIN_PROJECTION_MS: i64 = 6 * HOUR_MS;
+
+/// A quota period as the last reading showed it.
+#[derive(Clone, Copy, Debug)]
+struct PeriodNow {
+    used: f64,
+    resets_at: Option<i64>,
+}
+
+fn one_decimal(value: f64) -> f64 {
+    let rounded = (value * 10.0).round() / 10.0;
+    // JSON would show a negative zero.
+    if rounded == 0.0 {
+        0.0
+    } else {
+        rounded
+    }
+}
+
+/// Five-hour periods until the week is reset. The running one counts with what
+/// is left of it, and one that the reset cuts off counts in part. Nights are
+/// not left out: Agents work then too.
+fn periods_until(now: i64, session: PeriodNow, week_reset: i64) -> f64 {
+    let ends = session
+        .resets_at
+        .filter(|at| *at > now)
+        .unwrap_or(now + SESSION_MS);
+    let running = (100.0 - session.used).clamp(0.0, 100.0) / 100.0;
+    running + (week_reset - ends).max(0) as f64 / SESSION_MS as f64
+}
+
+/// What will be left at the reset and what that is based on.
+fn left_at_reset(
+    now: i64,
+    week: PeriodNow,
+    week_reset: i64,
+    rate: Option<BurnRate>,
+) -> Option<(f64, &'static str)> {
+    let time_left = (week_reset - now) as f64;
+    let since_begin = WEEK_MS - (week_reset - now);
+    let (per_ms, basis) = match rate {
+        Some(rate) if rate.span_ms >= MIN_PROJECTION_MS => (rate.per_ms, "recentPace"),
+        // Without readings of its own the week still tells its average.
+        _ if since_begin >= MIN_PROJECTION_MS => (week.used / since_begin as f64, "weekAverage"),
+        _ => return None,
+    };
+    Some((
+        (100.0 - week.used - per_ms * time_left).clamp(0.0, 100.0),
+        basis,
+    ))
+}
+
+fn week_plan(
+    now: i64,
+    week: PeriodNow,
+    session: Option<PeriodNow>,
+    exchange: QuotaExchange,
+    rate: Option<BurnRate>,
+) -> Option<Value> {
+    let week_reset = week.resets_at.filter(|at| *at > now)?;
+    let left = 100.0 - week.used;
+    if left <= 0.0 {
+        return None;
+    }
+    let passed = (WEEK_MS - (week_reset - now)).clamp(0, WEEK_MS) as f64 / WEEK_MS as f64;
+    let mut plan = json!({
+        "estimate": true,
+        "aheadPercent": one_decimal(week.used - passed * 100.0),
+    });
+    if let Some((left, basis)) = left_at_reset(now, week, week_reset, rate) {
+        plan["leftAtResetPercent"] = json!(one_decimal(left));
+        plan["leftAtResetBasis"] = json!(basis);
+    }
+    let Some(session) = session else {
+        return Some(plan);
+    };
+    let periods = periods_until(now, session, week_reset);
+    plan["fiveHourPeriodsLeft"] = json!(one_decimal(periods));
+    plan["periodSamples"] = json!(exchange.samples);
+    let Some(week_per_session) = exchange.week_per_session else {
+        plan["periodSamplesNeeded"] = json!(MIN_EXCHANGE_SAMPLES);
+        return Some(plan);
+    };
+    let usable = periods * week_per_session;
+    plan["weekPerPeriodPercent"] = json!(one_decimal(week_per_session));
+    plan["usePerPeriodPercent"] = json!(if usable <= left {
+        100.0
+    } else {
+        (left / usable * 100.0).round()
+    });
+    plan["cannotUsePercent"] = json!(one_decimal((left - usable).max(0.0)));
+    Some(plan)
+}
+
+/// The whole-Agent period of a length. Limits of single models and paid extra
+/// usage are never planned with.
+fn blocking_period(row: &Value, length: i64) -> Option<(String, PeriodNow)> {
+    row["periods"].as_array()?.iter().find_map(|period| {
+        let label = period["label"].as_str()?;
+        let fits = PeriodScope::from_value(period.get("scope")) == PeriodScope::Blocking
+            && window_ms(label) == Some(length);
+        let now = PeriodNow {
+            used: finite(period.get("usedPercent"))?,
+            resets_at: period["resetsAt"].as_i64(),
+        };
+        fits.then(|| (label.to_string(), now))
+    })
+}
+
+fn attach_plan(
+    row: &mut Value,
+    agent: &str,
+    account: Option<&str>,
+    fetched_at: Option<i64>,
+    history: &QuotaPaceHistory,
+) {
+    let Some(now) = fetched_at else {
+        return;
+    };
+    let Some((week_label, week)) = blocking_period(row, WEEK_MS) else {
+        return;
+    };
+    let session = blocking_period(row, SESSION_MS);
+    let week_points = history.points(agent, account, &week_label);
+    let exchange = session
+        .as_ref()
+        .map(|(label, _)| quota_exchange(history.points(agent, account, label), week_points))
+        .unwrap_or_default();
+    let current = QuotaPacePoint {
+        fetched_at: now,
+        last_seen_at: now,
+        used_percent: Some(week.used),
+        remaining_amount: None,
+        resets_at: week.resets_at,
+    };
+    let rate = history.burn_rate(agent, account, &week_label, &current);
+    let session = session.map(|(_, period)| period);
+    if let Some(plan) = week_plan(now, week, session, exchange, rate) {
+        row["plan"] = plan;
+    }
+}
+
+#[cfg(test)]
+mod quota_plan_tests {
+    use super::*;
+
+    const NOW: i64 = 1_000_000_000_000;
+
+    fn period(used: f64, resets_in: i64) -> PeriodNow {
+        PeriodNow {
+            used,
+            resets_at: Some(NOW + resets_in),
+        }
+    }
+
+    fn exchange(week_per_session: Option<f64>) -> QuotaExchange {
+        QuotaExchange {
+            week_per_session,
+            samples: 4,
+        }
+    }
+
+    #[test]
+    fn what_is_left_is_spread_over_the_periods_that_are_left() {
+        // Half of the running period and four more of them.
+        let session = period(50.0, HOUR_MS);
+        let week = period(70.0, HOUR_MS + 4 * SESSION_MS);
+        let plan = week_plan(NOW, week, Some(session), exchange(Some(10.0)), None).unwrap();
+        assert_eq!(plan["fiveHourPeriodsLeft"], 4.5);
+        assert_eq!(plan["usePerPeriodPercent"], 67.0);
+        assert_eq!(plan["cannotUsePercent"], 0.0);
+        assert_eq!(plan["weekPerPeriodPercent"], 10.0);
+        assert_eq!(plan["periodSamples"], 4);
+        // 87.5% of the week has passed.
+        assert_eq!(plan["aheadPercent"], -17.5);
+        assert_eq!(plan["leftAtResetBasis"], "weekAverage");
+        assert_eq!(plan["leftAtResetPercent"], 20.0);
+    }
+
+    #[test]
+    fn what_full_periods_cannot_use_is_named() {
+        let week = period(40.0, SESSION_MS);
+        let session = period(0.0, SESSION_MS);
+        let plan = week_plan(NOW, week, Some(session), exchange(Some(12.0)), None).unwrap();
+        assert_eq!(plan["usePerPeriodPercent"], 100.0);
+        assert_eq!(plan["cannotUsePercent"], 48.0);
+    }
+
+    #[test]
+    fn missing_data_gives_no_target() {
+        let week = period(1.0, WEEK_MS - HOUR_MS);
+        let session = period(5.0, HOUR_MS);
+        let plan = week_plan(NOW, week, Some(session), exchange(None), None).unwrap();
+        assert!(plan.get("usePerPeriodPercent").is_none());
+        assert_eq!(plan["periodSamplesNeeded"], MIN_EXCHANGE_SAMPLES);
+        // The week has just begun, and one short stretch proves nothing.
+        assert!(plan.get("leftAtResetPercent").is_none());
+        let short = BurnRate {
+            per_ms: 1.0,
+            span_ms: HOUR_MS,
+        };
+        let plan = week_plan(NOW, week, None, exchange(None), Some(short)).unwrap();
+        assert!(plan.get("leftAtResetPercent").is_none());
+        assert!(plan.get("fiveHourPeriodsLeft").is_none());
+
+        let no_reset = PeriodNow {
+            used: 10.0,
+            resets_at: None,
+        };
+        assert!(week_plan(NOW, no_reset, None, exchange(None), None).is_none());
+        let used_up = period(100.0, DAY_MS);
+        assert!(week_plan(NOW, used_up, None, exchange(None), None).is_none());
+    }
+
+    #[test]
+    fn the_recent_pace_comes_before_the_average() {
+        let rate = BurnRate {
+            per_ms: 40.0 / DAY_MS as f64,
+            span_ms: DAY_MS,
+        };
+        let plan = week_plan(NOW, period(50.0, DAY_MS), None, exchange(None), Some(rate)).unwrap();
+        assert_eq!(plan["leftAtResetBasis"], "recentPace");
+        assert_eq!(plan["leftAtResetPercent"], 10.0);
+    }
+
+    #[test]
+    fn only_a_weekly_limit_of_the_whole_agent_is_planned() {
+        let payload = |provider: &str, key: &str| {
+            json!({"snapshots": [{
+                "provider": provider,
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": NOW,
+                key: [{"label": "Weekly", "name": "Weekly", "usedPercent": 40.0, "resetsAt": NOW + DAY_MS}],
+            }]})
+        };
+        let plan = |provider: &str, key: &str| {
+            let view = project_dispatch_quotas(
+                &payload(provider, key),
+                &[provider.to_string()],
+                QuotaReading::Current { from_cache: false },
+                &QuotaPaceHistory::default(),
+            );
+            let rows = view["agents"].as_array().unwrap();
+            let row = rows.iter().find(|row| row["agent"] == provider).unwrap();
+            row.get("plan").cloned()
+        };
+        assert!(plan("claude", "windows").is_some());
+        assert!(plan("claude", "buckets").is_none());
+    }
+}
