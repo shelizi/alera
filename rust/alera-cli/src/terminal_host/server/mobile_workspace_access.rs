@@ -211,3 +211,6 @@ mod platform_tests;
 #[cfg(test)]
 #[path = "mobile_workspace_access_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "mobile_workspace_path_check_tests.rs"]
+mod path_check_tests;
