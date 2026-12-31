@@ -631,7 +631,8 @@ void main() {
     expect(find.text('Reported'), findsOneWidget);
     expect(find.text('Mark as Done'), findsNothing);
     expect(find.text('Stop'), findsNothing);
-    expect(hosts.controller.reported, isEmpty);
+    // The work of this computer is the only one to check here.
+    expect(hosts.controller.reported.map((work) => work.id), [worker]);
     await close(tester);
   });
 
