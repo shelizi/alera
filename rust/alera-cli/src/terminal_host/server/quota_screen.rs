@@ -6,6 +6,7 @@ use chrono::{
     DateTime, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc,
 };
 use regex::Regex;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 const MAX_REASON_CHARS: usize = 320;
@@ -109,8 +110,52 @@ fn parse_field<'a>(segment: &'a str, key: &str) -> Option<&'a str> {
     Some(tail[..end].trim())
 }
 
+/// Reports like "You've used 91% of your weekly limit" are usage reminders,
+/// not an exhausted quota. Anything below 100% is masked before matching so
+/// the period words ("weekly limit", "5-hour limit", a model name) cannot
+/// trigger a pause. A full report still counts as used up.
+fn mask_sub_limit_usage_reports(text: &str) -> Cow<'_, str> {
+    static USAGE_REPORT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"\bused\s+(\d+(?:\.\d+)?)\s*%\s+of\s+your\s+(?:[a-z0-9][a-z0-9_.-]*\s+){0,6}?limit\b",
+        )
+        .unwrap()
+    });
+    USAGE_REPORT.replace_all(text, |caps: &regex::Captures<'_>| {
+        let pct: f64 = caps[1].parse().unwrap_or(f64::MAX);
+        if pct < 100.0 {
+            " ".repeat(caps[0].len())
+        } else {
+            caps[0].to_string()
+        }
+    })
+}
+
+/// A finished report pauses for quota only when the whole message is the
+/// short quota error itself — its first line names the limit and there are
+/// only a few short lines. A real report that merely quotes or mentions the
+/// wording, or leftover screen text, must not stop the work.
+const MAX_QUOTA_STOP_LINES: usize = 3;
+const MAX_QUOTA_STOP_CHARS: usize = 256;
+
+pub(super) fn report_is_quota_stop(text: &str) -> bool {
+    let mut first = None;
+    let mut lines = 0usize;
+    let mut chars = 0usize;
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        first.get_or_insert(line);
+        lines += 1;
+        chars += line.trim().chars().count();
+    }
+    lines <= MAX_QUOTA_STOP_LINES
+        && chars <= MAX_QUOTA_STOP_CHARS
+        && first.is_some_and(|line| classify_quota_text(line).is_some())
+}
+
 pub(super) fn classify_quota_text(text: &str) -> Option<BotQuotaPauseKind> {
-    let lower = text.to_ascii_lowercase();
+    let lowered = text.to_ascii_lowercase();
+    let scrubbed = mask_sub_limit_usage_reports(&lowered);
+    let lower = scrubbed.as_ref();
     let quota_words = [
         "quota limit",
         "quota exceeded",
@@ -538,5 +583,85 @@ mod tests {
         assert!(!screen_is_safe_to_resume(menu, (80, 24)));
         let cleared = format!("{menu}\x1b[2J\x1b[1;1H> ");
         assert!(screen_is_safe_to_resume(&cleared, (80, 24)));
+    }
+
+    #[test]
+    fn usage_reminders_below_full_are_not_quota_exhaustion() {
+        for text in [
+            "You've used 91% of your weekly limit  resets 11am (Asia/Taipei)  Run /usage",
+            "you've used 99% of your weekly limit",
+            "you've used 80% of your 5-hour limit",
+            "used 50% of your Opus weekly limit",
+            "used 42% of your limit",
+        ] {
+            assert_eq!(classify_quota_text(text), None, "{text}");
+        }
+        for text in [
+            "you've used 100% of your weekly limit",
+            "you've used 100.0% of your 5-hour limit",
+        ] {
+            assert_eq!(
+                classify_quota_text(text),
+                Some(BotQuotaPauseKind::QuotaExhausted),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn genuine_exhaustion_still_wins_next_to_a_usage_reminder() {
+        for text in [
+            "You've used 91% of your weekly limit. You've hit your weekly limit.",
+            "used 91% of your weekly limit and hit your weekly limit",
+            "used 99% of your 5-hour limit. Weekly limit reached.",
+        ] {
+            assert_eq!(
+                classify_quota_text(text),
+                Some(BotQuotaPauseKind::QuotaExhausted),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn exhaustion_wording_still_classifies() {
+        for (text, kind) in [
+            (
+                "You've hit your weekly limit",
+                BotQuotaPauseKind::QuotaExhausted,
+            ),
+            (
+                "weekly limit reached",
+                BotQuotaPauseKind::QuotaExhausted,
+            ),
+            (
+                "5-hour limit reached",
+                BotQuotaPauseKind::QuotaExhausted,
+            ),
+            ("quota exceeded", BotQuotaPauseKind::QuotaExhausted),
+            (
+                "rate limit exceeded",
+                BotQuotaPauseKind::RateLimited,
+            ),
+        ] {
+            assert_eq!(classify_quota_text(text), Some(kind), "{text}");
+        }
+    }
+
+    #[test]
+    fn claude_usage_reminder_does_not_pause_or_open_a_menu() {
+        let screen = "You've used 91% of your weekly limit  resets 11am (Asia/Taipei)  Run /usage\n> ";
+        assert!(inspect_terminal_quota(screen, (80, 24), fixed_now(), None).is_none());
+        assert!(!raw_has_quota_menu(screen, (80, 24)));
+        assert!(screen_is_safe_to_resume(screen, (80, 24)));
+    }
+
+    #[test]
+    fn reminder_and_real_stop_on_one_screen_still_pause() {
+        let screen = "You've used 91% of your weekly limit\nYou've hit your weekly limit\n> Upgrade to Pro";
+        let reading = inspect_terminal_quota(screen, (80, 24), fixed_now(), None).unwrap();
+        assert_eq!(reading.kind, BotQuotaPauseKind::QuotaExhausted);
+        assert!(reading.menu_open);
+        assert!(!screen_is_safe_to_resume(screen, (80, 24)));
     }
 }
