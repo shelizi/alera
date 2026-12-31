@@ -441,46 +441,47 @@ impl Workbench {
         let locale = self.settings_menu_locale;
         let tr = |text: &str| alera_gpui_desktop::native_i18n::tr(locale, text);
         let query = self.git_branch_picker_input.read(cx).query().to_owned();
-        let needle = query.trim().to_lowercase();
         viewport.sync_query(&query);
         let favorites = if mode.local_inventory(){self.git_history_options.favorites.as_slice()}else{self.git_history_options.graph_favorites()};
         let favorite_scope_supported=mode.local_inventory() || self.git_history_options.supports_shared_favorites();
-        let current = self.git_snapshot.as_ref().map(|snapshot| snapshot.branch.as_str());
-        let mut rows = Vec::new();
-        let available;
         let loading = if mode.local_inventory() { self.git_loading || !self.git_metadata_queue.ready() } else { self.git_history_loading };
         if mode.local_inventory() {
-            available = self.git_local_branches.len();
-            if !loading && self.git_snapshot.is_some() {
-                for name in &self.git_local_branches {
-                    if !name.to_lowercase().contains(&needle) { continue; }
+            if self.git_snapshot.is_some() && (!loading || !viewport.has_inventory()) {
+                let current = self.git_snapshot.as_ref().map(|snapshot| snapshot.branch.as_str());
+                let rows = self.git_local_branches.iter().map(|name| {
                     let is_current = current == Some(name.as_str());
                     let branch = BranchPickerRow {
                         name: name.clone(), remote: false,
                         label: format!("{}{}", if is_current { "✓ " } else { "" }, name),
                     };
-                    rows.push(FavoriteBranchRow { favorite: favorites.contains(name), current: is_current, branch });
-                }
+                    FavoriteBranchRow { favorite: favorites.contains(name), current: is_current, branch }
+                }).collect::<Vec<_>>();
+                viewport.update_inventory(rows, self.git_local_branches.len());
+            } else if !loading && self.git_snapshot.is_none() {
+                viewport.update_inventory(Vec::new(), 0);
             }
         } else {
-            let branches = self.git_history.as_ref().map(|history| history.branches.as_slice()).unwrap_or_default();
-            available = branches.len();
-            // Virtualization makes the full loaded branch inventory searchable.
-            for row in branches {
-                if mode == GitGraphBranchPickerMode::Compare && row.current { continue; }
-                let lower = row.name.to_lowercase();
-                let typed = format!("{}:{lower}", if row.remote { "remote" } else { "local" });
-                if !lower.contains(&needle) && !typed.contains(&needle) { continue; }
-                let branch = BranchPickerRow {
-                    name: row.name.clone(), remote: row.remote,
-                    label: format!("{}{}{}", if row.current { "✓ " } else { "" }, if row.remote { "☁ " } else { "" }, row.name),
-                };
-                let favorite = is_favorite_branch(favorites, &branch.reference(), |name| has_local_branch(branches, name));
-                rows.push(FavoriteBranchRow { branch, favorite, current: row.current });
+            if let Some(history) = self.git_history.as_ref() {
+                if !loading || !viewport.has_inventory() {
+                    let branches = history.branches.as_slice();
+                    let rows = branches.iter().filter(|row| mode != GitGraphBranchPickerMode::Compare || !row.current)
+                        .map(|row| {
+                            let branch = BranchPickerRow {
+                                name: row.name.clone(), remote: row.remote,
+                                label: format!("{}{}{}", if row.current { "✓ " } else { "" }, if row.remote { "☁ " } else { "" }, row.name),
+                            };
+                            let favorite = is_favorite_branch(favorites, &branch.reference(), |name| has_local_branch(branches, name));
+                            FavoriteBranchRow { branch, favorite, current: row.current }
+                        }).collect::<Vec<_>>();
+                    viewport.update_inventory(rows, branches.len());
+                }
+            } else if !loading && self.git_history_error.is_none() {
+                viewport.update_inventory(Vec::new(), 0);
             }
         }
-        let matched = rows.len();
-        let entries = Rc::new(viewport.entries(rows));
+        let matched = viewport.matched_count();
+        let available = viewport.available_count();
+        let entries = viewport.entries();
         let owner = cx.entity().downgrade();
         let favorite_owner = owner.clone();
         let tree_owner = owner.clone();
@@ -493,7 +494,7 @@ impl Workbench {
         let favorite_enabled = !loading && favorite_scope_supported && if mode.local_inventory(){self.can_edit_root_git_favorites()}else{self.can_edit_graph_git_favorites()};
         let content = if matched == 0 {
             div().flex_1().p_2().text_xs().text_color(rgb(MUTED))
-                .child(if loading { tr("Loading branches...") } else { tr("No matching branches") }).into_any_element()
+                .child(if loading && !viewport.has_inventory() { tr("Loading branches...") } else { tr("No matching branches") }).into_any_element()
         } else {
             render_favorite_branch_picker_results(
                 "git-center-branch-picker-results", entries, viewport, mode.allows_favorites() && favorite_scope_supported, favorite_enabled,
@@ -567,13 +568,13 @@ impl Workbench {
                 panel.child(self.render_status_create_branch_action(generation, ticket, viewport, cx))
             })
             .child(self.git_branch_picker_input.clone())
-            .child(div().flex().items_center().justify_between().gap_2().text_xs().text_color(rgb(MUTED))
-                .child(format!("{matched} / {available} {}", tr("Branches")))
+            .child(div().h(px(16.)).min_h(px(16.)).flex().items_center().justify_between().gap_2().text_xs().text_color(rgb(MUTED))
+                .child(div().min_w_0().truncate().child(format!("{matched} / {available} {}", tr("Branches"))))
                 .when(mode.allows_favorites(), |row| row.child(
-                    if !favorite_scope_supported { String::new() }
+                    div().min_w_0().truncate().child(if !favorite_scope_supported { String::new() }
                     else if self.git_favorites_busy { tr("Syncing favorites...") }
                     else if !favorite_enabled { tr("Favorites are not synchronized") }
-                    else { String::new() }
+                    else { String::new() })
                 )))
 
             .child(content)
