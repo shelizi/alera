@@ -2,12 +2,13 @@
 //! tools use an independently verified management generation, not a PTY.
 use crate::{
     cli::RuntimeDirArgs,
-    management_mcp_errors,
+    management_mcp_errors, management_mcp_guide,
     mcp::rpc_error,
     runtime_host_client::RuntimeHostRpcClient,
     terminal_output_cleaning,
 };
 use crate::management_actions::WorkerChoice;
+use crate::management_tool_access::Caller;
 use serde_json::{json, Map, Value};
 use std::time::{Duration, Instant};
 
@@ -945,13 +946,32 @@ impl Auth {
     }
 }
 
+/// What the Host said about the program that started this server.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Program {
+    compat: bool,
+    loads_first: bool,
+    caller: Option<Caller>,
+}
+
+impl Program {
+    fn from_environment() -> Self {
+        let is_set = |name| std::env::var(name).as_deref() == Ok("1");
+        let caller = std::env::var(management_mcp_guide::CALLER_ENV);
+        Self {
+            compat: is_set(COMPAT_ENV),
+            loads_first: is_set(management_mcp_guide::LOADS_FIRST_ENV),
+            caller: caller.ok().and_then(|wire| Caller::from_wire(&wire)),
+        }
+    }
+}
+
 pub(crate) async fn serve(runtime: &RuntimeDirArgs) -> i32 {
     let Some(auth) = Auth::from_environment() else {
         eprintln!("Alera management MCP requires a live Host capability.");
         return 1;
     };
-    let compat = std::env::var(COMPAT_ENV).as_deref() == Ok("1");
-    crate::mcp::serve_scoped(runtime, Some((&auth, compat))).await
+    crate::mcp::serve_scoped(runtime, Some((&auth, Program::from_environment()))).await
 }
 
 pub(crate) async fn dispatch(
@@ -959,8 +979,9 @@ pub(crate) async fn dispatch(
     runtime: &RuntimeDirArgs,
     auth: &Auth,
     client: &mut Option<RuntimeHostRpcClient>,
-    compat: bool,
+    program: Program,
 ) -> Option<Value> {
+    let compat = program.compat;
     let request: Value = match serde_json::from_str(line) {
         Ok(v) => v,
         Err(_) => return Some(rpc_error(Value::Null, -32700, "Invalid JSON")),
@@ -979,12 +1000,17 @@ pub(crate) async fn dispatch(
         Some("initialize") => {
             json!({"protocolVersion":VERSION,"capabilities":{"tools":{"listChanged":false}},
             "serverInfo":{"name":"alera-management","version":env!("CARGO_PKG_VERSION")},
-            "instructions":"Shared Alera MCP tools and global management extensions. Requires a live management capability and exact workspace or Agent identities for scoped operations. Direct mode is enabled by default; manual mode may return pending proposals. Check the exact action receipt and never claim success from a pending proposal."})
+            "instructions":management_mcp_guide::guide(program.caller)})
         }
         Some("ping") => json!({}),
         Some("tools/list") => {
             match call_host(runtime, auth, client, "managementMcp.catalog", None, None).await {
-                Ok(result) => client_catalog(result, compat),
+                Ok(mut result) => {
+                    if program.loads_first {
+                        management_mcp_guide::mark_loaded_first(&mut result);
+                    }
+                    client_catalog(result, compat)
+                }
                 Err(error) => return Some(rpc_error(id, -32001, &management_mcp_errors::explain(&error))),
             }
         }
@@ -1221,15 +1247,34 @@ mod tests {
             .to_string()
         };
         let first = line(tool, &arguments);
-        let answer = dispatch(&first, &runtime, &auth, &mut client, false).await;
+        let answer = dispatch(&first, &runtime, &auth, &mut client, Program::default()).await;
         if !only_reads(tool) {
             // The next request finds the next Host by itself.
             let read = line("alera.list_terminals", &json!({}));
-            let next = dispatch(&read, &runtime, &auth, &mut client, false).await;
+            let next = dispatch(&read, &runtime, &auth, &mut client, Program::default()).await;
             assert_eq!(next.unwrap()["result"]["isError"], false);
         }
         let asked = tokio::time::timeout(Duration::from_secs(5), hosts).await;
         (answer.unwrap()["result"].clone(), asked.expect("both hosts were asked").unwrap())
+    }
+
+    #[tokio::test]
+    async fn an_agent_is_told_what_its_conversation_can_use() {
+        let runtime = RuntimeDirArgs { runtime_dir: None };
+        let auth = Auth {
+            generation: uuid::Uuid::new_v4().to_string(),
+            token: zeroize::Zeroizing::new("a".repeat(64)),
+        };
+        for caller in [None, Some(Caller::Plain), Some(Caller::RoomLead)] {
+            let program = Program { caller, ..Program::default() };
+            let line = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}).to_string();
+            let answer = dispatch(&line, &runtime, &auth, &mut None, program).await.unwrap();
+            assert_eq!(answer["result"]["instructions"], management_mcp_guide::guide(caller));
+        }
+        for caller in Caller::ALL {
+            assert_eq!(Caller::from_wire(caller.wire()), Some(caller));
+        }
+        assert_eq!(Caller::from_wire("other"), None);
     }
 
     #[tokio::test]

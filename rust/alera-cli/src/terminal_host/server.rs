@@ -437,6 +437,7 @@ mod room_review;
 #[cfg(test)]
 mod room_review_tests;
 mod room_search;
+mod room_search_excerpts;
 #[cfg(test)]
 mod room_search_tests;
 mod room_terminals;

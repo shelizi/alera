@@ -55,6 +55,7 @@ mod management_mcp;
 mod management_branch_favorites_mcp;
 mod management_handoff_mcp;
 mod management_mcp_errors;
+mod management_mcp_guide;
 mod management_tool_access;
 mod management_room_mcp;
 mod management_work_mcp;

@@ -41,11 +41,26 @@ impl Caller {
         }
     }
 
-    fn leads(self) -> bool {
+    pub(crate) fn leads(self) -> bool {
         matches!(self, Self::Lead | Self::RoomLead)
     }
 
-    fn in_room(self) -> bool {
+    /// How the server beside an Agent is told.
+    pub(crate) fn wire(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::Bot => "bot",
+            Self::RoomBot => "roomBot",
+            Self::Lead => "lead",
+            Self::RoomLead => "roomLead",
+        }
+    }
+
+    pub(crate) fn from_wire(wire: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|caller| caller.wire() == wire)
+    }
+
+    pub(crate) fn in_room(self) -> bool {
         matches!(self, Self::RoomBot | Self::RoomLead)
     }
 }
