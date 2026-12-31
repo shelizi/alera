@@ -1,4 +1,4 @@
-part of 'settings_dialog_test.dart';
+part of 'settings_dialog_suite.dart';
 
 void _registerSettingsDialogQuotaTests() {
   testWidgets('shows quotas separately and keeps Claude settings together', (

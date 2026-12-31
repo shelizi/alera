@@ -1,4 +1,4 @@
-part of 'settings_dialog_test.dart';
+part of 'settings_dialog_suite.dart';
 
 void _registerSettingsDialogAiAssistTests() {
   testWidgets('keeps AI Assist reasoning selections isolated per operation', (

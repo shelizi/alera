@@ -12,12 +12,16 @@ class const ShardArgs({
   required final int index,
   required final List<String> roots,
   required final List<String> skips,
+
+  /// A file with the only test files to run, separated by white space.
+  final String? only,
 }) {
   static ShardArgs parse(List<String> args) {
     int? total;
     int? index;
     final roots = <String>[];
     final skips = <String>[];
+    String? only;
 
     for (var cursor = 0; cursor < args.length; cursor += 1) {
       final arg = args[cursor];
@@ -37,6 +41,8 @@ class const ShardArgs({
         roots.add(requireValue());
       } else if (arg == '--skip') {
         skips.add(requireValue());
+      } else if (arg == '--only') {
+        only = requireValue();
       } else if (arg == '-h' || arg == '--help') {
         _printUsage();
         exit(0);
@@ -60,6 +66,7 @@ class const ShardArgs({
       index: index,
       roots: roots.isEmpty ? const <String>['test'] : roots,
       skips: skips,
+      only: only,
     );
   }
 }
@@ -76,12 +83,12 @@ void main(List<String> args) {
   }
 
   final files = selectShard(
-    collectTestFiles(parsed.roots, parsed.skips),
+    onlyListed(collectTestFiles(parsed.roots, parsed.skips), parsed.only),
     total: parsed.total,
     index: parsed.index,
   );
 
-  if (files.isEmpty) {
+  if (files.isEmpty && parsed.only == null) {
     stderr.writeln(
       'Shard ${parsed.index} of ${parsed.total} matched no test files under '
       '${parsed.roots.join(', ')}.',
@@ -122,6 +129,13 @@ List<String> collectTestFiles(List<String> roots, List<String> skips) {
   return files;
 }
 
+/// Keeps the files of [files] that the file [only] names, or all without it.
+List<String> onlyListed(List<String> files, String? only) {
+  if (only == null) return files;
+  final listed = File(only).readAsStringSync().split(RegExp(r'\s+')).toSet();
+  return files.where(listed.contains).toList();
+}
+
 /// Assigns files round-robin rather than in contiguous slices: cost per file
 /// varies a lot by directory, and contiguous slices would put all of the
 /// heavier widget tests in the same shard.
@@ -142,6 +156,6 @@ List<String> selectShard(
 void _printUsage() {
   stdout.writeln(
     'Usage: dart run tool/ci/select_test_shard.dart '
-    '--total N --index I [--root test] [--skip test/golden]',
+    '--total N --index I [--root test] [--skip test/golden] [--only list.txt]',
   );
 }

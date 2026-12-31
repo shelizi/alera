@@ -1,4 +1,4 @@
-part of 'settings_dialog_test.dart';
+part of 'settings_dialog_suite.dart';
 
 void _registerSettingsDialogProjectTests() {
   testWidgets('opens project settings with the requested project selected', (

@@ -1,4 +1,4 @@
-part of 'settings_dialog_test.dart';
+part of 'settings_dialog_suite.dart';
 
 void _registerSettingsDialogTerminalTests() {
   testWidgets('code-block copy starts enabled and persists when toggled', (

@@ -339,6 +339,7 @@ Host 主程式的 177 秒沒有特別慢的一塊：最大的模組只佔 9 秒�
 
 **進度（`perf/faster-tests-20261229`）：** 下面的第 1、2 項和「Rust 測試留下 `alera.exe`」已完成，其他項目還沒做。
 
+- 第 3、4 項在分支 `perf/test-selection-1.35` 完成：`AGENTS.md` 加了「Test Scope」，`PR Checks` 加了只回報不減少的挑選步驟，設定方式見 `docs/testing.md`。經典版兩個大畫面測試拆成多個檔案。
 - 重編條件：只監看目前工作目錄的 `HEAD` 和目前分支。用小專案實際編譯 14 種情況，舊版在別的工作目錄提交後、甚至沒有修改時都會重編，新版都不會；自己提交、換分支、分支在 `packed-refs` 裡、detached HEAD 和指定 `ALERA_BUILD_COMMIT` 時，寫入的 commit 都正確。
 - `make test-changed`：用法寫在 `.github/CONTRIBUTING.md`。Rust 的對照表在 `tool/testing/rust_test_areas.dart`，新增 Host 檔案時如果不屬於任何一區，會自動跑整個 Host。只提高版本號時不會跑整套。
 - 留下的程式：在 Windows 上，每個測試程式啟動的程式都放進同一個 Job Object，測試程式結束時一起結束。Linux 和 macOS 沒有處理，GPUI 用真正 Host 的測試也沒有。

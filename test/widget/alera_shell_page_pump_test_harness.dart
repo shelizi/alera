@@ -1,4 +1,4 @@
-part of 'alera_shell_page_test.dart';
+part of 'alera_shell_page_suite.dart';
 
 Future<AleraDatabase> _openMemoryDb() async {
   return AleraDatabase(executor: NativeDatabase.memory());

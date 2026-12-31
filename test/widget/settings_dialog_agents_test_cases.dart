@@ -1,4 +1,4 @@
-part of 'settings_dialog_test.dart';
+part of 'settings_dialog_suite.dart';
 
 void _registerSettingsDialogAgentsTests() {
   testWidgets('edits agent status notification and awake settings', (

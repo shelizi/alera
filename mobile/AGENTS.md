@@ -31,7 +31,7 @@ This file applies under `mobile/`. The root `AGENTS.md` also applies; this file 
 
 ## Testing
 
-- Run `flutter test` and `flutter analyze` from `mobile/`.
+- Run `flutter analyze` from `mobile/`. Which tests to run is in "Test Scope" of the root `AGENTS.md`.
 - Unit tests override `hostRepositoryProvider` with `MemoryHostRepository` from `test/support/memory_host_repository.dart`.
 - Client and connection tests use a real loopback `HttpServer` WebSocket harness; see `test/mobile_runtime_client_test.dart` and `test/host_connection_controller_test.dart`.
 

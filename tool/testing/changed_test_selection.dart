@@ -206,6 +206,7 @@ final class _PlanBuilder(
         path.startsWith('native_preview/')) {
       if (path.endsWith('.md')) return false;
       _gpuiReasons.add(path);
+      _addHostReadersOf(path);
       _notes.add(
         'GPUI screens are not run here: cargo test --manifest-path '
         'desktop_gpui/Cargo.toml --features terminal-visual-smoke <screen> '
@@ -305,6 +306,17 @@ final class _PlanBuilder(
     }
     if (usersOfPublicNames(source, _nativeNames).isNotEmpty) {
       _nativeReasons.add(path);
+    }
+  }
+
+  /// A Host test reads some GPUI sources, to compare its lists with them.
+  void _addHostReadersOf(String path) {
+    for (final MapEntry(key: file, value: source) in _cliSources.entries) {
+      if (!source.contains(path)) continue;
+      _addHost(
+        path,
+        () => selectForCliFile(_cli, file, _cliSources, changed: false),
+      );
     }
   }
 

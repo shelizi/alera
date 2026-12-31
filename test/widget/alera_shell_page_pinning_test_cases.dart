@@ -1,4 +1,4 @@
-part of 'alera_shell_page_test.dart';
+part of 'alera_shell_page_suite.dart';
 
 class _PinningShellTestWorkbenchController(super.bootstrapState)
     extends _ShellTestWorkbenchController {
