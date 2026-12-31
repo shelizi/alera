@@ -52,6 +52,10 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
   static const _fontSize = 13.0;
   static const _touchScrollLines = 3;
 
+  /// How long a terminal of a phone stays attached below another page. The
+  /// same as in the phone app, so a short look elsewhere costs nothing.
+  static const _phoneGrace = Duration(seconds: 2);
+
   late final AppLifecycleListener _lifecycle;
   late WebTerminalSession _session = _open();
   final _view = GlobalKey<TerminalViewState>();
@@ -61,6 +65,10 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
   bool _searching = false;
   late final void Function() _stopReceiving;
   bool _uploading = false;
+  Timer? _releaseTimer;
+
+  /// Whether the terminal let go of the Host below another page.
+  bool _released = false;
 
   @override
   void initState() {
@@ -75,6 +83,7 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
           onFiles: (files) => unawaited(_attach(files)),
         );
     _tellVisible();
+    if (!widget.visible) _releaseSoon();
     // A kept one is ready from the start and will not say so.
     _takeKeyboard();
   }
@@ -82,7 +91,14 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
   @override
   void didUpdateWidget(TerminalPane oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.visible != oldWidget.visible) _tellVisible();
+    if (widget.visible != oldWidget.visible) {
+      if (widget.visible) {
+        _comeBack();
+      } else {
+        _releaseSoon();
+      }
+      _tellVisible();
+    }
     if (widget.focused == oldWidget.focused) return;
     if (widget.focused) {
       _takeKeyboard();
@@ -90,6 +106,27 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
       // Until the other pane is ready, keys must not end up here.
       _focus.unfocus();
     }
+  }
+
+  /// Gives the desktop its width back. A wide window keeps the terminal, whose
+  /// width is no hindrance there.
+  void _releaseSoon() {
+    _releaseTimer?.cancel();
+    _releaseTimer = Timer(_phoneGrace, () {
+      if (!isPhoneSized(MediaQuery.sizeOf(context))) return;
+      // The path of the file still has to be typed into the terminal.
+      if (_uploading) return _releaseSoon();
+      _released = true;
+      _session.release();
+    });
+  }
+
+  void _comeBack() {
+    _releaseTimer?.cancel();
+    if (!_released) return;
+    _released = false;
+    // A failed one says so and waits for Reconnect.
+    if (_session.phase.value != .failed) _session.attach().ignore();
   }
 
   /// A page beside another window is still seen, although it is inactive.
@@ -197,6 +234,7 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
 
   @override
   void dispose() {
+    _releaseTimer?.cancel();
     _lifecycle.dispose();
     _stopReceiving();
     _focus.dispose();

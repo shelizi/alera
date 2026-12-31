@@ -124,18 +124,28 @@ class TabsClient(final List<WorkspaceTabSummary> tabs)
     String tabId, {
     int? cols,
     int? rows,
-  }) async => .new(
-    tab: terminalTab(tabId),
-    attachment: .new(
-      sessionId: 'session-$tabId',
-      created: false,
-      running: true,
-      snapshot: 'This is $tabId'.codeUnits,
-    ),
-  );
+  }) async {
+    attached.add(tabId);
+    return .new(
+      tab: terminalTab(tabId),
+      attachment: .new(
+        sessionId: 'session-$tabId',
+        created: false,
+        running: true,
+        snapshot: 'This is $tabId'.codeUnits,
+      ),
+    );
+  }
+
+  /// The tabs whose terminal was attached, in order.
+  final attached = <String>[];
+
+  /// The sizes that were stated, in order.
+  final resized = <(int, int)>[];
 
   @override
-  Future<void> resizeTerminal(String sessionId, int cols, int rows) async {}
+  Future<void> resizeTerminal(String sessionId, int cols, int rows) async =>
+      resized.add((cols, rows));
   @override
   Future<void> detachTerminal(String sessionId) async =>
       detached.add(sessionId);

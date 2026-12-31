@@ -111,6 +111,8 @@ void main() {
     expect(client.pauses, [(session, true)]);
     await pump(onScreen: true);
     expect(client.pauses, [(session, true), (session, false)]);
+    // A wide window never lets go of it.
+    expect(client.detached, isEmpty);
 
     client.pauses.clear();
     addTearDown(() => tester.binding.handleAppLifecycleStateChanged(.resumed));
@@ -124,6 +126,44 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(.inactive);
     await tester.pump(const Duration(seconds: 4));
     expect(client.pauses, [(session, true), (session, false)]);
+  }, variant: _computer);
+
+  testWidgets('a phone gives the width back two seconds after leaving', (
+    tester,
+  ) async {
+    final client = await _open(tester, window: const Size(390, 800));
+    Terminal shown() => tester
+        .widget<TerminalView>(find.byType(TerminalView, skipOffstage: false))
+        .terminal;
+    final first = shown();
+    expect(client.attached, ['one']);
+
+    // Back in time, so nothing happens.
+    await tester.pumpWidget(tabsApp(client, onScreen: false));
+    await tester.pump(const Duration(milliseconds: 1900));
+    await tester.pumpWidget(tabsApp(client));
+    await tester.pump(const Duration(seconds: 4));
+    expect(client.detached, isEmpty);
+    expect(client.attached, ['one']);
+
+    await tester.pumpWidget(tabsApp(client, onScreen: false));
+    await tester.pump(const Duration(milliseconds: 1900));
+    expect(client.detached, isEmpty);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(client.detached, ['session-one']);
+    await tester.pump(const Duration(seconds: 4));
+    // Nothing is left to pause.
+    expect(client.pauses, isEmpty);
+
+    client.resized.clear();
+    await tester.pumpWidget(tabsApp(client));
+    // The old screen is there at once.
+    expect(shown(), same(first));
+    await _settle(tester);
+    expect(client.attached, ['one', 'one']);
+    expect(client.resized.last, (first.viewWidth, first.viewHeight));
+    expect(first.buffer.getText().trimRight(), 'This is one');
+    expect(client.detached, ['session-one']);
   }, variant: _computer);
 
   testWidgets('coming back to a terminal shows the one that was kept', (
