@@ -281,6 +281,7 @@ class Rooms {
     String Function(String agentType)? agentDisplayName,
     double? width,
     double? height,
+    bool connected = true,
   }) => MaterialApp(
     home: Scaffold(
       body: SizedBox(
@@ -302,6 +303,7 @@ class Rooms {
                   'canReview': false,
                 }
               : null,
+          connected: connected,
           onClose: () {},
           sessionsElsewhere: elsewhere,
           platform: ManagementChatPlatform(

@@ -808,6 +808,11 @@ const managementStrings = <String, List<String>>{
   'Disabled': ['停用', '禁用', '無効'],
   'Discard': ['捨棄', '放弃', '破棄'],
   'Discard pending creation': ['捨棄待建立對話', '放弃待创建会话', '保留中の作成を破棄'],
+  'Offline. You can send after reconnecting.': [
+    '離線，恢復連線後可以送出',
+    '离线，恢复连接后可以发送',
+    'オフラインです。再接続すると送信できます',
+  ],
   'Disconnected · cached history only': [
     '已斷線 · 僅顯示快取歷史',
     '已断开 · 仅显示缓存历史',

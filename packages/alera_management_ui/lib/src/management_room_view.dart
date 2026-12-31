@@ -10,11 +10,13 @@ import 'management_agent_type_filter.dart';
 import 'management_attachments.dart';
 import 'management_cache_time.dart';
 import 'management_check_settings.dart';
+import 'management_chat_composer.dart';
 import 'management_close_question.dart';
 import 'management_colors.dart';
 import 'management_composer_editor.dart';
 import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
+import 'management_link_scope.dart';
 import 'management_localizations.dart';
 import 'management_lead_help.dart';
 import 'management_next_message.dart';
@@ -91,6 +93,8 @@ class ManagementRoomView extends StatefulWidget {
     required this.memory,
     this.request,
     this.canControl = true,
+    this.mayWrite,
+    this.offline = false,
     this.otherComputers = true,
     this.canDecide = true,
     this.touch = false,
@@ -119,6 +123,13 @@ class ManagementRoomView extends StatefulWidget {
   /// [memory] knows.
   final Object? request;
   final bool canControl;
+
+  /// Whether this person may write, also while [canControl] is false because
+  /// the Host is unreachable. Null where the two are the same.
+  final bool? mayWrite;
+
+  /// Says beside the composer why nothing can be sent.
+  final bool offline;
 
   /// Whether work can be given to another computer here, and work of another
   /// one taken over.
@@ -366,6 +377,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     super.didUpdateWidget(old);
     if (old.request != widget.request) _openWanted();
     if (old.canControl != widget.canControl ||
+        old.mayWrite != widget.mayWrite ||
         old.canDecide != widget.canDecide ||
         old.touch != widget.touch ||
         (old.onOpenChat == null) != (widget.onOpenChat == null) ||
@@ -407,10 +419,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   void _redraw() => setState(() {});
 
-  bool get _takesFiles => widget.canControl && _rooms.offers('attachments');
+  /// What stays on screen while the Host is unreachable.
+  bool get _mayWrite => widget.mayWrite ?? widget.canControl;
+
+  bool get _takesFiles => _mayWrite && _rooms.offers('attachments');
 
   @override
-  bool get editable => widget.canControl && !widget.touch;
+  bool get editable => _mayWrite && !widget.touch;
 
   @override
   void edit(TextEditingValue Function(TextEditingValue draft) change) {
@@ -420,11 +435,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   }
 
   @override
-  bool get attachable => editable && _takesFiles;
+  bool get attachable => editable && widget.canControl && _takesFiles;
 
   @override
   void attach(List<ManagementAttachment> files) {
-    if (!mounted || !_takesFiles) return;
+    if (!mounted || !widget.canControl || !_takesFiles) return;
     _files.add(files);
     if (!widget.touch) _focus.requestFocus();
   }
@@ -484,7 +499,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
-    if (!widget.touch && widget.canControl) _focus.requestFocus();
+    if (!widget.touch && _mayWrite) _focus.requestFocus();
   }
 
   /// Only other messages are shown. What is being written stays.
@@ -594,7 +609,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     return _draft.text.isEmpty &&
             _leadAnswers &&
             _replyTo == null &&
-            widget.canControl &&
+            _mayWrite &&
             lead?.works != true &&
             text != _oldSuggestion
         ? text
@@ -1294,26 +1309,28 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           _rooms.worker(message.assignmentId)?.workspaceName ?? '',
         ),
         open: () => unawaited(_goTo(message.id)),
-        card: widget.canControl
-            ? (context) => ManagementRoomQuestionCard(
-                key: ValueKey('management-waiting-card-${message.id}'),
-                asked: message.question!,
-                choices: widget.memory.roomChoices(
-                  message.id,
-                  message.question!.items.length,
+        card: _mayWrite
+            ? (context) => ManagementOfflineHold(
+                child: ManagementRoomQuestionCard(
+                  key: ValueKey('management-waiting-card-${message.id}'),
+                  asked: message.question!,
+                  choices: widget.memory.roomChoices(
+                    message.id,
+                    message.question!.items.length,
+                  ),
+                  ownAnswers: _rooms.offers('ownAnswers'),
+                  touch: widget.touch,
+                  onAnswer: (choices, own) => _answer(message, choices, own),
+                  onResolveBotCreation: message.question!.botCreation == null
+                      ? null
+                      : (approved) =>
+                            _rooms.resolveBotCreation(message, approved),
+                  onDismiss:
+                      message.question!.botCreation == null &&
+                          _rooms.canDismiss(message)
+                      ? (text) => _rooms.dismiss(message, text)
+                      : null,
                 ),
-                ownAnswers: _rooms.offers('ownAnswers'),
-                touch: widget.touch,
-                onAnswer: (choices, own) => _answer(message, choices, own),
-                onResolveBotCreation: message.question!.botCreation == null
-                    ? null
-                    : (approved) =>
-                          _rooms.resolveBotCreation(message, approved),
-                onDismiss:
-                    message.question!.botCreation == null &&
-                        _rooms.canDismiss(message)
-                    ? (text) => _rooms.dismiss(message, text)
-                    : null,
               )
             : null,
       ),
@@ -1360,14 +1377,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   /// A worker with what can be done with it, in the list and on the board.
   ManagementRoomWork _work(ManagementAssignment item) {
-    final decide =
-        widget.canControl && widget.canDecide && !_rooms.isChanging(item.id);
+    final decide = _mayWrite && widget.canDecide && !_rooms.isChanging(item.id);
     return ManagementRoomWork.worker(item, (
       // A Bot has no Terminal to close, so its work can be stopped here.
       stop:
           (item.workerBotId != null || item.remote?.stopping == false) &&
               item.state.active &&
-              widget.canControl &&
+              _mayWrite &&
               (widget.canDecide || _rooms.offers('stopWork'))
           ? () => unawaited(_stopWork(item))
           : null,
@@ -1393,9 +1409,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   /// Asks the other computer now. Only this computer reaches it.
   VoidCallback? _checkOf(ManagementAssignment? item) =>
-      item?.remote?.canCheck == true &&
-          widget.canControl &&
-          !_rooms.client.isRemote
+      item?.remote?.canCheck == true && _mayWrite && !_rooms.client.isRemote
       ? () => unawaited(_rooms.checkRemote(item!))
       : null;
 
@@ -1572,7 +1586,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     bool report,
     bool belowReport,
   ) {
-    final control = widget.canControl;
+    final control = _mayWrite;
     final worker = _rooms.worker(message.assignmentId);
     final state = worker?.state;
     final told = message.target?.bot == false
@@ -1812,8 +1826,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             pins: pins,
             touch: widget.touch,
             onOpen: (pin) => unawaited(_goTo(pin.id)),
-            onUnpin: widget.canControl
-                ? (pin) => unawaited(_rooms.pin(pin.id, pinned: false))
+            onUnpin: _mayWrite
+                ? (pin) {
+                    if (widget.canControl) {
+                      unawaited(_rooms.pin(pin.id, pinned: false));
+                    }
+                  }
                 : null,
           ),
         Expanded(
@@ -1863,8 +1881,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 .where((todo) => todo.status == .completed)
                 .length,
             leadTodoRows: _rooms.todos.isEmpty ? null : _todoRows(context),
-            askLead: widget.canControl
-                ? (item) => unawaited(_rooms.finish(item))
+            askLead: _mayWrite
+                ? (item) {
+                    if (widget.canControl) unawaited(_rooms.finish(item));
+                  }
                 : null,
             isAsking: _rooms.isAccepting,
             touch: widget.touch,
@@ -1925,7 +1945,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               style: theme.textTheme.bodySmall,
             ),
           ),
-        if (widget.canControl)
+        if (_mayWrite)
           // Without a key, a line that appears above would take its place and
           // the text field would start anew.
           KeyedSubtree(
@@ -2021,44 +2041,48 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               {'title': waitTitle},
             );
           },
-          itemTrailing: widget.canControl
+          itemTrailing: _mayWrite
               ? (index, _) {
                   final todo = todos[index];
                   final done = todo.status == .completed;
-                  return Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      action(
-                        'management-todo-up-${todo.id}',
-                        Icons.arrow_upward,
-                        'Move Up',
-                        index > 0
-                            ? () =>
-                                  unawaited(_rooms.moveTodo(todo.id, index - 1))
-                            : null,
-                      ),
-                      action(
-                        'management-todo-down-${todo.id}',
-                        Icons.arrow_downward,
-                        'Move Down',
-                        index + 1 < todos.length
-                            ? () =>
-                                  unawaited(_rooms.moveTodo(todo.id, index + 1))
-                            : null,
-                      ),
-                      action(
-                        'management-todo-toggle-${todo.id}',
-                        done ? Icons.replay : Icons.check,
-                        done ? 'Mark as Pending' : 'Mark as Done',
-                        () => unawaited(_rooms.toggleTodoStatus(todo)),
-                      ),
-                      action(
-                        'management-todo-delete-${todo.id}',
-                        Icons.delete_outline,
-                        'Delete Todo',
-                        () => unawaited(_rooms.deleteTodo(todo.id)),
-                      ),
-                    ],
+                  return ManagementOfflineHold(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        action(
+                          'management-todo-up-${todo.id}',
+                          Icons.arrow_upward,
+                          'Move Up',
+                          index > 0
+                              ? () => unawaited(
+                                  _rooms.moveTodo(todo.id, index - 1),
+                                )
+                              : null,
+                        ),
+                        action(
+                          'management-todo-down-${todo.id}',
+                          Icons.arrow_downward,
+                          'Move Down',
+                          index + 1 < todos.length
+                              ? () => unawaited(
+                                  _rooms.moveTodo(todo.id, index + 1),
+                                )
+                              : null,
+                        ),
+                        action(
+                          'management-todo-toggle-${todo.id}',
+                          done ? Icons.replay : Icons.check,
+                          done ? 'Mark as Pending' : 'Mark as Done',
+                          () => unawaited(_rooms.toggleTodoStatus(todo)),
+                        ),
+                        action(
+                          'management-todo-delete-${todo.id}',
+                          Icons.delete_outline,
+                          'Delete Todo',
+                          () => unawaited(_rooms.deleteTodo(todo.id)),
+                        ),
+                      ],
+                    ),
                   );
                 }
               : null,
@@ -2091,32 +2115,36 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   /// Always in sight, whatever is shown.
   Widget? _approval() {
-    if (!widget.canControl || !widget.canDecide) return null;
+    if (!_mayWrite || !widget.canDecide) return null;
     final asked = _rooms.asked;
     if (asked == null) return null;
     final key = ValueKey('management-approval-${asked.key}');
     if (asked.lead case final lead?) {
       final approval = lead.approval!;
-      return ManagementLeadApprovalCard(
-        key: key,
-        name: lead.name,
-        approval: approval,
-        count: asked.count,
-        touch: widget.touch,
-        onAnswer: (option) => unawaited(_rooms.decideLead(approval, option)),
+      return ManagementOfflineHold(
+        child: ManagementLeadApprovalCard(
+          key: key,
+          name: lead.name,
+          approval: approval,
+          count: asked.count,
+          touch: widget.touch,
+          onAnswer: (option) => unawaited(_rooms.decideLead(approval, option)),
+        ),
       );
     }
     final item = asked.worker!;
-    return ManagementRoomApprovalCard(
-      key: key,
-      item: item,
-      approval: item.approval!,
-      count: asked.count,
-      touch: widget.touch,
-      onAnswer: (allow) => unawaited(_rooms.decide(item, allow: allow)),
-      onOpen: item.tabId == null || widget.openWorker == null
-          ? null
-          : () => unawaited(_openWorker(item)),
+    return ManagementOfflineHold(
+      child: ManagementRoomApprovalCard(
+        key: key,
+        item: item,
+        approval: item.approval!,
+        count: asked.count,
+        touch: widget.touch,
+        onAnswer: (allow) => unawaited(_rooms.decide(item, allow: allow)),
+        onOpen: item.tabId == null || widget.openWorker == null
+            ? null
+            : () => unawaited(_openWorker(item)),
+      ),
     );
   }
 
@@ -2144,14 +2172,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       showRelations: _rooms.showsRelations && !_rooms.isOutgoing(message)
           ? () => _showRelations(message.id)
           : null,
-      takeBack: widget.canControl && _takesBack(message)
+      takeBack: _mayWrite && _takesBack(message)
           ? () => unawaited(_rooms.takeBack(message))
           : null,
       pinned: _rooms.isPinned(message.id),
-      pin:
-          widget.canControl &&
-              _rooms.offers('pins') &&
-              !_rooms.isOutgoing(message)
+      pin: _mayWrite && _rooms.offers('pins') && !_rooms.isOutgoing(message)
           ? () => unawaited(
               _rooms.pin(message.id, pinned: !_rooms.isPinned(message.id)),
             )
@@ -2782,6 +2807,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                       ),
                     ),
                   ),
+                if (widget.offline) const ManagementOfflineSendNote(),
                 LayoutBuilder(
                   builder: (context, size) => _footer(context, size.maxWidth),
                 ),
@@ -2816,7 +2842,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       _takesFiles;
 
   void _takeFiles(Future<List<ManagementAttachment>> Function() choose) {
-    if (_takesFiles) unawaited(_files.pick(choose));
+    if (widget.canControl && _takesFiles) unawaited(_files.pick(choose));
   }
 
   Widget _pasteMenu(BuildContext context, EditableTextState field) =>
@@ -2843,7 +2869,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
-      onPressed: () => unawaited(_files.pick(pick)),
+      onPressed: widget.canControl ? () => unawaited(_files.pick(pick)) : null,
       icon: const Icon(Icons.add),
     );
   }
@@ -3101,7 +3127,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         key: const Key('management-room-send'),
         stops: stop != null,
         touch: widget.touch,
-        onPressed: stop ?? (_empty || !_canStart ? null : _send),
+        onPressed:
+            stop ?? (_empty || !_canStart || !widget.canControl ? null : _send),
       ),
     );
     if (!twoLines) {

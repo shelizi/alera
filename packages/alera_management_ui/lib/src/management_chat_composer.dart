@@ -32,6 +32,7 @@ Widget buildManagementComposerBox(
   required bool configPending,
   required String? configChangeError,
   required Widget footer,
+  bool offline = false,
 }) => Container(
   padding: const EdgeInsets.all(6),
   decoration: BoxDecoration(
@@ -84,6 +85,7 @@ Widget buildManagementComposerBox(
               ),
             ),
           ),
+        if (offline) const ManagementOfflineSendNote(),
         footer,
       ],
     ),
@@ -99,6 +101,7 @@ Widget buildManagementComposerFooter(
   required bool archived,
   required bool touch,
   required bool canControl,
+  bool offline = false,
   required bool hasPickFiles,
   required VoidCallback? onPickFiles,
   required void Function(ManagementAgentOption option, String value)? setOption,
@@ -164,7 +167,7 @@ Widget buildManagementComposerFooter(
                 if (model == null) modelUnavailable,
               ].join('\n'),
               touch: touch,
-              onPressed: () => unawaited(onOpenPicker(anchor)),
+              onPressed: offline ? null : () => unawaited(onOpenPicker(anchor)),
             ),
           ),
         ),
@@ -386,3 +389,19 @@ Widget buildManagementPrimaryAction({
     );
   },
 );
+
+/// Beside a Send button that waits for the Host.
+class ManagementOfflineSendNote extends StatelessWidget {
+  const ManagementOfflineSendNote({super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    key: const Key('management-offline-send-note'),
+    padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+    child: ManagementText(
+      'Offline. You can send after reconnecting.',
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ),
+  );
+}

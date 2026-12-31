@@ -8,6 +8,7 @@ import 'management_close_question.dart';
 import 'management_colors.dart';
 import 'management_file_links.dart';
 import 'management_handoff_card.dart';
+import 'management_link_scope.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
 import 'management_markdown.dart';
@@ -495,6 +496,7 @@ class ManagementRoomEntry extends StatelessWidget {
             labelled: labelled,
             onPressed: actions.openWorker,
           );
+    final offline = ManagementLinkScope.offlineOf(context);
     final entry = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -621,16 +623,18 @@ class ManagementRoomEntry extends StatelessWidget {
             ),
           // The words of the question are in its card.
           if (message.question case final asked?)
-            ManagementRoomQuestionCard(
-              asked: asked,
-              choices: choices ?? ManagementRoomChoices(asked.items.length),
-              ownAnswers: ownAnswers,
-              onAnswer: actions.answer,
-              onResolveBotCreation: actions.resolveBotCreation,
-              onDismiss: actions.dismiss,
-              onShowAnswer: actions.showAlso,
-              cardAnswer: cardAnswer,
-              touch: touch,
+            ManagementOfflineHold(
+              child: ManagementRoomQuestionCard(
+                asked: asked,
+                choices: choices ?? ManagementRoomChoices(asked.items.length),
+                ownAnswers: ownAnswers,
+                onAnswer: actions.answer,
+                onResolveBotCreation: actions.resolveBotCreation,
+                onDismiss: actions.dismiss,
+                onShowAnswer: actions.showAlso,
+                cardAnswer: cardAnswer,
+                touch: touch,
+              ),
             )
           else if (message.handoff case final handoff?)
             ManagementHandoffCard(
@@ -777,13 +781,13 @@ class ManagementRoomEntry extends StatelessWidget {
                     icon: Icons.check,
                     color: ManagementColors.done,
                     touch: touch,
-                    onPressed: accepting || _asking ? null : accept,
+                    onPressed: offline || accepting || _asking ? null : accept,
                   )
                 else if (actions.accept case final accept?)
                   (worker?.leadCheck == null
                       ? ManagementMainButton.accept
                       : ManagementMainButton.askLead)(
-                    onPressed: accepting ? null : accept,
+                    onPressed: offline || accepting ? null : accept,
                     touch: touch,
                     busy: accepting,
                   ),
@@ -819,7 +823,11 @@ class ManagementRoomEntry extends StatelessWidget {
                       textStyle: theme.textTheme.labelMedium,
                     ),
                     onPressed:
-                        label == 'Taking Back…' ||
+                        // Only what stays on this computer works offline.
+                        offline &&
+                                action != actions.openChat &&
+                                action != actions.discard ||
+                            label == 'Taking Back…' ||
                             _asking && action == actions.reclaim
                         ? null
                         : action,

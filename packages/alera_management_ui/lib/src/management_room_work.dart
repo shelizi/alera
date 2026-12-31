@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'management_assignment_card.dart';
 import 'management_cache_time.dart';
 import 'management_colors.dart';
+import 'management_link_scope.dart';
 import 'management_localizations.dart';
 import 'management_remote_work_widgets.dart';
 import 'management_room_working.dart';
@@ -297,7 +298,7 @@ class _Work extends StatelessWidget {
     );
   }
 
-  Widget _button(ThemeData theme, String label, VoidCallback action) {
+  Widget _button(ThemeData theme, String label, VoidCallback run) {
     final style = TextButton.styleFrom(
       visualDensity: VisualDensity.compact,
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -305,10 +306,11 @@ class _Work extends StatelessWidget {
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       textStyle: theme.textTheme.labelMedium,
     );
+    // Looking at the Agent needs no answer of the Host, the rest does.
     return label == 'Open'
         ? TextButton.icon(
             style: style,
-            onPressed: action,
+            onPressed: run,
             iconAlignment: IconAlignment.end,
             icon: const Icon(Icons.arrow_outward, size: 12),
             label: switch (work.item?.remote) {
@@ -319,10 +321,12 @@ class _Work extends StatelessWidget {
               null => ManagementText(label),
             },
           )
-        : TextButton(
-            style: style,
-            onPressed: action,
-            child: ManagementText(label),
+        : Builder(
+            builder: (context) => TextButton(
+              style: style,
+              onPressed: ManagementLinkScope.offlineOf(context) ? null : run,
+              child: ManagementText(label),
+            ),
           );
   }
 
