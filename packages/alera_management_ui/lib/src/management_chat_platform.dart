@@ -4,6 +4,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/widgets.dart';
 
 import 'management_agent_type_filter.dart';
+import 'management_editor_context_card.dart';
 import 'management_empty_chat.dart';
 import 'management_review_buttons.dart';
 import 'management_suggestions.dart';
@@ -39,7 +40,11 @@ class ManagementChatPlatform {
     this.exportLabel,
     this.runCommand,
     this.roomSearchShortcutLabel,
+    this.editorContext,
   });
+
+  /// The editor beside the chat. Null on a device without one.
+  final ManagementEditorContextSource? editorContext;
 
   final Future<List<ManagementAttachment>> Function()? pickFiles;
 

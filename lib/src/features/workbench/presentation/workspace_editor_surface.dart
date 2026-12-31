@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
@@ -134,6 +135,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   Timer? _outlineRefreshTimer;
   Timer? _selectionOccurrenceTimer;
   int _lastOccurrenceSelectionStart = -1;
+  TextSelection? _lastToldSelection;
   int _lastOccurrenceSelectionEnd = -1;
   int _lastOccurrenceDocumentVersion = -1;
   bool _hasPendingDocumentSnapshot = false;
@@ -181,6 +183,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
       save: _save,
       discard: _discardChanges,
       snapshotText: () => _controller.text,
+      view: _selectionView,
       isReadyForMcpRead: () => mounted && !_loading && _loadError == null,
       reveal: _revealOrDefer,
       reload: _reloadFromDiskAfterExternalChange,

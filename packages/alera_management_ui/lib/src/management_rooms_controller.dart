@@ -1345,7 +1345,8 @@ class ManagementRoomsController extends ChangeNotifier {
               choice: outgoing.choice,
               attachments: outgoing.attachments,
             ));
-      if (outgoing.text.isNotEmpty) _sent.add(outgoing.text);
+      final words = managementWordsOnly(outgoing.text);
+      if (words.isNotEmpty) _sent.add(words);
       if (stored != null && stored.held) _held[stored.id] = outgoing;
       if (stored == null) {
         if (_project != null) await _loadMessages();

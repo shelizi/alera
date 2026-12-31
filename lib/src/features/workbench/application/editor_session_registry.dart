@@ -9,6 +9,13 @@ class EditorSessionRegistry extends ChangeNotifier
   // A transient mount/edit/unmount must invalidate an in-flight fallback.
   int _mcpObservationEpoch = 0;
   int get mcpObservationEpoch => _mcpObservationEpoch;
+
+  /// Raised when the selection of a mounted editor changes.
+  final ValueNotifier<int> viewRevision = ValueNotifier<int>(0);
+
+  EditorSelectionView? editorViewFor(String tabId) =>
+      _sessions[tabId]?.view?.call();
+
   final Map<
     String,
     ({WorkspaceEditorRevealTarget target, Completer<bool> done})
@@ -567,6 +574,16 @@ class const EditorSessionHandle({
   final Future<void> Function()? reload,
   final Future<void> Function(EditorSessionNavigationCommand command)?
   runNavigationCommand,
+  final EditorSelectionView Function()? view,
+});
+
+/// The selection and the visible lines of an editor, counted from 1.
+typedef EditorSelectionView = ({
+  int? selectionStart,
+  int? selectionEnd,
+  String selection,
+  int? visibleStart,
+  int? visibleEnd,
 });
 
 enum EditorSessionNavigationCommand {

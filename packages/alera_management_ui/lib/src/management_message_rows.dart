@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'management_attachments.dart';
+import 'management_editor_context_card.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
@@ -149,7 +150,9 @@ class ManagementUserBubble extends StatelessWidget {
     this.attachments = const [],
     this.project,
     this.actions = const [],
+    this.editorContext,
   });
+  final ManagementEditorContext? editorContext;
   final String text;
   final bool touch;
 
@@ -226,17 +229,20 @@ class ManagementUserBubble extends StatelessWidget {
         ),
       ),
     );
-    final bubble = attachments.isEmpty
+    final bubble = attachments.isEmpty && editorContext == null
         ? words
         : Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              ManagementAttachmentChips(
-                items: attachments,
-                localFiles: localFiles ?? !touch,
-                alignment: WrapAlignment.end,
-              ),
+              if (editorContext case final attached?)
+                ManagementEditorContextCard(attached),
+              if (attachments.isNotEmpty)
+                ManagementAttachmentChips(
+                  items: attachments,
+                  localFiles: localFiles ?? !touch,
+                  alignment: WrapAlignment.end,
+                ),
               if (text.isNotEmpty) ...[const SizedBox(height: 6), words],
             ],
           );

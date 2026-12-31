@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'management_editor_context_card.dart';
 import 'management_agent_type_filter.dart';
 import 'management_attachments.dart';
 import 'management_cache_time.dart';
@@ -945,8 +946,16 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final remote = _remote;
     final agent = remote?.profile(_remoteHost);
     final suggested = _rooms.lead?.suggestion;
-    final sent = _rooms.post(
+    // What the editor shows stays on this computer for work done elsewhere.
+    final editor = ManagementEditorContextScope.of(context);
+    final composed = managementWithEditorContext(
       text,
+      remote == null ? editor?.attached : null,
+      // The most that the Host takes for a worker and for a Bot.
+      maxBytes: _target?.bot == false || _starts ? 4096 : 16 * 1024,
+    );
+    final sent = _rooms.post(
+      composed,
       project: remote?.room ?? _project,
       target: agent == null
           ? _target
@@ -960,6 +969,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       attachments: _takesFiles ? _files.items : const [],
     );
     if (!sent) return;
+    if (composed != text) editor?.sent();
     if (_rooms.lastSent case final id?) _sentHere.add(id);
     _files.clear();
     _dropped = null;
@@ -2394,6 +2404,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          ManagementEditorContextBar(
+            source: ManagementEditorContextScope.of(context),
+          ),
           if (_commands.suggestions.items.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),

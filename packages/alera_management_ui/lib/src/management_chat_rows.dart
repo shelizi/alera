@@ -303,6 +303,7 @@ Widget buildManagementMessageRow(
         localFiles: localFiles,
         attachments: message.attachments,
         project: message.project?.name,
+        editorContext: message.editorContext,
         actions: [
           if (branches)
             (

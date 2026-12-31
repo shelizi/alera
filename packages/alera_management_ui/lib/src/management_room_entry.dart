@@ -1,6 +1,7 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_editor_context_card.dart';
 import 'management_assignment_card.dart';
 import 'management_attachments.dart';
 import 'management_close_question.dart';
@@ -570,6 +571,11 @@ class ManagementRoomEntry extends StatelessWidget {
           else if (message.text.isNotEmpty &&
               !(event == ManagementAssignmentState.running && worker != null))
             _mine ? _own(context) : _words(context),
+          if (message.editorContext case final attached?)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: ManagementEditorContextCard(attached),
+            ),
           if (message.files case final files when files.isNotEmpty)
             Padding(
               padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4),

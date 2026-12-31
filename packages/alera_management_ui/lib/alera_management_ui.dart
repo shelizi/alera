@@ -15,6 +15,7 @@ import 'src/management_chat_find.dart';
 import 'src/management_chat_name.dart';
 export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
+import 'src/management_editor_context_card.dart';
 import 'src/management_chat_agent_picker.dart';
 import 'src/management_chat_cards.dart';
 import 'src/management_chat_chrome.dart';
@@ -52,6 +53,7 @@ export 'src/management_bot_labels.dart'
     show managementBotIcons, managementBotProviderName;
 export 'src/management_bot_work_controller.dart';
 export 'src/management_chat_platform.dart';
+export 'src/management_editor_context_card.dart';
 export 'src/management_composer_editor.dart'
     show
         ManagementComposerBuilder,
@@ -472,6 +474,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           cache: () => _cache,
           isCurrent: _isCurrent,
           findFiles: widget.platform.findFiles,
+          editorContext: () => widget.platform.editorContext,
           run: _run,
           refresh: _refresh,
           syncDraft: _syncDraft,
@@ -2435,7 +2438,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             bottom: ManagementTranscriptRow.stepGap,
           ),
           child: ManagementUserBubble(
-            text: outgoing.text,
+            text: managementSplitEditorContext(outgoing.text).words,
+            editorContext: managementSplitEditorContext(outgoing.text).context,
             attachments: outgoing.attachments,
             project: outgoing.project?.name,
             touch: _touch,
@@ -2964,7 +2968,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   ),
                   child: ManagementColumn(
                     child: _composer(
-                      buildManagementComposerBox(
+                      withManagementEditorContextBar(
+                        widget.platform.editorContext,
+                        buildManagementComposerBox(
                         context,
                         editing: _editing != null,
                         busy: _busy,
@@ -2983,6 +2989,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                         configChangeError:
                             _status['configChangeError'] as String?,
                         footer: _composerFooter(scope, archived),
+                        ),
                       ),
                     ),
                   ),
@@ -3076,7 +3083,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _tailMessage = null;
     _tailSessionId = null;
     _look();
-    final panel = ManagementFileScope(
+    final files = ManagementFileScope(
       access: _files,
       child: Material(
         color: Theme.of(context).colorScheme.surface,
@@ -3260,6 +3267,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           ],
         ),
       ),
+    );
+    final panel = ManagementEditorContextScope(
+      source: widget.platform.editorContext,
+      child: files,
     );
     // Also for texts that are marked one by one, and what they open.
     return DefaultSelectionStyle.merge(

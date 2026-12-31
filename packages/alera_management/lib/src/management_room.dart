@@ -2,6 +2,7 @@ import 'management_file_link.dart';
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
+import 'management_editor_context.dart';
 import 'management_handoff.dart';
 import 'management_lead_approval.dart';
 import 'management_lead_todo.dart';
@@ -220,7 +221,7 @@ class ManagementRoomQuestions {
         {'id': final String id} && final Map<Object?, Object?> by => (
           id: id,
           text: switch (by['text']) {
-            final String text => text,
+            final String text => managementWordsOnly(text),
             _ => null,
           },
         ),
@@ -351,6 +352,7 @@ class ManagementRoomMessage {
     required this.author,
     required this.authorName,
     required this.text,
+    this.editorContext,
     this.workspaceId,
     this.authorId,
     this.replyTo,
@@ -381,6 +383,9 @@ class ManagementRoomMessage {
     this.peerFiles,
   });
 
+  /// Without [editorContext].
+  final ManagementEditorContext? editorContext;
+
   static ManagementRoomMessage? fromJson(ManagementJson json) {
     final target = json['target'];
     final quote = json['quote'];
@@ -395,20 +400,27 @@ class ManagementRoomMessage {
           'text': final String text,
         }
         when author != null) {
+      final parts = author == ManagementRoomAuthor.user
+          ? managementSplitEditorContext(text)
+          : (words: text, context: null);
+      // A search may have found something in what was set apart.
+      final length = parts.context == null ? null : parts.words.runes.length;
       return ManagementRoomMessage(
         sequence: sequence,
         id: id,
         projectId: project,
         author: author,
         authorName: json['authorName'] as String? ?? '',
-        text: text,
+        text: parts.words,
+        editorContext: parts.context,
         searchMatches: [
           if (json['searchMatches'] case final List<Object?> ranges)
             for (final range in ranges)
               if (range is List &&
                   range.length == 2 &&
                   range[0] is int &&
-                  range[1] is int)
+                  range[1] is int &&
+                  (length == null || (range[1] as int) <= length))
                 (range[0] as int, range[1] as int),
         ],
         workspaceId: json['workspaceId'] as String?,
@@ -445,7 +457,7 @@ class ManagementRoomMessage {
         quote: quote is Map
             ? (
                 author: quote['authorName'] as String? ?? '',
-                text: quote['text'] as String? ?? '',
+                text: managementWordsOnly(quote['text'] as String? ?? ''),
               )
             : null,
         alsoAnswers: [
@@ -454,7 +466,7 @@ class ManagementRoomMessage {
               (
                 id: id,
                 author: each['authorName'] as String? ?? '',
-                text: each['text'] as String? ?? '',
+                text: managementWordsOnly(each['text'] as String? ?? ''),
               ),
         ],
         question: ManagementRoomQuestions.fromJson(json['question']),
@@ -516,7 +528,7 @@ class ManagementRoomMessage {
                 .where((state) => state.name == cited['state'])
                 .firstOrNull,
             author: cited['authorName'] as String? ?? '',
-            text: cited['text'] as String? ?? '',
+            text: managementWordsOnly(cited['text'] as String? ?? ''),
           ),
   };
 
@@ -700,7 +712,8 @@ class ManagementRoomOutgoing {
     workspaceId: workspaceId,
     author: ManagementRoomAuthor.user,
     authorName: 'You',
-    text: text,
+    text: managementSplitEditorContext(text).words,
+    editorContext: managementSplitEditorContext(text).context,
     target: target,
     targets: [
       if (alsoTo.isNotEmpty)

@@ -1,6 +1,45 @@
 part of 'workspace_editor_surface.dart';
 
 extension _WorkspaceEditorReveal on _WorkspaceEditorSurfaceState {
+  EditorSelectionView _selectionView() {
+    final selection = _controller.selection;
+    int? start;
+    int? end;
+    var text = '';
+    if (!_loading && selection.isValid && !selection.isCollapsed) {
+      final last = _controller.getLineAtOffset(selection.end);
+      // A selection that ends before the first letter of a line leaves it out.
+      final ends = _controller.getLineStartOffset(last) == selection.end
+          ? last - 1
+          : last;
+      start = _controller.getLineAtOffset(selection.start) + 1;
+      end = math.max(ends + 1, start);
+      text = _controller.text.substring(selection.start, selection.end);
+    }
+    // The editor has no query for this. Wrapped and folded lines make it
+    // approximate.
+    int? first;
+    int? visible;
+    if (!_loading && _verticalScrollController.hasClients) {
+      final position = _verticalScrollController.position;
+      final height =
+          (Theme.of(context).textTheme.bodyMedium?.fontSize ?? 14) * 1.35;
+      final lines = _controller.lineCount;
+      first = math.min((position.pixels / height).floor() + 1, lines);
+      visible = math.min(
+        ((position.pixels + position.viewportDimension) / height).ceil(),
+        lines,
+      );
+    }
+    return (
+      selectionStart: start,
+      selectionEnd: end,
+      selection: text,
+      visibleStart: first,
+      visibleEnd: visible,
+    );
+  }
+
   Future<void> _reloadFromDiskAfterExternalChange() async {
     if (_isDirty()) {
       return;
