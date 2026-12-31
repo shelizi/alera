@@ -9,6 +9,7 @@ import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
 import 'package:alera_web/src/features/workbench/application/web_agent_type_filter_provider.dart';
+import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -30,6 +31,9 @@ class const AgentsPage({
 
 class _AgentsPageState extends ConsumerState<AgentsPage> {
   static const _searchWidth = 260.0;
+
+  /// Keeps what was typed when the layout changes.
+  final _searchField = GlobalKey();
 
   List<String> _terms = const [];
   bool _unreadOnly = false;
@@ -107,98 +111,69 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
         row,
       ],
     ];
+    final phone = isPhoneSized(MediaQuery.sizeOf(context));
+    final search = TextField(
+      key: _searchField,
+      decoration: InputDecoration(
+        hintText: context.tr('Search agents, workspaces and projects'),
+        hintMaxLines: 1,
+      ),
+      onChanged: (text) => setState(
+        () =>
+            _terms = text.toLowerCase().split(RegExp(r'\s+'))
+              ..removeWhere((term) => term.isEmpty),
+      ),
+    );
+    final unreadOnly = FilterChip(
+      label: const Tr('Unread Only'),
+      visualDensity: phone ? .compact : null,
+      selected: _unreadOnly,
+      onSelected: (only) => setState(() => _unreadOnly = only),
+    );
+    final actions = <MenuEntry>[
+      .new(
+        label: 'Mark All as Read',
+        icon: LucideIcons.checkCheck,
+        onSelected: unread.isEmpty
+            ? null
+            : () => unawaited(_mark(.read, unread)),
+      ),
+      .new(
+        label: 'Clear Finished',
+        icon: LucideIcons.listX,
+        onSelected: finished.isEmpty
+            ? null
+            : () => unawaited(_mark(.clear, finished)),
+      ),
+      if (widget.onHistory case final search?)
+        .new(
+          label: 'Search History',
+          icon: LucideIcons.history,
+          onSelected: search,
+        ),
+    ];
+    final types = typeOptions.isEmpty
+        ? null
+        : AgentTypeFilterBar(
+            options: typeOptions,
+            onToggle: filter.toggle,
+            onClear: filter.clear,
+            agentIcon: (provider, size) => AgentIdentityIcon(
+              agentType: provider,
+              size: size,
+              showTooltip: false,
+              assetPackage: 'alera_mobile',
+            ),
+            keyPrefix: 'web-agent-feed-type-filter',
+            clearLabel: context.tr('Clear Filter'),
+          );
     return Column(
       crossAxisAlignment: .stretch,
       children: [
-        Container(
-          height: AleraWebTokens.headerHeight,
-          color: AleraTokens.surfaceVariant,
-          padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space16),
-          alignment: .centerLeft,
-          child: Tr(
-            'Global Agents',
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-        ),
-        const Divider(height: 1, color: AleraTokens.borderSubtle),
-        Padding(
-          padding: const EdgeInsets.all(AleraTokens.space12),
-          child: Wrap(
-            spacing: AleraTokens.space8,
-            runSpacing: AleraTokens.space8,
-            crossAxisAlignment: .center,
-            children: [
-              SizedBox(
-                width: _searchWidth,
-                child: TextField(
-                  decoration: InputDecoration(
-                    hintText: context.tr(
-                      'Search agents, workspaces and projects',
-                    ),
-                  ),
-                  onChanged: (text) => setState(
-                    () =>
-                        _terms = text.toLowerCase().split(RegExp(r'\s+'))
-                          ..removeWhere((term) => term.isEmpty),
-                  ),
-                ),
-              ),
-              FilterChip(
-                label: const Tr('Unread Only'),
-                selected: _unreadOnly,
-                onSelected: (only) => setState(() => _unreadOnly = only),
-              ),
-              TextButton.icon(
-                onPressed: unread.isEmpty
-                    ? null
-                    : () => unawaited(_mark(.read, unread)),
-                icon: const Icon(
-                  LucideIcons.checkCheck,
-                  size: AleraTokens.space16,
-                ),
-                label: const Tr('Mark All as Read'),
-              ),
-              TextButton.icon(
-                onPressed: finished.isEmpty
-                    ? null
-                    : () => unawaited(_mark(.clear, finished)),
-                icon: const Icon(LucideIcons.listX, size: AleraTokens.space16),
-                label: const Tr('Clear Finished'),
-              ),
-              if (widget.onHistory case final search?)
-                TextButton.icon(
-                  onPressed: search,
-                  icon: const Icon(
-                    LucideIcons.history,
-                    size: AleraTokens.space16,
-                  ),
-                  label: const Tr('Search History'),
-                ),
-            ],
-          ),
-        ),
-        if (typeOptions.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AleraTokens.space12,
-              0,
-              AleraTokens.space12,
-              AleraTokens.space8,
-            ),
-            child: AgentTypeFilterBar(
-              options: typeOptions,
-              onToggle: filter.toggle,
-              onClear: filter.clear,
-              agentIcon: (provider, size) => AgentIdentityIcon(
-                agentType: provider,
-                size: size,
-                showTooltip: false,
-                assetPackage: 'alera_mobile',
-              ),
-              keyPrefix: 'web-agent-feed-type-filter',
-              clearLabel: context.tr('Clear Filter'),
-            ),
-          ),
+        if (phone)
+          ..._phoneTools(search, actions, unreadOnly, types)
+        else
+          ..._wideTools(search, actions, unreadOnly, types),
         const Divider(height: 1, color: AleraTokens.borderSubtle),
         Expanded(
           child: items.isEmpty
@@ -228,6 +203,91 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
       ],
     );
   }
+
+  /// Two rows, so the list gets the height. The page has its name along the
+  /// bottom.
+  List<Widget> _phoneTools(
+    Widget search,
+    List<MenuEntry> actions,
+    Widget unreadOnly,
+    Widget? types,
+  ) => [
+    Padding(
+      padding: const EdgeInsets.only(
+        left: AleraTokens.space12,
+        top: AleraTokens.space8,
+        right: AleraTokens.space4,
+      ),
+      child: Row(
+        spacing: AleraTokens.space4,
+        children: [
+          Expanded(child: search),
+          Builder(
+            builder: (button) => IconAction(
+              tooltip: 'Agent List Actions',
+              icon: LucideIcons.ellipsis,
+              size: AleraWebTokens.phoneButtonSize,
+              iconSize: AleraTokens.space20,
+              onPressed: () => unawaited(showMenuBelow(button, actions)),
+            ),
+          ),
+        ],
+      ),
+    ),
+    SingleChildScrollView(
+      scrollDirection: .horizontal,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AleraTokens.space12,
+        vertical: AleraTokens.space4,
+      ),
+      // Without a limit to its width the filter stays in one row.
+      child: Row(spacing: AleraTokens.space6, children: [unreadOnly, ?types]),
+    ),
+  ];
+
+  List<Widget> _wideTools(
+    Widget search,
+    List<MenuEntry> actions,
+    Widget unreadOnly,
+    Widget? types,
+  ) => [
+    Container(
+      height: AleraWebTokens.headerHeight,
+      color: AleraTokens.surfaceVariant,
+      padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space16),
+      alignment: .centerLeft,
+      child: Tr('Global Agents', style: Theme.of(context).textTheme.titleSmall),
+    ),
+    const Divider(height: 1, color: AleraTokens.borderSubtle),
+    Padding(
+      padding: const EdgeInsets.all(AleraTokens.space12),
+      child: Wrap(
+        spacing: AleraTokens.space8,
+        runSpacing: AleraTokens.space8,
+        crossAxisAlignment: .center,
+        children: [
+          SizedBox(width: _searchWidth, child: search),
+          unreadOnly,
+          for (final action in actions)
+            TextButton.icon(
+              onPressed: action.onSelected,
+              icon: Icon(action.icon, size: AleraTokens.space16),
+              label: Tr(action.label),
+            ),
+        ],
+      ),
+    ),
+    if (types != null)
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AleraTokens.space12,
+          0,
+          AleraTokens.space12,
+          AleraTokens.space8,
+        ),
+        child: types,
+      ),
+  ];
 
   Widget _header(MobileAgentFeedGroup group, List<MobileAgentFeedRow> rows) =>
       Padding(

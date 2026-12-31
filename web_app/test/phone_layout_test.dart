@@ -1,0 +1,342 @@
+import 'package:alera_mobile/management_client.dart';
+import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_language.dart';
+import 'package:alera_web/src/app/theme/alera_web_theme.dart';
+import 'package:alera_web/src/features/account/application/web_account_controller.dart';
+import 'package:alera_web/src/features/automations/presentation/automations_page.dart';
+import 'package:alera_web/src/features/management/application/file_saver.dart';
+import 'package:alera_web/src/features/quotas/application/agent_quotas.dart';
+import 'package:alera_web/src/features/quotas/presentation/quotas_page.dart';
+import 'package:alera_web/src/features/workbench/application/agent_alerts.dart';
+import 'package:alera_web/src/features/workbench/application/link_opener.dart';
+import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
+import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
+import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
+import 'package:alera_web/src/features/workbench/domain/agent_alert.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
+import 'package:alera_web/src/features/workbench/presentation/agents_page.dart';
+import 'package:alera_web/src/features/workbench/presentation/phone_workbench.dart';
+import 'package:alera_web/src/features/workbench/presentation/workbench_page.dart';
+import 'package:alera_web/src/features/workbench/presentation/workspace_side_panel.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'sidebar_fixture.dart';
+
+class _Client extends FixtureClient {
+  _Client(super.snapshot);
+
+  @override
+  bool get isConnectionUsable => true;
+  @override
+  bool get supportsAgentHistory => true;
+  @override
+  Set<String> get runtimeCapabilities => const {
+    mobileManagementCapability,
+    mobileRoomsCapability,
+  };
+  @override
+  Future<List<WorkspaceTabSummary>> listTabs(String workspaceId) async =>
+      const [];
+  @override
+  Future<Object?> request(
+    String type, [
+    Map<String, Object?> payload = const {},
+    Duration? timeout,
+  ]) async => switch (type.replaceFirst('mobile.management.', '')) {
+    'access' => {
+      'enabled': true,
+      'mode': 'control',
+      'canControl': true,
+      'canReview': false,
+      'providers': ['codex'],
+      'defaultProvider': 'codex',
+      'mcpEnabled': true,
+    },
+    'rooms' => {
+      'rooms': <Object?>[],
+      'room': {'unread': 0, 'features': <Object?>[]},
+    },
+    'roomAgents' => {'agents': <Object?>[]},
+    _ => {'items': <Object?>[], 'hasMore': false},
+  };
+
+  /// Everything else is something this Host is too old for.
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      invocation.isGetter && '${invocation.memberName}'.contains('"supports')
+      ? false
+      : super.noSuchMethod(invocation);
+}
+
+class _AlertPort implements AgentAlertPort {
+  @override
+  bool isWatched = false;
+  @override
+  bool isAllowed = false;
+  @override
+  String? readChoice() => null;
+  @override
+  void writeChoice(String value) {}
+  @override
+  Future<bool> requestPermission() async => false;
+  @override
+  void showCount(int value) {}
+  @override
+  bool show(AgentAlert alert, {required void Function() onOpen}) => false;
+}
+
+class _Transfer extends Fake implements TerminalTransfer {
+  @override
+  void Function() receive({
+    required bool Function() isCurrent,
+    required bool Function() acceptsPaste,
+    void Function(String text)? onText,
+    required void Function(List<LocalFile> files) onFiles,
+    void Function(bool over)? onHover,
+  }) => () {};
+}
+
+const _phone = Size(390, 844);
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+}
+
+/// Runs [body] with the workbench, and ends its timers.
+void _testWorkbench(
+  String name,
+  Future<void> Function(WidgetTester tester, ProviderContainer container)
+  body, {
+  Size size = _phone,
+  bool opened = true,
+}) => testWidgets(name, (tester) async {
+  tester.view
+    ..physicalSize = size
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final host = CloudRuntimeProfile(
+    id: fixtureHost,
+    name: 'Studio PC',
+    lastSeenAt: DateTime.utc(2026, 12, 30),
+    relayPublicKey: 'key',
+    relayKeyVersion: 1,
+  );
+  final client = _Client(
+    snapshotOf(
+      projects: [project('alera')],
+      workspaces: [workspace('main', main: true)],
+      agents: [
+        for (final (index, type) in const [
+          'claude',
+          'codex',
+          'antigravity',
+          'cursor',
+          'opencode',
+          'copilot',
+        ].indexed)
+          agent('t$index', 'main', type: type, tool: 'Bash'),
+      ],
+    ),
+  );
+  final container = ProviderContainer(
+    overrides: <Override>[
+      ...fixtureOverrides(client),
+      webLanguageProvider.overrideWithBuild((_, _) => .english),
+      agentAlertPortProvider.overrideWithValue(_AlertPort()),
+      linkOpenerProvider.overrideWithValue((_) {}),
+      terminalTransferProvider.overrideWithValue(_Transfer()),
+      fileSaverProvider.overrideWithValue((_, _) {}),
+      onlineHostsProvider.overrideWith((_) async => [host]),
+      agentQuotasProvider.overrideWithBuild((_, _) async => null),
+    ],
+  );
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: buildAleraWebTheme(),
+        home: WorkbenchPage(initialHost: host),
+      ),
+    ),
+  );
+  await _settle(tester);
+  if (opened) {
+    container.read(workbenchPlaceControllerProvider.notifier)
+      ..openHost(fixtureHost)
+      ..openWorkspace('main');
+    await _settle(tester);
+  }
+  await body(tester, container);
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump();
+  container.dispose();
+});
+
+Finder _page(String label) => find.descendant(
+  of: find.byType(PhoneNavigation),
+  matching: find.text(label),
+);
+
+Finder _inHeader(String label) =>
+    find.descendant(of: find.byType(PhoneHeader), matching: find.text(label));
+
+void main() {
+  _testWorkbench('the pages along the bottom are those of the phone app', (
+    tester,
+    container,
+  ) async {
+    final places = [
+      for (final label in ['Chats', 'Workspace', 'Agents', 'Quotas'])
+        tester.getCenter(_page(label)).dx,
+    ];
+    expect(places, [...places]..sort());
+    expect(_page('Automations'), findsNothing);
+
+    await tester.tap(_page('Quotas'));
+    await _settle(tester);
+    expect(find.byType(QuotasPage), findsOneWidget);
+    // This Host cannot tell them.
+    expect(find.textContaining('Update Alera'), findsWidgets);
+
+    await tester.tap(find.byTooltip('More Actions'));
+    await _settle(tester);
+    await tester.tap(find.text('Automations'));
+    await _settle(tester);
+    expect(find.byType(AutomationsPage), findsOneWidget);
+  });
+
+  _testWorkbench('files and version control are named on every page', (
+    tester,
+    container,
+  ) async {
+    final view = currentWorkbenchViewProvider;
+    for (final (shown, label, panel) in const [
+      (WorkbenchView.workspace, 'Files', WorkbenchPanel.explorer),
+      (WorkbenchView.agents, 'Git', WorkbenchPanel.sourceControl),
+      (WorkbenchView.quotas, 'Files', WorkbenchPanel.explorer),
+      (WorkbenchView.automations, 'Git', WorkbenchPanel.sourceControl),
+    ]) {
+      container.read(view.notifier).show(shown);
+      await _settle(tester);
+      expect(_inHeader('Files'), findsOneWidget);
+      expect(_inHeader('Git'), findsOneWidget);
+      await tester.tap(_inHeader(label));
+      await _settle(tester);
+      expect(
+        tester
+            .widget<WorkspaceSidePanel>(find.byType(WorkspaceSidePanel))
+            .panel,
+        panel,
+      );
+      // The drawer says which of its icons is shown.
+      expect(
+        find.descendant(
+          of: find.byType(WorkspaceSidePanel),
+          matching: find.text(panel.label),
+        ),
+        findsWidgets,
+      );
+      expect(container.read(view), shown);
+      tester.state<ScaffoldState>(find.byType(Scaffold).first).closeEndDrawer();
+      await _settle(tester);
+    }
+  });
+
+  _testWorkbench('a chat with a title of its own has them above it', (
+    tester,
+    container,
+  ) async {
+    await tester.tap(_page('Chats'));
+    await _settle(tester);
+    expect(find.byType(PhoneHeader), findsNothing);
+    final strip = find.byType(PhonePanelStrip);
+    expect(strip, findsOneWidget);
+    await tester.tap(find.descendant(of: strip, matching: find.text('Files')));
+    await _settle(tester);
+    expect(
+      tester.widget<WorkspaceSidePanel>(find.byType(WorkspaceSidePanel)).panel,
+      WorkbenchPanel.explorer,
+    );
+    expect(container.read(currentWorkbenchViewProvider), WorkbenchView.chats);
+    tester.state<ScaffoldState>(find.byType(Scaffold).first).closeEndDrawer();
+    await _settle(tester);
+    // The keyboard needs the room.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await _settle(tester);
+    expect(strip, findsNothing);
+  });
+
+  _testWorkbench('without a workspace there are no files to lead to', (
+    tester,
+    container,
+  ) async {
+    expect(find.byType(PhoneHeader), findsOneWidget);
+    expect(_inHeader('Files'), findsNothing);
+    expect(_inHeader('Git'), findsNothing);
+  }, opened: false);
+
+  for (final width in [320.0, 390.0]) {
+    _testWorkbench('the tools of the Agents take two rows at $width', (
+      tester,
+      container,
+    ) async {
+      await tester.tap(_page('Agents'));
+      await _settle(tester);
+      final page = tester.getTopLeft(find.byType(AgentsPage)).dy;
+      final list = find.descendant(
+        of: find.byType(AgentsPage),
+        matching: find.byType(ListView),
+      );
+      expect(tester.getTopLeft(list).dy - page, lessThan(130));
+      expect(find.text('Global Agents'), findsNothing);
+
+      // The types are in one row that a finger moves.
+      final first = find.byKey(
+        const ValueKey('web-agent-feed-type-filter-claude'),
+      );
+      final last = find.byKey(
+        const ValueKey('web-agent-feed-type-filter-codex'),
+      );
+      expect(tester.getCenter(first).dy, tester.getCenter(last).dy);
+      expect(
+        tester.getCenter(find.text('Unread Only')).dy,
+        closeTo(tester.getCenter(first).dy, 1),
+      );
+
+      await tester.tap(find.byTooltip('Agent List Actions'));
+      await _settle(tester);
+      for (final action in [
+        'Mark All as Read',
+        'Clear Finished',
+        'Search History',
+      ]) {
+        expect(find.text(action), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    }, size: Size(width, 740));
+  }
+
+  _testWorkbench('a wide window keeps the tools of the Agents in sight', (
+    tester,
+    container,
+  ) async {
+    container.read(currentWorkbenchViewProvider.notifier).show(.agents);
+    await _settle(tester);
+    for (final text in [
+      'Global Agents',
+      'Unread Only',
+      'Mark All as Read',
+      'Clear Finished',
+      'Search History',
+    ]) {
+      expect(find.text(text), findsOneWidget);
+    }
+    expect(find.byTooltip('Agent List Actions'), findsNothing);
+    expect(find.byType(PhoneNavigation), findsNothing);
+  }, size: const Size(1280, 800));
+}

@@ -3,8 +3,8 @@ import 'dart:math' as math;
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/domain/diff_options.dart';
 
-/// What covers the middle of the workbench.
-enum WorkbenchView { workspace, agents, chats, automations }
+/// What covers the middle of the workbench. Only a phone leads to the quotas.
+enum WorkbenchView { workspace, agents, chats, automations, quotas }
 
 /// The tools beside the terminals.
 enum WorkbenchPanel(final String label) {

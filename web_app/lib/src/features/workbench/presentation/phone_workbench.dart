@@ -12,6 +12,7 @@ import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera_web/src/features/workbench/presentation/branch_control.dart';
 import 'package:alera_web/src/features/workbench/presentation/host_menu.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
+import 'package:alera_web/src/features/workbench/presentation/workspace_side_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -39,7 +40,7 @@ class const PhoneHeader({
   required final VoidCallback onProjects,
 
   /// Null where there are no files to show.
-  required final VoidCallback? onFiles,
+  required final ValueChanged<WorkbenchPanel>? onPanel,
   required final void Function(BuildContext button) onMore,
 }) extends StatelessWidget {
   @override
@@ -87,17 +88,95 @@ class const PhoneHeader({
               ),
             ),
           ),
-          if (onFiles case final onFiles?)
-            PhoneButton(
-              tooltip: 'Changes and Files',
-              icon: LucideIcons.panelRight,
-              onPressed: onFiles,
-            ),
+          if (onPanel case final onPanel?)
+            for (final (panel, label) in _panels)
+              _PanelButton(
+                panel: panel,
+                label: label,
+                onPressed: () => onPanel(panel),
+              ),
           PhoneMoreButton(onMore: onMore),
         ],
       ),
     );
   }
+}
+
+/// What a phone leads to by name. The others are beside them in the drawer.
+const _panels = [
+  (WorkbenchPanel.explorer, 'Files'),
+  // Short, because it stands below an icon.
+  (WorkbenchPanel.sourceControl, 'Git'),
+];
+
+class const _PanelButton({
+  required final WorkbenchPanel panel,
+  required final String label,
+  required final VoidCallback onPressed,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: context.tr(panel.label),
+    child: InkWell(
+      onTap: onPressed,
+      borderRadius: .circular(AleraTokens.radiusMd),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minWidth: AleraWebTokens.phoneButtonSize,
+          minHeight: AleraWebTokens.phoneButtonSize,
+        ),
+        child: Column(
+          mainAxisAlignment: .center,
+          spacing: AleraTokens.space2,
+          children: [
+            Icon(
+              panelIcon(panel),
+              size: AleraTokens.space16,
+              color: AleraTokens.foregroundMuted,
+            ),
+            Tr(
+              label,
+              maxLines: 1,
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: AleraTokens.foregroundMuted),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// The same above a chat, whose own first row has no room for them.
+class const PhonePanelStrip({
+  super.key,
+  required final ValueChanged<WorkbenchPanel> onPanel,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Container(
+    height: AleraWebTokens.phonePanelStripHeight,
+    decoration: const BoxDecoration(
+      color: AleraTokens.surface,
+      border: Border(bottom: BorderSide(color: AleraTokens.borderSubtle)),
+    ),
+    child: Row(
+      crossAxisAlignment: .stretch,
+      children: [
+        for (final (panel, label) in _panels)
+          Expanded(
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: AleraTokens.foregroundMuted,
+                shape: const RoundedRectangleBorder(),
+              ),
+              onPressed: () => onPanel(panel),
+              icon: Icon(panelIcon(panel), size: AleraTokens.space16),
+              label: Tr(label),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 class const PhoneButton({
@@ -140,8 +219,8 @@ class const PhoneMoreButton({
   );
 }
 
-/// The pages of the workbench along the bottom, where a thumb reaches them. A
-/// wide window lists them in its rail.
+/// The pages of the workbench along the bottom, where a thumb reaches them, in
+/// the order of the phone app. A wide window lists its own in its rail.
 class const PhoneNavigation({super.key, required final String runtimeId})
     extends ConsumerWidget {
   @override
@@ -160,18 +239,18 @@ class const PhoneNavigation({super.key, required final String runtimeId})
         crossAxisAlignment: .stretch,
         children: [
           _Destination(
-            label: context.tr('Workspace'),
-            icon: LucideIcons.squareTerminal,
-            selected: view == .workspace,
-            onTap: () => show(.workspace),
-          ),
-          _Destination(
             label: context.tr('Chats'),
             icon: LucideIcons.messagesSquare,
             selected: view == .chats,
             count: ref.watch(roomBadgeProvider(runtimeId)),
             // Back to the chat that was open last, or to the group chat.
             onTap: ref.read(openChatsProvider(runtimeId).notifier).showChat,
+          ),
+          _Destination(
+            label: context.tr('Workspace'),
+            icon: LucideIcons.squareTerminal,
+            selected: view == .workspace,
+            onTap: () => show(.workspace),
           ),
           _Destination(
             label: context.tr('Agents'),
@@ -181,10 +260,10 @@ class const PhoneNavigation({super.key, required final String runtimeId})
             onTap: () => show(.agents),
           ),
           _Destination(
-            label: context.tr('Automations'),
-            icon: LucideIcons.calendarClock,
-            selected: view == .automations,
-            onTap: () => show(.automations),
+            label: context.tr('Quotas'),
+            icon: LucideIcons.gauge,
+            selected: view == .quotas,
+            onTap: () => show(.quotas),
           ),
         ],
       ),

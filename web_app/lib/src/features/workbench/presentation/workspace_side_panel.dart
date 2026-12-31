@@ -1,5 +1,7 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/content_search_panel.dart';
@@ -73,7 +75,22 @@ class _WorkspaceSidePanelState extends State<WorkspaceSidePanel> {
                     selected: panel == shown,
                     onPressed: () => widget.onPanel(panel),
                   ),
-                const Spacer(),
+                // A phone has no tooltips to tell what the icons are.
+                Expanded(
+                  child: isPhoneSized(MediaQuery.sizeOf(context))
+                      ? Padding(
+                          padding: const EdgeInsets.only(
+                            left: AleraTokens.space8,
+                          ),
+                          child: Tr(
+                            shown.label,
+                            maxLines: 1,
+                            overflow: .ellipsis,
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
                 if (widget.onCollapse != null)
                   IconAction(
                     tooltip: 'Collapse Side Panel',

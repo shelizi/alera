@@ -49,10 +49,29 @@ class const QuotaCard({
 
   /// Only this account, or null for all of them with their pins.
   final String? only,
-}) extends ConsumerWidget {
+}) extends StatelessWidget {
   static const _width = 380.0;
   static const _maxHeight = 480.0;
 
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: _width, maxHeight: _maxHeight),
+    child: QuotaList(runtimeId: runtimeId, only: only),
+  );
+}
+
+/// The accounts with their quotas, below each other.
+class const QuotaList({
+  super.key,
+  required final String runtimeId,
+
+  /// Only this account, or null for all of them.
+  final String? only,
+
+  /// Whether they fill a page of a phone, which has no status bar to pin them
+  /// to, and not a card.
+  final bool page = false,
+}) extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final quotas = ref.watch(agentQuotasProvider(runtimeId));
@@ -66,37 +85,34 @@ class const QuotaCard({
         (layout) => layout.unpinnedQuotas,
       ),
     );
-    return ConstrainedBox(
-      constraints: const BoxConstraints(
-        maxWidth: _width,
-        maxHeight: _maxHeight,
-      ),
-      child: ListView.separated(
-        shrinkWrap: true,
-        padding: const EdgeInsets.all(AleraTokens.space12),
-        itemCount: shown.isEmpty ? 1 : shown.length,
-        separatorBuilder: (_, _) =>
-            const Divider(color: AleraTokens.borderSubtle),
-        itemBuilder: (_, index) {
-          if (shown.isEmpty) {
-            return Tr(
-              quotas.isLoading
-                  ? 'Refreshing quotas'
-                  : quotas.hasError
-                  ? 'Quota refresh failed'
-                  : 'No quota data',
-            );
-          }
-          final key = quotaKey(shown[index]);
-          return _Account(
-            runtimeId: runtimeId,
-            snapshot: shown[index],
-            account: quotaAccountLabel(shown[index], all),
-            busy: quotas.isLoading,
-            pinned: only != null ? null : !unpinned.contains(key),
+    return ListView.separated(
+      shrinkWrap: !page,
+      padding: EdgeInsets.all(page ? AleraTokens.space16 : AleraTokens.space12),
+      itemCount: shown.isEmpty ? 1 : shown.length,
+      separatorBuilder: (_, _) =>
+          const Divider(color: AleraTokens.borderSubtle),
+      itemBuilder: (_, index) {
+        if (shown.isEmpty) {
+          return Tr(
+            quotas.isLoading
+                ? 'Refreshing quotas'
+                : quotas.hasError
+                ? 'Quota refresh failed'
+                : page && quotas.value == null
+                ? 'Update Alera on the computer to use this here.'
+                : 'No quota data',
           );
-        },
-      ),
+        }
+        final key = quotaKey(shown[index]);
+        return _Account(
+          runtimeId: runtimeId,
+          snapshot: shown[index],
+          account: quotaAccountLabel(shown[index], all),
+          busy: quotas.isLoading,
+          pinned: only != null || page ? null : !unpinned.contains(key),
+          page: page,
+        );
+      },
     );
   }
 }
@@ -109,6 +125,7 @@ class const _Account({
 
   /// Null where pins are not offered.
   required final bool? pinned,
+  required final bool page,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<_Account> createState() => _AccountState();
@@ -187,7 +204,9 @@ class _AccountState extends ConsumerState<_Account> {
             IconAction(
               tooltip: 'Refresh',
               icon: LucideIcons.refreshCw,
-              size: AleraTokens.space24,
+              size: widget.page
+                  ? AleraWebTokens.phoneButtonSize
+                  : AleraTokens.space24,
               iconSize: AleraWebTokens.iconMd,
               onPressed: _busy || widget.busy
                   ? null

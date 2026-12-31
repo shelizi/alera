@@ -5,6 +5,8 @@ import 'package:alera_management_ui/alera_management_ui.dart'
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/quotas/application/agent_quotas.dart';
 import 'package:alera_web/src/features/quotas/presentation/quota_bar.dart';
+import 'package:alera_web/src/features/quotas/presentation/quota_card.dart';
+import 'package:alera_web/src/features/quotas/presentation/quotas_page.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
 import 'package:flutter/material.dart';
@@ -47,6 +49,52 @@ void main() {
       if (tester.binding.hasScheduledFrame) frames++;
     }
     expect(frames, lessThanOrEqualTo(6));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the page lists every account without the pins of the card', (
+    tester,
+  ) async {
+    final accounts = [
+      for (final provider in ['claude', 'codex'])
+        QuotaSnapshot.fromJson({
+          'provider': provider,
+          'accountId': 'default',
+          'displayName': '',
+          'status': 'ok',
+          'updatedAt': 0,
+          'windows': [
+            {
+              'label': 'Weekly',
+              'name': 'Weekly',
+              'usedPercent': 25.0,
+              'remainingPercent': 75.0,
+            },
+          ],
+          'buckets': <Object?>[],
+          'amounts': <Object?>[],
+        }),
+    ];
+    for (final (page, pins) in [
+      (const QuotasPage(runtimeId: 'host'), findsNothing),
+      (const QuotaCard(runtimeId: 'host'), findsNWidgets(2)),
+    ]) {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            agentQuotasProvider.overrideWithBuild((_, _) async => accounts),
+            workbenchLayoutStoreProvider.overrideWithValue(_Layouts()),
+          ],
+          child: MaterialApp(home: Scaffold(body: page)),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
+      expect(find.byTooltip('Refresh'), findsNWidgets(2));
+      expect(find.byTooltip('Remove From Status Bar'), pins);
+    }
     await tester.pumpWidget(const SizedBox());
   });
 }

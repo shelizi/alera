@@ -13,6 +13,7 @@ import 'package:alera_web/src/features/management/application/open_chats.dart';
 import 'package:alera_web/src/features/management/application/room_status.dart';
 import 'package:alera_web/src/features/management/presentation/chat_tabs.dart';
 import 'package:alera_web/src/features/management/presentation/open_chat_page.dart';
+import 'package:alera_web/src/features/quotas/presentation/quotas_page.dart';
 import 'package:alera_web/src/features/workbench/application/agent_alerts.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
@@ -90,6 +91,12 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     _showView(.workspace);
     _layout.showPanel(panel);
     if (!_fixedPanel) _scaffold.currentState?.openEndDrawer();
+  }
+
+  /// Shows it above the page a phone is on, which stays behind the drawer.
+  void _openPanelDrawer(WorkbenchPanel panel) {
+    _layout.showPanel(panel);
+    _scaffold.currentState?.openEndDrawer();
   }
 
   void _openHost(CloudRuntimeProfile host) {
@@ -501,14 +508,21 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         .where((project) => project.id == workspace?.projectId)
         .firstOrNull;
     final onTabs = view == .workspace && workspace != null;
+    final chatTitle =
+        view == .chats &&
+        connection.value != null &&
+        !connection.isLoading &&
+        !connection.hasError &&
+        chatHasHeader(ref, _host.id);
+    final onPanel = workspace == null ? null : _openPanelDrawer;
+    // The keyboard needs the room more.
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return SafeArea(
       child: Column(
         children: [
-          if (view != .chats ||
-              connection.value == null ||
-              connection.isLoading ||
-              connection.hasError ||
-              !chatHasHeader(ref, _host.id))
+          if (chatTitle) ...[
+            if (onPanel != null && !typing) PhonePanelStrip(onPanel: onPanel),
+          ] else
             PhoneHeader(
               // The other pages have a title of their own.
               title: onTabs ? workspace.name : _host.name,
@@ -516,9 +530,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                   ? [?project?.name, ?workspace.branch].join(' / ')
                   : workspace?.name,
               onProjects: _toggleSidebar,
-              onFiles: onTabs
-                  ? () => _scaffold.currentState?.openEndDrawer()
-                  : null,
+              onPanel: onPanel,
               onMore: (button) => _showMore(button, workspace),
             ),
           if (view == .chats &&
@@ -528,9 +540,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
               ))
             _chatStrip(),
           Expanded(child: _center(connection, catalog, workspace, view)),
-          // The keyboard needs the room more.
-          if (MediaQuery.viewInsetsOf(context).bottom == 0)
-            PhoneNavigation(runtimeId: _host.id),
+          if (!typing) PhoneNavigation(runtimeId: _host.id),
         ],
       ),
     );
@@ -544,6 +554,11 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
           icon: LucideIcons.file,
           onSelected: () => _showQuickOpen(workspace.id),
         ),
+      .new(
+        label: 'Automations',
+        icon: LucideIcons.calendarClock,
+        onSelected: () => _showView(.automations),
+      ),
       .new(
         label: 'Command Palette',
         icon: LucideIcons.keyboard,
@@ -652,6 +667,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
           ),
         if (view == .automations)
           AutomationsPage(key: ValueKey(_host.id), runtimeId: _host.id),
+        if (view == .quotas) QuotasPage(runtimeId: _host.id),
       ],
     );
   }

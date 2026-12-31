@@ -19,6 +19,7 @@ abstract final class AleraWebTokens {
   static const double phoneHeaderHeight = 48;
   static const double phoneNavigationHeight = 56;
   static const double phoneButtonSize = 44;
+  static const double phonePanelStripHeight = 40;
   static const double phoneDrawerWidth = 360;
   static const double phoneDrawerMargin = 40;
   static const double touchTabTitleWidth = 132;

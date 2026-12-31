@@ -95,6 +95,7 @@ const appStrings = <String, List<String>>{
   'Paused': ['已暫停', '已暂停', '一時停止中'],
   'Phone': ['手機', '手机', 'スマートフォン'],
   'Quota refresh failed': ['額度重新整理失敗', '额度刷新失败', '利用枠の更新に失敗しました'],
+  'Quotas': ['額度', '额度', '利用枠'],
   'Refresh Quotas': ['重新整理額度', '刷新额度', '利用枠を更新'],
   'Refreshing quotas': ['正在重新整理額度', '正在刷新额度', '利用枠を更新しています'],
   'Remember This Device': ['記住這台裝置', '记住此设备', 'このデバイスを記憶'],

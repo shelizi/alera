@@ -1,5 +1,6 @@
 /// English sources with their zh-TW, zh-CN and ja translations.
 const workbenchStrings = <String, List<String>>{
+  'Agent List Actions': ['Agent 清單動作', 'Agent 列表操作', 'Agent 一覧の操作'],
   'Agents': ['Agents', 'Agent', 'Agent'],
   'Chats': ['聊天', '聊天', 'チャット'],
   'Copy Selection': ['複製選取內容', '复制所选内容', '選択範囲をコピー'],
@@ -43,6 +44,7 @@ const workbenchStrings = <String, List<String>>{
   'Change Terminal Title': ['變更終端機標題', '更改终端标题', 'ターミナルのタイトルを変更'],
   'Use Automatic Title': ['使用自動標題', '使用自动标题', '自動タイトルを使用'],
   'Change Title': ['變更標題', '更改标题', 'タイトルを変更'],
+  'Git': ['版控', '版控', 'Git'],
   'Changes and Files': ['變更與檔案', '变更与文件', '変更とファイル'],
   'Choose a folder': ['選擇資料夾', '选择文件夹', 'フォルダーを選択'],
   'Choose where to put it': ['選擇存放位置', '选择存放位置', '保存先を選択'],
