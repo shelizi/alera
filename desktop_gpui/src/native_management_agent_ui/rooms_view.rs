@@ -443,6 +443,7 @@ impl NativeManagementPanel {
                 })),
             );
         }
+        buttons.extend(self.remote_results_button(worker, peeked, cx));
         let tab = self
             .worker_link(message)
             .filter(|_| peeked || worker.is_some() || own || message.terminal.is_some());

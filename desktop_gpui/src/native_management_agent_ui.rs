@@ -138,6 +138,7 @@ mod rooms_recipient;
 mod rooms_relations;
 mod rooms_remote;
 mod rooms_remote_view;
+mod rooms_results;
 mod rooms_review;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_scroll_smoke;
