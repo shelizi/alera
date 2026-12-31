@@ -158,7 +158,7 @@ fn reminder_body(
     assignments: &HashMap<String, BotAssignment>,
 ) -> String {
     let mut lines = vec![
-        "Todo order is only a reference; choose any item that fits the current situation."
+        "Todo order is only a reference; choose any item that fits the current situation. Alera starts none of them. Set waitForAssignmentId for one that waits for a worker, and inProgress for one that waits for the user."
             .to_owned(),
         "Unfinished todos:".to_owned(),
     ];
@@ -392,13 +392,19 @@ impl ServerActor {
         patch: LeadTodoPatch,
     ) -> HostResult<Value> {
         let bot_id = self.calling_bot(generation).await?;
+        let leads = self.tool_caller(generation).await?.leads();
         let (item, _) = self
             .runtime_store
             .upsert_lead_todo(&bot_id, patch, Utc::now())
             .await
             .map_err(stored)?;
         self.notice_room(None);
-        Ok(json!({ "kind": "todo", "item": compact_todo_json(&item) }))
+        let mut answer = json!({ "kind": "todo", "item": compact_todo_json(&item) });
+        let open = item.status == LeadTodoStatus::Pending && item.wait_for_assignment_id.is_none();
+        if leads && open {
+            answer["note"] = json!(crate::management_lead_rules::OPEN_TODO);
+        }
+        Ok(answer)
     }
 
     pub(super) async fn mcp_delete_todo(
@@ -629,6 +635,9 @@ mod tests {
             body.contains("order is only a reference; choose any item"),
             "{body}"
         );
+        assert!(body.contains("Alera starts none of them"), "{body}");
+        assert!(body.contains("waitForAssignmentId for one"), "{body}");
+        assert!(body.contains("inProgress for one"), "{body}");
         assert!(body.contains("1. [Ready to start] Review build"), "{body}");
         assert!(
             body.contains("Details:\n     Check every target\n     Record the full report"),

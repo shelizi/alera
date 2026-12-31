@@ -88,7 +88,7 @@ impl ServerActor {
                 if !self.management_agent.authorize_mcp(generation, token, true) {
                     return Err(denied());
                 }
-                self.cached_quota_view().await?
+                super::management_quota_requests::with_quota_rule(self.cached_quota_view().await?)
             }
             ExtraRequest::ListAgents { project_id, limit } => {
                 self.note_agent_identity_request();

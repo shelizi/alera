@@ -162,6 +162,13 @@ async fn a_bot_does_work_of_the_lead_and_the_lead_checks_it() {
     let mut team = Team::new().await;
     let bots = team.tool(true, "alera.list_bots", json!({})).await.unwrap();
     assert_eq!(bots["items"][0]["isLead"], true);
+    let rule = crate::management_lead_rules::OTHER_BOTS;
+    assert_eq!(bots["howToAssign"], rule);
+    assert!(rule.contains("check the report, then accept it"));
+    assert!(rule.contains("It cannot hand the work on"));
+    assert!(rule.contains("exact words of the user, unchanged"));
+    let other = team.tool(false, "alera.list_bots", json!({})).await;
+    assert_eq!(other.unwrap()["howToAssign"], Value::Null);
     assert_eq!(bots["items"][1]["name"], "Helper");
     // The user did not agree to share it.
     assert_eq!(bots["items"][1]["purpose"], "");

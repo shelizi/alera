@@ -90,7 +90,7 @@ pub(crate) fn catalog() -> Vec<Value> {
         ),
         tool(
             UPSERT_TODO,
-            "Add or update an item in this Bot's ordered todo list. Keep title short (at most 80 characters) and put all remaining information in optional content details. The order is only a reference; choose any item that fits the current situation. Omit id to add; pass id to edit, change status, reorder (0-based order), or link/clear assignmentId or waitForAssignmentId (pass null to clear). Older title-less requests remain accepted: the first line of content becomes the title and the full content remains in details. At turn end or when waited-for work reports a result, Alera sends one reminder with every unfinished todo when at least one can start; waiting and in-progress items are included with their state. Unchanged lists and wait states are not repeatedly reminded.",
+            "Add or update an item in this Bot's ordered todo list. Omit id to add; pass id to edit, change status, reorder (0-based order), or link assignmentId or waitForAssignmentId (null clears). Keep title short and put all remaining information in optional content details. The order is only a reference. At turn end or when waited-for work reports a result, Alera sends one reminder when at least one todo can start; waiting and in-progress items are included with their state. An unchanged list is not repeated.",
             json!({
                 "id": id(),
                 "title": {

@@ -453,3 +453,35 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
         .unwrap();
     assert_eq!(after_delete["items"].as_array().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn only_the_lead_is_told_what_happens_to_an_open_todo() {
+    let mut fixture = room().await;
+    let store = fixture.actor.runtime_store.clone();
+    fixture
+        .actor
+        .management_agent
+        .test_begin_action_turn(&fixture.generation);
+    store.set_room_lead(None).await.unwrap();
+    let open = json!({"title":"Draft summary"});
+    let plain = tool(&mut fixture, "alera.upsert_todo", open.clone())
+        .await
+        .unwrap();
+    assert!(plain.get("note").is_none());
+
+    store.set_room_lead(Some(&fixture.bot)).await.unwrap();
+    let told = tool(&mut fixture, "alera.upsert_todo", open).await.unwrap();
+    let note = told["note"].as_str().unwrap();
+    for rule in [
+        "does not dispatch",
+        "waitForAssignmentId when it waits for a worker",
+        "inProgress when it waits for the user",
+    ] {
+        assert!(note.contains(rule), "{note}");
+    }
+    let asked = json!({"id":told["item"]["id"],"status":"inProgress"});
+    let asked = tool(&mut fixture, "alera.upsert_todo", asked)
+        .await
+        .unwrap();
+    assert!(asked.get("note").is_none());
+}

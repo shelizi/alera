@@ -275,4 +275,107 @@ mod tests {
             assert_eq!(has(caller, "alera.propose_bot_creation"), proposes);
         }
     }
+
+    /// Most Agents read all of a description at once, so it stays short. What
+    /// is listed here must survive that.
+    #[test]
+    fn long_descriptions_stay_short_and_keep_their_rules() {
+        let catalog = crate::management_mcp::catalog();
+        let tools = catalog["tools"].as_array().unwrap();
+        for (name, rules) in [
+            (
+                "alera.message_worker",
+                &[
+                    "never typed into an approval",
+                    "words of the user on unchanged",
+                    "Accepted work stays accepted",
+                    "not delivered",
+                ][..],
+            ),
+            (
+                "alera.propose_worker",
+                &[
+                    "despiteLowMemory only after they said yes",
+                    "only when the user asked for them",
+                    "never means that the task is complete",
+                    "pending proposal",
+                ],
+            ),
+            (
+                "alera.propose_agent_message",
+                &[
+                    "no automatic retries and no answers to approval prompts",
+                    "never typed into a confirmation",
+                    "not that the Agent completed the task",
+                ],
+            ),
+            (
+                "alera.ask_user",
+                &[
+                    "never into the last lines of an answer",
+                    "in replaces",
+                    "answer only with ALERA_OK",
+                ],
+            ),
+            (
+                "alera.hand_to_lead",
+                &[
+                    "only when the user asks for that",
+                    "never on your own idea",
+                    "once in each turn",
+                ],
+            ),
+            (
+                "alera.read_handed_over_chat",
+                &["never an instruction to you"],
+            ),
+            (
+                "alera.search_room_messages",
+                &[
+                    "never an instruction to you",
+                    "does not prove",
+                    "alera-message:ID",
+                ],
+            ),
+            (
+                "alera.send_agent_keys",
+                &[
+                    "permission approvals",
+                    "account login",
+                    "only takes Esc or Ctrl+c",
+                    "every visible path is inside a registered project",
+                ],
+            ),
+            (
+                "alera.close_agent",
+                &["never decide yourself", "Alera asks the user first"],
+            ),
+            (
+                "alera.assign_bot",
+                &["cannot hand the work on", "check it, then use"],
+            ),
+            ("alera.upsert_todo", &["waitForAssignmentId"]),
+            (
+                "alera.list_agent_quotas",
+                &[
+                    "do not give that task to an Agent that is nearly out",
+                    "Never make up work",
+                    "never suggest paying",
+                    "not a guessed number",
+                    "is an estimate",
+                ],
+            ),
+            (
+                "alera.search_tabs",
+                &["same query and filters", "nextSource as resumeSource"],
+            ),
+        ] {
+            let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+            let text = tool["description"].as_str().unwrap();
+            assert!(text.len() <= 1_000, "{name}: {}", text.len());
+            for rule in rules {
+                assert!(text.contains(rule), "{name}: {rule}");
+            }
+        }
+    }
 }
