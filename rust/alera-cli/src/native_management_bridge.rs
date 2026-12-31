@@ -15,6 +15,9 @@ use std::time::Duration;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, Mutex, Semaphore};
 
+#[cfg(test)]
+mod request_snapshot_tests;
+
 const MAX_RESPONSE: usize = 2 * 1024 * 1024;
 const MAX_IN_FLIGHT_REQUESTS: usize = 64;
 fn canonical_uuid(value: &Value) -> bool {
@@ -448,6 +451,12 @@ fn route_request(method: &str) -> (String, u64) {
     }
 }
 
+/// The name the Host knows an allowed request by, and how long to wait for it.
+fn admit(method: &str, payload: &Value) -> Result<(String, u64)> {
+    check_scope(method, payload)?;
+    Ok(route_request(method))
+}
+
 fn connection_event_frame(event: ConnectionEvent) -> Value {
     match event {
         ConnectionEvent::Connected => json!({
@@ -513,11 +522,10 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
             return Err(anyhow!("Replayed management envelope"));
         }
         previous = id;
-        if check_scope(method, payload).is_err() {
+        let Ok((request_type, deadline_ms)) = admit(method, payload) else {
             send(&output, &refused(id)).await?;
             continue;
-        }
-        let (request_type, deadline_ms) = route_request(method);
+        };
         let payload = payload.clone();
         let permit = semaphore
             .clone()
