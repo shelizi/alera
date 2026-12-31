@@ -265,9 +265,10 @@ impl ServerActor {
             };
             let promised = AtomicBool::new(false);
             let turn = lease.clone();
+            let answer_by = lead.received + receipt_after;
             let work = lead.in_turn(request, place, &turn, &promised);
             tokio::pin!(work);
-            match tokio::time::timeout(receipt_after, &mut work).await {
+            match tokio::time::timeout_at(answer_by, &mut work).await {
                 Ok(result) => {
                     lead.end_run(&record, None).await;
                     drop(claim);
@@ -317,6 +318,7 @@ impl ServerActor {
                 bot: record.bot_id.clone(),
                 name: String::new(),
                 running: self.rooms.merges.running.clone(),
+                received: tokio::time::Instant::now(),
             };
             let inbox = self.inbox.clone();
             tokio::spawn(async move {

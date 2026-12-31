@@ -139,13 +139,20 @@ impl RuntimeStore {
         Ok(inserted)
     }
 
+    /// A kind this version does not know, written by a newer one, stays in the
+    /// queue for it and holds up nothing else.
     pub async fn queued_bot_reminders(&self) -> Result<Vec<BotReminder>> {
-        sqlx::query("SELECT * FROM botReminders WHERE state='queued' ORDER BY createdAt,rowid")
-            .fetch_all(self.pool())
-            .await?
-            .iter()
-            .map(reminder_from_row)
-            .collect()
+        let rows =
+            sqlx::query("SELECT * FROM botReminders WHERE state='queued' ORDER BY createdAt,rowid")
+                .fetch_all(self.pool())
+                .await?;
+        let mut reminders = Vec::with_capacity(rows.len());
+        for row in &rows {
+            if from_column::<BotReminderKind>(row.try_get("kind")?).is_ok() {
+                reminders.push(reminder_from_row(row)?);
+            }
+        }
+        Ok(reminders)
     }
 
     pub async fn has_queued_schedule_reminder(&self, schedule_id: &str) -> Result<bool> {
@@ -346,5 +353,33 @@ mod tests {
                 .unwrap(),
             1
         );
+    }
+
+    #[tokio::test]
+    async fn a_kind_of_a_newer_version_is_passed_over() {
+        let (_dir, store) = store().await;
+        let now = Utc::now();
+        for key in ["old", "new"] {
+            store
+                .enqueue_bot_reminder(
+                    BotReminderKind::Todo,
+                    "ref",
+                    key,
+                    &id(1),
+                    "chat-1",
+                    key,
+                    "body",
+                    now,
+                )
+                .await
+                .unwrap();
+        }
+        sqlx::query("UPDATE botReminders SET kind='somethingNewer' WHERE dedupeKey='new'")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        let queued = store.queued_bot_reminders().await.unwrap();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].title, "old");
     }
 }

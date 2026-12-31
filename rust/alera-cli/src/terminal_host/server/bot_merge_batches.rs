@@ -558,12 +558,16 @@ struct MergeLead {
     bot: String,
     name: String,
     running: RunningMerges,
+    /// When the request came in, which the receipt is counted from.
+    received: tokio::time::Instant,
 }
 
 impl ServerActor {
     async fn merge_lead(&self, generation: &str) -> HostResult<MergeLead> {
+        let received = tokio::time::Instant::now();
         let bot = self.calling_bot(generation).await?;
         let mut lead = MergeLead {
+            received,
             store: self.runtime_store.clone(),
             bot,
             name: "Lead".into(),
