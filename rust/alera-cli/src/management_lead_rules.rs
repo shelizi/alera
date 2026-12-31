@@ -46,6 +46,9 @@ pub(crate) const BATCH_CONFLICT: &str = "Never merge it with Git instead.";
 /// them may also start an Agent, so this is not only for the lead.
 pub(crate) const WEEKLY_QUOTAS: &str = "What is left of a weekly quota at its reset is lost, so try to have it used up by then. When an Agent is behind its plan, give it more suitable work that is waiting, in parallel where the parts do not depend on each other. When it is ahead, or its five-hour period is about to run out, give new work to another Agent first. An Agent the user named comes before this. The figures are estimates. Never make up work to use a quota, and never suggest paying for more.";
 
+/// For the lead, with the list of the Bots.
+pub(crate) const OTHER_BOTS: &str = "alera.assign_bot gives one of them work. Do so when the user names a Bot or when the purpose or the memory of one fits, and start an Agent otherwise. A Bot reports like an Agent: check the report, then accept it. It cannot hand the work on, so give it only what it can do itself. Begin the text with the exact words of the user, unchanged and marked as theirs, as for an Agent.";
+
 /// Whether a check found much to read. What Git could not measure counts too.
 pub(crate) fn reads_a_lot(check: &Value) -> bool {
     let number = |name: &str| check[name].as_u64();

@@ -50,7 +50,11 @@ impl ServerActor {
                     "worksOn":work.map(|item| json!({"title":item.title,"state":item.state}))})
             })
             .collect();
-        Ok(json!({"kind":"bots","items":items}))
+        let mut answer = json!({"kind":"bots","items":items});
+        if lead.as_ref() == Some(&own) {
+            answer["howToAssign"] = json!(crate::management_lead_rules::OTHER_BOTS);
+        }
+        Ok(answer)
     }
 
     /// The Agent of a Bot, for the icon of its card.
