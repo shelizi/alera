@@ -203,7 +203,9 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
   @override
   Widget build(BuildContext context) {
     final catalog = ref.watch(hostCatalogProvider(widget.runtimeId)).value;
-    final isAgentTerminal =
+    // The session is only known once it is attached, which rebuilds nothing but
+    // the part below that listens to the phase.
+    bool isAgentTerminal() =>
         catalog?.agents.any(
           (agent) =>
               agent.workspaceId == widget.workspaceId &&
@@ -245,7 +247,7 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
                       padding: EdgeInsets.fromLTRB(
                         AleraTokens.space8,
                         terminalContentTopPadding(
-                          isAgentTerminal: isAgentTerminal,
+                          isAgentTerminal: isAgentTerminal(),
                           searching: _searching,
                         ),
                         AleraTokens.space8,

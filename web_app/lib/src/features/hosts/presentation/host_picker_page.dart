@@ -8,6 +8,7 @@ import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/application/web_account_session.dart';
 import 'package:alera_web/src/features/devices/presentation/devices_page.dart';
+import 'package:alera_web/src/features/hosts/domain/host_labels.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/presentation/workbench_page.dart';
@@ -125,6 +126,11 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
     final offline = approved
         ? _offline(hosts.requireValue)
         : const <CloudDevice>[];
+    final labels = hostLabels([
+      if (approved)
+        for (final host in hosts.requireValue) (id: host.id, name: host.name),
+      for (final host in offline) (id: host.id, name: host.name),
+    ]);
     return Scaffold(
       appBar: AppBar(
         title: const Tr('My Hosts'),
@@ -192,7 +198,7 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
                     Card(
                       child: ListTile(
                         leading: const Icon(LucideIcons.monitor),
-                        title: Text(host.name),
+                        title: Text(labels[host.id] ?? host.name),
                         subtitle: const Tr('Online'),
                         trailing: const AleraStatusDot(active: true),
                         onTap: () => _open(host),
@@ -203,7 +209,7 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
                       child: ListTile(
                         enabled: false,
                         leading: const Icon(LucideIcons.monitorOff),
-                        title: Text(host.name),
+                        title: Text(labels[host.id] ?? host.name),
                         subtitle: const Tr('Offline'),
                         trailing: const AleraStatusDot(active: false),
                       ),

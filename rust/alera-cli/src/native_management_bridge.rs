@@ -6,6 +6,7 @@ use crate::{
     management_mcp_errors::reason,
     mcp::{read_mcp_line, McpLine},
     runtime_host_client::{ConnectionEvent, MultiplexError, SharedHostSession, REQUEST_TIMEOUT},
+    terminal_host::diagnostics::redaction::redact,
 };
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
@@ -229,6 +230,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
                 "workspaceId",
                 "profileId",
                 "text",
+                "attachments",
             ],
             false,
             false,
@@ -384,6 +386,37 @@ pub(crate) async fn run(args: RuntimeDirArgs) -> i32 {
     }
 }
 
+const FILE_REASON_TEMPLATES: [&str; 10] = [
+    "{name} is larger than 25 MB and cannot be sent.",
+    "{name} is empty and cannot be sent.",
+    "{name} looks like a secret file and was not sent.",
+    "{name} no longer exists.",
+    "{name} changed while it was being sent. Send it again.",
+    "The other computer does not have enough storage space for {name}.",
+    "{name} could not be verified after transfer.",
+    "{name} is not a regular file that can be sent.",
+    "{name} could not be read.",
+    "{name} could not be sent.",
+];
+
+/// Checks filename templates before generic Host sentence checks so a
+/// relative path starting with an uppercase letter never bypasses the
+/// filename guard.
+fn host_rejection_reason(message: &str) -> Option<String> {
+    let trimmed = message.trim();
+    if let Some(name) = FILE_REASON_TEMPLATES.iter().find_map(|template| {
+        let (before, after) = template.split_once("{name}")?;
+        trimmed.strip_prefix(before)?.strip_suffix(after)
+    }) {
+        let plain = !name.is_empty()
+            && name.chars().count() <= 255
+            && !name.contains(['/', '\\', ':'])
+            && !name.contains(char::is_control);
+        return plain.then(|| redact(trimmed));
+    }
+    reason(trimmed)
+}
+
 fn refused(id: u64) -> Value {
     json!({
         "id": id,
@@ -406,9 +439,11 @@ fn route_request(method: &str) -> (String, u64) {
         "markAgentActivityUnread" => ("agentActivity.markUnread".to_owned(), default_ms),
         "clearAgentActivity" => ("agentActivity.clear".to_owned(), default_ms),
         "actionDecision" => (format!("managementAgent.{method}"), 180_000),
-        "startRoomWorker" | "reopenRoomWorker" | "roomAgentModels" | "roomReview" => {
-            (format!("managementAgent.{method}"), 60_000)
-        }
+        "startRoomWorker"
+        | "startRemoteRoomWorker"
+        | "reopenRoomWorker"
+        | "roomAgentModels"
+        | "roomReview" => (format!("managementAgent.{method}"), 60_000),
         _ => (format!("managementAgent.{method}"), 15_000),
     }
 }
@@ -511,7 +546,9 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
                     };
                     // Only a sentence the Host wrote for the user passes.
                     let reason = match &error {
-                        MultiplexError::HostRejected { message, .. } => reason(message),
+                        MultiplexError::HostRejected { message, .. } => {
+                            host_rejection_reason(message)
+                        }
                         _ => None,
                     };
                     json!({
@@ -618,6 +655,51 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn remote_room_worker_accepts_attachments_and_refuses_unknown_fields() {
+        let request = |payload| json!({"id":1,"method":"startRemoteRoomWorker","payload":payload});
+        let fields = json!({
+            "messageId":"message-1","runtimeId":"studio","projectId":"app",
+            "workspaceId":"main","profileId":"codex","text":"Review this file",
+            "attachments":[{"path":"C:/work/notes.txt"}]
+        });
+        assert!(validate(&request(fields)).is_ok());
+        assert!(validate(&request(json!({
+            "messageId":"message-1","runtimeId":"studio","projectId":"app",
+            "workspaceId":"main","profileId":"codex","text":"Review this file",
+            "attachments":[{"path":"C:/work/notes.txt"}],"unexpected":true
+        })))
+        .is_err());
+    }
+
+    #[test]
+    fn a_file_problem_passes_with_any_name_but_never_with_a_path() {
+        for text in [
+            "notes.txt is larger than 25 MB and cannot be sent.",
+            "報告.pdf could not be read.",
+            "database_dump.sql could not be read.",
+            "The other computer does not have enough storage space for database_dump.sql.",
+        ] {
+            assert_eq!(host_rejection_reason(text).as_deref(), Some(text), "{text}");
+        }
+        for text in [
+            "C:/work/notes.txt could not be read.",
+            "C:\\work\\notes.txt could not be read.",
+            "Subdir/secret.txt could not be read.",
+            "Database/dump.sql could not be sent.",
+            "The other computer does not have enough storage space for C:/work/db.sql.",
+            "notes\nbad.txt could not be read.",
+            " could not be read.",
+            "notes.txt: os error 5",
+        ] {
+            assert_eq!(host_rejection_reason(text), None, "{text}");
+        }
+        assert_eq!(
+            host_rejection_reason("The other computer is not connected.").as_deref(),
+            Some("The other computer is not connected.")
+        );
     }
 
     #[test]

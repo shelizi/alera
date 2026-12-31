@@ -15,8 +15,10 @@ import 'package:alera/src/features/workbench/application/mcp_preview_snapshot.da
 import 'package:alera/src/features/workbench/infra/markdown_clipboard_image_loader.dart';
 import 'package:alera/src/features/workbench/infra/markdown_rich_clipboard.dart';
 import 'package:alera/src/features/workbench/infra/markdown_rich_clipboard_media.dart';
+import 'package:alera/src/features/workbench/domain/web_preview_target.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
+import 'package:alera/src/features/workbench/presentation/web_preview_launchers.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_editor_surface.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_markdown_uri_policy.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_markdown_viewer_images.dart';
@@ -238,6 +240,7 @@ class _WorkspaceMarkdownViewerSurfaceState
                             ),
                       imageBuilder: _buildImage,
                       onLinkTap: (url, _) => unawaited(_openLink(url)),
+                      linkBuilder: _buildLink,
                     ),
                   ),
                 ),
@@ -576,6 +579,31 @@ class _WorkspaceMarkdownViewerSurfaceState
       height: height,
     );
   }
+
+  /// The package handles the click. A second button lets the user choose where
+  /// a web page opens.
+  Widget _buildLink(
+    BuildContext context,
+    InlineSpan label,
+    String url,
+    TextStyle style,
+  ) => MouseRegion(
+    cursor: SystemMouseCursors.click,
+    child: GestureDetector(
+      onSecondaryTapUp: WebPreviewTarget.url(url) == null
+          ? null
+          : (details) => unawaited(
+              showWebLinkMenu(
+                this.context,
+                position: details.globalPosition,
+                link: url,
+                workspace: widget.workspace,
+              ),
+            ),
+      // The paragraph around it scales already.
+      child: Text.rich(label, textScaler: TextScaler.noScaling),
+    ),
+  );
 
   Future<void> _openLink(String rawUrl) async {
     final currentPath = widget.tab.filePath;

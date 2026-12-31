@@ -33,6 +33,10 @@ async fn last(fixture: &mut Fixture) -> Value {
 
 pub(super) async fn bot_creation_room(auto_approve: bool) -> (Fixture, std::path::PathBuf) {
     let mut fixture = room_with(auto_approve).await;
+    fixture
+        .actor
+        .management_agent
+        .test_begin_action_turn(&fixture.generation);
     let lead = json!({"projectId":"project","botId":fixture.bot});
     call(&mut fixture, "setRoomLead", lead).await.unwrap();
     let adapter = fixture.dir.path().join(if cfg!(windows) {
@@ -69,9 +73,14 @@ fn bot_draft(name: &str) -> Value {
 }
 
 pub(super) async fn propose_bot(fixture: &mut Fixture, name: &str) -> Value {
-    tool(fixture, "alera.propose_bot_creation", bot_draft(name))
+    let result = tool(fixture, "alera.propose_bot_creation", bot_draft(name))
         .await
-        .unwrap()
+        .unwrap();
+    fixture
+        .actor
+        .management_agent
+        .test_end_turn(&fixture.generation);
+    result
 }
 
 /// What the Hook of Claude Code says while its question is on screen.
@@ -372,7 +381,7 @@ async fn bot_creation_requires_the_room_control_in_direct_and_manual_modes() {
 }
 
 #[tokio::test]
-async fn omitted_bot_settings_are_frozen_to_the_values_shown_in_preview() {
+async fn omitted_bot_settings_use_the_new_agents_defaults() {
     let (mut fixture, _) = bot_creation_room(true).await;
     let result = tool(
         &mut fixture,
@@ -381,6 +390,10 @@ async fn omitted_bot_settings_are_frozen_to_the_values_shown_in_preview() {
     )
     .await
     .unwrap();
+    fixture
+        .actor
+        .management_agent
+        .test_end_turn(&fixture.generation);
     let asked = fixture
         .actor
         .runtime_store
@@ -392,9 +405,9 @@ async fn omitted_bot_settings_are_frozen_to_the_values_shown_in_preview() {
     assert_eq!(preview.name, "Default Bot");
     assert_eq!(preview.purpose, "");
     assert_eq!(preview.avatar, "bot");
-    assert_eq!(preview.provider, "codex");
-    assert_eq!(preview.model.as_deref(), Some("m1"));
-    assert_eq!(preview.effort.as_deref(), Some("low"));
+    assert_eq!(preview.provider, "claude");
+    assert_eq!(preview.model, None);
+    assert_eq!(preview.effort, None);
 }
 
 #[tokio::test]
@@ -546,6 +559,7 @@ async fn cancelling_bot_creation_reports_the_result_to_the_lead() {
         .await
         .unwrap();
     assert_eq!(result["kind"], "botCreationCancelled");
+    assert_eq!(result["replayed"], false);
     assert_eq!(
         fixture
             .actor
@@ -557,12 +571,16 @@ async fn cancelling_bot_creation_reports_the_result_to_the_lead() {
             .len(),
         1
     );
-    assert!(page(&mut fixture).await["messages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|message| message["replyTo"] == question_id
-            && message["text"] == "Bot creation for \"Review Bot\" was cancelled."));
+    let page = call(&mut fixture, "roomMessages", json!({})).await.unwrap();
+    assert!(
+        page["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|message| message["replyTo"] == question_id
+                && message["text"] == "Bot creation for \"Review Bot\" was cancelled."),
+        "{page}"
+    );
 }
 
 #[tokio::test]

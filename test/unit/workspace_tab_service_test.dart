@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera/src/features/workbench/application/workspace_tab_service.dart';
 import 'package:alera/src/features/workbench/application/workbench_repository.dart';
+import 'package:alera/src/features/workbench/domain/web_preview_target.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
@@ -12,12 +13,14 @@ import 'package:path/path.dart' as p;
 part 'workspace_tab_path_moves_test_cases.dart';
 part 'workspace_tab_git_preview_test_cases.dart';
 part 'workspace_tab_branch_compare_test_cases.dart';
+part 'workspace_tab_web_preview_test_cases.dart';
 
 void main() {
   group('WorkspaceTabService', () {
     _registerWorkspaceTabPathMoveTests();
     _registerWorkspaceTabGitPreviewTests();
     _registerWorkspaceTabBranchCompareTests();
+    _registerWorkspaceTabWebPreviewTests();
 
     test(
       'Git History preference writes preserve both fields in action order',

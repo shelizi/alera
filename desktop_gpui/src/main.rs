@@ -1305,6 +1305,8 @@ struct Workbench {
     /// Last Git status already offered as a toast.
     toasted_git_status: String,
     toasts: Entity<native_toast_ui::ToastHost>,
+    /// Conflicts currently active, so a refresh does not repeat their toast.
+    notified_shared_scratch_conflicts: HashSet<(PathBuf, String)>,
     /// Right-click menu of one row in the status bar branch list.
     status_branch_row_menu: Option<native_git_graph_center_ui::BranchRowMenu>,
     git_loading: bool,
@@ -6989,9 +6991,14 @@ impl Workbench {
                             );
                         }
                         Ok(None) => {}
-                        Err(error) => view.model.set_error_status(format!(
-                            "Scratch tab refresh failed; local text is preserved: {error}"
-                        )),
+                        Err(error) => view.model.set_error_status(
+                            alera_gpui_desktop::native_i18n::tr_message(
+                                view.settings_menu_locale,
+                                &format!(
+                                    "Scratch tab refresh failed; local text is preserved: {error}"
+                                ),
+                            ),
+                        ),
                     }
                 })
             });
@@ -7010,6 +7017,45 @@ impl Workbench {
         let confirmed_local_writes = refreshed.confirmed_local_writes;
         let documents = refreshed.documents;
         let conflicts = refreshed.conflicts;
+        let current_conflicts = conflicts
+            .iter()
+            .map(|id| (root.to_path_buf(), id.clone()))
+            .collect::<HashSet<_>>();
+        let newly_conflicted = conflicts
+            .iter()
+            .filter(|id| {
+                !self
+                    .notified_shared_scratch_conflicts
+                    .contains(&(root.to_path_buf(), (*id).clone()))
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        self.notified_shared_scratch_conflicts = current_conflicts;
+        if !newly_conflicted.is_empty() {
+            let titles = newly_conflicted
+                .iter()
+                .map(|id| {
+                    documents
+                        .iter()
+                        .find(|document| document.scratch_id() == Some(id.as_str()))
+                        .and_then(|document| document.scratch_title())
+                        .unwrap_or("Untitled")
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let message = alera_gpui_desktop::native_i18n::tr_message(
+                self.settings_menu_locale,
+                &format!(
+                    "Scratch conflict in {titles}. Your local text is in the affected tabs and their recovery drafts; the Host version is on the Host."
+                ),
+            );
+            self.toasts.update(cx, |host, cx| {
+                host.push_scratch_conflict(&message, cx);
+            });
+        }
+        if !conflicts.is_empty() {
+            cx.notify();
+        }
         if self.editor.is_none() && self.secondary_editor.is_none() {
             if documents.is_empty() {
                 return;
@@ -7019,17 +7065,15 @@ impl Workbench {
                 root,
                 documents,
                 &confirmed_local_writes,
+                &conflicts,
             ) {
                 Ok(_) => self.install_editor(tabs, cx),
-                Err(error) => self.model.set_error_status(format!(
-                    "Scratch tab refresh failed; local text is preserved: {error}"
-                )),
-            }
-            if !conflicts.is_empty() {
-                self.model.set_error_status(format!(
-                    "Scratch conflict on {}. Local text is kept; the Host version remains available.",
-                    conflicts.join(", ")
-                ));
+                Err(error) => self.model.set_error_status(
+                    alera_gpui_desktop::native_i18n::tr_message(
+                        self.settings_menu_locale,
+                        &format!("Scratch tab refresh failed; local text is preserved: {error}"),
+                    ),
+                ),
             }
             return;
         }
@@ -7063,13 +7107,15 @@ impl Workbench {
                     root,
                     primary_documents,
                     &confirmed_local_writes,
+                    &conflicts,
                     store.clone(),
                     window,
                     cx,
                 )
             }) {
-                self.model.set_error_status(format!(
-                    "Scratch tab refresh failed; local text is preserved: {error}"
+                self.model.set_error_status(alera_gpui_desktop::native_i18n::tr_message(
+                    self.settings_menu_locale,
+                    &format!("Scratch tab refresh failed; local text is preserved: {error}"),
                 ));
             }
         }
@@ -7079,21 +7125,17 @@ impl Workbench {
                     root,
                     secondary_documents,
                     &confirmed_local_writes,
+                    &conflicts,
                     store,
                     window,
                     cx,
                 )
             }) {
-                self.model.set_error_status(format!(
-                    "Scratch tab refresh failed; local text is preserved: {error}"
+                self.model.set_error_status(alera_gpui_desktop::native_i18n::tr_message(
+                    self.settings_menu_locale,
+                    &format!("Scratch tab refresh failed; local text is preserved: {error}"),
                 ));
             }
-        }
-        if !conflicts.is_empty() {
-            self.model.set_error_status(format!(
-                "Scratch conflict on {}. Local text is kept; the Host version remains available.",
-                conflicts.join(", ")
-            ));
         }
     }
 
@@ -13245,9 +13287,15 @@ impl Workbench {
                 }
             };
             if let Some(description) = description {
+                let title = self
+                    .terminals
+                    .index_for_context(&target)
+                    .and_then(|index| self.terminals.tabs.get(index))
+                    .map(|tab| tab.title.clone())
+                    .unwrap_or_else(|| tr(locale, "Terminal"));
                 warnings.push(format!(
                     "{}: {}",
-                    target.handle,
+                    title,
                     tr_message(locale, &description)
                 ));
             }
@@ -19125,6 +19173,7 @@ fn workbench_state(
         git_action_status: String::new(),
         toasted_git_status: String::new(),
         toasts: cx.new(|_| native_toast_ui::ToastHost::default()),
+        notified_shared_scratch_conflicts: HashSet::new(),
         status_branch_row_menu: None,
         git_loading: false,
         git_refresh_gate: GitRefreshGate::default(),

@@ -1,0 +1,229 @@
+import 'package:alera_management_ui/src/management_busy_motion.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'management_rooms_test.dart' hide main;
+
+const _todoRows = [
+  {
+    'id': 'todo-1',
+    'order': 0,
+    'title': 'Run integration checks',
+    'details': 'Review the complete suite output.',
+    'content': 'Run integration checks',
+    'status': 'completed',
+  },
+  {
+    'id': 'todo-2',
+    'order': 1,
+    'title': 'Review the result',
+    'details': '',
+    'content': 'Review the result',
+    'status': 'pending',
+    'waitForAssignmentId': 'work-1',
+    'waitTitle': 'Run integration checks',
+    'waitState': 'running',
+  },
+];
+
+class _Todos extends Rooms {
+  _Todos() {
+    extra = {
+      'features': ['todos'],
+      'todos': _todoRows,
+    };
+    host.answers['saveLeadTodo'] = (_) => {'items': extra['todos']};
+    host.answers['deleteLeadTodo'] = (_) => {'items': extra['todos']};
+  }
+}
+
+_Todos _workingTodos() => _Todos()
+  ..host.memory.selectedRoom = ''
+  ..extra = {
+    'features': ['todos'],
+    'todos': _todoRows,
+    'workers': [
+      {
+        'id': 'waiting-1',
+        'title': 'Answer the deployment question',
+        'state': 'running',
+        'projectId': 'app',
+        'workspaceId': 'main',
+        'workspaceName': 'main',
+        'profileName': 'Claude Code',
+        'tabId': 'waiting-tab',
+        'activity': {'state': 'waiting', 'since': '2026-12-31T10:00:00Z'},
+      },
+      {
+        'id': worker,
+        'title': 'Compile the app',
+        'state': 'running',
+        'projectId': 'app',
+        'workspaceId': 'main',
+        'workspaceName': 'main',
+        'profileName': 'Codex',
+        'tabId': 'working-tab',
+        'activity': {'state': 'working', 'since': '2026-12-31T10:00:00Z'},
+      },
+    ],
+  };
+
+void main() {
+  testWidgets('todos alone keep the working row and its progress', (
+    tester,
+  ) async {
+    final rooms = _Todos()..host.memory.selectedRoom = '';
+    await tester.pumpWidget(rooms.panel(expanded: false));
+    await settle(tester);
+
+    expect(find.byKey(const Key('management-room-working')), findsOneWidget);
+    expect(find.text('Lead Todo 1/2'), findsOneWidget);
+    expect(find.byKey(const Key('management-room-todos-toggle')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('management-room-working')));
+    await settle(tester);
+    expect(find.text('Run integration checks'), findsOneWidget);
+    expect(find.text('Review the result'), findsOneWidget);
+    expect(find.text('Review the complete suite output.'), findsNothing);
+    await tester.tap(find.byKey(const Key('management-room-todos-item-0')));
+    await settle(tester);
+    expect(find.text('Review the complete suite output.'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('working and lead todos share one expandable row', (
+    tester,
+  ) async {
+    final rooms = _workingTodos();
+    await tester.pumpWidget(
+      rooms.panel(phone: true, expanded: false, width: 360),
+    );
+    await settle(tester);
+
+    expect(find.byKey(const Key('management-room-working')), findsOneWidget);
+    expect(find.textContaining('1 Waiting for You'), findsOneWidget);
+    expect(find.textContaining('Working'), findsOneWidget);
+    expect(find.text('Lead Todo 1/2'), findsOneWidget);
+    expect(find.byType(ManagementBusyDots), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('management-room-working')));
+    await settle(tester);
+    final list = find.byKey(const Key('management-room-working-list'));
+    expect(list, findsOneWidget);
+    final todoContent = find.descendant(
+      of: list,
+      matching: find.text('Run integration checks'),
+    );
+    final waitingContent = find.descendant(
+      of: list,
+      matching: find.text('Answer the deployment question'),
+    );
+    final workContent = find.descendant(
+      of: list,
+      matching: find.text('Compile the app'),
+    );
+    final laterTodo = find.descendant(
+      of: list,
+      matching: find.text('Review the result'),
+    );
+    expect(
+      tester.getTopLeft(waitingContent).dy,
+      lessThan(tester.getTopLeft(workContent).dy),
+    );
+    expect(
+      tester.getTopLeft(workContent).dy,
+      lessThan(tester.getTopLeft(todoContent).dy),
+    );
+    expect(
+      tester.getTopLeft(todoContent).dy,
+      lessThan(tester.getTopLeft(laterTodo).dy),
+    );
+
+    await tester.tap(find.byKey(const Key('management-todo-up-todo-2')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-todo-toggle-todo-1')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-todo-delete-todo-2')));
+    await settle(tester);
+
+    final todoCalls = rooms.host.requests
+        .where(
+          (request) =>
+              request.$1 == 'saveLeadTodo' || request.$1 == 'deleteLeadTodo',
+        )
+        .map((request) => request.$1)
+        .toList();
+    expect(todoCalls, ['saveLeadTodo', 'saveLeadTodo', 'deleteLeadTodo']);
+    await close(tester);
+  });
+
+  testWidgets('desktop working row keeps its animated dots', (tester) async {
+    final rooms = _workingTodos();
+    await tester.pumpWidget(rooms.panel(expanded: false));
+    await settle(tester);
+    expect(find.byType(ManagementBusyDots), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('read-only expansion keeps details but hides todo actions', (
+    tester,
+  ) async {
+    final rooms = _Todos()..host.memory.selectedRoom = '';
+    await tester.pumpWidget(
+      rooms.panel(phone: true, expanded: false, readOnly: true),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-room-working')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-room-todos-item-0')));
+    await settle(tester);
+
+    expect(find.text('Review the complete suite output.'), findsOneWidget);
+    expect(
+      find.byKey(const Key('management-todo-toggle-todo-1')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('management-todo-delete-todo-1')),
+      findsNothing,
+    );
+    await close(tester);
+  });
+
+  testWidgets('many todos scroll with the working list to the last item', (
+    tester,
+  ) async {
+    final rooms = _Todos()..host.memory.selectedRoom = '';
+    rooms.extra = {
+      'features': ['todos'],
+      'todos': [
+        for (var index = 0; index < 40; index++)
+          {
+            'id': 'many-$index',
+            'order': index,
+            'title': 'Todo item $index',
+            'details': 'Details for todo $index',
+            'content': 'Todo item $index',
+            'status': 'pending',
+          },
+      ],
+    };
+    await tester.pumpWidget(
+      rooms.panel(phone: true, expanded: false, width: 360),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-room-working')));
+    await settle(tester);
+    final list = find.byKey(const Key('management-room-working-list'));
+    final last = find.text('Todo item 39');
+    await tester.scrollUntilVisible(
+      last,
+      120,
+      scrollable: list,
+      maxScrolls: 20,
+    );
+    expect(last, findsOneWidget);
+    await close(tester);
+  });
+}

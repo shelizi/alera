@@ -99,7 +99,10 @@ mod peer_files_store_tests;
 mod peer_work_store;
 mod project_clone_job_store;
 mod project_clone_models;
+mod quota_reading_store;
+mod quota_recovery_store;
 mod quota_threshold_store;
+mod quota_use_up_store;
 mod resumed_assignment_store;
 mod room_attachment_store;
 mod room_change_store;
@@ -152,6 +155,7 @@ mod text_actions_validation;
 mod unaccepted_work_store;
 mod work_place_store;
 mod work_title_store;
+mod work_usage_store;
 mod workbench_shared_state_models;
 mod workbench_shared_state_store;
 #[cfg(test)]
@@ -254,9 +258,14 @@ pub use peer_files_store::{
 };
 pub use peer_work_store::{ActivePeerWork, PeerStopQuestion};
 pub use project_clone_models::*;
+pub use quota_reading_store::{QuotaPeriodReading, QuotaReadingChange};
+pub use quota_recovery_store::{
+    NewQuotaRecoveryAlert, QuotaPauseReset, QuotaPeriodCycle, QuotaPeriodKey, QuotaRecoveryWatch,
+};
 pub use quota_threshold_store::{
     lowest_crossed_threshold, QuotaThresholdAlert, QuotaThresholdCheck, QUOTA_THRESHOLDS,
 };
+pub use quota_use_up_store::NewQuotaUseUp;
 pub use room_attachment_store::{comparable_source_path, RoomAttachment};
 pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
 pub use room_handoff_store::{HandedOver, RoomHandoff};
@@ -293,6 +302,7 @@ pub use test_command_records::{
 pub use text_actions_validation::{validate_text_actions_settings, AI_ASSIST_AGENTS};
 pub use unaccepted_work_store::{LONG_RUNNING_AFTER_MINUTES, MAX_OPEN_REASON_CHARS};
 pub use work_title_store::{PendingWorkTitle, TitleGiven, TitledWork};
+pub use work_usage_store::{EndedWork, MeasuredWork, WorkTokens, WorkUse};
 pub use workbench_shared_state_models::*;
 pub use worker_report_summary::{
     clip_full_report, escape_worker_report_tags, extract_worker_summary, page_report,

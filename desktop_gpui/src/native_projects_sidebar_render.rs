@@ -568,7 +568,7 @@ impl Workbench {
                                                     }))))
                                                 .context_menu(Self::sidebar_project_context_menu(
                                                     cx.entity().downgrade(), project_context_root,
-                                                    menu_project_id, !current, git_project,
+                                                    menu_project_id, current, git_project,
                                                 )).into_any_element()
                                             }
                                             SidebarVirtualKind::Section { group, workspace } => {
@@ -743,7 +743,7 @@ impl Workbench {
                                                 .context_menu(Self::sidebar_workspace_context_menu(
                                                     cx.entity().downgrade(), menu_root, menu_path,
                                                     metadata.cloned(), menu_catalog,
-                                                    is_primary_workspace, active,
+                                                    is_primary_workspace,
                                                 )).into_any_element()
                                             }
                                             SidebarVirtualKind::AgentIcons { group: group_pos, workspace, start, end } => {

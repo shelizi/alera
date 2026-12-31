@@ -196,7 +196,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   /// Whether the open Agents are followed, for the suggestions.
   bool _looksForAgents = false;
-  bool _todosOpen = false;
   String? _expandedTodoId;
 
   /// The project chosen after a `#`.
@@ -1618,7 +1617,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             reports.isNotEmpty ||
             questions.isNotEmpty ||
             approvals.isNotEmpty ||
-            otherRunning.isNotEmpty)
+            otherRunning.isNotEmpty ||
+            _rooms.todos.isNotEmpty)
           ManagementRoomWorking(
             questions: questions,
             approvals: approvals,
@@ -1634,6 +1634,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                     agentIcon: widget.agentIcon,
                   ),
             hasOtherAgents: otherRunning.isNotEmpty,
+            leadTodoCount: _rooms.todos.length,
+            leadTodoDone: _rooms.todos
+                .where((todo) => todo.status == .completed)
+                .length,
+            leadTodoRows: _rooms.todos.isEmpty ? null : _todoRows(context),
             askLead: widget.canControl
                 ? (item) => unawaited(_rooms.finish(item))
                 : null,
@@ -1687,7 +1692,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               style: TextStyle(color: theme.colorScheme.error),
             ),
           ),
-        if (_rooms.todos.isNotEmpty) _todoTray(context),
         if (widget.canControl)
           // Without a key, a line that appears above would take its place and
           // the text field would start anew.
@@ -1724,7 +1728,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     );
   }
 
-  Widget _todoTray(BuildContext context) {
+  Widget _todoRows(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final todos = _rooms.todos;
@@ -1751,7 +1755,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       icon: Icon(icon),
     );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: colors.surfaceContainerHighest.withValues(alpha: 0.45),
@@ -1762,8 +1766,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           keyPrefix: 'management-room-todos',
           title: 'Lead Todo {done}/{count}',
           tasks: tasks,
-          open: _todosOpen,
-          onToggle: () => setState(() => _todosOpen = !_todosOpen),
+          open: true,
+          onToggle: () {},
+          showHeader: false,
           itemDetails: (index, _) => todos[index].details,
           itemExpanded: (index, _) => _expandedTodoId == todos[index].id,
           onItemToggle: (index, _) {

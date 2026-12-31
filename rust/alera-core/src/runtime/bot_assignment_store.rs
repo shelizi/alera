@@ -13,6 +13,7 @@ use super::{
     management_bot_store::bots_in,
     room_store::{forget_bot, post_assignment_event, post_start, NewRoomMessage},
     store::{format_timestamp, parse_timestamp},
+    work_usage_store::follow_turn,
     RuntimeStore,
 };
 use anyhow::{bail, Context, Result};
@@ -462,6 +463,7 @@ pub(super) async fn advance(
         .bind(format_timestamp(now)).bind(item.ended_at.map(format_timestamp))
         .bind(item.background_until.map(format_timestamp)).bind(item.untold).bind(id)
         .execute(&mut *connection).await?;
+    follow_turn(connection, &item, before, now).await?;
     if let Some(cause) = BotWakeCause::after(next).filter(|_| item.bot_id != USER_ASSIGNMENTS) {
         enqueue(connection, &item, cause, now).await?;
     }

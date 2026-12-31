@@ -8,11 +8,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('Kanban status column sizing', () {
-    test('five fixed lanes fit a standard wide viewport', () {
-      expect(globalAgentDashboardColumnWidth(1600), closeTo(310.4, 0.01));
+    test('six fixed lanes keep their minimum width at a standard viewport', () {
+      expect(globalAgentDashboardColumnWidth(1600), 280);
     });
     test('wide screens retain the readable maximum width', () {
-      expect(globalAgentDashboardColumnWidth(2200), 385);
+      expect(globalAgentDashboardColumnWidth(2400), 385);
     });
     test('narrow windows scroll rather than crush cards', () {
       expect(globalAgentDashboardColumnWidth(620), 280);

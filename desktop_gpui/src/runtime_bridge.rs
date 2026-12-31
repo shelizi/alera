@@ -9,7 +9,7 @@ use crate::sidebar_manual_order::SidebarOrderPrefs;
 use crate::worktree_progress::{BranchRemoval, RemovalOutcome, UnmergedBranch, WorktreeStep};
 use alera_core::child_process::windowless_command;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -1632,7 +1632,7 @@ impl RuntimeCliBridge {
     /// unguarded CLI route. An older Host reports Unsupported and callers keep
     /// using their existing local recovery store.
     pub fn host_scratch_tabs(&self, workspace_id: &str) -> io::Result<Vec<HostScratchTab>> {
-        let value = self.host_scratch_request("tab.list", serde_json::json!({
+        let value = self.host_runtime_request("tab.list", serde_json::json!({
             "workspaceId": workspace_id,
         }))?;
         let tabs = value.as_array().ok_or_else(|| {
@@ -1664,7 +1664,7 @@ impl RuntimeCliBridge {
         if !self.has_control_file() {
             return Ok(false);
         }
-        let status = match self.host_scratch_request("status.get", serde_json::json!({})) {
+        let status = match self.host_runtime_request("status.get", serde_json::json!({})) {
             Ok(status) => status,
             Err(error) if error.kind() == ErrorKind::Unsupported => return Ok(false),
             Err(error) => return Err(error),
@@ -1685,7 +1685,7 @@ impl RuntimeCliBridge {
         tab_id: &str,
         title: &str,
     ) -> io::Result<HostScratchTab> {
-        let value = self.host_scratch_request("tab.scratch.ensure", serde_json::json!({
+        let value = self.host_runtime_request("tab.scratch.ensure", serde_json::json!({
             "workspaceId": workspace_id,
             "tabId": tab_id,
             "title": title,
@@ -1698,7 +1698,7 @@ impl RuntimeCliBridge {
         workspace_id: &str,
         tab_id: &str,
     ) -> io::Result<HostScratchDocument> {
-        let value = self.host_scratch_request("tab.scratch.read", serde_json::json!({
+        let value = self.host_runtime_request("tab.scratch.read", serde_json::json!({
             "workspaceId": workspace_id,
             "tabId": tab_id,
         }))?;
@@ -1712,7 +1712,7 @@ impl RuntimeCliBridge {
         expected_revision: u64,
         content: &str,
     ) -> io::Result<HostScratchDocument> {
-        let value = self.host_scratch_request("tab.scratch.write", serde_json::json!({
+        let value = self.host_runtime_request("tab.scratch.write", serde_json::json!({
             "workspaceId": workspace_id,
             "tabId": tab_id,
             "expectedRevision": expected_revision,
@@ -1722,7 +1722,7 @@ impl RuntimeCliBridge {
     }
 
     pub fn host_scratch_remove(&self, workspace_id: &str, tab_id: &str) -> io::Result<()> {
-        self.host_scratch_request("tab.scratch.remove", serde_json::json!({
+        self.host_runtime_request("tab.scratch.remove", serde_json::json!({
             "workspaceId": workspace_id,
             "tabId": tab_id,
         }))?
@@ -1738,7 +1738,7 @@ impl RuntimeCliBridge {
         expected_title: &str,
         title: &str,
     ) -> io::Result<HostScratchTab> {
-        let value = self.host_scratch_request("tab.scratch.rename", serde_json::json!({
+        let value = self.host_runtime_request("tab.scratch.rename", serde_json::json!({
             "workspaceId": workspace_id,
             "tabId": tab_id,
             "expectedTitle": expected_title,
@@ -1747,7 +1747,79 @@ impl RuntimeCliBridge {
         parse_host_scratch_tab(&value, workspace_id)
     }
 
-    fn host_scratch_request(&self, method: &str, payload: Value) -> io::Result<Value> {
+    /// All Host-persisted terminal tabs, including those opened by another
+    /// desktop window, Classic, or an Agent's workspace.
+    pub fn host_terminal_session_ids(&self) -> io::Result<HashSet<String>> {
+        let workspaces = self.host_runtime_request("workspace.listAll", serde_json::json!({}))?;
+        let workspaces = workspaces.as_array().ok_or_else(|| {
+            io::Error::new(ErrorKind::InvalidData, "Host omitted workspace inventory")
+        })?;
+        let mut workspace_ids = HashSet::new();
+        let mut session_ids = HashSet::new();
+        for workspace in workspaces {
+            let workspace_id = workspace
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(|| {
+                    io::Error::new(ErrorKind::InvalidData, "Host workspace inventory was invalid")
+                })?;
+            if !workspace_ids.insert(workspace_id) {
+                return Err(io::Error::new(
+                    ErrorKind::InvalidData,
+                    "Host workspace inventory contained duplicate IDs",
+                ));
+            }
+            let tabs = self.host_runtime_request(
+                "tab.list",
+                serde_json::json!({"workspaceId": workspace_id}),
+            )?;
+            let tabs = tabs.as_array().ok_or_else(|| {
+                io::Error::new(ErrorKind::InvalidData, "Host omitted workspace tab inventory")
+            })?;
+            for tab in tabs {
+                let kind = tab.get("kind").and_then(Value::as_str).ok_or_else(|| {
+                    io::Error::new(ErrorKind::InvalidData, "Host tab inventory was invalid")
+                })?;
+                if kind != "terminal" {
+                    continue;
+                }
+                if tab.get("workspaceId").and_then(Value::as_str) != Some(workspace_id) {
+                    return Err(io::Error::new(
+                        ErrorKind::InvalidData,
+                        "Host tab inventory crossed workspace scope",
+                    ));
+                }
+                let tab_id = tab
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.trim().is_empty())
+                    .ok_or_else(|| {
+                        io::Error::new(ErrorKind::InvalidData, "Host terminal tab ID was invalid")
+                    })?;
+                let payload = tab.get("payload").and_then(Value::as_object).ok_or_else(|| {
+                    io::Error::new(ErrorKind::InvalidData, "Host terminal tab payload was invalid")
+                })?;
+                let session_id = match payload.get("terminalSessionId") {
+                    None | Some(Value::Null) => tab_id,
+                    Some(value) => match value.as_str() {
+                        Some(id) if !id.trim().is_empty() => id,
+                        Some(_) => tab_id,
+                        None => {
+                            return Err(io::Error::new(
+                                ErrorKind::InvalidData,
+                                "Host terminal tab session ID was invalid",
+                            ));
+                        }
+                    },
+                };
+                session_ids.insert(session_id.to_owned());
+            }
+        }
+        Ok(session_ids)
+    }
+
+    fn host_runtime_request(&self, method: &str, payload: Value) -> io::Result<Value> {
         if !self.has_control_file() {
             return Err(io::Error::new(ErrorKind::NotConnected, "Runtime Host is offline"));
         }
@@ -2876,29 +2948,15 @@ impl RuntimeCliBridge {
         })
     }
 
-    /// Forget an inactive Classic project record only, after preview has
-    /// been shown and repeated. Never remove project files or Git worktrees.
+    /// Forget a Classic project record after its impact preview has been
+    /// shown and repeated. Host cleanup stops its sessions; repository files
+    /// and Git worktrees are retained.
     pub fn remove_project_record(
         &self,
         project_id: &str,
-        project_root: &Path,
         preview: &ProjectRemovalPreview,
     ) -> io::Result<()> {
         validate_catalog_identifier(project_id)?;
-        if preview.active_session_count > 0 {
-            return Err(io::Error::new(
-                ErrorKind::PermissionDenied,
-                "Project has live Host sessions",
-            ));
-        }
-        if let Ok(manager) = crate::worktree_manager::WorktreeManager::discover(project_root) {
-            if manager.list()?.iter().any(|entry| !entry.is_primary) {
-                return Err(io::Error::new(
-                    ErrorKind::PermissionDenied,
-                    "Project has linked Git worktrees; remove these before forgetting the project",
-                ));
-            }
-        }
         if &self.preview_project_removal(project_id)? != preview {
             return Err(io::Error::new(
                 ErrorKind::WouldBlock,

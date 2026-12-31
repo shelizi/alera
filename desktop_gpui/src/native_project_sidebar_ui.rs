@@ -812,15 +812,12 @@ impl Workbench {
         dialog: Option<gpui::AnyWindowHandle>,
         cx: &mut Context<Self>,
     ) {
-        if self.worktree_busy
-            || self
-                .project_tree_groups
-                .iter()
-                .any(|group| group.root == root && group.is_active)
-        {
-            self.model.set_status(
-                "Cannot forget the active project or during another Worktree operation",
-            );
+        let is_active = self
+            .project_tree_groups
+            .iter()
+            .any(|group| group.root == root && group.is_active);
+        if let Some(reason) = sidebar_project_removal_block_reason(is_active, self.worktree_busy) {
+            self.model.set_status(reason);
             cx.notify();
             return;
         }
@@ -835,12 +832,19 @@ impl Workbench {
             .as_ref()
             .filter(|(id, _)| id == &project_id)
             .map(|(_, impact)| impact.clone());
+        let removed_paths = sidebar_project_workspace_paths(&self.project_tree_groups, &root);
+        let fallback = sidebar_project_removal_fallback(
+            &self.project_tree_groups,
+            &self.recent_workspaces,
+            &root,
+            is_active,
+        );
         self.worktree_busy = true;
         let generation = self.workspace_generation;
         cx.spawn(async move |view, cx| {
             let result = cx.background_spawn(async move {
                 if let Some(preview) = prior_preview {
-                    bridge.remove_project_record(&project_id, &root, &preview)?;
+                    bridge.remove_project_record(&project_id, &preview)?;
                     Ok::<_, std::io::Error>(Ok(root))
                 } else {
                     let impact = bridge.preview_project_removal(&project_id)?;
@@ -869,12 +873,20 @@ impl Workbench {
                         }
                         if let Some(store) = &view.session_store {
                             let _ = store.unsave_project(&root);
-                            let _ = store.forget_recent_workspace(&root);
+                            for path in &removed_paths {
+                                let _ = store.forget_recent_workspace(path);
+                            }
                         }
                         view.saved_projects.retain(|path| path != &root);
-                        view.recent_workspaces.retain(|path| path != &root);
+                        view.recent_workspaces
+                            .retain(|path| !removed_paths.contains(path));
                         view.model.set_status("Classic project registration removed; Git files/branches retained");
                         view.refresh_project_tree(cx);
+                        if is_active {
+                            if let Some(fallback) = fallback.clone() {
+                                view.switch_workspace(fallback, cx);
+                            }
+                        }
                     }
                     Err(error) => {
                         view.sidebar_project_remove_pending = None;
@@ -936,11 +948,16 @@ impl Workbench {
         owner: gpui::WeakEntity<Self>,
         root: PathBuf,
         project_id: Option<String>,
-        can_remove: bool,
+        is_active: bool,
         git_project: bool,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         move |mut menu, _, cx| {
             let locale = ui_locale(cx);
+            let project_remove_busy = owner
+                .upgrade()
+                .is_some_and(|view| view.read(cx).worktree_busy);
+            let project_remove_reason =
+                sidebar_project_removal_block_reason(is_active, project_remove_busy);
             if let Some(id) = &project_id {
                 let settings_id = id.clone();
                 let rename_id = id.clone();
@@ -969,6 +986,17 @@ impl Workbench {
                             }
                         },
                     ));
+                let id = id.clone();
+                let root = root.clone();
+                menu = menu.separator().item(
+                    sidebar_menu_item(tr(locale, "Remove Project…"), &owner, move |view, window, cx| {
+                        view.open_sidebar_project_removal(id.clone(), root.clone(), window, cx)
+                    })
+                    .disabled(project_remove_reason.is_some()),
+                );
+                if let Some(reason) = project_remove_reason {
+                    menu = menu.label(tr(locale, reason));
+                }
             }
             if project_id.is_none() {
                 let path = root.clone();
@@ -1006,14 +1034,6 @@ impl Workbench {
                         view.open_sidebar_project_sleep(sleep_id.clone(), window, cx);
                     },
                 ));
-                let id = id.clone();
-                let root = root.clone();
-                menu = menu.separator().item(
-                    sidebar_menu_item(tr(locale, "Remove Project…"), &owner, move |view, window, cx| {
-                        view.open_sidebar_project_removal(id.clone(), root.clone(), window, cx)
-                    })
-                    .disabled(!can_remove),
-                );
             }
             menu
         }
@@ -1026,7 +1046,6 @@ impl Workbench {
         metadata: Option<RuntimeWorkspace>,
         catalog: Option<Arc<RuntimeCatalog>>,
         is_primary: bool,
-        is_active: bool,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         move |mut menu, window, cx| {
             let locale = ui_locale(cx);
@@ -1051,8 +1070,36 @@ impl Workbench {
                                 view.begin_sidebar_rename("workspace", rename_id.clone(), cx);
                             }
                         },
-                    ))
-                    .item(action_item(
+                    ));
+                let failed = owner.upgrade().is_some_and(|view| {
+                    view.read(cx).worktree_progress.get(&target)
+                        .is_some_and(|progress| progress.failure.is_some())
+                });
+                let busy = owner.upgrade().is_some_and(|view| {
+                    let view = view.read(cx);
+                    view.worktree_busy || view.worktree_operation_running(&target)
+                });
+                let worktree_remove_reason =
+                    sidebar_worktree_removal_block_reason(is_primary, busy);
+                menu = menu.separator().item(
+                    action_item(
+                        if failed {
+                            "Try Removing Again…"
+                        } else {
+                            "Remove…"
+                        },
+                        SidebarWorkspaceAction::Remove {
+                            id: id.clone(),
+                            root: project_root.clone(),
+                            target: target.clone(),
+                        },
+                    )
+                    .disabled(worktree_remove_reason.is_some()),
+                );
+                if let Some(reason) = worktree_remove_reason {
+                    menu = menu.label(tr(locale, reason));
+                }
+                menu = menu.item(action_item(
                         if workspace.is_pinned {
                             "Unpin Workspace"
                         } else {
@@ -1309,27 +1356,6 @@ impl Workbench {
                         },
                     ));
                 }
-                let failed = owner.upgrade().is_some_and(|view| {
-                    view.read(cx).worktree_progress.get(&target)
-                        .is_some_and(|progress| progress.failure.is_some())
-                });
-                let busy = owner.upgrade()
-                    .is_some_and(|view| view.read(cx).worktree_operation_running(&target));
-                menu = menu.item(
-                    action_item(
-                        if failed {
-                            "Try Removing Again…"
-                        } else {
-                            "Remove…"
-                        },
-                        SidebarWorkspaceAction::Remove {
-                            id: id.clone(),
-                            root: project_root.clone(),
-                            target: target.clone(),
-                        },
-                    )
-                    .disabled(is_primary || is_active || busy),
-                );
             }
             menu.scrollable(true).max_h(px(360.0))
         }
@@ -1356,6 +1382,159 @@ impl Workbench {
             });
         })
         .detach();
+    }
+}
+
+fn sidebar_project_removal_block_reason(
+    _is_active: bool,
+    worktree_busy: bool,
+) -> Option<&'static str> {
+    worktree_busy.then_some("Finish other Worktree operations first")
+}
+
+fn sidebar_project_workspace_paths(
+    groups: &[ProjectTreeGroup],
+    root: &Path,
+) -> Vec<PathBuf> {
+    let mut paths = vec![root.to_path_buf()];
+    if let Some(group) = groups.iter().find(|group| group.root == root) {
+        paths.extend(group.worktrees.iter().map(|worktree| worktree.path.clone()));
+    }
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+fn sidebar_project_removal_fallback(
+    groups: &[ProjectTreeGroup],
+    recent: &[PathBuf],
+    removed_root: &Path,
+    is_active: bool,
+) -> Option<PathBuf> {
+    if !is_active {
+        return None;
+    }
+    let removed_paths = sidebar_project_workspace_paths(groups, removed_root);
+    groups
+        .iter()
+        .find(|group| !removed_paths.contains(&group.root))
+        .map(|group| group.root.clone())
+        .or_else(|| {
+            recent
+                .iter()
+                .find(|path| !removed_paths.contains(path))
+                .cloned()
+        })
+}
+
+fn sidebar_worktree_removal_block_reason(
+    is_primary: bool,
+    busy: bool,
+) -> Option<&'static str> {
+    if is_primary {
+        Some("The primary Worktree cannot be removed")
+    } else if busy {
+        Some("Finish other Worktree operations first")
+    } else {
+        None
+    }
+}
+
+fn active_worktree_removal_fallback(
+    current_root: &Path,
+    target: &Path,
+    project_root: &Path,
+) -> Option<PathBuf> {
+    current_root
+        .starts_with(target)
+        .then(|| project_root.to_path_buf())
+}
+
+#[cfg(test)]
+mod removal_policy_tests {
+    use super::*;
+
+    #[test]
+    fn an_open_project_can_be_removed_when_no_other_worktree_operation_is_running() {
+        assert_eq!(sidebar_project_removal_block_reason(true, false), None);
+    }
+
+    #[test]
+    fn removing_an_open_project_selects_another_project_or_recent_workspace() {
+        let group = |root: &str, is_active| ProjectTreeGroup {
+            root: PathBuf::from(root),
+            label: root.into(),
+            is_saved: false,
+            is_active,
+            worktrees: Vec::new(),
+            error: None,
+        };
+        let groups = [group("removed", true), group("next", false)];
+        assert_eq!(
+            sidebar_project_removal_fallback(
+                &groups,
+                &[PathBuf::from("recent")],
+                Path::new("removed"),
+                true,
+            ),
+            Some(PathBuf::from("next")),
+        );
+        let mut removed_group = group("removed", true);
+        removed_group.worktrees.push(
+            alera_gpui_desktop::worktree_manager::WorktreeEntry {
+                path: PathBuf::from("removed-worktree"),
+                branch: Some("feature".into()),
+                detached: false,
+                locked: false,
+                prunable: false,
+                is_primary: false,
+            },
+        );
+        let only_removed = [removed_group];
+        assert_eq!(
+            sidebar_project_removal_fallback(
+                &only_removed,
+                &[PathBuf::from("removed-worktree"), PathBuf::from("recent")],
+                Path::new("removed"),
+                true,
+            ),
+            Some(PathBuf::from("recent")),
+        );
+    }
+
+    #[test]
+    fn an_in_progress_worktree_operation_explains_why_project_removal_is_disabled() {
+        assert_eq!(
+            sidebar_project_removal_block_reason(true, true),
+            Some("Finish other Worktree operations first"),
+        );
+    }
+
+    #[test]
+    fn an_open_non_primary_worktree_can_be_removed_and_returns_to_the_project_root() {
+        let root = PathBuf::from("repo");
+        let target = root.join(".worktrees").join("feature");
+        assert_eq!(sidebar_worktree_removal_block_reason(false, false), None);
+        assert_eq!(
+            active_worktree_removal_fallback(&target, &target, &root),
+            Some(root),
+        );
+    }
+
+    #[test]
+    fn the_primary_worktree_removal_stays_disabled_with_a_visible_reason() {
+        assert_eq!(
+            sidebar_worktree_removal_block_reason(true, false),
+            Some("The primary Worktree cannot be removed"),
+        );
+    }
+
+    #[test]
+    fn an_in_progress_worktree_operation_explains_why_worktree_removal_is_disabled() {
+        assert_eq!(
+            sidebar_worktree_removal_block_reason(false, true),
+            Some("Finish other Worktree operations first"),
+        );
     }
 }
 

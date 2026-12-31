@@ -118,7 +118,6 @@ pub(super) struct NativeRooms {
     pub(super) search: rooms_search::RoomSearch,
     pub(super) projects: rooms_projects::ProjectMenu,
     pub(super) pins_open: bool,
-    pub(super) todos_open: bool,
     pub(super) expanded_todo: Option<String>,
     pub(super) diffs: rooms_changes::RoomDiffs,
     /// Waits for the user before it closes an Agent.
@@ -226,7 +225,6 @@ impl Default for NativeRooms {
             search: Default::default(),
             projects: Default::default(),
             pins_open: false,
-            todos_open: false,
             expanded_todo: None,
             diffs: Default::default(),
             closing: None,
@@ -1066,6 +1064,7 @@ impl NativeManagementPanel {
             || files.uploading()
             || draft.read(cx).composing()
             || self.needs_worktree()
+            || self.remote_start_problem().is_some()
         {
             return;
         }

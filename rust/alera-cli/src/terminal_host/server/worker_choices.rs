@@ -128,9 +128,9 @@ impl ServerActor {
         profile: &AgentProfile,
         choice: &WorkerChoice,
     ) -> HostResult<Option<String>> {
-        choice.apply(&mut profile.clone())?;
+        let applied = choice.apply(&mut profile.clone());
         let Some(model) = &choice.model else {
-            return Ok(None);
+            return applied.map(|()| None);
         };
         let agent = kind(profile);
         let name = agent_descriptor(agent).map_or(agent, |agent| agent.display_name);
@@ -138,9 +138,19 @@ impl ServerActor {
             problem: Some("its models were not read yet".into()),
             ..Offered::default()
         });
-        offered
-            .check(agent, name, model, choice.effort.as_deref())
-            .map_err(HostError::format)
+        let checked = offered.check(agent, name, model, choice.effort.as_deref());
+        // No profile helps when the model does not exist, so that is said even
+        // where the profile could not choose one.
+        if applied.is_err() && offered.models.iter().any(|known| known.id == *model) {
+            return applied.map(|()| None);
+        }
+        let note = checked.map_err(HostError::format)?;
+        match (applied, note) {
+            (Err(HostError::Format(fixed)), Some(note)) => {
+                Err(HostError::format(format!("{note} {fixed}")))
+            }
+            (applied, note) => applied.map(|()| note),
+        }
     }
 
     async fn worker_profile(&self, id: &str) -> HostResult<AgentProfile> {
