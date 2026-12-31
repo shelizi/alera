@@ -5,6 +5,7 @@
 //! may use CLI commands that also update persistent user defaults, provided the
 //! UI explicitly warns the user before sending.
 use super::agent_key_screen::{classify_screen, render_terminal_screen, ScreenDecision};
+use super::first_agent_message::check_idle_prompt;
 use super::quota_screen::raw_has_quota_menu;
 use super::terminal_model_choices::level_of;
 use super::terminal_model_picker::open_picker;
@@ -261,18 +262,16 @@ const KNOWN_PLACEHOLDERS: &[&str] = &[
     "try \"",
     "ask anything",
     "enter a prompt",
+    "ask devin to",
 ];
 
 fn extract_prompt_text(line: &str) -> Option<&str> {
-    let trimmed = line.trim_end();
-    // Strip outer box border if present.
-    let inner = trimmed
-        .strip_prefix('│')
-        .unwrap_or(trimmed)
-        .strip_suffix('│')
-        .unwrap_or_else(|| trimmed.strip_prefix('│').unwrap_or(trimmed))
-        .trim_start();
-    for marker in ["❯", "›", ">"] {
+    // A box around the input, like the one of Grok, may begin in any column.
+    let inner = line.trim();
+    let inner = inner.strip_prefix('│').unwrap_or(inner);
+    let inner = inner.strip_suffix('│').unwrap_or(inner).trim();
+    // Devin has a mark of its own.
+    for marker in ["❯", "›", ">", "❭"] {
         if let Some(rest) = inner.strip_prefix(marker) {
             // Require whitespace after marker (or end of line) so HTML/quotes
             // are not mistaken for a composer prompt.
@@ -287,28 +286,45 @@ fn extract_prompt_text(line: &str) -> Option<&str> {
     None
 }
 
-/// Returns `true` when the visible prompt line holds user-typed text that must
-/// not be overwritten by a model switch command.
-pub(super) fn composer_has_user_text(raw: &[u8], (cols, rows): (u16, u16)) -> bool {
+/// Whether the line with the cursor holds text of the user, which a model
+/// switch must not overwrite. None when no input is seen there, which never
+/// means that it is empty.
+pub(super) fn composer_has_user_text(raw: &[u8], (cols, rows): (u16, u16)) -> Option<bool> {
     if cols == 0 || rows == 0 || usize::from(cols) * usize::from(rows) > 128 * 1024 {
-        return false;
+        return None;
     }
     let mut parser = vt100::Parser::new(rows, cols, 0);
     parser.process(raw);
     let screen = parser.screen();
     let (cursor_row, _) = screen.cursor_position();
-    let row_idx = usize::from(cursor_row);
-    let Some(line) = screen.rows(0, cols).nth(row_idx) else {
-        return false;
-    };
-    let Some(content) = extract_prompt_text(&line) else {
-        return false;
-    };
+    let line = screen.rows(0, cols).nth(usize::from(cursor_row))?;
+    let content = extract_prompt_text(&line)?;
     if content.is_empty() {
-        return false;
+        return Some(false);
     }
     let lower = content.to_ascii_lowercase();
-    !KNOWN_PLACEHOLDERS.iter().any(|p| lower.starts_with(p))
+    Some(!KNOWN_PLACEHOLDERS.iter().any(|p| lower.starts_with(p)))
+}
+
+/// Why nothing may be typed because the Host cannot tell what the input holds.
+pub(super) const INPUT_UNKNOWN: &str = "inputUnknown";
+
+/// Why this screen does not let a switch command be typed now.
+pub(super) fn input_wait_reason(agent: &str, raw: &[u8], dims: (u16, u16)) -> Option<&'static str> {
+    // This looks only at the input, so earlier messages cannot hold it up.
+    let text = String::from_utf8_lossy(raw);
+    if check_idle_prompt(agent, &text, dims).is_ok() {
+        return None;
+    }
+    if screen_block_reason(raw, dims).is_some() {
+        return Some("blockedScreen");
+    }
+    match composer_has_user_text(raw, dims) {
+        Some(true) => Some("inputNotEmpty"),
+        // Devin also shows an empty input while it is not ready.
+        Some(false) if agent != "devin" => None,
+        _ => Some(INPUT_UNKNOWN),
+    }
 }
 
 /// Returns a blocking reason when the screen must not receive commands or Enter.
@@ -366,12 +382,88 @@ mod tests {
     #[test]
     fn composer_guard_allows_empty_or_placeholder_and_blocks_typed_text() {
         let empty = b"\x1b[2J\x1b[20;1H> \x1b[20;3H";
-        assert!(!composer_has_user_text(empty, (80, 24)));
+        assert_eq!(composer_has_user_text(empty, (80, 24)), Some(false));
 
         let placeholder = b"\x1b[2J\x1b[20;1H\xe2\x80\xba Ask Codex to do anything\x1b[20;3H";
-        assert!(!composer_has_user_text(placeholder, (80, 24)));
+        assert_eq!(composer_has_user_text(placeholder, (80, 24)), Some(false));
 
         let typed = b"\x1b[2J\x1b[20;1H> fix the failing test\x1b[20;23H";
-        assert!(composer_has_user_text(typed, (80, 24)));
+        assert_eq!(composer_has_user_text(typed, (80, 24)), Some(true));
+    }
+
+    /// Recorded idle screens, with the Agent they are from.
+    const IDLE: [(&str, &[u8]); 6] = [
+        (
+            "devin",
+            include_bytes!("first_message_samples/devin-idle.ansi"),
+        ),
+        ("grok", include_bytes!("first_message_samples/grok-1.ansi")),
+        (
+            "claude",
+            include_bytes!("first_message_samples/claude-idle.ansi"),
+        ),
+        (
+            "codex",
+            include_bytes!("first_message_samples/codex-3.ansi"),
+        ),
+        ("agy", include_bytes!("first_message_samples/agy-idle.ansi")),
+        (
+            "copilot",
+            include_bytes!("first_message_samples/copilot-idle.ansi"),
+        ),
+    ];
+
+    #[test]
+    fn a_recorded_idle_screen_can_be_switched() {
+        for (agent, idle) in IDLE {
+            assert_eq!(input_wait_reason(agent, idle, (80, 24)), None, "{agent}");
+        }
+    }
+
+    /// No screen with a draft was recorded, so text is typed into the recorded
+    /// idle screens. That of Grok wraps at this size, so its text is placed
+    /// inside the box.
+    #[test]
+    fn a_draft_on_a_recorded_screen_is_not_typed_over() {
+        for (agent, idle) in IDLE {
+            let typed: &[u8] = match agent {
+                "grok" => b"\x1b[m\x1b[16;68Hhalf typed\x1b[20;17H",
+                _ => b"\x1b[mhalf typed",
+            };
+            let draft = [idle, typed].concat();
+            assert!(
+                input_wait_reason(agent, &draft, (80, 24)).is_some(),
+                "{agent}"
+            );
+            if agent != "grok" {
+                let holds = composer_has_user_text(&draft, (80, 24));
+                assert_eq!(holds, Some(true), "{agent}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_box_that_begins_further_right_is_read() {
+        let screen =
+            |typed: &str| format!("\x1b[2J\x1b[10;5H│ > {typed:<20}│\x1b[10;9H").into_bytes();
+        assert_eq!(composer_has_user_text(&screen(""), (80, 24)), Some(false));
+        assert_eq!(
+            composer_has_user_text(&screen("half typed"), (80, 24)),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn an_input_that_is_not_seen_is_not_taken_for_empty() {
+        let idle = IDLE[2].1;
+        for (raw, dims) in [(idle, (0, 24)), (&b"\x1b[2J\x1b[1;1HWorking"[..], (80, 24))] {
+            assert_eq!(composer_has_user_text(raw, dims), None);
+            assert_eq!(input_wait_reason("claude", raw, dims), Some(INPUT_UNKNOWN));
+        }
+        let loading = include_bytes!("first_message_samples/devin-loading.ansi");
+        assert_eq!(
+            input_wait_reason("devin", loading, (80, 24)),
+            Some(INPUT_UNKNOWN)
+        );
     }
 }

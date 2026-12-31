@@ -30,6 +30,7 @@ struct ModelChoice {
 struct ModelPending {
     status: String,
     wait_reason: Option<String>,
+    input_unreadable: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -100,6 +101,7 @@ impl ModelMenuSnapshot {
                 .unwrap_or("queued")
                 .to_owned(),
             wait_reason: opt_str(&value["pending"]["waitReason"]),
+            input_unreadable: value["pending"]["inputUnreadable"].as_bool() == Some(true),
         });
         let last_result = value["lastResult"].is_object().then(|| ModelResult {
             status: value["lastResult"]["status"]
@@ -198,6 +200,12 @@ pub(super) struct TerminalModelMenuUiState {
 }
 
 fn pending_text(locale: UiLocale, pending: &ModelPending) -> String {
+    if pending.input_unreadable {
+        return management_tr(
+            locale,
+            "Waiting: Alera cannot tell whether the Terminal input line is empty. Check the Terminal.",
+        );
+    }
     match pending.wait_reason.as_deref() {
         Some("inputNotEmpty") => management_tr(
             locale,

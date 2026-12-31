@@ -137,8 +137,9 @@ pub(super) fn check_stopped_worker_screen(
     raw: &str,
     (cols, rows): (u16, u16),
 ) -> Result<(), &'static str> {
+    // A message is typed when this says Ok, so what cannot be rendered waits.
     if cols == 0 || rows == 0 || usize::from(cols) * usize::from(rows) > 128 * 1024 {
-        return Ok(());
+        return Err(UNKNOWN);
     }
     let mut terminal = vt100::Parser::new(rows, cols, 0);
     terminal.process(raw.as_bytes());
@@ -1501,6 +1502,10 @@ mod tests {
             );
         }
         assert_eq!(check_stopped_worker_screen("vibe", "", (80, 24)), Ok(()));
+        assert_eq!(
+            check_stopped_worker_screen("codex", "", (0, 24)),
+            Err(UNKNOWN)
+        );
         assert_eq!(
             check_stopped_worker_screen("codex", "done\r\n", (80, 24)),
             Ok(())

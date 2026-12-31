@@ -262,6 +262,12 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
   }
 
   String _pendingLabel(BuildContext context, TerminalModelPending pending) {
+    if (pending.inputUnreadable) {
+      return managementText(
+        context,
+        'Waiting: Alera cannot tell whether the Terminal input line is empty. Check the Terminal.',
+      );
+    }
     return switch (pending.waitReason) {
       'inputNotEmpty' => managementText(
         context,

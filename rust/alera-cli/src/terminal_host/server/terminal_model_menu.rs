@@ -9,15 +9,14 @@
 use super::agent_context_copilot;
 use super::agent_key_screen::render_terminal_screen;
 use super::agent_model_switch::read_terminal_transcript_model;
-use super::first_agent_message::check_idle_prompt;
 use super::room_delivery::ROOM_GENERATION;
 use super::terminal_model_choices::{
     announced_setting, choices, common_efforts, find_choice, shown_setting, Choice,
 };
 use super::terminal_model_menu_plan::{
-    agent_display_name, composer_has_user_text, screen_block_reason, user_allowed_efforts,
-    user_switch_steps, user_terminal_model_support, uses_picker, validate_user_effort,
-    validate_user_model_id, UserSwitchStep,
+    agent_display_name, input_wait_reason, user_allowed_efforts, user_switch_steps,
+    user_terminal_model_support, uses_picker, validate_user_effort, validate_user_model_id,
+    UserSwitchStep, INPUT_UNKNOWN,
 };
 use super::terminal_model_picker::menu_is_open;
 use super::terminal_model_picker_run::{LeavingMenu, PickerRun};
@@ -169,11 +168,15 @@ impl TerminalModelMenus {
             }
             MenuStage::Confirming { .. } => ("confirming", None),
         };
+        // An app that does not know the newer reason asks to clear the input,
+        // which is closer to what helps than what it would say otherwise.
+        let unreadable = wait_reason == Some(INPUT_UNKNOWN);
         json!({
             "status": status,
             "model": entry.requested_model,
             "effort": entry.requested_effort,
-            "waitReason": wait_reason,
+            "waitReason": if unreadable { Some("inputNotEmpty") } else { wait_reason },
+            "inputUnreadable": unreadable,
         })
     }
 }
@@ -308,19 +311,7 @@ impl ServerActor {
         {
             return Some("blockedScreen");
         }
-        // This looks only at the input, so earlier messages cannot hold it up.
-        let text = String::from_utf8_lossy(&raw);
-        if check_idle_prompt(agent_type, &text, live.current_dims).is_ok() {
-            return None;
-        }
-        if screen_block_reason(&raw, live.current_dims).is_some() {
-            return Some("blockedScreen");
-        }
-        if composer_has_user_text(&raw, live.current_dims) {
-            return Some("inputNotEmpty");
-        }
-        // Its input has a mark of its own, so a draft is not found above.
-        (agent_type == "devin").then_some("inputNotEmpty")
+        input_wait_reason(agent_type, &raw, live.current_dims)
     }
 
     fn send_menu_command(
