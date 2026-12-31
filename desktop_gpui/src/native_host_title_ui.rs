@@ -1,6 +1,7 @@
 //! Native title editing is backed by Classic's existing RuntimeStore owner.
 use super::*;
 use alera_gpui_desktop::host_tab_pins::valid_host_title;
+use alera_gpui_desktop::terminal_tab_title::shown_terminal_title;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 
 impl Workbench {
@@ -20,6 +21,24 @@ impl Workbench {
                 && self.runtime_bridge.is_some() && !self.host_pins_busy)
     }
 
+    /// A title the user typed stays as it is. Any other one that is the path
+    /// of a program is shown by its file name.
+    pub(super) fn shown_tab_title(
+        &self,
+        target: &TerminalTabContextTarget,
+        stored: &str,
+    ) -> String {
+        let snapshot = self.host_title_snapshot(target);
+        let title = snapshot
+            .and_then(|snapshot| snapshot.title.as_deref())
+            .unwrap_or(stored);
+        if snapshot.is_some_and(|snapshot| snapshot.manual_title) {
+            title.to_owned()
+        } else {
+            shown_terminal_title(title).to_owned()
+        }
+    }
+
     /// Update the strip's title projection without reconciling or moving tabs,
     /// changing focus, reopening the Editor, or touching the PTY.
     pub(super) fn refresh_mixed_host_titles(&mut self) {
@@ -27,11 +46,7 @@ impl Workbench {
             let Some(target) = self.terminals.context_target_at(index) else {
                 continue;
             };
-            let title = self
-                .host_title_snapshot(&target)
-                .and_then(|snapshot| snapshot.title.as_deref())
-                .unwrap_or(&tab.title)
-                .to_owned();
+            let title = self.shown_tab_title(&target, &tab.title);
             self.mixed_tabs
                 .set_title(&WorkbenchTabIdentity::Host(target), title);
         }

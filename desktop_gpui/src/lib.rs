@@ -171,6 +171,7 @@ pub mod terminal_output_budget;
 pub mod terminal_output_signal;
 pub mod terminal_panes;
 pub mod terminal_stream_bridge;
+pub mod terminal_tab_title;
 pub mod terminal_theme;
 pub mod text_action_bridge;
 pub mod text_encoding;

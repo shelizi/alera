@@ -12811,11 +12811,7 @@ impl Workbench {
             if self.host_tab_is_detached(&target) {
                 continue;
             }
-            let title = self
-                .host_title_snapshot(&target)
-                .and_then(|snapshot| snapshot.title.as_deref())
-                .unwrap_or(&tab.title)
-                .to_owned();
+            let title = self.shown_tab_title(&target, &tab.title);
             let identity = WorkbenchTabIdentity::Host(target);
             let agent_session = self.terminals.sessions.iter().find(|session| {
                 session.handle == tab.handle

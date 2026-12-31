@@ -1211,10 +1211,7 @@ impl Render for DetachedTerminalView {
                         .detached_host_window
                         .as_ref()
                         .and_then(|entry| entry.viewport_status);
-                    title = view
-                        .host_title_snapshot(&self.placement.target)
-                        .and_then(|snapshot| snapshot.title.clone())
-                        .unwrap_or_else(|| tab.title.clone());
+                    title = view.shown_tab_title(&self.placement.target, &tab.title);
                     rows = tab.screen.styled_rows_with_cursor(&theme, appearance.cursor(phase), view.native_settings.terminal_show_code_block_copy_button);
                     self.links.underline(&tab.screen, &mut rows);
                     link_hovered = self.links.is_over_link(&tab.screen);

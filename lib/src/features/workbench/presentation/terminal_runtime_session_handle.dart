@@ -218,9 +218,9 @@ class _XtermTerminalSessionHandle(
     }
     final runtimeTitle = _title.trim();
     if (runtimeTitle.isEmpty || runtimeTitle == 'Terminal') {
-      return _tab.title;
+      return shownTerminalTitle(_tab.title);
     }
-    return runtimeTitle;
+    return shownTerminalTitle(runtimeTitle);
   }
 
   @override
