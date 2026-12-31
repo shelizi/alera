@@ -237,6 +237,7 @@ class _InteractiveTerminalViewState extends State<_InteractiveTerminalView> {
                 ? SystemMouseCursors.text
                 : SystemMouseCursors.click,
             onTapUp: _handleTapUp,
+            onSecondaryTapUp: _handleSecondaryTapUp,
           ),
           if (widget.showCodeBlockCopyButton && !_copyButtonsDismissed)
             for (final target in _visibleCodeBlocks)
@@ -531,6 +532,20 @@ class _InteractiveTerminalViewState extends State<_InteractiveTerminalView> {
       return;
     }
     unawaited(_openLink(link.uri));
+  }
+
+  /// A program that reads the mouse gets the click itself, unless Shift is held.
+  void _handleSecondaryTapUp(TapUpDetails details, xterm.CellOffset offset) {
+    final link = widget.session._linkAt(offset);
+    if (link == null) return;
+    unawaited(
+      showWebLinkMenu(
+        context,
+        position: details.globalPosition,
+        link: '${link.uri}',
+        workspace: widget.session._workspace,
+      ),
+    );
   }
 
   Future<void> _openLink(Uri uri) async {

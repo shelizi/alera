@@ -24,6 +24,40 @@ node tool/local_stack.mjs start <alera-cloud> <alera> <new-empty-dir>
 
 The script prints the address, a generated password and the command that approves a browser. Stop it with Ctrl+C or the printed stop command, which signs the Host out and removes its credential from the system keyring.
 
+## Build for a server
+
+Tell the build what it is, or Settings shows it as a development version. Build from a clean checkout of the commit you name. Run this in `web_app/`, with the version of the release:
+
+```sh
+version=1.33.0
+built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+flutter build web --release --no-web-resources-cdn \
+  --build-name="$version" --build-number="$built" \
+  --dart-define=ALERA_WEB_VERSION="$version" \
+  --dart-define=ALERA_WEB_COMMIT="$(git rev-parse HEAD)" \
+  --dart-define=ALERA_WEB_BUILD_TIME="$built"
+```
+
+```powershell
+$version = '1.33.0'
+$built = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture)
+flutter build web --release --no-web-resources-cdn `
+  "--build-name=$version" "--build-number=$built" `
+  "--dart-define=ALERA_WEB_VERSION=$version" `
+  "--dart-define=ALERA_WEB_COMMIT=$(git rev-parse HEAD)" `
+  "--dart-define=ALERA_WEB_BUILD_TIME=$built"
+```
+
+| Parameter | Value | Used for |
+| --- | --- | --- |
+| `ALERA_WEB_VERSION` | Version of the release | Web App Version in Settings |
+| `ALERA_WEB_COMMIT` | Full commit id | Commit in Settings, which shows the first 7 characters |
+| `ALERA_WEB_BUILD_TIME` | UTC time that ends with `Z` | Build Time in Settings, shown in the time zone of the user |
+| `--build-number` | The same text as `ALERA_WEB_BUILD_TIME` | Written to `version.json`, which an open page compares with its own build time |
+| `--build-name` | The same text as `ALERA_WEB_VERSION` | Written to `version.json` |
+
+A missing or malformed value is shown as unknown, never guessed. When Settings opens, the page reads `version.json` from the server and says whether that is the same build. If not, it asks the user to reload and never reloads by itself, because that could lose what is being typed. The build time decides, so going back to an earlier build is noticed too. Without the two matching build times it says nothing about the server. `version.json` has to be deployed with the other files, and pages from before this feature cannot tell.
+
 ## Deploy
 
 The private cloud's own proxy can serve `build/web` over HTTPS from the same origin as the API. It is an opt-in Compose file, described under "Browser client" in `cloud/deploy/private/README.md`. `node tool/check_gateway.mjs <caddy>` checks the real gateway configuration on loopback, without containers.
@@ -45,6 +79,7 @@ The private cloud's own proxy can serve `build/web` over HTTPS from the same ori
 - Global Agents, in the rail at the far left, lists every Agent (Needs You first, then Working, then Finished) and supports multi-select filtering by Agent type. Supported terminal tabs also expose a model and effort quick menu.
 - List, run, pause, edit and add automations.
 - Get a system notification when an Agent waits for you or finishes while you look elsewhere. Both are off until you turn them on in Settings. The number of Agents that want attention is in the page title and on the icon of the installed app. Both only work while the page is open and connected to the Host, and only for that Host.
+- See the version, commit and build time of the open page and the version of the Host under Version in Settings, and whether the server has another build.
 - Install it from the browser's menu to open it in a window of its own. It needs the network and has no offline mode.
 - Open terminals and start the Agents installed on the Host. The sidebar shows an icon for each Agent and what it is doing.
 - Drag a file or folder from Explorer, a search result, a change or a workspace into a terminal to type its path. Files of the open workspace are typed relative to it.

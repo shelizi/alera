@@ -26,6 +26,7 @@ bool canBatchCloseMobileTab(
       'markdownViewer',
       'gitDiff',
       'gitHistory',
+      'webPreview',
     }.contains(tab.kind);
 
 class MobileTabClosePlan {

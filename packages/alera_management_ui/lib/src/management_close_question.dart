@@ -11,12 +11,6 @@ final _closing = RegExp(
   r'|(Git could not tell whether its worktree has open changes\.)))?$',
 );
 
-final _botCreationQuestion = RegExp(r'^Create Bot "(.*)"\?$');
-final _botCreated = RegExp(r'^Bot "(.*)" was created\.$');
-final _botCreationCancelled = RegExp(
-  r'^Bot creation for "(.*)" was cancelled\.$',
-);
-
 /// Posted by the Host for a lead whose turn ended without words.
 const _noAnswer = 'This turn ended without an answer.';
 
@@ -26,6 +20,27 @@ final _modelChange = RegExp(
   r'(model [^,()]+(?:, effort [^,()]+)?|effort [^,()]+) '
   r'\((confirmed|sent, unconfirmed|saved for next start|failed: .+)\)\.$',
 );
+
+/// What the Host asks before it creates a Bot, and what it writes afterwards.
+/// Only the first line, because the purpose follows the question.
+final _botCreation = RegExp(
+  r'^(?:(Create Bot) "(.+)"\?|Bot "(.+)" was created\.'
+  r'|Bot creation for "(.+)" was cancelled\.)$',
+);
+
+String? _botCreationNotice(BuildContext context, String text) {
+  final first = text.split('\n').first;
+  final matched = _botCreation.firstMatch(first.trimRight());
+  if (matched == null) return null;
+  final source = matched[1] != null
+      ? 'Create Bot "{name}"?'
+      : matched[3] != null
+      ? 'Bot "{name}" was created.'
+      : 'Bot creation for "{name}" was cancelled.';
+  final name = matched[2] ?? matched[3] ?? matched[4];
+  return managementText(context, source, {'name': name}) +
+      text.substring(first.length);
+}
 
 /// What the Host wrote into a message, in the language of the app. The words
 /// of anyone else stay as they are.
@@ -44,22 +59,6 @@ String managementHostWords(BuildContext context, String text) {
   }
   if (text.trim() == _noAnswer) {
     return managementText(context, _noAnswer);
-  }
-  final created = _botCreated.firstMatch(text);
-  if (created != null) {
-    return managementText(
-      context,
-      'Bot "{name}" was created.',
-      {'name': created[1]},
-    );
-  }
-  final cancelled = _botCreationCancelled.firstMatch(text);
-  if (cancelled != null) {
-    return managementText(
-      context,
-      'Bot creation for "{name}" was cancelled.',
-      {'name': cancelled[1]},
-    );
   }
   final changed = _modelChangeNotice(context, text);
   if (changed != null) return changed;
@@ -112,14 +111,8 @@ bool managementAsksToClose(String text) =>
 
 /// The question in the language of the app. Anything else stays as it is.
 String managementCloseQuestion(BuildContext context, String text) {
-  final creation = _botCreationQuestion.firstMatch(text);
-  if (creation != null) {
-    return managementText(
-      context,
-      'Create Bot "{name}"?',
-      {'name': creation[1]},
-    );
-  }
+  final creation = _botCreationNotice(context, text);
+  if (creation != null) return creation;
   final peer = _peerStop.firstMatch(text);
   if (peer != null) {
     final turnedOff = peer[1] != null;

@@ -7,11 +7,16 @@ part 'alera_localizations_dynamic_ja.dart';
 part 'alera_localizations_dynamic_zh_cn.dart';
 part 'alera_localizations_code_review.dart';
 part 'alera_localizations_git_history.dart';
+part 'alera_localizations_device_access.dart';
+part 'alera_localizations_agent_board.dart';
+part 'alera_localizations_agent_history.dart';
+part 'alera_localizations_agent_context.dart';
 part 'alera_localizations_lead_settings.dart';
 part 'alera_localizations_peer_access.dart';
 part 'alera_localizations_merge_conflicts.dart';
 part 'alera_localizations_sidebar_reorder.dart';
 part 'alera_localizations_tab_menu.dart';
+part 'alera_localizations_web_preview.dart';
 part 'alera_localizations_workspace_removal.dart';
 part 'alera_localizations_ja_agents.dart';
 part 'alera_localizations_ja_parity_1.dart';
@@ -142,7 +147,12 @@ class AleraLocalizations {
         _traditionalChinese[source] ??
             _traditionalChineseSidebarReorder[source] ??
             _traditionalChineseTabMenu[source] ??
+            _traditionalChineseWebPreview[source] ??
             _traditionalChineseSettingsExtra[source] ??
+            _translateDeviceAccess(source, _traditionalChineseDeviceAccess) ??
+            _traditionalChineseAgentBoard[source] ??
+            _traditionalChineseAgentHistory[source] ??
+            _traditionalChineseAgentContext[source] ??
             _traditionalChineseLeadSettings[source] ??
             _traditionalChinesePeerAccess[source] ??
             _translateDynamicTraditionalChinese(source) ??
@@ -151,7 +161,12 @@ class AleraLocalizations {
         _simplifiedChinese[source] ??
             _simplifiedChineseSidebarReorder[source] ??
             _simplifiedChineseTabMenu[source] ??
+            _simplifiedChineseWebPreview[source] ??
             _simplifiedChineseSettingsExtra[source] ??
+            _translateDeviceAccess(source, _simplifiedChineseDeviceAccess) ??
+            _simplifiedChineseAgentBoard[source] ??
+            _simplifiedChineseAgentHistory[source] ??
+            _simplifiedChineseAgentContext[source] ??
             _simplifiedChineseLeadSettings[source] ??
             _simplifiedChinesePeerAccess[source] ??
             _translateDynamicSimplifiedChinese(source) ??
@@ -160,7 +175,12 @@ class AleraLocalizations {
         _japanese[source] ??
             _japaneseSidebarReorder[source] ??
             _japaneseTabMenu[source] ??
+            _japaneseWebPreview[source] ??
             _japaneseSettingsExtra[source] ??
+            _translateDeviceAccess(source, _japaneseDeviceAccess) ??
+            _japaneseAgentBoard[source] ??
+            _japaneseAgentHistory[source] ??
+            _japaneseAgentContext[source] ??
             _japaneseLeadSettings[source] ??
             _japanesePeerAccess[source] ??
             _translateDynamicJapanese(source) ??
@@ -336,21 +356,36 @@ class AleraLocalizations {
         return <String>{
           ..._traditionalChinese.keys,
           ..._traditionalChineseTabMenu.keys,
+          ..._traditionalChineseWebPreview.keys,
           ..._traditionalChineseSettingsExtra.keys,
+          ..._traditionalChineseDeviceAccess.keys,
+          ..._traditionalChineseAgentBoard.keys,
+          ..._traditionalChineseAgentHistory.keys,
+          ..._traditionalChineseAgentContext.keys,
           ..._traditionalChinesePeerAccess.keys,
         };
       case AppLanguage.simplifiedChinese:
         return <String>{
           ..._simplifiedChinese.keys,
           ..._simplifiedChineseTabMenu.keys,
+          ..._simplifiedChineseWebPreview.keys,
           ..._simplifiedChineseSettingsExtra.keys,
+          ..._simplifiedChineseDeviceAccess.keys,
+          ..._simplifiedChineseAgentBoard.keys,
+          ..._simplifiedChineseAgentHistory.keys,
+          ..._simplifiedChineseAgentContext.keys,
           ..._simplifiedChinesePeerAccess.keys,
         };
       case AppLanguage.japanese:
         return <String>{
           ..._japanese.keys,
           ..._japaneseTabMenu.keys,
+          ..._japaneseWebPreview.keys,
           ..._japaneseSettingsExtra.keys,
+          ..._japaneseDeviceAccess.keys,
+          ..._japaneseAgentBoard.keys,
+          ..._japaneseAgentHistory.keys,
+          ..._japaneseAgentContext.keys,
           ..._japanesePeerAccess.keys,
         };
       case AppLanguage.english:

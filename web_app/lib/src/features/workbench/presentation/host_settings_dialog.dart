@@ -5,6 +5,7 @@ import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/localization/language_choice.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/features/version/presentation/version_info.dart';
 import 'package:alera_web/src/features/workbench/application/host_settings.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_command.dart';
 import 'package:alera_web/src/features/workbench/presentation/agent_alert_settings.dart';
@@ -12,7 +13,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Settings of the Host and of this browser, and the keyboard
+/// Settings of the Host and of this browser, and the version and keyboard
 /// shortcuts of this page.
 class const HostSettingsDialog({
   super.key,
@@ -57,6 +58,8 @@ class _HostSettingsDialogState extends ConsumerState<HostSettingsDialog> {
           const LanguageChoice(),
           _title('Notifications in This Browser'),
           const AgentAlertSettings(),
+          _title('Version'),
+          VersionInfo(runtimeId: widget.runtimeId),
           _title('Keyboard Shortcuts'),
           for (final command in WorkbenchCommand.values)
             if (command.shortcut(defaultTargetPlatform) case final shortcut?)

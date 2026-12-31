@@ -12,6 +12,7 @@ use super::{
     continued_title::continued_title,
     room_store::{post_assignment_event, post_progress},
     store::format_timestamp,
+    work_usage_store::begin_turn,
     RuntimeStore,
 };
 use anyhow::{Context, Result};
@@ -125,6 +126,10 @@ impl RuntimeStore {
                 .bind(&id).execute(&mut *tx).await?;
         }
         let item = find(&mut tx, &id).await?.context("Assignment not found")?;
+        // Of a turn that ended already nobody saw the beginning.
+        if !ended {
+            begin_turn(&mut tx, &item, now).await?;
+        }
         if let Some(held) = held {
             post_progress(&mut tx, &item, previous, words, held.waiting, now).await?;
         } else if ended {

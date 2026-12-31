@@ -12,6 +12,10 @@ final class _NewUntitledFileMenuAction extends _NewTabMenuAction {
   const _NewUntitledFileMenuAction();
 }
 
+final class _NewWebPreviewMenuAction extends _NewTabMenuAction {
+  const _NewWebPreviewMenuAction();
+}
+
 final class _NewAgentMenuAction extends _NewTabMenuAction {
   const _NewAgentMenuAction(this.agentType);
 
@@ -22,6 +26,7 @@ class const _NewTabButton({
   required final String groupId,
   required final VoidCallback onCreateTab,
   final VoidCallback? onCreateUntitledTab,
+  required final VoidCallback onCreateWebPreview,
   required final ValueChanged<AgentType> onCreateAgentTab,
 }) extends ConsumerWidget {
   Future<void> _openMenu(
@@ -66,6 +71,16 @@ class const _NewTabButton({
             color: AleraTokens.foregroundMuted,
           ),
         ),
+        const AleraDropdownEntry<_NewTabMenuAction>(
+          key: ValueKey<String>('workbench-new-web-preview-menu-item'),
+          value: _NewWebPreviewMenuAction(),
+          label: 'New Web Preview',
+          leading: Icon(
+            AleraIcons.public,
+            size: 16,
+            color: AleraTokens.foregroundMuted,
+          ),
+        ),
         if (detectedAgents.isNotEmpty)
           const PopupMenuDivider(height: AleraTokens.space8),
         for (final agentType in detectedAgents)
@@ -91,6 +106,8 @@ class const _NewTabButton({
         onCreateUntitledTab?.call();
       case _NewTerminalMenuAction():
         onCreateTab();
+      case _NewWebPreviewMenuAction():
+        onCreateWebPreview();
       case _NewAgentMenuAction(:final agentType):
         onCreateAgentTab(agentType);
     }

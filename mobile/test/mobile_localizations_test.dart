@@ -1,4 +1,5 @@
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_conflict_editor.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_view_sheet.dart';
 
@@ -25,6 +26,21 @@ import 'support/memory_cloud_account_repository.dart';
 import 'support/memory_host_repository.dart';
 
 void main() {
+  test('agent timeline and history search texts are translated', () {
+    final texts = [
+      for (final kind in ['goal', 'instruction', 'report', 'later kind'])
+        MobileAgentContextMilestone(kind: kind, text: '', at: '').label,
+      for (final part in ['Title', 'Goal', 'Progress', 'Milestone', 'History'])
+        part,
+      'Matched: {field}',
+      'Could not search the connected Host. Reconnect or try again.',
+      'Could not verify the selected native session or authorization.',
+    ];
+    for (final text in texts) {
+      expect(mobileStrings[text], hasLength(3), reason: text);
+    }
+  });
+
   testWidgets(
     'locale switch preserves conflict draft and original version actions',
     (tester) async {

@@ -1,3 +1,4 @@
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/agent_profiles/application/local_agent_providers.dart';
 import 'package:alera/src/features/settings/application/settings_controller.dart';
@@ -141,7 +142,7 @@ class _GlobalAgentLaunchDialogState
             _agentFilter.text == agentDisplayName(_agentType!);
 
         return AlertDialog(
-          title: const Text('New Agent'),
+          title: Text(context.tr('New Agent')),
           content: SizedBox(
             width: 460,
             child: Column(
@@ -155,7 +156,7 @@ class _GlobalAgentLaunchDialogState
                   enableSearch: true,
                   requestFocusOnTap: true,
                   expandedInsets: EdgeInsets.zero,
-                  label: const Text('Project'),
+                  label: Text(context.tr('Project')),
                   dropdownMenuEntries: [
                     for (final entry in projects)
                       DropdownMenuEntry(value: entry.id, label: entry.name),
@@ -178,7 +179,7 @@ class _GlobalAgentLaunchDialogState
                   enableSearch: true,
                   requestFocusOnTap: true,
                   expandedInsets: EdgeInsets.zero,
-                  label: const Text('Workspace'),
+                  label: Text(context.tr('Workspace')),
                   dropdownMenuEntries: [
                     for (final entry in workspaces)
                       DropdownMenuEntry(value: entry.id, label: entry.name),
@@ -199,7 +200,7 @@ class _GlobalAgentLaunchDialogState
                   enableSearch: true,
                   requestFocusOnTap: true,
                   expandedInsets: EdgeInsets.zero,
-                  label: const Text('Agent'),
+                  label: Text(context.tr('Agent')),
                   dropdownMenuEntries: [
                     for (final agent in agents)
                       DropdownMenuEntry(
@@ -216,11 +217,13 @@ class _GlobalAgentLaunchDialogState
                       children: [
                         Expanded(
                           child: Text(
-                            detected.isLoading
-                                ? 'Detecting installed Agents…'
-                                : detected.hasError
-                                ? 'Agent detection failed.'
-                                : 'No installed Agents detected. Check Settings.',
+                            context.tr(
+                              detected.isLoading
+                                  ? 'Detecting installed Agents…'
+                                  : detected.hasError
+                                  ? 'Agent detection failed.'
+                                  : 'No installed Agents detected. Check Settings.',
+                            ),
                           ),
                         ),
                         if (!detected.isLoading)
@@ -230,7 +233,7 @@ class _GlobalAgentLaunchDialogState
                                 : () => ref.invalidate(
                                     installedAgentClisProvider,
                                   ),
-                            child: const Text('Refresh'),
+                            child: Text(context.tr('Refresh')),
                           ),
                       ],
                     ),
@@ -238,7 +241,7 @@ class _GlobalAgentLaunchDialogState
                 if (_error != null) ...[
                   const SizedBox(height: 12),
                   Text(
-                    _error!,
+                    context.tr(_error!),
                     style: const TextStyle(color: Colors.redAccent),
                   ),
                 ],
@@ -248,13 +251,13 @@ class _GlobalAgentLaunchDialogState
           actions: [
             TextButton(
               onPressed: _creating ? null : () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
+              child: Text(context.tr('Cancel')),
             ),
             FilledButton(
               onPressed: _creating || active == null || !agentSelected
                   ? null
                   : () => _create(active),
-              child: Text(_creating ? 'Creating…' : 'Create Agent'),
+              child: Text(context.tr(_creating ? 'Creating…' : 'Create Agent')),
             ),
           ],
         );
