@@ -62,6 +62,13 @@ impl Workbench {
         }
         // Without the question there is no choice either, so the branch stays.
         let folder = dunce::canonicalize(&target.path).unwrap_or_else(|_| target.path.clone());
+        if self.model.root().starts_with(&folder) {
+            if let Some(reason) = self.removal_leave_refusal(cx) {
+                self.model.set_info_status(reason);
+                cx.notify();
+                return;
+            }
+        }
         let unsaved = self.unsaved_below(&folder, cx);
         if !needs_question(self.native_settings.confirm_workspace_removal, &unsaved) {
             self.begin_registered_worktree_removal(target, None, window, cx);

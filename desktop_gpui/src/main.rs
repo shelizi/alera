@@ -151,6 +151,7 @@ mod native_workbench_terminal_render;
 mod workbench_idle_timers;
 mod native_workbench_window_setup;
 mod native_workspace_directory_ui;
+mod native_workspace_leaving_ui;
 mod native_workspace_replace_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_workspace_switch_smoke;
@@ -7536,57 +7537,9 @@ impl Workbench {
         initialize_empty_terminal: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.workspace_replace_applying() {
-            self.model.set_info_status(tr(
-                self.settings_menu_locale,
-                "Finish or stop replacements before switching workspaces",
-            ));
-            cx.notify();
-            return;
-        }
-        if self.has_live_composer_drafts(cx)
-            && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root())
-        {
-            self.model.set_info_status(tr(
-                self.settings_menu_locale,
-                "Send or clear terminal composer drafts before switching workspaces",
-            ));
-            cx.notify();
-            return;
-        }
-        // Detached Editors retain their workspace's live draft owner.
-        if self.detached_editor_window.is_some()
-            && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root())
-        {
-            self.model.set_info_status(tr(
-                self.settings_menu_locale,
-                "Return the detached editor before switching workspaces",
-            ));
-            cx.notify();
-            return;
-        }
-        // A single shared TerminalDock belongs to this workspace. Return
-        // its detached window before replacing the workspace generation.
-        if self.detached_host_window.is_some()
-            && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root())
-        {
-            self.model.set_info_status(tr(
-                self.settings_menu_locale,
-                "Return the detached terminal before switching workspaces",
-            ));
-            cx.notify();
-            return;
-        }
-        if self.worktree_busy
-            || self.mcp_workspace_create_busy
-            || self.terminal_create_flow.is_creating()
-            || self.git_action_busy
-            || self.agent_launch_busy
-            || self.mcp_compare_busy
-        {
-            self.model.set_status(
-                "Finish current Git, Worktree or Host terminal create before switching projects",
-            );
+        let leaves = dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root());
+        if let Some(reason) = self.workspace_leave_refusal(leaves, cx) {
+            self.model.set_info_status(reason);
             cx.notify();
             return;
         }
