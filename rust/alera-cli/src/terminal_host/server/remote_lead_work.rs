@@ -193,7 +193,8 @@ impl ServerActor {
             .runtime_store
             .add_remote_message(new, None, Utc::now())
             .await;
-        let (message, _) = added.map_err(stored)?;
+        let (mut message, _) = added.map_err(stored)?;
+        message.project_id = Some(work.project);
         self.notice_room(message.project_id.as_deref());
         self.carry_remote_messages();
         Ok(message)
@@ -231,7 +232,8 @@ impl ServerActor {
         let added = store
             .add_remote_message(new, Some(choices), Utc::now())
             .await;
-        let (message, _) = added.map_err(stored)?;
+        let (mut message, _) = added.map_err(stored)?;
+        message.project_id = Some(work.project);
         self.notice_room(message.project_id.as_deref());
         self.carry_remote_messages();
         Ok(message)

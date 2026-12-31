@@ -213,7 +213,12 @@ impl ServerActor {
             if message.problem.as_deref() == Some(super::lead_rotation::CONTINUATION) {
                 value["problem"] = Value::Null;
             }
-            if let Some(work) = remote.get(work_id(message)) {
+            // A later message to that work is stored without a project.
+            let sent_to = message.target.as_ref().map(|it| it.id.as_str());
+            if let Some(work) = remote
+                .get(work_id(message))
+                .or_else(|| remote.get(sent_to?))
+            {
                 value["projectId"] = json!(work.project);
             }
             if let Some(source) = sources.get(&message.id) {
@@ -421,7 +426,12 @@ impl ServerActor {
         &self,
         messages: &[RoomMessage],
     ) -> HostResult<HashMap<String, RemoteRoomWork>> {
-        let ids: Vec<&str> = messages.iter().map(work_id).collect();
+        let sent_to = messages.iter().filter_map(|it| it.target.as_ref());
+        let ids: Vec<&str> = messages
+            .iter()
+            .map(work_id)
+            .chain(sent_to.map(|it| it.id.as_str()))
+            .collect();
         let found = self.runtime_store.remote_room_work_named(&ids).await;
         let found = found.map_err(stored)?.into_iter();
         Ok(found.map(|work| (work.command.clone(), work)).collect())
