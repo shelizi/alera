@@ -26,9 +26,10 @@ class const AleraDropdownField<T>({
   final bool enabled = true,
   final bool filterable = false,
   final String filterHintText = 'Search',
-}) extends StatelessWidget {
-  static const double _height = 34;
 
+  /// Makes the touch area higher than the field looks.
+  final double? tapHeight,
+}) extends StatelessWidget {
   Future<void> _openMenu(BuildContext context) async {
     if (filterable) {
       final selectedIndex = await showDialog<int>(
@@ -125,54 +126,13 @@ class const AleraDropdownField<T>({
         break;
       }
     }
-    final labelColor = !enabled
-        ? AleraTokens.foregroundFaint
-        : current == null
-        ? AleraTokens.foregroundMuted
-        : AleraTokens.foreground;
-    final field = Semantics(
-      button: true,
-      enabled: enabled,
+    final field = AleraDropdownTrigger(
       label: current?.label ?? hintText,
-      child: InkWell(
-        onTap: enabled ? () => _openMenu(context) : null,
-        borderRadius: .circular(AleraTokens.radiusMd),
-        child: Container(
-          height: _height,
-          padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space12),
-          decoration: BoxDecoration(
-            color: AleraTokens.surfaceVariant,
-            borderRadius: BorderRadius.circular(AleraTokens.radiusMd),
-            border: Border.all(color: AleraTokens.border),
-          ),
-          child: Row(
-            children: <Widget>[
-              if (current?.leading != null) ...<Widget>[
-                current!.leading!,
-                const SizedBox(width: AleraTokens.space8),
-              ],
-              Expanded(
-                child: Text(
-                  current?.label ?? hintText ?? '',
-                  maxLines: 1,
-                  overflow: .ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: labelColor,
-                  ),
-                ),
-              ),
-              const SizedBox(width: AleraTokens.space8),
-              Icon(
-                AleraIcons.chevronDown,
-                size: 16,
-                color: enabled
-                    ? AleraTokens.foregroundMuted
-                    : AleraTokens.foregroundFaint,
-              ),
-            ],
-          ),
-        ),
-      ),
+      leading: current?.leading,
+      muted: current == null,
+      enabled: enabled,
+      tapHeight: tapHeight,
+      onTap: () => _openMenu(context),
     );
     final label = labelText;
     if (label == null) {
@@ -191,6 +151,82 @@ class const AleraDropdownField<T>({
         const SizedBox(height: AleraTokens.space4),
         field,
       ],
+    );
+  }
+}
+
+/// The closed state of a select field, for menus that open something else than
+/// one value to pick.
+class const AleraDropdownTrigger({
+  super.key,
+  required final String? label,
+  required final VoidCallback onTap,
+  final Widget? leading,
+  final bool muted = false,
+  final bool enabled = true,
+  final double? tapHeight,
+}) extends StatelessWidget {
+  static const double _height = 34;
+
+  @override
+  Widget build(BuildContext context) {
+    final labelColor = !enabled
+        ? AleraTokens.foregroundFaint
+        : muted
+        ? AleraTokens.foregroundMuted
+        : AleraTokens.foreground;
+    Widget field = Container(
+      constraints: const BoxConstraints(minHeight: _height),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AleraTokens.space12,
+        vertical: AleraTokens.space4,
+      ),
+      decoration: BoxDecoration(
+        color: AleraTokens.surfaceVariant,
+        borderRadius: BorderRadius.circular(AleraTokens.radiusMd),
+        border: Border.all(color: AleraTokens.border),
+      ),
+      child: Row(
+        children: <Widget>[
+          if (leading case final leading?) ...<Widget>[
+            leading,
+            const SizedBox(width: AleraTokens.space8),
+          ],
+          Expanded(
+            child: Text(
+              label ?? '',
+              maxLines: 1,
+              overflow: .ellipsis,
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: labelColor),
+            ),
+          ),
+          const SizedBox(width: AleraTokens.space8),
+          Icon(
+            AleraIcons.chevronDown,
+            size: 16,
+            color: enabled
+                ? AleraTokens.foregroundMuted
+                : AleraTokens.foregroundFaint,
+          ),
+        ],
+      ),
+    );
+    if (tapHeight case final height?) {
+      field = ConstrainedBox(
+        constraints: BoxConstraints(minHeight: height),
+        child: Center(heightFactor: 1, child: field),
+      );
+    }
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: .circular(AleraTokens.radiusMd),
+        child: field,
+      ),
     );
   }
 }

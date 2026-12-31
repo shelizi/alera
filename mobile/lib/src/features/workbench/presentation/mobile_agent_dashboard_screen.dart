@@ -26,6 +26,7 @@ import 'package:alera_mobile/src/features/workbench/application/workbench_provid
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_launch_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_batch_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_feed_view.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_type_filter_menu.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tab_actions.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_other_terminals.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_context_screen.dart';
@@ -715,7 +716,7 @@ class _MobileAgentDashboardScreenState
               AleraTokens.space12,
               AleraTokens.space4,
             ),
-            child: AgentTypeFilterBar(
+            child: MobileAgentTypeFilterMenu(
               options: typeOptions,
               onToggle: typeFilter.toggle,
               onClear: typeFilter.clear,
@@ -725,7 +726,10 @@ class _MobileAgentDashboardScreenState
                 showTooltip: false,
               ),
               keyPrefix: 'mobile-dashboard-type-filter',
-              clearLabel: mobileText(context, 'Clear Filter'),
+              allAgentsLabel: mobileText(context, 'All Agents'),
+              allLabel: mobileText(context, 'All'),
+              countLabel: (count) =>
+                  mobileText(context, '{count} Agent Types', {'count': count}),
             ),
           ),
         Expanded(

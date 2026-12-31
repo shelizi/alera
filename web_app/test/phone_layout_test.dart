@@ -659,18 +659,28 @@ void main() {
       expect(tester.getTopLeft(list).dy - page, lessThan(130));
       expect(find.text('Global Agents'), findsNothing);
 
-      // The types are in one row that a finger moves.
-      final first = find.byKey(
-        const ValueKey('web-agent-feed-type-filter-claude'),
+      // The types are one dropdown beside the other filter.
+      final types = find.byKey(
+        const ValueKey('web-agent-feed-type-filter-menu'),
       );
-      final last = find.byKey(
-        const ValueKey('web-agent-feed-type-filter-codex'),
-      );
-      expect(tester.getCenter(first).dy, tester.getCenter(last).dy);
+      expect(tester.getSize(types).height, greaterThanOrEqualTo(48));
       expect(
         tester.getCenter(find.text('Unread Only')).dy,
-        closeTo(tester.getCenter(first).dy, 1),
+        closeTo(tester.getCenter(types).dy, 1),
       );
+      await tester.tap(types);
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('web-agent-feed-type-filter-claude')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('web-agent-feed-type-filter-codex')),
+        findsOneWidget,
+      );
+      await tester.tap(types);
+      await _settle(tester);
+      expect(tester.takeException(), isNull);
 
       await tester.tap(find.byTooltip('Agent List Actions'));
       await _settle(tester);

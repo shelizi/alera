@@ -401,6 +401,14 @@ void main() {
     );
 
     expect(find.text('Antigravity (1)'), findsOneWidget);
+    Future<void> openMenu(String prefix) async {
+      await tester.tap(find.byKey(ValueKey('$prefix-menu')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('All Agents'), findsOneWidget);
+    await openMenu('mobile-agent-feed-type-filter');
     expect(find.text('Claude Code (1)'), findsOneWidget);
     expect(find.text('Unknown (1)'), findsOneWidget);
 
@@ -412,10 +420,24 @@ void main() {
     expect(find.text('Goal a'), findsOneWidget);
     expect(find.text('Goal b'), findsNothing);
     expect(store.saved, {'agy'});
+    // The menu stays open, and the closed field names the one type.
+    expect(
+      find.byKey(const ValueKey('mobile-agent-feed-type-filter-claude')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('mobile-agent-feed-type-filter-menu')),
+        matching: find.text('Antigravity'),
+      ),
+      findsOneWidget,
+    );
+    await openMenu('mobile-agent-feed-type-filter');
 
     await tester.tap(find.byTooltip('Show Dashboard'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
+    await openMenu('mobile-dashboard-type-filter');
     expect(
       find.byKey(const ValueKey('mobile-dashboard-type-filter-agy')),
       findsOneWidget,

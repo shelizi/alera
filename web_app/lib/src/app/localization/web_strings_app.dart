@@ -243,6 +243,11 @@ const appStrings = <String, List<String>>{
   'IP': ['IP', 'IP', 'IP'],
   'Last connected': ['最後連線', '最后连接', '最終接続'],
   'Clear Filter': ['清除篩選', '清除筛选', 'フィルターをクリア'],
+  '{count} Agent Types': [
+    '{count} 種 Agent',
+    '{count} 种 Agent',
+    'Agent {count} 種類',
+  ],
   'No Agents match the selected types': [
     '沒有符合所選 Agent 類型的項目',
     '没有符合所选 Agent 类型的项目',
