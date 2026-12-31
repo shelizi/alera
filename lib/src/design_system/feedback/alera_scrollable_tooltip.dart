@@ -15,6 +15,12 @@ class const AleraScrollableTooltip({
 }) extends StatelessWidget {
   static const double maxWidth = 480;
   static const double maxHeight = 480;
+  // Deliberately generous, so the estimate only ever errs towards measuring:
+  // Latin glyphs stay within 1 em, CJK within 1.5 em per code unit and a line
+  // of a fallback font within 1.8 em.
+  static const double _asciiEm = 1;
+  static const double _otherEm = 1.5;
+  static const double _lineEm = 1.8;
   static const EdgeInsets _padding = EdgeInsets.symmetric(
     horizontal: AleraTokens.space8,
     vertical: AleraTokens.space4,
@@ -51,26 +57,68 @@ class const AleraScrollableTooltip({
     );
   }
 
+  /// A cheap upper bound of the laid out height, from the length and the line
+  /// breaks alone. False means the message certainly fits.
+  @visibleForTesting
+  static bool mayBeTallerThan(
+    String message, {
+    required double height,
+    required double width,
+    required double fontSize,
+    double? lineHeight,
+    double letterSpacing = 0,
+  }) {
+    if (width <= 0) {
+      return true;
+    }
+    final line = fontSize * math.max(lineHeight ?? 0, _lineEm);
+    final room = height - _padding.vertical;
+    var lines = 0;
+    var used = 0.0;
+    for (var index = 0; index <= message.length; index += 1) {
+      final unit = index == message.length ? 0x0a : message.codeUnitAt(index);
+      if (unit == 0x0a || unit == 0x0d || unit == 0x2028 || unit == 0x2029) {
+        // Wrapping at word ends can leave each line half empty.
+        lines += used <= width ? 1 : 2 * (used / width).ceil();
+        if (lines * line > room) {
+          return true;
+        }
+        used = 0;
+      } else {
+        used += fontSize * (unit < 0x80 ? _asciiEm : _otherEm) + letterSpacing;
+      }
+    }
+    return false;
+  }
+
   bool _isTallerThan(
     BuildContext context,
     double height,
     double screenWidth,
     TextScaler textScaler,
   ) {
-    final painter =
-        TextPainter(
-          text: TextSpan(
-            text: message,
-            style: TooltipTheme.of(context).textStyle,
-          ),
-          textDirection: Directionality.of(context),
-          textScaler: textScaler,
-        )..layout(
-          maxWidth: math.max(
-            0,
-            math.min(maxWidth, screenWidth) - _padding.horizontal,
-          ),
-        );
+    final style = TooltipTheme.of(context).textStyle;
+    final width = math.max<double>(
+      0,
+      math.min(maxWidth, screenWidth) - _padding.horizontal,
+    );
+    // Rows rebuild often while an Agent works, so most messages must not pay
+    // for a text layout.
+    if (!mayBeTallerThan(
+      message,
+      height: height,
+      width: width,
+      fontSize: textScaler.scale(style?.fontSize ?? 14),
+      lineHeight: style?.height,
+      letterSpacing: math.max(0, style?.letterSpacing ?? 0),
+    )) {
+      return false;
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: message, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: textScaler,
+    )..layout(maxWidth: width);
     final taller = painter.height + _padding.vertical > height;
     painter.dispose();
     return taller;

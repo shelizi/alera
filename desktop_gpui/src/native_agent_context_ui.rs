@@ -5,6 +5,7 @@ use super::*;
 use crate::native_right_sidebar::RightSidebar;
 use alera_gpui_desktop::terminal::AgentContextOverview;
 use alera_gpui_desktop::visual_tokens::ACCENT;
+use gpui_kit::base::{Scrollbar, ScrollbarMode};
 
 /// Match Classic's BoxConstraints(maxWidth: 480) in logical pixels.
 /// GPUI's tooltip adds 12px margins and the positioner reserves 4px.
@@ -62,17 +63,37 @@ fn build_scrolling_agent_tooltip(
     let width = agent_tooltip_width(f32::from(viewport.width));
     let content_width = (width - AGENT_TOOLTIP_CHROME).max(1.0);
     let height = agent_tooltip_height(f32::from(viewport.height));
+    // One per tooltip, so another message never starts where this one was left.
+    let scroll = gpui::ScrollHandle::new();
     gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
         div()
-            .id("agent-tooltip-scroll")
-            // The wheel must not also scroll what is behind the tooltip.
-            .occlude()
+            .relative()
+            .flex()
+            .flex_col()
             .min_w_0()
             .max_w(px(content_width))
-            .max_h(px(height))
-            .overflow_y_scroll()
-            .whitespace_normal()
-            .child(text.clone())
+            // The wheel must not also scroll what is behind the tooltip.
+            .occlude()
+            .child(
+                div()
+                    .id("agent-tooltip-scroll")
+                    .track_scroll(&scroll)
+                    .min_w_0()
+                    .min_h_0()
+                    .max_h(px(height))
+                    .overflow_y_scroll()
+                    .pr(Scrollbar::width())
+                    .whitespace_normal()
+                    .child(text.clone()),
+            )
+            // Drawn only while the text is taller than the area above.
+            .child(
+                div().absolute().inset_0().child(
+                    Scrollbar::vertical(&scroll)
+                        .mode(ScrollbarMode::Always)
+                        .viewport_from_layout(),
+                ),
+            )
     })
     .max_w(px(width))
     .whitespace_normal()
@@ -537,6 +558,7 @@ mod task_summary_toggle_tests {
         assert!(builder.contains(".max_w(px(content_width))"));
         assert!(builder.contains(".max_w(px(width))"));
         assert!(builder.contains(".whitespace_normal()"));
+        assert!(builder.contains("Scrollbar::vertical(&scroll)"));
     }
 
     #[test]
