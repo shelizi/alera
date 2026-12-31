@@ -572,7 +572,8 @@ Classic、手機和網頁共用 `packages/alera_management_ui`，聊天室的部
 - `alera.message_worker`、`get_assignment`、`accept_assignment`、`stop_assignment` 用工作 ID 認出遠端工作，不加 Host 參數。
 - 組長只能轉送群組聊天訊息上已有的附件，不能指定路徑；從另一台收到的訊息不能再轉送。組長同時上限照原本規則計算。
 - 送訊息、重送、驗收和停止在對面接手後要帶 `confirmed`，電腦和手機一樣；回答提問、取消和收回不需要。組長寫的訊息由使用者重送時仍算組長的，接手期間對面會拒絕。確認畫面屬於下一批介面，狀態和文字寫在 `docs/peer-access.md` 的 Phones。
-- 手機可以新派工到另一台（含附件），在做事那台可以接手、交還、請組長加入（使用者決定，要求名稱同桌面版加 `mobile.management.`，能力 `mobileRemoteDispatchV1`，畫面待做）。派工要求和桌面版一樣沒有模型和思考程度欄位。權限批准仍只在做事的那台電腦按。
+- 手機可以新派工到另一台（含附件），在做事那台可以接手、交還、請組長加入（使用者決定，要求名稱同桌面版加 `mobile.management.`，能力 `mobileRemoteDispatchV1`，畫面待做）。權限批准仍只在做事的那台電腦按。
+- 跨 Host 派工可以指定模型和思考程度（桌面、手機、組長工具），名稱同本機的 `startRoomWorker`，只對這次有效。清單向做事那台查（`remoteAgentModels`／`peer.models`，只回名稱和等級），對面收到後再驗一次，不支援就拒絕並列出可用值，不換模型。能力標示：Host 之間 `peerModelChoiceV1`，App 看 `room.features` 的 `remoteModelChoice`。畫面待做。
 - 手機的後續訊息可以附檔（用上傳 ID，不能填路徑），和電腦一樣在主迴圈外讀檔和算雜湊。
 - 安全複查（到 `fc4218343`）之後的修正：組長只能轉送自己讀得到、且不是另一台送來的訊息附件（群組聊天只有一個，所以不按對話分）；驗收和收回忙碌時回 `order_busy`；送出前先記下，重開後先向對面更新，沒做成就寫明不確定，不自動重送。
 - 帶附件的訊息一旦請對方撤掉，就不能用同一個 ID 重送。
