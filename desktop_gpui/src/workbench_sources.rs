@@ -32,4 +32,7 @@ pub(crate) const WORKBENCH_SOURCE: &str = concat!(
     include_str!("native_terminal_polling.rs"),
     include_str!("native_agent_hook_status.rs"),
     include_str!("native_workspace_switch.rs"),
+    include_str!("native_saved_settings_ui.rs"),
+    include_str!("native_review_page_ui.rs"),
+    include_str!("native_agent_dashboard_ui.rs"),
 );
