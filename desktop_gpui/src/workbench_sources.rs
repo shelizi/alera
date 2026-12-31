@@ -4,4 +4,5 @@
 pub(crate) const WORKBENCH_SOURCE: &str = concat!(
     include_str!("main.rs"),
     include_str!("native_workbench_view.rs"),
+    include_str!("native_workbench_state.rs"),
 );
