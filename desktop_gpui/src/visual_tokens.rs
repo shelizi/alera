@@ -1401,19 +1401,20 @@ mod tests {
     #[test]
     fn resource_manager_entry_and_panel_match_classic_structure() {
         let main = include_str!("main.rs");
-        let branch_pos = main
-            .find(".child(self.render_status_branch_popover(")
+        let bar = include_str!("native_status_bar.rs");
+        let branch_pos = bar
+            .find(".children(branch)")
             .expect("status branch popover");
-        let resource_pos = main
+        let resource_pos = bar
             .find(".child(self.resource_chip(window, cx))")
             .expect("resource manager chip");
-        let keep_alive_pos = main
+        let keep_alive_pos = bar
             .find(".child(self.render_keep_alive_chip(cx))")
             .expect("keep alive chip");
-        let runtime_pos = main
+        let runtime_pos = bar
             .find(".child(self.render_runtime_host_chip(cx))")
             .expect("runtime host chip");
-        let management_pos = main
+        let management_pos = bar
             .find(".child(self.render_management_entry(cx))")
             .expect("management agent entry");
         assert!(
