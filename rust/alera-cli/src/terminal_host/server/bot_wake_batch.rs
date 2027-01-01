@@ -34,8 +34,10 @@ fn quiet_reminder(reminder: &BotReminder, is_lead: bool) -> bool {
 }
 
 fn quiet_quota(alert: &QuotaThresholdAlert) -> bool {
-    alert.is_recovery()
-        || alert.is_use_up()
+    if alert.is_recovery() {
+        return alert.is_unconfirmed_recovery();
+    }
+    alert.is_use_up()
         || matches!(
             alert.dedupe_key.rsplit(':').next(),
             Some("75" | "50" | "25" | "10")
@@ -432,8 +434,25 @@ impl ServerActor {
         reader: Option<&str>,
         now: DateTime<Utc>,
     ) -> Option<WakeClaim> {
-        match self.append_lead_wakes(text, chat, reader, now).await {
-            Ok(claim) => claim,
+        let (appendix, claim) = self
+            .quiet_wake_appendix(text.len(), chat, reader, now)
+            .await?;
+        text.push_str(&appendix);
+        Some(claim)
+    }
+
+    pub(in crate::terminal_host::server) async fn quiet_wake_appendix(
+        &self,
+        text_len: usize,
+        chat: &str,
+        reader: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> Option<(String, WakeClaim)> {
+        match self
+            .prepare_quiet_wake_appendix(text_len, chat, reader, now)
+            .await
+        {
+            Ok(result) => result,
             Err(error) => {
                 tracing::warn!("Quiet notices were not added to the lead's message: {error}");
                 None
@@ -441,13 +460,13 @@ impl ServerActor {
         }
     }
 
-    async fn append_lead_wakes(
+    async fn prepare_quiet_wake_appendix(
         &self,
-        text: &mut String,
+        text_len: usize,
         chat: &str,
         reader: Option<&str>,
         now: DateTime<Utc>,
-    ) -> Result<Option<WakeClaim>> {
+    ) -> Result<Option<(String, WakeClaim)>> {
         if !self.bot_wakes.enabled {
             return Ok(None);
         }
@@ -486,11 +505,10 @@ impl ServerActor {
         let appendix = format!(
             "\n\n[Alera] Pending notices for context while you handle this request:\n{notes}"
         );
-        if text.len() + appendix.len() > MAX_PROMPT_BYTES {
+        if text_len + appendix.len() > MAX_PROMPT_BYTES {
             return Ok(None);
         }
         let claim = self.claim_wake_batch(&batch, used, &lead_id, now).await?;
-        text.push_str(&appendix);
-        Ok(Some(claim))
+        Ok(Some((appendix, claim)))
     }
 }

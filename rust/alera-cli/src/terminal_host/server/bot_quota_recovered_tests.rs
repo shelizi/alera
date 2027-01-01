@@ -1,7 +1,5 @@
-use super::super::bot_quota_thresholds_tests::{
-    deliver_thresholds, set_cache, setup_lead, wake_texts,
-};
-use super::super::bot_wake_queue_tests::report;
+use super::super::bot_quota_thresholds_tests::{set_cache, setup_lead, wake_texts};
+use super::super::bot_wake_queue_tests::{report, tick};
 use super::super::bot_worker_dispatch_tests::Fixture;
 use alera_core::runtime::{BotQuotaPauseKind, NewBotQuotaPause};
 use chrono::{DateTime, Duration, Utc};
@@ -32,7 +30,8 @@ async fn told(fixture: &mut Fixture, at: DateTime<Utc>, readings: Value) -> Vec<
         .test_end_turn(&fixture.generation);
     let before = wake_texts(fixture).len();
     set_cache(fixture, Instant::now(), readings);
-    deliver_thresholds(fixture, at).await;
+    tick(fixture, at).await;
+    tick(fixture, at + Duration::seconds(3)).await;
     wake_texts(fixture).split_off(before)
 }
 
@@ -119,6 +118,7 @@ async fn an_unread_quota_is_told_as_not_confirmed_together_with_other_news() {
     let reset = start + Duration::minutes(40);
     report(&fixture, 1, "Done", start).await;
     let store = fixture.actor.runtime_store.clone();
+    store.consume_bot_assignment_wakes("work-1").await.unwrap();
     store
         .record_bot_quota_pause(
             NewBotQuotaPause {
@@ -146,10 +146,24 @@ async fn an_unread_quota_is_told_as_not_confirmed_together_with_other_news() {
 
     // The pause goes with the work, but its time is kept.
     store.clear_bot_quota_pause("work-1").await.unwrap();
-    deliver_thresholds(&mut fixture, reset + Duration::minutes(2)).await;
+    let after_reset = reset + Duration::minutes(2);
+    tick(&mut fixture, after_reset).await;
+    tick(&mut fixture, after_reset + Duration::seconds(3)).await;
+    assert!(wake_texts(&fixture).is_empty());
+    assert!(store
+        .queued_quota_threshold_alerts()
+        .await
+        .unwrap()
+        .iter()
+        .any(|alert| alert.is_unconfirmed_recovery()));
+
+    let report_at = after_reset + Duration::seconds(5);
+    report(&fixture, 2, "New work is done", report_at).await;
+    tick(&mut fixture, report_at + Duration::seconds(10)).await;
+    tick(&mut fixture, report_at + Duration::seconds(13)).await;
     let messages = wake_texts(&fixture);
     assert_eq!(messages.len(), 1, "{messages:?}");
-    assert!(messages[0].contains("Task 1"), "{}", messages[0]);
+    assert!(messages[0].contains("Task 2"), "{}", messages[0]);
     assert!(messages[0].contains("not confirmed"), "{}", messages[0]);
     assert!(store.quota_recovery_watches().await.unwrap().is_empty());
     assert!(store

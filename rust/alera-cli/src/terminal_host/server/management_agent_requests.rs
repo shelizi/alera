@@ -410,7 +410,7 @@ impl ServerActor {
                 };
                 let project = self.project_of_prompt(payload).await?;
                 let generation = required(payload, "generation")?;
-                let mut text = text.to_owned();
+                let text = text.to_owned();
                 let quiet = if payload["meanwhile"] != true && !text.trim_start().starts_with('/') {
                     match self.management_agent.session_id_of(generation) {
                         Some(chat)
@@ -419,7 +419,7 @@ impl ServerActor {
                                 .named_status(&chat)
                                 .is_some_and(|live| live["phase"] == "ready") =>
                         {
-                            self.append_quiet_wakes(&mut text, &chat, None, chrono::Utc::now())
+                            self.quiet_wake_appendix(text.len(), &chat, None, chrono::Utc::now())
                                 .await
                         }
                         _ => None,
@@ -427,16 +427,17 @@ impl ServerActor {
                 } else {
                     None
                 };
+                let wire_appendix = quiet.as_ref().map_or("", |(appendix, _)| appendix.as_str());
                 let res: HostResult<Value> = if payload["meanwhile"] == true {
                     self.management_agent
                         .tell_meanwhile(generation, text, attached, project)
                         .map_err(|error| HostError::state(error.to_string()))
                 } else {
                     self.management_agent
-                        .prompt_about(generation, text, attached, project)
+                        .prompt_about(generation, text, attached, project, wire_appendix)
                         .map_err(manager_error)
                 };
-                if let Some(claim) = quiet {
+                if let Some((_, claim)) = quiet {
                     if let Err(error) = self.finish_wake_batch(claim, res.is_ok()).await {
                         tracing::warn!(
                             "Quiet notices in the lead's message could not be settled: {error}"

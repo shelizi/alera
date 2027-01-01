@@ -144,6 +144,29 @@ async fn quiet_notices_keep_their_deadline_after_queue_restart() {
 }
 
 #[tokio::test]
+async fn a_direct_lead_message_keeps_the_users_original_text() {
+    use super::room_delivery_tests::call;
+    use serde_json::json;
+
+    let mut fixture = waking().await;
+    queue_quiet_report_reminder(&fixture, Utc::now()).await;
+    let generation = fixture.generation.clone();
+    let user_text = "現在進度如何？";
+    call(
+        &mut fixture,
+        "prompt",
+        json!({"generation": generation, "text": user_text}),
+    )
+    .await
+    .unwrap();
+
+    let messages = sent(&fixture);
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["text"], user_text);
+    assert!(waiting(&fixture).await.is_empty());
+}
+
+#[tokio::test]
 async fn user_message_carries_quiet_notices_and_drops_obsolete_work() {
     use super::room_delivery_tests::post;
     use serde_json::json;

@@ -34,9 +34,17 @@ impl super::QuotaThresholdAlert {
     pub fn is_recovery(&self) -> bool {
         self.dedupe_key.starts_with(RECOVERED)
     }
+
+    pub fn is_unconfirmed_recovery(&self) -> bool {
+        self.is_recovery()
+            && self.dedupe_key.rsplit(':').nth(1) == Some(QuotaPeriodKey::UNCONFIRMED_RESET)
+    }
 }
 
 impl QuotaPeriodKey {
+    /// Reserved period label for notices based on a worker's stated reset time.
+    pub const UNCONFIRMED_RESET: &str = "@pause";
+
     /// Begins the dedupe key of every recovery reminder of this account.
     fn account_prefix(agent: &str, account_key: &str) -> String {
         format!("{RECOVERED}{agent}:{account_key}:")

@@ -445,6 +445,7 @@ impl ManagementAgent {
                 Some(message),
                 None,
                 Value::Null,
+                "",
             )?;
             state(&run.shared).alone = command;
             return Ok(());

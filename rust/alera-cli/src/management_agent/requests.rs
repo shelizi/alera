@@ -147,6 +147,7 @@ impl ManagementAgent {
             None,
             None,
             about,
+            "",
         )
     }
 
@@ -157,7 +158,16 @@ impl ManagementAgent {
         attached: Vec<attachments::Attachment>,
         origin: Option<&'static str>,
     ) -> Result<Value, ManagerError> {
-        self.prompt_from(generation, text, attached, origin, None, None, Value::Null)
+        self.prompt_from(
+            generation,
+            text,
+            attached,
+            origin,
+            None,
+            None,
+            Value::Null,
+            "",
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -170,13 +180,15 @@ impl ManagementAgent {
         room_message: Option<&str>,
         project: Option<AboutProject>,
         wake: Value,
+        wire_appendix: &str,
     ) -> Result<Value, ManagerError> {
         if text.trim().is_empty() && attached.is_empty() || text.len() > acp::MAX_PROMPT_BYTES {
             return Err(ManagerError::Input);
         }
         let run = self.exact(generation)?;
         let mut s = state(&run.shared);
-        let wire_text = about_project::words(&text, project.as_ref());
+        let mut wire_text = about_project::words(&text, project.as_ref());
+        wire_text.push_str(wire_appendix);
         let busy = matches!(s.phase, Phase::Queued | Phase::Running | Phase::Cancelling)
             || (s.phase == Phase::Ready && (s.config_change_pending || !s.held.is_empty()));
         if busy {
