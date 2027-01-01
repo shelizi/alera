@@ -21,6 +21,34 @@ fn relay_retry_backoff_resets_after_a_successful_connection() {
 }
 
 #[test]
+fn a_relay_close_is_retried_slowly_unless_the_frame_was_too_large() {
+    use super::failure::{retry_policy, RelayClosed, RelayRejected};
+    for (error, retryable) in [
+        (anyhow::Error::from(RelayClosed(1007)), true),
+        (anyhow::Error::from(RelayClosed(1008)), true),
+        (anyhow::Error::from(RelayClosed(1009)), false),
+        // A grant that does not match stays refused.
+        (anyhow::Error::from(RelayRejected), false),
+    ] {
+        assert_eq!(retry_policy(&error).1, retryable, "{error}");
+    }
+}
+
+#[test]
+fn the_slow_backoff_runs_from_one_minute_to_ten_and_resets() {
+    use std::time::Duration;
+    let mut backoff = RelayRetryBackoff::default();
+    for low in [60, 120, 240, 480, 480] {
+        let delay = backoff.next_slow_delay();
+        assert!(delay >= Duration::from_secs(low), "{delay:?}");
+        assert!(delay <= Duration::from_secs(low * 5 / 4), "{delay:?}");
+        assert!(delay <= Duration::from_secs(600), "{delay:?}");
+    }
+    backoff.reset();
+    assert!(backoff.next_slow_delay() <= Duration::from_secs(75));
+}
+
+#[test]
 fn websocket_retry_after_is_respected_only_for_retryable_failures() {
     use super::failure::retry_policy;
     use std::time::Duration;

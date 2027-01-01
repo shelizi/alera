@@ -158,6 +158,29 @@ const mobileManagementDisabledMessage =
 const mobileManagementSlowMessage =
     'The computer is slow to answer. Trying again...';
 
+/// Whether an unanswered access check only means a slow path, so that what was
+/// allowed stays usable until the next one. The Host decides every request
+/// anew, so this opens nothing it would refuse.
+bool mobileManagementOnlySlow(
+  Object error, {
+
+  /// Whether this connection was allowed and still works.
+  required bool authorized,
+
+  /// Whether the Host said that access changed since its last answer.
+  required bool changed,
+
+  /// Checks in a row that already went unanswered.
+  required int misses,
+  required DateTime askedAt,
+  required DateTime? Function() lastReceivedAt,
+}) =>
+    error is TimeoutException &&
+    authorized &&
+    !changed &&
+    misses == 0 &&
+    (lastReceivedAt()?.isAfter(askedAt) ?? false);
+
 /// The Host's answer about access, refused when it contradicts itself.
 ManagementJson verifiedMobileManagementAccess(Object? reply) {
   final access = managementJson(reply);

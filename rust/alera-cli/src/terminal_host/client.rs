@@ -7,6 +7,7 @@ use tokio::net::TcpStream;
 use tokio::sync::mpsc::{error::TryRecvError, Receiver, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+use crate::terminal_host::client_write_failure::{io_cause, log_write_failure};
 use crate::terminal_host::frame_codec::{
     encode_json_frame, encode_output_frame, encode_output_json_line, SharedJsonFrame,
     SharedOutputFrame,
@@ -239,6 +240,7 @@ pub async fn connection_loop(
                         &mut binary,
                     )
                     .await
+                    .inspect_err(|error| log_write_failure(id, io_cause(error)))
                     .is_err()
                     {
                         let _ = inbox.send(ServerCommand::ClientDisconnected {
@@ -255,6 +257,7 @@ pub async fn connection_loop(
                         .expect("pending terminal frame just checked");
                     if write_frame(&mut write_half, frame, &mut binary)
                         .await
+                        .inspect_err(|error| log_write_failure(id, io_cause(error)))
                         .is_err()
                     {
                         let _ = inbox.send(ServerCommand::ClientDisconnected {
@@ -314,6 +317,7 @@ pub async fn connection_loop(
                             &mut binary,
                         )
                         .await
+                        .inspect_err(|error| log_write_failure(id, io_cause(error)))
                         .is_err()
                         {
                             let _ = inbox.send(ServerCommand::ClientDisconnected {
@@ -350,7 +354,10 @@ pub async fn connection_loop(
                             }
                             Err(TryRecvError::Disconnected) => break,
                         };
-                        if result.is_err() {
+                        if result
+                            .inspect_err(|error| log_write_failure(id, io_cause(error)))
+                            .is_err()
+                        {
                             let _ = inbox.send(ServerCommand::ClientDisconnected {
                                 id,
                                 reason: DisconnectReason::TransportWriteFailed,

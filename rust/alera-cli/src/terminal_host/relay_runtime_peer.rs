@@ -5,6 +5,7 @@ use super::peer_dispatch::{
 };
 use super::relay_runtime_auth::{decode_fixed, decode_nonce, GrantClaims, GrantVerifier};
 use super::*;
+use crate::terminal_host::client_write_failure::log_write_failure;
 use crate::terminal_host::peer_access::PeerIdentity;
 use crate::terminal_host::server::DisconnectReason;
 use std::sync::atomic::AtomicBool;
@@ -247,6 +248,10 @@ impl PeerContext {
             let packet = tokio::select! {
                 _ = &mut connected.writer => {
                     connected.reason = DisconnectReason::TransportWriteFailed;
+                    log_write_failure(
+                        self.numeric_id,
+                        if lifetime.valid() { "relay_socket" } else { "relay_peer_ended" },
+                    );
                     anyhow::bail!("relay peer writer stopped");
                 }
                 _ = &mut connected.request_worker => {
@@ -330,6 +335,10 @@ impl PeerContext {
                 tokio::select! {
                     _ = &mut connected.writer => {
                         connected.reason = DisconnectReason::TransportWriteFailed;
+                        log_write_failure(
+                            self.numeric_id,
+                            if lifetime.valid() { "relay_socket" } else { "relay_peer_ended" },
+                        );
                         anyhow::bail!("relay peer writer stopped");
                     }
                     _ = &mut connected.request_worker => {

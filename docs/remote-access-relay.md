@@ -96,6 +96,9 @@ existing bounded jittered exponential backoff; the pending monotonic grant
 cooldown survives socket failure and expiry within the same generation.
 Unrepresentable or longer-than-one-year retry deadlines block automatic
 retry instead of overflowing timers or shortening the requested wait.
+When the Relay closes the Runtime's socket with 1007 or 1008, the Runtime asks
+for a new grant after a long jittered backoff, from one minute up to ten. A
+close with 1009, a refused grant and a grant that does not match still stop it.
 
 The desktop exposes authenticated live relay peers in `connectedRelayDevices`, separate from locally paired devices. Their access comes from Cloud authorization, so the desktop does not offer the local pairing rename/revoke/delete actions for them. Disconnects emit `mobileDevicesChanged`, and disabling Remote Access disconnects all relay clients. Presence is live-only, not a durable inventory of every mobile installation on the account.
 

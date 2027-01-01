@@ -27,7 +27,8 @@ typedef ManagementScope = ({
 
 extension ManagementScopeNotice on ManagementScope {
   /// Whether the Host does not answer at the moment.
-  bool get isSlow => !connected && message == mobileManagementSlowMessage;
+  /// With [connected] still true after the first unanswered check.
+  bool get isSlow => message == mobileManagementSlowMessage;
 
   String get offlineMessage =>
       isSlow ? message : 'Disconnected · cached history only';
@@ -131,6 +132,10 @@ class ManagementAccess extends _$ManagementAccess {
   /// Whether access changed after the running check was sent.
   bool _outdated = false;
 
+  /// Whether the Host told of a change that no answer covers yet.
+  bool _changed = false;
+  int _misses = 0;
+
   /// Projects whose messages changed, and null when any may have.
   Stream<String?> get roomChanges => _roomChanges.stream;
 
@@ -167,6 +172,7 @@ class ManagementAccess extends _$ManagementAccess {
       );
     }
     _authorized = null;
+    _misses = 0;
     // A request must not outlive the page that asked for it.
     ref.onDispose(() => _authorized = null);
     if (_isRevoked(connection.error)) {
@@ -190,6 +196,7 @@ class ManagementAccess extends _$ManagementAccess {
           _botChanges.add(null);
         } else if (event.name == mobileManagementAccessChanged) {
           _outdated = _checking;
+          _changed = true;
           unawaited(check());
         }
       }, onError: (Object _) {});
@@ -225,6 +232,7 @@ class ManagementAccess extends _$ManagementAccess {
     _checking = true;
     _outdated = false;
     var answered = false;
+    final askedAt = DateTime.now().toUtc();
     try {
       final access = verifiedMobileManagementAccess(
         await client.request(
@@ -235,6 +243,8 @@ class ManagementAccess extends _$ManagementAccess {
       );
       if (!ref.mounted || !identical(client, _client)) return;
       answered = true;
+      _misses = 0;
+      _changed = _outdated;
       if (access['enabled'] != true) {
         _withdraw();
         _publish(mobileManagementDisabledMessage);
@@ -252,6 +262,18 @@ class ManagementAccess extends _$ManagementAccess {
       }
     } on Object catch (error) {
       if (!ref.mounted || !identical(client, _client)) return;
+      if (mobileManagementOnlySlow(
+        error,
+        authorized: identical(_authorized, client) && client.isConnectionUsable,
+        changed: _changed,
+        misses: _misses,
+        askedAt: askedAt,
+        lastReceivedAt: () => client.lastActivityAt,
+      )) {
+        _misses++;
+        _publish(mobileManagementSlowMessage);
+        return;
+      }
       if (!client.isConnectionUsable || mobileManagementUnanswered(error)) {
         // Silence says nothing about access. Nothing can be sent until the Host
         // agrees again, but what was read and typed stays.

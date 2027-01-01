@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_retry_window.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_recovery_metrics.dart';
+import 'package:alera_mobile/src/features/runtime/domain/repeated_log_gate.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_health.dart';
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 
@@ -41,12 +42,17 @@ final class HostConnectionTiming {
   const HostConnectionTiming({
     this.probeInterval = const Duration(seconds: 15),
     this.probeConfirmationDelay = const Duration(milliseconds: 250),
+    this.confirmationTimeout = const Duration(seconds: 12),
     this.stableConnectionDuration = const Duration(seconds: 30),
     this.retryDelay = _defaultConnectionRetryDelay,
   });
 
   final Duration probeInterval;
   final Duration probeConfirmationDelay;
+
+  /// How long the second check waits. A busy Host or a slow mobile network
+  /// answers late, and giving up on it shows the user as offline.
+  final Duration confirmationTimeout;
   final Duration stableConnectionDuration;
   final HostRetryDelay retryDelay;
 }
@@ -69,6 +75,7 @@ class HostConnectionController extends _$HostConnectionController {
   final HostConnectionTiming _timing;
   final HostRetryWindow _retryWindow;
   final Logger _logger = Logger('HostConnectionController');
+  final _heartbeatLog = RepeatedLogGate();
   MobileRuntimeClient? _client;
   MobileTerminalReplayCache? _terminalReplayCache;
   StreamSubscription<(Object, StackTrace?)>? _closeSub;
@@ -84,6 +91,10 @@ class HostConnectionController extends _$HostConnectionController {
   Future<void>? _probeTask;
   MobileRuntimeClient? _probingClient;
   int? _probingEpoch;
+
+  /// Set when the path changed or the app came back: the socket is then likely
+  /// dead, so the second check does not wait long.
+  bool _pathSuspect = false;
   Timer? _networkPathTimer;
   int _networkPathEpoch = 0;
   ConnectionAttempt? _openingAttempt;
@@ -276,6 +287,7 @@ class HostConnectionController extends _$HostConnectionController {
     }
     _client = client;
     _refusal = null;
+    _pathSuspect = false;
     _recovery.connected();
     _health(
       HostConnectionHealth(
@@ -377,6 +389,7 @@ class HostConnectionController extends _$HostConnectionController {
       return;
     }
     _healthyFor = Stopwatch()..start();
+    _pathSuspect = true;
     await _probe(client);
   }
 
@@ -419,6 +432,7 @@ class HostConnectionController extends _$HostConnectionController {
     }
     final client = _client;
     if (client != null && client.isConnectionUsable) {
+      _pathSuspect = true;
       await _probe(client);
       return;
     }
@@ -476,6 +490,8 @@ class HostConnectionController extends _$HostConnectionController {
   Future<void> _probeAndConfirm(MobileRuntimeClient client, int epoch) async {
     _cancelProbeTimer();
     final activityBefore = client.lastActivityAt;
+    var attempt = 1;
+    var patience = const Duration(seconds: 4);
     try {
       var probeElapsed = Stopwatch()..start();
       try {
@@ -485,14 +501,20 @@ class HostConnectionController extends _$HostConnectionController {
         _recovery.clearLatency();
         _health(_lastHealth);
         _healthyFor = null;
+        _logUnanswered(client, attempt, patience, activityBefore);
         // A single lost or slow status reply is not a dead connection.
         // Confirm once on the same socket before retiring its sessions.
         await Future<void>.delayed(_timing.probeConfirmationDelay);
         if (!_ownsForegroundClient(client, epoch)) return;
         probeElapsed = Stopwatch()..start();
-        await client.probeConnection();
+        attempt = 2;
+        if (!_pathSuspect) patience = _timing.confirmationTimeout;
+        await (_pathSuspect
+            ? client.probeConnection()
+            : client.probeConnection(_timing.confirmationTimeout));
       }
       if (_ownsForegroundClient(client, epoch)) {
+        _pathSuspect = false;
         _recovery.probeSucceeded(probeElapsed.elapsed);
         _health(_lastHealth);
         final healthy = _healthyFor ??= (Stopwatch()..start());
@@ -507,6 +529,9 @@ class HostConnectionController extends _$HostConnectionController {
       _recovery.clearLatency();
       _health(_lastHealth);
       _healthyFor = null;
+      if (error is TimeoutException) {
+        _logUnanswered(client, attempt, patience, activityBefore);
+      }
       // Replies wait behind terminal output on a slow path. As long as
       // anything arrives the path works, and a new connection would only
       // have to send all of it again. The next check decides.
@@ -538,6 +563,22 @@ class HostConnectionController extends _$HostConnectionController {
     } finally {
       if (_ownsForegroundClient(client, epoch)) _armProbeTimer(client);
     }
+  }
+
+  /// What tells a slow path from a dead one, without address or identity.
+  void _logUnanswered(
+    MobileRuntimeClient client,
+    int attempt,
+    Duration patience,
+    DateTime? activityBefore,
+  ) {
+    final received = client.lastActivityAt != activityBefore;
+    final line =
+        'heartbeat unanswered: attempt=$attempt '
+        'waited=${patience.inSeconds}s received=$received '
+        'transport=${client.transport}';
+    final repeats = _heartbeatLog.admit(line);
+    if (repeats != null) _logger.warning('$line repeats=$repeats');
   }
 
   void _scheduleRetry(Object error, {bool immediate = false}) {

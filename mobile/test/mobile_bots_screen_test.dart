@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/app/theme/alera_theme.dart';
 import 'package:alera_mobile/src/features/hosts/application/host_providers.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/domain/mobile_management_policy.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/management_slow_note.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_bots_screen.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
@@ -34,6 +35,9 @@ class _Runtime implements MobileRuntimeClient {
   String mode;
   final bool supported;
   bool usable = true;
+
+  @override
+  DateTime? lastActivityAt;
 
   /// Thrown instead of the answer to an access check.
   Object? accessFailure;
@@ -496,6 +500,31 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     await _settle(tester);
     expect(find.byType(ManagementAgentPanel), findsNothing);
+  });
+
+  testWidgets('one late check with data arriving keeps the page usable', (
+    tester,
+  ) async {
+    final runtime = _Runtime();
+    await _pump(tester, runtime);
+    await tester.tap(_bot);
+    await _settle(tester);
+    runtime
+      ..accessFailure = TimeoutException('no answer')
+      ..lastActivityAt = DateTime.now().toUtc().add(const Duration(hours: 1));
+    await tester.pump(const Duration(seconds: 4));
+    await _settle(tester);
+    expect(find.text(mobileManagementSlowMessage), findsOneWidget);
+    expect(find.text('Disconnected · cached history only'), findsNothing);
+
+    // The second one in a row stops what needs permission.
+    await tester.pump(const Duration(seconds: 4));
+    await _settle(tester);
+    expect(find.byType(ManagementSlowNote), findsOneWidget);
+    expect(
+      tester.widget<ManagementSlowNote>(find.byType(ManagementSlowNote)).slow,
+      isFalse,
+    );
   });
 
   testWidgets('Management Agent still opens behind the same check', (

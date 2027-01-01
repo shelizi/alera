@@ -1,5 +1,8 @@
 use super::*;
 use crate::terminal_host::orchestration::message_waiters::WaitKind;
+use crate::terminal_host::{log_repeats, relay_wire};
+
+use super::client_delivery::LocalClientRole;
 
 use super::orchestration_message_requests::take_ask_receipt_context;
 use super::requests::idempotency_receipts::settle_receipt;
@@ -32,6 +35,11 @@ impl ServerActor {
         else {
             return;
         };
+        let context = self
+            .clients
+            .get(&client_id)
+            .map(|client| DisconnectContext::of(client, reason))
+            .unwrap_or_default();
         self.access_desk.forget(client_id);
         let removed_waiters = self.orchestration_waiters.remove_client(client_id);
         let waiters_removed = removed_waiters.len();
@@ -135,6 +143,7 @@ impl ServerActor {
             sessions_detached,
             admission_still_occupied,
             receipts_left_pending,
+            context,
         );
     }
 
@@ -179,6 +188,41 @@ fn default_disconnect_reason(actor: &ServerActor, client_id: u64) -> DisconnectR
     }
 }
 
+/// What kind of app was connected and for how long. No address or identity.
+#[derive(Default)]
+struct DisconnectContext {
+    client_class: &'static str,
+    connected_secs: u64,
+    refused: Option<&'static str>,
+}
+
+impl DisconnectContext {
+    fn of(client: &ClientState, reason: DisconnectReason) -> Self {
+        Self {
+            client_class: client_class(client),
+            connected_secs: client.handle.connected_for().as_secs(),
+            // Only a reply that could not be queued explains this disconnect.
+            refused: client
+                .handle
+                .refused()
+                .filter(|_| reason == DisconnectReason::TransportWriteFailed),
+        }
+    }
+}
+
+fn client_class(client: &ClientState) -> &'static str {
+    match (client.kind, client.relay_client_id.as_deref()) {
+        (_, Some(route)) if route.starts_with(relay_wire::HOST_ROUTE_PREFIX) => "other_host",
+        // The Host cannot tell a browser from a phone on the Relay.
+        (_, Some(_)) => "relay_phone_or_web",
+        (ClientKind::Mobile, None) => "direct_phone",
+        (ClientKind::Local, None) => match client.local_role {
+            LocalClientRole::App => "desktop_app",
+            LocalClientRole::Cli => "cli",
+        },
+    }
+}
+
 fn admission_occupied(snapshot: &Value) -> u64 {
     snapshot["active"]
         .as_u64()
@@ -208,7 +252,15 @@ fn log_cleanup_completion(
     sessions_detached: usize,
     admission_still_occupied: u64,
     receipts_left_pending: Option<i64>,
+    context: DisconnectContext,
 ) {
+    let usual = ended_as_usual(reason, authenticated, waiters_removed, sessions_detached);
+    // Many clients lost for one cause are written once, with their number.
+    let repeats = if usual || waiters_removed > 0 || sessions_detached > 0 {
+        Some(0)
+    } else {
+        log_repeats::admit(reason.as_str(), context.client_class)
+    };
     macro_rules! completed {
         ($level:ident) => {
             tracing::$level!(
@@ -220,11 +272,15 @@ fn log_cleanup_completion(
                 sessions_detached,
                 admission_still_occupied,
                 receipts_left_pending,
+                client_class = context.client_class,
+                connected_secs = context.connected_secs,
+                refused = context.refused,
+                repeats = repeats.unwrap_or_default(),
                 "client disconnect cleanup completed"
             )
         };
     }
-    if ended_as_usual(reason, authenticated, waiters_removed, sessions_detached) {
+    if usual || repeats.is_none() {
         completed!(debug);
     } else {
         completed!(info);
@@ -267,12 +323,30 @@ mod log_level_tests {
         let _default =
             tracing::subscriber::set_default(tracing_subscriber::registry().with(levels.clone()));
         // Work and receipts of others say nothing about this client.
-        log_cleanup_completion(PeerClosed, 1, true, 0, 0, 5, Some(3));
-        log_cleanup_completion(PeerClosed, 2, false, 0, 0, 0, None);
-        log_cleanup_completion(PeerClosed, 3, true, 1, 0, 0, None);
-        log_cleanup_completion(PeerClosed, 4, true, 0, 1, 0, None);
-        log_cleanup_completion(TransportReadFailed, 5, true, 0, 0, 0, None);
-        log_cleanup_completion(TransportWriteFailed, 6, true, 0, 0, 0, Some(0));
+        log_cleanup_completion(PeerClosed, 1, true, 0, 0, 5, Some(3), Default::default());
+        log_cleanup_completion(PeerClosed, 2, false, 0, 0, 0, None, Default::default());
+        log_cleanup_completion(PeerClosed, 3, true, 1, 0, 0, None, Default::default());
+        log_cleanup_completion(PeerClosed, 4, true, 0, 1, 0, None, Default::default());
+        log_cleanup_completion(
+            TransportReadFailed,
+            5,
+            true,
+            0,
+            0,
+            0,
+            None,
+            Default::default(),
+        );
+        log_cleanup_completion(
+            TransportWriteFailed,
+            6,
+            true,
+            0,
+            0,
+            0,
+            Some(0),
+            Default::default(),
+        );
         assert_eq!(
             *levels.0.lock().unwrap(),
             [

@@ -6,6 +6,20 @@ use tokio_tungstenite::tungstenite::Error;
 #[error("relay protocol or authorization was rejected")]
 pub(super) struct RelayRejected;
 
+/// The Relay closed the socket with a protocol or policy code. The next
+/// connection asks for a new grant, so authorization is judged again.
+#[derive(Debug, thiserror::Error)]
+#[error("the relay closed the connection with code {0}")]
+pub(super) struct RelayClosed(pub u16);
+
+impl RelayClosed {
+    /// The Relay also sends 1007 and 1008 when a read or a forward failed on
+    /// its side. A frame that is too large (1009) would be too large again.
+    pub(super) fn passes(&self) -> bool {
+        matches!(self.0, 1007 | 1008)
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("a newer runtime replaced this relay connection")]
 pub(super) struct RelayReplaced;
@@ -33,6 +47,9 @@ pub(super) fn retry_policy(error: &anyhow::Error) -> (&'static str, bool, Option
     }
     if error.is::<RelayRetryLimit>() {
         return ("retry_after_exceeds_limit", false, None);
+    }
+    if let Some(closed) = error.downcast_ref::<RelayClosed>() {
+        return ("protocol_rejected", closed.passes(), None);
     }
     if error.is::<RelayRejected>() {
         return ("protocol_rejected", false, None);
