@@ -26,6 +26,7 @@ import 'management_picture_paste.dart';
 import 'management_recall.dart';
 import 'management_room_address.dart';
 import 'management_room_sent.dart';
+import 'management_todo_note.dart';
 import 'management_room_agents_panel.dart';
 import 'management_message_links.dart';
 import 'management_project_filter.dart';

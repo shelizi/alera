@@ -55,6 +55,9 @@ pub enum RoomQuestionEnd {
     NotNeeded,
     /// The same matter was asked again.
     Replaced,
+    /// The user did in the Terminal of that work what the card waited for.
+    /// `reason` holds their words, when they typed any.
+    Terminal,
 }
 
 /// Why a question was closed without an answer.
@@ -78,6 +81,8 @@ pub struct RoomAsk {
     pub replaces: Option<String>,
     /// What the user needs to know to decide, shown above the question.
     pub details: Option<String>,
+    /// Work whose Terminal this waits for the user to type or allow in.
+    pub waits_for: Option<String>,
 }
 
 impl RoomAsk {
@@ -99,6 +104,7 @@ impl RoomAsk {
             }),
             replaces: None,
             details: None,
+            waits_for: None,
         }
     }
 }

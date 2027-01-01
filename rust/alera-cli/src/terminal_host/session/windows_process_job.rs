@@ -8,8 +8,8 @@ use portable_pty::{Child, CommandBuilder};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HANDLE, WAIT_FAILED, WAIT_OBJECT_0};
 use windows::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-    SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_JOB_MEMORY,
+    AssignProcessToJobObject, JobObjectExtendedLimitInformation, SetInformationJobObject,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_JOB_MEMORY,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows::Win32::System::Threading::{
@@ -20,6 +20,7 @@ use crate::pty_job_bootstrap::{
     command_builder as pty_bootstrap_command, BOOTSTRAP_EVENT_ENV, BOOTSTRAP_PARENT_PID_ENV,
 };
 use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::terminal_host::process_group;
 
 /// Owns the Windows Job Object that contains one PTY shell and all processes it
 /// subsequently creates. Dropping the last handle terminates every process
@@ -67,14 +68,10 @@ impl WindowsProcessJob {
     }
 
     fn create_with_memory_limit(memory_limit: Option<usize>) -> HostResult<Self> {
-        // Safe: both arguments are null, so Windows creates an unnamed job with
-        // default security attributes and returns an owned handle.
-        let raw = unsafe { CreateJobObjectW(None, PCWSTR::null()) }.map_err(|error| {
+        // Named, so that the Host can ask who is in it (`process_group`).
+        let handle = process_group::create_job().map_err(|error| {
             HostError::state(format!("failed to create PTY process job: {error}"))
         })?;
-        // Safe: CreateJobObjectW returned a fresh handle whose ownership is
-        // transferred exactly once to OwnedHandle.
-        let handle = unsafe { OwnedHandle::from_raw_handle(raw.0) };
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         // Opt-in only: a low default would unexpectedly kill compilers and AI

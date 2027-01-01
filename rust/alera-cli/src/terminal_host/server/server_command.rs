@@ -13,6 +13,10 @@ use super::{account_requests, push_delivery, runtime_mutations, ClientKind, Disc
 /// Messages processed serially by the single server actor. Every state mutation
 /// happens here, which keeps session/client transitions deterministic.
 pub enum ServerCommand {
+    /// A local connection was found to come from a desktop app of Alera.
+    DesktopClient {
+        id: u64,
+    },
     // Private relay commands are generation-bound to reject stale work
     // after a local disable or restart.
     #[allow(dead_code)]
@@ -512,6 +516,12 @@ pub enum ServerCommand {
     },
     CodexMalformed {
         reason: String,
+    },
+    /// Whether the transcript of the first conversation leads to the second.
+    ConversationLinkRead {
+        old: String,
+        new: String,
+        linked: bool,
     },
     Account(account_requests::AccountCommand),
     Push(push_delivery::PushCommand),

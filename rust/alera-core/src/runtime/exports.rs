@@ -37,6 +37,7 @@ pub use super::context_compaction::{
     DEFAULT_REQUIREMENT_PREVIEW_CHARS,
 };
 pub use super::continued_assignment_store::ContinuedTurn;
+pub use super::missed_followup_store::MissedFollowup;
 pub use super::desktop_shared_settings::DesktopSettingChange;
 pub use super::keep_warm_store::{
     default_warm_minutes, AgentWarmth, KeepWarmSettings, WarmthInForce,
@@ -49,6 +50,10 @@ pub use super::lead_rule_store::{
 pub use super::lead_settings_store::{
     is_default_lead_instructions, is_default_lead_name, LeadAgent, LeadAgentPreference,
     LeadSettings, LeadSettingsChange, SharedLead,
+};
+pub use super::lead_todo_standing::{
+    lead_todo_is_stale, lead_todo_listed, lead_todo_stale_due, lead_todo_standing,
+    lead_todo_work_ended, next_lead_todo_stale_at, LeadTodoStanding,
 };
 pub use super::lead_todo_store::{
     lead_todo_batch_dedupe_key, lead_todo_batch_has_actionable_todo,

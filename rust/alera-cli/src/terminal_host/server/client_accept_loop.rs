@@ -94,6 +94,7 @@ fn spawn_accept_loop_with_limit(
                 continue;
             };
             let _ = stream.set_nodelay(true);
+            let addresses = stream.local_addr().ok().zip(stream.peer_addr().ok());
             let id = next_client_id.fetch_add(1, Ordering::Relaxed);
             let (control_out_tx, control_out_rx) = mpsc::unbounded_channel::<ClientFrame>();
             let (terminal_out_tx, terminal_out_rx) =
@@ -118,6 +119,13 @@ fn spawn_accept_loop_with_limit(
                 // The permit follows the socket writer's entire lifecycle,
                 // including time spent blocked on request admission.
                 let _connection_permit = connection_permit;
+                // Before its first line is read, so what it types is already
+                // known to come from an app.
+                if let Some((local, peer)) = addresses {
+                    if super::desktop_peer::connected_from_desktop_app(local, peer).await {
+                        let _ = client_inbox.send(ServerCommand::DesktopClient { id });
+                    }
+                }
                 connection_loop(
                     stream,
                     id,

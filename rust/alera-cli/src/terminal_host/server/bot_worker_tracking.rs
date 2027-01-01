@@ -52,11 +52,33 @@ pub(super) struct WorkerStatus<'a> {
 }
 
 impl ServerActor {
-    pub(super) async fn track_bot_worker(&self, status: WorkerStatus<'_>, now: DateTime<Utc>) {
+    pub(super) async fn track_bot_worker(&mut self, status: WorkerStatus<'_>, now: DateTime<Utc>) {
+        // Comes back once the transcripts are read.
+        let Some(status) = self.park_until_linked(status, now).await else {
+            return;
+        };
         let begins = status.state == AgentPresenceState::Working && !status.was_busy;
+        // So that an end nobody records is still looked at.
+        if status.state == AgentPresenceState::Done && self.bot_wakes.enabled {
+            self.ask_for_bot_wake_tick();
+        }
         let session = status.session;
+        let typed = self.rooms.typed.of_status(&status);
+        let typed = match self.only_typed(session, typed).await {
+            Ok(typed) => typed,
+            Err(error) => {
+                tracing::warn!("the words typed in a Terminal were not compared: {error}");
+                None
+            }
+        };
         if let Err(error) = self.follow_bot_worker(status, now).await {
             tracing::warn!("the status of a worker was not recorded: {error}");
+        }
+        // Afterwards, so words after accepted work go to the work they began.
+        if let Some(typed) = typed {
+            if let Err(error) = self.record_terminal_input(session, typed, now).await {
+                tracing::warn!("what the user did in a Terminal was not recorded: {error}");
+            }
         }
         if begins {
             self.note_shared_changes(session).await;
@@ -139,7 +161,8 @@ impl ServerActor {
         };
         let store = &self.runtime_store;
         match (&item.conversation_id, status.conversation) {
-            // Another conversation in the same Terminal is not this work.
+            // Another conversation in the same Terminal is not this work. One
+            // that the work goes on in was followed before this.
             (Some(known), Some(other)) if known != other => return Ok(()),
             (None, Some(new)) => store.bind_bot_assignment(&item.id, new).await?,
             _ => {}

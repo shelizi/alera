@@ -306,6 +306,12 @@ const managementStrings = <String, List<String>>{
         'Alera 无法读取那台电脑上这个 Agent 的列表。不指定模型和思考程度，就会照那边的设置。',
         'そのコンピューターのこの Agent の一覧を読み取れませんでした。モデルと思考レベルを指定しなければ、あちらの設定が使われます。',
       ],
+  'Alera does not know some of these answers, so they are off. Pick another one or cancel.':
+      [
+        'Alera 不認得部分選項，所以這些選項不能用。請選其他選項或取消。',
+        'Alera 不认识部分选项，所以这些选项不能用。请选其他选项或取消。',
+        'Alera が認識できない選択肢は使えません。別の選択肢を選ぶか、キャンセルしてください。',
+      ],
   'Alera keeps asking. It can be sent again once {name} says that it never got it.':
       [
         'Alera 會持續詢問。{name} 回覆沒有收到後，就能重新傳送。',
@@ -1126,6 +1132,12 @@ const managementStrings = <String, List<String>>{
   'Group Chat': ['群組聊天室', '群组聊天室', 'グループチャット'],
   'Group Chat Reminder': ['群組對話提醒', '群组对话提醒', 'グループチャット通知'],
   'Hand Back': ['交還', '交还', '返す'],
+  'Handled in the Terminal': ['已在終端機處理', '已在终端处理', 'ターミナルで対応済み'],
+  'Handled in the Terminal: {reason}': [
+    '已在終端機處理：{reason}',
+    '已在终端处理：{reason}',
+    'ターミナルで対応済み：{reason}',
+  ],
   'Happened at {time}, while this computer was not connected.': [
     '發生於 {time}，當時這台電腦離線。',
     '发生于 {time}，当时这台电脑离线。',
@@ -1177,17 +1189,8 @@ const managementStrings = <String, List<String>>{
       ],
   'Image': ['圖片', '图片', '画像'],
   'In Progress': ['進行中', '进行中', '進行中'],
+  'In progress': ['進行中', '进行中', '進行中'],
   'In the Chat': ['已納入', '已纳入', '参加中'],
-  'Incomplete or changed review. Cancel this permission.': [
-    '審核資料不完整或已變更，請取消此權限請求。',
-    '审核资料不完整或已变更，请取消此权限请求。',
-    '確認内容が不完全または変更されています。この権限要求をキャンセルしてください。',
-  ],
-  'Incomplete request; cancel this permission.': [
-    '請求不完整，請取消此權限請求。',
-    '请求不完整，请取消此权限请求。',
-    '要求が不完全です。この権限要求をキャンセルしてください。',
-  ],
   'Incomplete review; do not approve.': [
     '審核資料不完整，請勿核准。',
     '审核资料不完整，请勿批准。',
@@ -1200,6 +1203,11 @@ const managementStrings = <String, List<String>>{
         '過去のユーザーメッセージの限定的な要約をローカルで索引化し、一致するタイトルとセッション ID を管理エージェントに共有します。',
       ],
   'Input': ['輸入', '输入', '入力'],
+  'Input of unknown source in the Terminal of {agent}: {title}': [
+    '{agent} 的終端機有人輸入，來源不明：{title}',
+    '{agent} 的终端有人输入，来源不明：{title}',
+    '{agent} のターミナルに入力がありました（送信元不明）：{title}',
+  ],
   'Install it again with: {command}': [
     '重新安裝指令：{command}',
     '重新安装命令：{command}',
@@ -1608,6 +1616,9 @@ const managementStrings = <String, List<String>>{
     '没有连接这台电脑。',
     'そのコンピューターは接続されていません。',
   ],
+  'No update for {count}d': ['{count} 天沒更新', '{count} 天没更新', '{count}日間更新なし'],
+  'No update for {count}h': ['{count} 小時沒更新', '{count} 小时没更新', '{count}時間更新なし'],
+  'No update for {count}m': ['{count} 分鐘沒更新', '{count} 分钟没更新', '{count}分間更新なし'],
   'Nobody': ['無', '无', 'なし'],
   'Nobody over there took this work over.': [
     '另一台電腦上沒有人接手這項工作。',
@@ -2015,6 +2026,7 @@ const managementStrings = <String, List<String>>{
     '{count} 件のファイルを読み取り中',
   ],
   'Ready': ['就緒', '就绪', '準備完了'],
+  'Ready to start': ['可以開始', '可以开始', '開始できます'],
   'Ready: {title}': ['已就緒：{title}', '已就绪：{title}', '準備完了：{title}'],
   'Receipt exceeds display limit.': [
     '回執超過顯示上限。',
@@ -2651,6 +2663,12 @@ const managementStrings = <String, List<String>>{
     'Agent 正在执行指令，结束后就会发送这条消息。',
     'エージェントがコマンドを実行中です。終了後に送信されます。',
   ],
+  'The Agent sent only part of the details. Read them before allowing once. Allowing for good is off.':
+      [
+        'agent 只送來部分細節。請看過內容再允許一次。不能永久允許。',
+        'agent 只发来部分细节。请看过内容再允许一次。不能永久允许。',
+        'agent から詳細の一部しか届いていません。内容を確認してから一度だけ許可してください。常に許可はできません。',
+      ],
   'The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.':
       [
         'Agent 的終端機正顯示問題或核准要求，只有使用者能回答。沒有送出任何內容。',
@@ -2841,6 +2859,18 @@ const managementStrings = <String, List<String>>{
     '读不到目前的思考程度，请一起选择。',
     '現在の思考レベルを読み取れません。あわせて選択してください。',
   ],
+  'The details are incomplete, so allowing is off. Reject or cancel, then ask the Agent to try again.':
+      [
+        '細節不完整，所以不能允許。請拒絕或取消，再請 agent 重試。',
+        '细节不完整，所以不能允许。请拒绝或取消，再请 agent 重试。',
+        '詳細が不完全なため、許可できません。拒否またはキャンセルして、agent に再試行を依頼してください。',
+      ],
+  'The details changed or do not match, so allowing is off. Reject or cancel, then ask the Agent to try again.':
+      [
+        '細節已改變或前後不一致，所以不能允許。請拒絕或取消，再請 agent 重試。',
+        '细节已改变或前后不一致，所以不能允许。请拒绝或取消，再请 agent 重试。',
+        '詳細が変更されたか一致しないため、許可できません。拒否またはキャンセルして、agent に再試行を依頼してください。',
+      ],
   'The difference could not be loaded.': [
     '無法載入差異。',
     '无法加载差异。',
@@ -3388,6 +3418,12 @@ const managementStrings = <String, List<String>>{
     '无法加载相关消息，请重试。',
     '関連メッセージを読み込めませんでした。もう一度お試しください。',
   ],
+  'The request is too long to show, so allowing is off. Reject or cancel it, then ask the Agent for a smaller step.':
+      [
+        '要求太長，無法完整顯示，所以不能允許。請拒絕或取消，再請 agent 分成較小的步驟。',
+        '请求太长，无法完整显示，所以不能允许。请拒绝或取消，再请 agent 分成较小的步骤。',
+        '要求が長すぎて全体を表示できないため、許可できません。拒否またはキャンセルして、より小さな手順に分けるよう agent に依頼してください。',
+      ],
   'The rest is too long to show.': [
     '其餘內容太長，無法顯示。',
     '其余内容太长，无法显示。',
@@ -3878,6 +3914,11 @@ const managementStrings = <String, List<String>>{
         'このスマートフォンは閲覧のみです。変更するには、デスクトップ版の Management Agent 設定で操作を許可してください。',
       ],
   'This question is closed.': ['這個問題已結束。', '这个问题已结束。', 'この質問は終了しました。'],
+  'This question was handled in the Terminal. Your answer was not sent.': [
+    '這個問題已在終端機處理，你的回答沒有送出。',
+    '这个问题已在终端处理，你的回答没有发送。',
+    'この質問はターミナルで対応済みです。回答は送信されませんでした。',
+  ],
   'This repository has no commits yet.': [
     '這個儲存庫還沒有任何 Commit。',
     '这个仓库还没有任何提交。',
@@ -4152,6 +4193,7 @@ const managementStrings = <String, List<String>>{
   'Waiting for confirmation...': ['正在等待確認結果...', '正在等待确认结果...', '確認結果を待機中...'],
   'Waiting for the Current Request': ['等待目前的要求', '等待当前的请求', '現在の依頼を待っています'],
   'Waiting for the Lead to Check': ['等組長檢查', '等组长检查', 'リーダーの確認待ち'],
+  'Waiting for you': ['等你回覆', '等你回复', 'あなたの返事待ち'],
   'Waiting for your answer in the chat': [
     '正在聊天中等你回覆',
     '正在聊天中等你回复',
@@ -4322,6 +4364,11 @@ const managementStrings = <String, List<String>>{
   'Yesterday {time}': ['昨天 {time}', '昨天 {time}', '昨日 {time}'],
   'You': ['你', '你', 'あなた'],
   'You answered': ['你已回答', '你已回答', '回答しました'],
+  'You answered {agent} in its Terminal: {title}': [
+    '你在終端機回應了 {agent}：{title}',
+    '你在终端回应了 {agent}：{title}',
+    'ターミナルで {agent} に応答しました：{title}',
+  ],
   'You are in charge from this computer.': [
     '由你在這台電腦負責。',
     '由你在这台电脑负责。',
@@ -4344,6 +4391,11 @@ const managementStrings = <String, List<String>>{
         '改由你在这台负责。交还之前，{name} 的组长不能再对它下指令。',
         'このコンピューターであなたが担当します。返すまで {name} のリードは指示できません。',
       ],
+  'You typed to {agent}: {title}': [
+    '你直接輸入給 {agent}：{title}',
+    '你直接输入给 {agent}：{title}',
+    '{agent} に直接入力しました：{title}',
+  ],
   'Your AI Teammate': ['你的 AI 隊友', '你的 AI 队友', 'あなたの AI チームメイト'],
   'Your Own Answer': ['你的答案', '你的答案', '自分の回答'],
   'Zoom In': ['放大', '放大', '拡大'],

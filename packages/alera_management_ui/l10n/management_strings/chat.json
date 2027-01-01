@@ -144,6 +144,11 @@
     "Alera 会在到期前确认一次。",
     "期限が切れる前に Alera が確認します。"
   ],
+  "Alera does not know some of these answers, so they are off. Pick another one or cancel.": [
+    "Alera 不認得部分選項，所以這些選項不能用。請選其他選項或取消。",
+    "Alera 不认识部分选项，所以这些选项不能用。请选其他选项或取消。",
+    "Alera が認識できない選択肢は使えません。別の選択肢を選ぶか、キャンセルしてください。"
+  ],
   "Allow Agent history search": [
     "允許 Agent 搜尋歷史",
     "允许代理搜索历史",
@@ -579,16 +584,6 @@
     "图片",
     "画像"
   ],
-  "Incomplete or changed review. Cancel this permission.": [
-    "審核資料不完整或已變更，請取消此權限請求。",
-    "审核资料不完整或已变更，请取消此权限请求。",
-    "確認内容が不完全または変更されています。この権限要求をキャンセルしてください。"
-  ],
-  "Incomplete request; cancel this permission.": [
-    "請求不完整，請取消此權限請求。",
-    "请求不完整，请取消此权限请求。",
-    "要求が不完全です。この権限要求をキャンセルしてください。"
-  ],
   "Index bounded previous user-message summaries locally and share matching titles and session identities with the configured management Agent.": [
     "在本機建立有限的先前使用者訊息摘要索引，並與已設定的管理代理分享符合的標題與對話識別。",
     "在本地建立有限的先前用户消息摘要索引，并与已设置的管理代理共享匹配的标题与会话标识。",
@@ -598,6 +593,11 @@
     "輸入",
     "输入",
     "入力"
+  ],
+  "Input of unknown source in the Terminal of {agent}: {title}": [
+    "{agent} 的終端機有人輸入，來源不明：{title}",
+    "{agent} 的终端有人输入，来源不明：{title}",
+    "{agent} のターミナルに入力がありました（送信元不明）：{title}"
   ],
   "Install it again with: {command}": [
     "重新安裝指令：{command}",
@@ -1489,6 +1489,11 @@
     "Agent 正在终端等待用户确认，尚未发送。",
     "Agent はターミナルで確認を待っています。何も送信されていません。"
   ],
+  "The Agent sent only part of the details. Read them before allowing once. Allowing for good is off.": [
+    "agent 只送來部分細節。請看過內容再允許一次。不能永久允許。",
+    "agent 只发来部分细节。请看过内容再允许一次。不能永久允许。",
+    "agent から詳細の一部しか届いていません。内容を確認してから一度だけ許可してください。常に許可はできません。"
+  ],
   "The active session checkpoints automatically.": [
     "使用中的工作階段會自動建立檢查點。",
     "使用中的会话会自动创建检查点。",
@@ -1498,6 +1503,16 @@
     "電腦目前無法繪製圖表。",
     "电脑目前无法绘制图表。",
     "現在コンピューターで図を描画できません。"
+  ],
+  "The details are incomplete, so allowing is off. Reject or cancel, then ask the Agent to try again.": [
+    "細節不完整，所以不能允許。請拒絕或取消，再請 agent 重試。",
+    "细节不完整，所以不能允许。请拒绝或取消，再请 agent 重试。",
+    "詳細が不完全なため、許可できません。拒否またはキャンセルして、agent に再試行を依頼してください。"
+  ],
+  "The details changed or do not match, so allowing is off. Reject or cancel, then ask the Agent to try again.": [
+    "細節已改變或前後不一致，所以不能允許。請拒絕或取消，再請 agent 重試。",
+    "细节已改变或前后不一致，所以不能允许。请拒绝或取消，再请 agent 重试。",
+    "詳細が変更されたか一致しないため、許可できません。拒否またはキャンセルして、agent に再試行を依頼してください。"
   ],
   "The file could not be read.": [
     "無法讀取檔案。",
@@ -1538,6 +1553,11 @@
     "排隊已滿。請等這一輪結束，或刪除一則排隊訊息。",
     "排队已满。请等这一轮结束，或删除一条排队消息。",
     "キューがいっぱいです。ターンの終了を待つか、待機中のメッセージを削除してください。"
+  ],
+  "The request is too long to show, so allowing is off. Reject or cancel it, then ask the Agent for a smaller step.": [
+    "要求太長，無法完整顯示，所以不能允許。請拒絕或取消，再請 agent 分成較小的步驟。",
+    "请求太长，无法完整显示，所以不能允许。请拒绝或取消，再请 agent 分成较小的步骤。",
+    "要求が長すぎて全体を表示できないため、許可できません。拒否またはキャンセルして、より小さな手順に分けるよう agent に依頼してください。"
   ],
   "The saved ACP adapter path is unavailable. Correct it or clear it to use PATH.": [
     "已儲存的 ACP 路徑無法使用。請修正或清除以使用 PATH。",
@@ -1784,10 +1804,20 @@
     "你",
     "あなた"
   ],
+  "You answered {agent} in its Terminal: {title}": [
+    "你在終端機回應了 {agent}：{title}",
+    "你在终端回应了 {agent}：{title}",
+    "ターミナルで {agent} に応答しました：{title}"
+  ],
   "You chose this adapter. Clear its path to connect directly to the installed program.": [
     "這是你指定的介接器。清空路徑就會直接連線到已安裝的程式。",
     "这是你指定的适配器。清空路径就会直接连接到已安装的程序。",
     "指定されたアダプターを使用しています。パスを消去すると、インストール済みのプログラムに直接接続します。"
+  ],
+  "You typed to {agent}: {title}": [
+    "你直接輸入給 {agent}：{title}",
+    "你直接输入给 {agent}：{title}",
+    "{agent} に直接入力しました：{title}"
   ],
   "adapter not found": [
     "找不到介接器",

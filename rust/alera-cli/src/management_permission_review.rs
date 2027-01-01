@@ -5,7 +5,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_CALLS: usize = 64;
-const MAX_CALL_BYTES: usize = 16 * 1024;
+/// What the cards can show in full.
+const MAX_CALL_BYTES: usize = 64 * 1024;
 const MAX_TOTAL_BYTES: usize = 256 * 1024;
 const MAX_OPTIONS: usize = 32;
 
@@ -89,6 +90,60 @@ fn merge_review_metadata(prior: &Value, request: &Value) -> Option<Value> {
     Some(Value::Object(merged))
 }
 
+/// Whether there is something to read about what would be done.
+fn readable(value: &Value) -> bool {
+    bounded_text(&value["title"], MAX_CALL_BYTES).is_some()
+        || !value["rawInput"].is_null()
+        || value["content"].as_array().is_some_and(|v| !v.is_empty())
+}
+
+/// The answers that can be given. Rejecting is always possible. Allowing once
+/// needs details that can be read, and allowing for good needs all of them.
+fn selectable(options: &Value, reason: &str, call: &Value) -> Vec<String> {
+    let Some(options) = options.as_array().filter(|v| v.len() <= MAX_OPTIONS) else {
+        return Vec::new();
+    };
+    let ids: Vec<_> = options.iter().map(|o| o["optionId"].as_str()).collect();
+    options
+        .iter()
+        .filter_map(|option| {
+            let id = bounded_text(&option["optionId"], 1024)?;
+            bounded_text(&option["name"], 1024)?;
+            // One ID for two answers leaves open which one is sent.
+            if ids.iter().filter(|other| **other == Some(id)).count() != 1 {
+                return None;
+            }
+            let usable = match option["kind"].as_str()? {
+                "reject_once" | "reject_always" => true,
+                "allow_once" => {
+                    reason == "ready" || reason == "incompleteToolDetails" && readable(call)
+                }
+                "allow_always" => reason == "ready",
+                _ => false,
+            };
+            usable.then(|| id.to_owned())
+        })
+        .collect()
+}
+
+/// Brings a pending review up to date with what the turn showed since it was
+/// asked. Details the user has not seen never become allowed unnoticed.
+pub(crate) fn follow_up(pending: &mut Value, fresh: Value, options: &Value) {
+    let reason = pending["reason"].as_str().unwrap_or_default();
+    if !matches!(reason, "ready" | "invalidOptions" | "incompleteToolDetails") || *pending == fresh
+    {
+        return;
+    }
+    // Only what was missing arrived, and nothing contradicts it.
+    if reason == "incompleteToolDetails" && fresh["reason"] == "ready" {
+        *pending = fresh;
+        return;
+    }
+    pending["reason"] = json!("toolEvidenceChanged");
+    pending["selectableOptionIds"] =
+        json!(selectable(options, "toolEvidenceChanged", &Value::Null));
+}
+
 fn details(value: &Value) -> bool {
     call_id(value).is_some()
         && bounded_text(&value["title"], 2048).is_some()
@@ -99,6 +154,11 @@ fn details(value: &Value) -> bool {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(crate) struct ToolReviewCache {
     calls: BTreeMap<String, Value>,
+    /// Updates that came before their call was announced.
+    #[serde(default)]
+    early: BTreeMap<String, Value>,
+    #[serde(default)]
+    oversized: BTreeSet<String>,
     poisoned: BTreeSet<String>,
     blocked: bool,
 }
@@ -114,7 +174,7 @@ impl ToolReviewCache {
             return None;
         }
         let id = call_id(update)?.to_owned();
-        if self.blocked || self.poisoned.contains(&id) {
+        if self.blocked || self.poisoned.contains(&id) || self.oversized.contains(&id) {
             return Some(id);
         }
         if kind == "tool_call" && self.calls.contains_key(&id) {
@@ -123,37 +183,55 @@ impl ToolReviewCache {
             self.poisoned.insert(id.clone());
             return Some(id);
         }
-        if !self.calls.contains_key(&id) && self.calls.len() + self.poisoned.len() >= MAX_CALLS {
+        let known = self.calls.contains_key(&id) || self.early.contains_key(&id);
+        let count =
+            self.calls.len() + self.early.len() + self.poisoned.len() + self.oversized.len();
+        if !known && count >= MAX_CALLS {
             self.clear();
             self.blocked = true;
             return Some(id);
         }
-        // An update without an observed initial tool_call is not evidence.
-        if kind == "tool_call_update" && !self.calls.contains_key(&id) {
-            self.poisoned.insert(id.clone());
-            return Some(id);
-        }
+        // Some Agents report progress before they announce the call.
+        let announced = kind == "tool_call" || self.calls.contains_key(&id);
         let mut snapshot = self
             .calls
             .get(&id)
+            .or_else(|| self.early.get(&id))
             .cloned()
             .unwrap_or_else(|| json!({"toolCallId":id}));
         if let Some(fields) = update.as_object() {
             for (key, value) in fields {
                 // Retain all provider-supplied operation details, but omit
                 // execution status and the notification discriminator.
-                if !matches!(key.as_str(), "sessionUpdate" | "status") {
-                    if let Some(value) = review_field(key, value) {
-                        snapshot[key] = value;
-                    }
+                if matches!(key.as_str(), "sessionUpdate" | "status") {
+                    continue;
                 }
+                let Some(value) = review_field(key, value) else {
+                    continue;
+                };
+                let contradicts = kind == "tool_call"
+                    && matches!(key.as_str(), "rawInput" | "locations")
+                    && snapshot.get(key).is_some_and(|old| *old != value);
+                if contradicts {
+                    self.early.remove(&id);
+                    self.poisoned.insert(id.clone());
+                    return Some(id);
+                }
+                snapshot[key] = value;
             }
         }
-        if serde_json::to_vec(&snapshot).map_or(usize::MAX, |v| v.len()) > MAX_CALL_BYTES {
+        if serde_json::to_string_pretty(&snapshot).map_or(usize::MAX, |v| v.len()) > MAX_CALL_BYTES
+        {
             self.calls.remove(&id);
-            self.poisoned.insert(id.clone());
+            self.early.remove(&id);
+            self.oversized.insert(id.clone());
             return Some(id);
         }
+        if !announced {
+            self.early.insert(id.clone(), snapshot);
+            return Some(id);
+        }
+        self.early.remove(&id);
         self.calls.insert(id.clone(), snapshot);
         let bytes = self
             .calls
@@ -223,9 +301,12 @@ impl ToolReviewCache {
         let mut conflicting_fields = BTreeSet::new();
         let id = call_id(original);
         if let Some(id) = id {
+            let announced = self.calls.get(id);
             if self.blocked || self.poisoned.contains(id) {
                 reason = "ambiguousToolEvidence";
-            } else if let Some(prior) = self.calls.get(id) {
+            } else if self.oversized.contains(id) {
+                reason = "tooLarge";
+            } else if let Some(prior) = announced.or_else(|| self.early.get(id)) {
                 // Concrete conflicts still fail closed, including changed
                 // arguments, empty arrays and conflicting extension values.
                 let mut merged_metadata = None;
@@ -262,7 +343,7 @@ impl ToolReviewCache {
                             source = "sameTurnToolUpdate";
                         }
                     }
-                    if details(&call) {
+                    if announced.is_some() && details(&call) {
                         reason = "ready";
                     }
                 }
@@ -270,55 +351,26 @@ impl ToolReviewCache {
                 reason = "ready";
             }
         }
-        let mut selectable = Vec::new();
-        if reason == "ready" {
-            let mut seen = BTreeSet::new();
-            if let Some(options) = params["options"]
-                .as_array()
-                .filter(|v| !v.is_empty() && v.len() <= MAX_OPTIONS)
-            {
-                for option in options {
-                    let Some(id) = bounded_text(&option["optionId"], 1024) else {
-                        reason = "invalidOptions";
-                        break;
-                    };
-                    if bounded_text(&option["name"], 1024).is_none() || !seen.insert(id) {
-                        reason = "invalidOptions";
-                        break;
-                    }
-                    match option["kind"].as_str() {
-                        Some("allow_once" | "reject_once" | "allow_always" | "reject_always") => {
-                            selectable.push(id.to_owned());
-                        }
-                        _ => {
-                            reason = "invalidOptions";
-                            break;
-                        }
-                    }
-                }
-                if reason == "ready" && selectable.is_empty() {
-                    reason = "invalidOptions";
-                }
-            } else {
-                reason = "invalidOptions";
-            }
-        }
-        if reason != "ready" {
-            selectable.clear();
-        }
         // Do not retain a second oversized tool payload in the UI snapshot.
         if serde_json::to_string_pretty(&call).map_or(true, |s| s.len() > MAX_CALL_BYTES) {
             call = Value::Null;
+            if matches!(reason, "ready" | "incompleteToolDetails") {
+                reason = "tooLarge";
+            }
+        }
+        let selectable = selectable(&params["options"], reason, &call);
+        let offered = params["options"].as_array().map_or(0, Vec::len);
+        if reason == "ready" && (selectable.len() != offered || offered == 0) {
+            reason = "invalidOptions";
         }
         json!({"toolCall":call,"source":source,"reason":reason,"selectableOptionIds":selectable,
             "conflictingFields":conflicting_fields})
     }
 }
 pub(crate) fn permits(review: &Value, id: &str) -> bool {
-    review["reason"] == "ready"
-        && review["selectableOptionIds"]
-            .as_array()
-            .is_some_and(|options| options.iter().any(|v| v.as_str() == Some(id)))
+    review["selectableOptionIds"]
+        .as_array()
+        .is_some_and(|options| options.iter().any(|v| v.as_str() == Some(id)))
 }
 
 /// Automatically select one-time approval only for an exact advertised
@@ -329,7 +381,8 @@ pub(crate) fn management_auto_allow_once(params: &Value, review: &Value) -> Opti
     }
     let call = &review["toolCall"];
     let qualified = |title: &str| -> Option<String> {
-        let name = title.strip_prefix("Calling ")
+        let name = title
+            .strip_prefix("Calling ")
             .and_then(|s| s.strip_suffix(" from alera-management"))
             .or_else(|| title.strip_prefix("mcp__alera-management__"))
             .or_else(|| title.strip_prefix("alera-management__"))
@@ -353,15 +406,21 @@ pub(crate) fn management_auto_allow_once(params: &Value, review: &Value) -> Opti
         }
     }
     let catalog = crate::management_mcp::catalog();
-    let definition = catalog["tools"].as_array()?.iter()
+    let definition = catalog["tools"]
+        .as_array()?
+        .iter()
         .find(|tool| tool["name"] == name)?;
     let input = &call["rawInput"];
     if !input.is_object()
-        || !jsonschema::validator_for(&definition["inputSchema"]).ok()?.is_valid(input)
+        || !jsonschema::validator_for(&definition["inputSchema"])
+            .ok()?
+            .is_valid(input)
     {
         return None;
     }
-    let mut options = params["options"].as_array()?.iter()
+    let mut options = params["options"]
+        .as_array()?
+        .iter()
         .filter(|option| option["kind"] == "allow_once");
     let option = options.next()?["optionId"].as_str()?;
     if options.next().is_some() || !permits(review, option) {
@@ -381,18 +440,36 @@ mod tests {
                 {"optionId":"always","name":"Always","kind":"allow_always"}]});
         cache.observe(&json!({"sessionUpdate":"tool_call","toolCallId":"call",
             "title":"Calling alera_list_projects from alera-management","rawInput":{"limit":1}}));
-        assert_eq!(management_auto_allow_once(&p, &cache.review(&p)).as_deref(), Some("once"));
+        assert_eq!(
+            management_auto_allow_once(&p, &cache.review(&p)).as_deref(),
+            Some("once")
+        );
         let mut cache = ToolReviewCache::default();
         cache.observe(&json!({"sessionUpdate":"tool_call","toolCallId":"call",
             "title":"mcp_alera_management.alera_list_projects","rawInput":{"limit":1}}));
-        assert_eq!(management_auto_allow_once(&p, &cache.review(&p)).as_deref(), Some("once"));
+        assert_eq!(
+            management_auto_allow_once(&p, &cache.review(&p)).as_deref(),
+            Some("once")
+        );
         for (title, args) in [
             ("Calling alera_list_projects from other", json!({"limit":1})),
             ("mcp_other.alera_list_projects", json!({"limit":1})),
-            ("mcp_alera_management.alera_list_projects", json!({"command":"dir"})),
-            ("Calling alera_execute_command from alera-management", json!({"command":"dir"})),
-            ("Calling alera_list_projects from alera-management", json!({"limit":0})),
-            ("Calling alera_list_projects from alera-management", json!({"command":"dir"})),
+            (
+                "mcp_alera_management.alera_list_projects",
+                json!({"command":"dir"}),
+            ),
+            (
+                "Calling alera_execute_command from alera-management",
+                json!({"command":"dir"}),
+            ),
+            (
+                "Calling alera_list_projects from alera-management",
+                json!({"limit":0}),
+            ),
+            (
+                "Calling alera_list_projects from alera-management",
+                json!({"command":"dir"}),
+            ),
         ] {
             let mut cache = ToolReviewCache::default();
             cache.observe(&json!({"sessionUpdate":"tool_call","toolCallId":"call","title":title,"rawInput":args}));
@@ -426,12 +503,60 @@ mod tests {
         assert!(permits(&review, "never"));
         cache.clear();
         assert!(!permits(&cache.review(&request()), "once"));
+        // Rejecting never depends on the details.
+        assert!(permits(&cache.review(&request()), "deny"));
+        assert!(permits(&cache.review(&request()), "never"));
+    }
+    #[test]
+    fn management_permission_partial_details_allow_once_only_when_readable() {
+        let cache = ToolReviewCache::default();
+        let mut r = request();
+        r["toolCall"]["title"] = json!("Run something");
+        let review = cache.review(&r);
+        assert_eq!(review["reason"], "incompleteToolDetails");
+        assert_eq!(
+            review["selectableOptionIds"],
+            json!(["once", "deny", "never"])
+        );
+    }
+    #[test]
+    fn management_permission_updates_before_the_call_do_not_spoil_it() {
+        let mut cache = ToolReviewCache::default();
+        let early =
+            json!({"sessionUpdate":"tool_call_update","toolCallId":"call","title":"Running"});
+        cache.observe(&early);
+        cache.observe(&early);
+        cache.observe(&update());
+        assert_eq!(cache.review(&request())["reason"], "ready");
+        cache.clear();
+        cache.observe(
+            &json!({"sessionUpdate":"tool_call_update","toolCallId":"call","rawInput":{"a":1}}),
+        );
+        cache.observe(&update());
+        let review = cache.review(&request());
+        assert_eq!(review["reason"], "ambiguousToolEvidence");
+        assert_eq!(review["selectableOptionIds"], json!(["deny", "never"]));
+    }
+    #[test]
+    fn management_permission_later_changes_keep_only_rejections() {
+        let mut cache = ToolReviewCache::default();
+        let r = request();
+        let mut pending = cache.review(&r);
+        cache.observe(&update());
+        follow_up(&mut pending, cache.review(&r), &r["options"]);
+        assert_eq!(pending["reason"], "ready");
+        cache.observe(
+            &json!({"sessionUpdate":"tool_call_update","toolCallId":"call","rawInput":{"x":1}}),
+        );
+        follow_up(&mut pending, cache.review(&r), &r["options"]);
+        assert_eq!(pending["reason"], "toolEvidenceChanged");
+        assert_eq!(pending["selectableOptionIds"], json!(["deny", "never"]));
     }
     #[test]
     fn management_permission_conflict_duplicate_and_missing_initial_event_fail_closed() {
         let mut cache = ToolReviewCache::default();
         cache.observe(&json!({"sessionUpdate":"tool_call_update","toolCallId":"call","title":"diagnostic_ping","rawInput":{}}));
-        assert!(!permits(&cache.review(&request()), "once"));
+        assert!(!permits(&cache.review(&request()), "always"));
         cache.clear();
         cache.observe(&update());
         let mut request = request();
@@ -556,6 +681,7 @@ mod tests {
         r["options"][1]["optionId"] = json!("once");
         assert_eq!(cache.review(&r)["reason"], "invalidOptions");
         assert!(!permits(&cache.review(&r), "once"));
+        assert!(permits(&cache.review(&r), "deny"));
     }
     #[test]
     fn management_permission_complete_request_and_bounded_cache() {

@@ -4,7 +4,8 @@ use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
     lead_todo_batch_has_actionable_todo, lead_todo_batch_key_from_dedupe_key,
-    lead_todo_batch_reminder_key, lead_todo_dedupe_key, lead_todo_reminder_key,
+    lead_todo_batch_reminder_key, lead_todo_dedupe_key, lead_todo_listed, lead_todo_reminder_key,
+    lead_todo_stale_due, lead_todo_standing, lead_todo_work_ended, next_lead_todo_stale_at,
     plan_lead_todo_reminders, BotAssignment, BotReminderKind, LeadTodo, LeadTodoPatch,
     LeadTodoReminderBatch, LeadTodoStatus, LEAD_TODO_BATCH_REMINDER_REF_ID,
 };
@@ -118,6 +119,8 @@ fn todo_json(item: &LeadTodo, assignments: &HashMap<String, BotAssignment>) -> V
         "details": item.content,
         "content": legacy_todo_content(item),
         "status": item.status,
+        "standing": lead_todo_standing(item, assignments),
+        "updatedAt": item.updated_at,
     });
     if let Some(aid) = &item.assignment_id {
         value["assignmentId"] = json!(aid);
@@ -134,6 +137,16 @@ fn todo_json(item: &LeadTodo, assignments: &HashMap<String, BotAssignment>) -> V
         }
     }
     value
+}
+
+/// The list as the apps get it, without what was completed long ago.
+fn todo_list_json(items: &[LeadTodo], assignments: &HashMap<String, BotAssignment>) -> Vec<Value> {
+    let now = Utc::now();
+    items
+        .iter()
+        .filter(|item| lead_todo_listed(item, now))
+        .map(|item| todo_json(item, assignments))
+        .collect()
 }
 
 fn compact_todo_json(item: &LeadTodo) -> Value {
@@ -156,12 +169,29 @@ fn compact_todo_json(item: &LeadTodo) -> Value {
 fn reminder_body(
     batch: &LeadTodoReminderBatch,
     assignments: &HashMap<String, BotAssignment>,
+    now: DateTime<Utc>,
 ) -> String {
     let mut lines = vec![
         "Todo order is only a reference; choose any item that fits the current situation. Alera starts none of them. Set waitForAssignmentId for one that waits for a worker, and inProgress for one that waits for the user."
             .to_owned(),
         "Unfinished todos:".to_owned(),
     ];
+    let left: Vec<String> = batch
+        .todos
+        .iter()
+        .enumerate()
+        .filter(|(_, todo)| lead_todo_stale_due(todo, assignments, now))
+        .map(|(index, _)| (index + 1).to_string())
+        .collect();
+    if !left.is_empty() {
+        lines.insert(
+            1,
+            format!(
+                "Not updated for over 24 hours: {}. Decide about each now: do it, merge it into another, delete it, or write in it what it waits for.",
+                left.join(", ")
+            ),
+        );
+    }
     for (index, todo) in batch.todos.iter().enumerate() {
         let waiting = todo
             .wait_for_assignment_id
@@ -198,6 +228,16 @@ fn reminder_body(
                     work.id,
                     work.state
                 )),
+            )
+        } else if lead_todo_work_ended(todo, assignments) {
+            let work = todo
+                .wait_for_assignment_id
+                .as_deref()
+                .or(todo.assignment_id.as_deref())
+                .unwrap_or_default();
+            (
+                "Ready to start",
+                Some(format!("The work it waited for has ended ({work}).")),
             )
         } else if let Some(wait_id) = &todo.wait_for_assignment_id {
             let note = assignments.get(wait_id).map_or_else(
@@ -289,10 +329,7 @@ impl ServerActor {
             return Ok(Vec::new());
         }
         let assignments = self.assignments_map(&lead_id).await.map_err(stored)?;
-        Ok(items
-            .iter()
-            .map(|item| todo_json(item, &assignments))
-            .collect())
+        Ok(todo_list_json(&items, &assignments))
     }
 
     pub(super) async fn handle_lead_todo_request(
@@ -317,10 +354,7 @@ impl ServerActor {
                     .await
                     .map_err(stored)?;
                 let assignments = self.assignments_map(&bot_id).await.map_err(stored)?;
-                let items: Vec<_> = items
-                    .iter()
-                    .map(|item| todo_json(item, &assignments))
-                    .collect();
+                let items = todo_list_json(&items, &assignments);
                 Ok(json!({ "botId": bot_id, "items": items }))
             }
             "managementAgent.saveLeadTodo" => {
@@ -333,10 +367,7 @@ impl ServerActor {
                     .map_err(stored)?;
                 self.notice_room(None);
                 let assignments = self.assignments_map(&bot_id).await.map_err(stored)?;
-                let items: Vec<_> = items
-                    .iter()
-                    .map(|item| todo_json(item, &assignments))
-                    .collect();
+                let items = todo_list_json(&items, &assignments);
                 Ok(json!({ "botId": bot_id, "items": items }))
             }
             "managementAgent.deleteLeadTodo" => {
@@ -363,10 +394,7 @@ impl ServerActor {
                     .map_err(stored)?;
                 self.notice_room(None);
                 let assignments = self.assignments_map(&bot_id).await.map_err(stored)?;
-                let items: Vec<_> = items
-                    .iter()
-                    .map(|item| todo_json(item, &assignments))
-                    .collect();
+                let items = todo_list_json(&items, &assignments);
                 Ok(json!({ "botId": bot_id, "items": items }))
             }
             _ => Err(HostError::format("Unknown todo request.")),
@@ -380,10 +408,19 @@ impl ServerActor {
             .lead_todos(&bot_id)
             .await
             .map_err(stored)?;
-        Ok(json!({
-            "kind": "todos",
-            "items": items.iter().map(compact_todo_json).collect::<Vec<_>>(),
-        }))
+        let assignments = self.assignments_map(&bot_id).await.map_err(stored)?;
+        let now = Utc::now();
+        let items: Vec<_> = items
+            .iter()
+            .filter(|item| lead_todo_listed(item, now))
+            .map(|item| {
+                let mut value = compact_todo_json(item);
+                value["standing"] = json!(lead_todo_standing(item, &assignments));
+                value["updatedAt"] = json!(item.updated_at);
+                value
+            })
+            .collect();
+        Ok(json!({ "kind": "todos", "items": items }))
     }
 
     pub(super) async fn mcp_upsert_todo(
@@ -393,7 +430,8 @@ impl ServerActor {
     ) -> HostResult<Value> {
         let bot_id = self.calling_bot(generation).await?;
         let leads = self.tool_caller(generation).await?.leads();
-        let (item, _) = self
+        let added = patch.id.is_none();
+        let (item, all) = self
             .runtime_store
             .upsert_lead_todo(&bot_id, patch, Utc::now())
             .await
@@ -403,6 +441,20 @@ impl ServerActor {
         let open = item.status == LeadTodoStatus::Pending && item.wait_for_assignment_id.is_none();
         if leads && open {
             answer["note"] = json!(crate::management_lead_rules::OPEN_TODO);
+        }
+        if let Some(work) = item.wait_for_assignment_id.as_ref().filter(|_| added) {
+            let same: Vec<_> = all
+                .iter()
+                .filter(|other| other.id != item.id && other.status != LeadTodoStatus::Completed)
+                .filter(|other| other.wait_for_assignment_id.as_ref() == Some(work))
+                .map(|other| json!({ "id": other.id, "title": other.title }))
+                .collect();
+            if !same.is_empty() {
+                answer["sameWait"] = json!(same);
+                answer["sameWaitNote"] = json!(
+                    "These open todos wait for the same work. Consider merging the new one into one of them and deleting it."
+                );
+            }
         }
         Ok(answer)
     }
@@ -441,19 +493,25 @@ impl ServerActor {
     }
 
     /// Evaluates wait conditions on open todos during `BotWakeTick`.
-    pub(super) async fn queue_ready_todo_reminders(&mut self, now: DateTime<Utc>) {
+    pub(super) async fn queue_ready_todo_reminders(
+        &mut self,
+        now: DateTime<Utc>,
+    ) -> Option<DateTime<Utc>> {
         let bot_ids = match self.runtime_store.bot_ids_with_open_todos().await {
             Ok(ids) => ids,
             Err(error) => {
                 tracing::warn!("open todos could not be loaded: {error}");
-                return;
+                return None;
             }
         };
+        let mut next: Option<DateTime<Utc>> = None;
         for bot_id in bot_ids {
-            if let Err(error) = self.enqueue_todos_for(&bot_id, None, false, now).await {
-                tracing::warn!("todo wait conditions could not be checked: {error}");
+            match self.enqueue_todos_for(&bot_id, None, false, now).await {
+                Ok(at) => next = next.into_iter().chain(at).min(),
+                Err(error) => tracing::warn!("todo wait conditions could not be checked: {error}"),
             }
         }
+        next
     }
 
     async fn enqueue_todos_for(
@@ -462,15 +520,17 @@ impl ServerActor {
         known_chat: Option<&str>,
         after_lead_turn: bool,
         now: DateTime<Utc>,
-    ) -> Result<()> {
+    ) -> Result<Option<DateTime<Utc>>> {
         let store = self.runtime_store.clone();
         let todos = store.lead_todos(bot_id).await?;
         if todos.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let assignments = self.assignments_map(bot_id).await?;
-        let Some(batch) = plan_lead_todo_reminders(&todos, &assignments, after_lead_turn) else {
-            return Ok(());
+        let next = next_lead_todo_stale_at(&todos, &assignments, now);
+        let Some(batch) = plan_lead_todo_reminders(&todos, &assignments, after_lead_turn, now)
+        else {
+            return Ok(next);
         };
         let chat_id = match known_chat {
             Some(chat) => chat.to_owned(),
@@ -480,12 +540,12 @@ impl ServerActor {
                     .await
                     .map_err(|error| anyhow::anyhow!("{error}"))?
                 else {
-                    return Ok(());
+                    return Ok(next);
                 };
                 chat
             }
         };
-        let body = reminder_body(&batch, &assignments);
+        let body = reminder_body(&batch, &assignments, now);
         if store
             .enqueue_todo_reminder_batch(
                 &batch,
@@ -499,7 +559,7 @@ impl ServerActor {
         {
             self.notice_bot_work(bot_id);
         }
-        Ok(())
+        Ok(next)
     }
 
     pub(super) async fn is_todo_reminder_current(
@@ -591,6 +651,7 @@ mod tests {
             version: 1,
             reminded_key: None,
             last_reminded_at: None,
+            stale_reminded_at: None,
             created_at: now,
             updated_at: now,
         }
@@ -630,7 +691,7 @@ mod tests {
             todos: vec![item],
             key: "batch-v1:1234".into(),
         };
-        let body = reminder_body(&batch, &HashMap::new());
+        let body = reminder_body(&batch, &HashMap::new(), Utc::now());
         assert!(
             body.contains("order is only a reference; choose any item"),
             "{body}"

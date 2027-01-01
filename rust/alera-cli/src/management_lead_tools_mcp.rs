@@ -89,14 +89,14 @@ pub(crate) fn catalog() -> Vec<Value> {
         ),
         tool(
             LIST_TODOS,
-            "List this Bot's unfinished and completed ordered todos with short titles and optional content details (separate from live.plan). The order is only a reference; choose any item that fits the current situation. Works only in a chat of a Bot.",
+            "List this Bot's unfinished and recently completed ordered todos, each with its standing and last change, with short titles and optional content details (separate from live.plan). The order is only a reference; choose any item that fits the current situation. Works only in a chat of a Bot.",
             json!({}),
             &[],
             true,
         ),
         tool(
             UPSERT_TODO,
-            "Add or update an item in this Bot's ordered todo list. Omit id to add; pass id to edit, change status, reorder (0-based order), or link assignmentId or waitForAssignmentId (null clears). Keep title short and put all remaining information in optional content details. The order is only a reference. At turn end or when waited-for work reports a result, Alera sends one reminder when at least one todo can start; waiting and in-progress items are included with their state. An unchanged list is not repeated.",
+            "Add or update an item in this Bot's ordered todo list. Omit id to add; pass id to edit, change status, reorder (0-based order), or link assignmentId or waitForAssignmentId (null clears). Keep title short and put all remaining information in optional content details. The order is only a reference. At turn end or when waited-for work reports a result, Alera sends one reminder when at least one todo can start; waiting and in-progress items are included with their state. An unchanged list is not repeated, except that a todo unchanged for 24 hours is asked about once a day. An add that waits for the same work as another open todo lists those in the answer.",
             json!({
                 "id": id(),
                 "title": {

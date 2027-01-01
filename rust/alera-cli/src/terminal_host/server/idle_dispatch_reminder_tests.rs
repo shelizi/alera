@@ -90,6 +90,7 @@ fn todo(
         version: 1,
         reminded_key: None,
         last_reminded_at: None,
+        stale_reminded_at: None,
         created_at: now,
         updated_at: now,
     }

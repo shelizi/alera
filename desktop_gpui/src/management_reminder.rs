@@ -33,7 +33,7 @@ const ROUTINE: [&str; 9] = [
     "autoCheck",
     "background",
 ];
-const REPORTING: [&str; 12] = [
+const REPORTING: [&str; 15] = [
     "report",
     "reply",
     "needsYou",
@@ -46,6 +46,9 @@ const REPORTING: [&str; 12] = [
     "quotaPaused",
     "remoteWork",
     "peerWork",
+    "typed",
+    "terminalAnswer",
+    "unconfirmedInput",
 ];
 
 impl ReminderItem {
@@ -157,6 +160,9 @@ fn status_kind(status: &str) -> Option<&'static str> {
         ("working, and not alone", "shared"),
         ("a queued message", "undelivered"),
         ("paused because", "quotaPaused"),
+        ("the user typed", "typed"),
+        ("the user answered", "terminalAnswer"),
+        ("somebody typed", "unconfirmedInput"),
     ];
     let found = STARTS.iter().find(|(start, _)| status.starts_with(start));
     found.map(|(_, kind)| *kind)

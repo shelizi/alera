@@ -170,6 +170,9 @@ impl ServerActor {
             | ServerCommand::RelayStatus { .. }
             | ServerCommand::RelayClientConnected { .. }
             | ServerCommand::RelayClientLine { .. }) => self.handle_relay_command(command).await,
+            ServerCommand::DesktopClient { id } => {
+                self.rooms.typed.desktops.insert(id);
+            }
             ServerCommand::ExternalAccessChanged => self.external_changed().await,
             ServerCommand::ConnectorsChanged => {
                 self.broadcast_authenticated_local(event("connectorsChanged", json!({})))
@@ -318,6 +321,9 @@ impl ServerActor {
             } => {
                 self.handle_room_worker_step(&assignment, &text, said_at)
                     .await
+            }
+            ServerCommand::ConversationLinkRead { old, new, linked } => {
+                self.handle_conversation_link(old, new, linked).await
             }
             ServerCommand::BotWorkerStillWaiting(id) => {
                 self.handle_bot_worker_still_waiting(&id, chrono::Utc::now())

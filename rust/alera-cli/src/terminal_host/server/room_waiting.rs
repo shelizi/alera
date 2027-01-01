@@ -290,6 +290,13 @@ impl ServerActor {
                 (RoomQuestionEnd::NotNeeded, _) => {
                     "the user marked it as not needed, which is no agreement".to_owned()
                 }
+                (RoomQuestionEnd::Terminal, words) => format!(
+                    "the user did it in the Terminal of that work, which agrees to nothing else{}",
+                    words.map_or_else(String::new, |words| format!(
+                        "; typed there: {}",
+                        one_line(&words, MAX_WITHDRAW_REASON_CHARS)
+                    ))
+                ),
                 (_, reason) => format!(
                     "withdrawn by {}: {}",
                     one_line(ended.by.as_deref().unwrap_or("the lead"), 80),

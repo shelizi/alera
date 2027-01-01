@@ -47,11 +47,19 @@ pub(super) const ROOM_QUESTION_TABLE: &str = "CREATE TABLE IF NOT EXISTS roomQue
     ended TEXT,
     toldAt TEXT,
     details TEXT,
-    answeredBy TEXT
+    answeredBy TEXT,
+    waitsFor TEXT
 );";
 /// Columns that came later, for a database from before.
-pub(super) const ROOM_QUESTION_COLUMNS: &[&str] =
-    &["own", "confirm", "ended", "toldAt", "details", "answeredBy"];
+pub(super) const ROOM_QUESTION_COLUMNS: &[&str] = &[
+    "own",
+    "confirm",
+    "ended",
+    "toldAt",
+    "details",
+    "answeredBy",
+    "waitsFor",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

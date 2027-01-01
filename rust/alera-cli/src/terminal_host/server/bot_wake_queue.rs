@@ -49,6 +49,7 @@ pub(super) struct BotWakeQueue {
     /// The use of finished work is being read.
     pub(super) measures_work: bool,
     pub(super) hooks_looked_at: Option<DateTime<Utc>>,
+    pub(super) links: super::continued_conversation::ConversationLinks,
     timer: Option<tokio::task::JoinHandle<()>>,
     pub(super) tick: TickRequest,
 }
@@ -120,6 +121,9 @@ impl ServerActor {
         let open = times
             .time("unaccepted", self.remind_of_unaccepted_work(now))
             .await;
+        let missed = times
+            .time("missedFollowups", self.report_missed_followups(now))
+            .await;
         let quota = times
             .time("quotaPauses", self.process_quota_pauses(now))
             .await;
@@ -127,7 +131,7 @@ impl ServerActor {
             .time("quotaThresholds", self.process_quota_thresholds(now))
             .await;
         let usage = times.time("workUsage", self.measure_work_usage(now)).await;
-        times
+        let left_todos = times
             .time("todos", self.queue_ready_todo_reminders(now))
             .await;
         let idle = times
@@ -146,12 +150,14 @@ impl ServerActor {
             .chain(silent)
             .chain(held)
             .chain(open)
+            .chain(missed)
             .chain(quota)
             .chain(thresholds)
             .chain(usage)
             .chain(hooks)
             .chain(warm)
             .chain(idle)
+            .chain(left_todos)
             .min();
         let working = times
             .time("underWay", self.runtime_store.has_bot_work_under_way())

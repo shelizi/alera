@@ -301,12 +301,9 @@ impl State {
             return;
         }
         for pending in &mut self.pending {
-            if pending.review["reason"] == "ready"
-                && self.tool_reviews.review(&pending.params) != pending.review
-            {
-                pending.review["reason"] = json!("toolEvidenceChanged");
-                pending.review["selectableOptionIds"] = json!([]);
-            }
+            let fresh = self.tool_reviews.review(&pending.params);
+            let options = &pending.params["options"];
+            management_permission_review::follow_up(&mut pending.review, fresh, options);
         }
     }
 }

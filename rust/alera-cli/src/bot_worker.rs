@@ -279,6 +279,8 @@ pub(crate) fn run() -> i32 {
         };
         return link::stop_all(&runtime);
     }
+    #[cfg(windows)]
+    crate::terminal_host::process_group::join_own();
     process::run()
 }
 

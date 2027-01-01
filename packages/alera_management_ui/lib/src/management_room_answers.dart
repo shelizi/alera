@@ -126,6 +126,7 @@ class ManagementRoomAnswers {
               'The question was already answered. Your answer was not sent.',
             ManagementRoomQuestionState.withdrawn =>
               'The question was withdrawn. Your answer was not sent.',
+            ManagementRoomQuestionState.terminal => 'This question was handled in the Terminal. Your answer was not sent.',
             ManagementRoomQuestionState.replaced => 'The question was replaced by a new one. Your answer was not sent.',
             _ => 'The question is closed. Your answer was not sent.',
           };

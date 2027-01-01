@@ -256,6 +256,8 @@ impl RuntimeStore {
             .await?;
         self.ensure_column("leadTodos", "title", "TEXT NOT NULL DEFAULT ''")
             .await?;
+        self.ensure_column("leadTodos", "staleRemindedAt", "TEXT")
+            .await?;
         super::lead_todo_store::migrate_legacy_titles(&self.pool).await?;
         self.migrate_background_work().await?;
         self.migrate_bot_work().await?;

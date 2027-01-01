@@ -8,7 +8,9 @@ use super::resumed_bot_work_tests::{close, open_elsewhere, says};
 use super::room_closing_tests::{resumable_tab, NATIVE};
 use super::room_delivery_tests::{call, page};
 use crate::terminal_host::session::Session;
-use alera_core::runtime::{BotAssignment, BotAssignmentState as State, RuntimeClaudeQuotaProfile};
+use alera_core::runtime::{
+    BotAssignment, BotAssignmentState as State, RoomDelivery, RuntimeClaudeQuotaProfile,
+};
 use chrono::Duration;
 use serde_json::{json, Value};
 
@@ -287,6 +289,82 @@ async fn a_subagent_that_speaks_later_begins_no_new_work() {
     };
     fixture.actor.handle_agent_hook_event(event).await;
     assert_eq!(all(&fixture).await.len(), 1);
+}
+
+/// The Agent went on under a new conversation ID, and a subagent handed back
+/// while it worked on the message.
+#[tokio::test]
+async fn a_message_answered_under_a_new_conversation_id_is_told() {
+    const ASKED: &str = "Now the docs";
+    const HAND_BACK: &str = "<agent-message from=\"helper\">[Subagent hand-back]</agent-message>";
+    let native = id();
+    let mut fixture = accepted(&native).await;
+    fixture.actor.rooms.enabled = true;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    let _typed = session.capture_test_input();
+    let before = all(&fixture).await.remove(0).id;
+    let request = json!({"assignmentId":before,"text":ASKED});
+    tool(&mut fixture, "alera.message_worker", request)
+        .await
+        .unwrap();
+    let wakes_before = wakes(&fixture).await;
+    let forked = id();
+    asks(&mut fixture, &forked, ASKED).await;
+    asks(&mut fixture, &forked, HAND_BACK).await;
+    hook(&mut fixture, "claude", &forked, "Stop", "Docs done").await;
+    let found = all(&fixture).await;
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].state, State::Reported);
+    assert_eq!(found[0].conversation_id, found[1].conversation_id.clone());
+    assert_eq!(wakes(&fixture).await, wakes_before + 1);
+}
+
+#[tokio::test]
+async fn a_message_no_turn_was_recorded_for_is_told_after_a_while() {
+    let native = id();
+    let mut fixture = accepted(&native).await;
+    fixture.actor.rooms.enabled = true;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    let _typed = session.capture_test_input();
+    let before = all(&fixture).await.remove(0).id;
+    let request = json!({"assignmentId":before,"text":"Now the docs"});
+    tool(&mut fixture, "alera.message_worker", request)
+        .await
+        .unwrap();
+    let store = fixture.actor.runtime_store.clone();
+    let sent = store.open_room_messages().await.unwrap().remove(0).id;
+    let (from, to) = (RoomDelivery::Sending, RoomDelivery::Delivered);
+    assert!(store
+        .move_room_message(&sent, from, to, None)
+        .await
+        .unwrap());
+    let tab_id = fixture.actor.sessions["recipient"].tab_id.clone();
+    let finished = chrono::Utc::now() + Duration::seconds(1);
+    let turn = alera_core::runtime::FinishedAgentTurn {
+        tab_id,
+        session_id: "recipient".into(),
+        agent_type: "claude".into(),
+        finished_at: finished.timestamp_micros(),
+        interrupted: false,
+        preview: "Docs done".into(),
+    };
+    store.record_finished_agent_turn(&turn).await.unwrap();
+    fixture.actor.agent_presence.remove("recipient");
+    let early = fixture.actor.report_missed_followups(finished).await;
+    assert!(early.is_some());
+    assert_eq!(all(&fixture).await.len(), 1);
+    let later = finished + Duration::minutes(3);
+    fixture.actor.report_missed_followups(later).await;
+    fixture.actor.report_missed_followups(later).await;
+    let found = all(&fixture).await;
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].state, State::Reported);
+    assert!(found[0].report.as_deref().unwrap().contains("Docs done"));
+    assert!(store
+        .delivered_assignment_messages(&found[0].id)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]

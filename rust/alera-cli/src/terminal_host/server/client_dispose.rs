@@ -41,6 +41,7 @@ impl ServerActor {
             .map(|client| DisconnectContext::of(client, reason))
             .unwrap_or_default();
         self.access_desk.forget(client_id);
+        self.rooms.typed.desktops.remove(&client_id);
         let removed_waiters = self.orchestration_waiters.remove_client(client_id);
         let waiters_removed = removed_waiters.len();
         for waiter in removed_waiters {
