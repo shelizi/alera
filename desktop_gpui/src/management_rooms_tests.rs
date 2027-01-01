@@ -227,6 +227,11 @@ fn management_rooms_distinguish_card_answers_from_replies() {
         "open":false,"answeredBy":{"id":"card-answer"}}))
     .unwrap();
     assert_eq!(card.card_answer_id(), Some("card-answer"));
+    assert!(!card.has_typed_words());
+    let typed = RoomQuestions::read(&json!({"items":items.clone(),"answers":[[]],
+        "own":["Keep the local file."],"open":false,"answeredBy":{"id":"card-answer"}}))
+    .unwrap();
+    assert!(typed.has_typed_words());
     assert_eq!(card.answered_by.as_ref().unwrap().text, None);
 
     let reply = RoomQuestions::read(&json!({"items":items,"answers":null,

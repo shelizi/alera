@@ -17,6 +17,7 @@ import 'management_peer_orders.dart';
 import 'management_remote_results_dialog.dart';
 import 'management_remote_work_widgets.dart';
 import 'management_room_question.dart';
+import 'management_room_question_status.dart';
 import 'management_room_sent.dart';
 import 'management_room_working.dart';
 import 'management_selection.dart';
@@ -119,6 +120,8 @@ class ManagementRoomEntry extends StatelessWidget {
     this.onFold,
     this.compactCardAnswer = false,
     this.cardAnswer,
+    this.answeredAt,
+    this.typedAnswer = false,
     this.loaded = const [],
   });
   final ManagementRoomMessage message;
@@ -187,9 +190,16 @@ class ManagementRoomEntry extends StatelessWidget {
   final bool folded;
   final VoidCallback? onFold;
 
-  /// Keeps message actions and delivery state inside the question card while
-  /// the card itself shows the submitted answer content.
+  /// The answer a question card sent, shown inside that card. The card has the
+  /// words, so this is only its files and what became of it, without a frame.
   final bool compactCardAnswer;
+
+  /// Whether that answer has words the user typed, which can be copied and
+  /// replied to like any message.
+  final bool typedAnswer;
+
+  /// When the card of this question sent its answer.
+  final DateTime? answeredAt;
 
   /// The card-generated answer message, rendered within its question card.
   final Widget? cardAnswer;
@@ -388,20 +398,11 @@ class ManagementRoomEntry extends StatelessWidget {
                   each.problem != null,
             )) &&
         message.targets.isNotEmpty;
-    final time = message.createdAt?.toLocal();
     final local = MaterialLocalizations.of(context);
-    final when = time == null
-        ? ''
-        : [
-            if (!DateUtils.isSameDay(time, DateTime.now()))
-              local.formatShortMonthDay(time),
-            local.formatTimeOfDay(
-              TimeOfDay.fromDateTime(time),
-              alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
-                context,
-              ),
-            ),
-          ].join(' ');
+    final when = switch (message.createdAt) {
+      final at? => managementMessageTime(context, at),
+      null => '',
+    };
     // On a phone the state of a worker needs the room beside its name.
     final below =
         touch &&
@@ -515,11 +516,19 @@ class ManagementRoomEntry extends StatelessWidget {
             onPressed: actions.openWorker,
           );
     final offline = ManagementLinkScope.offlineOf(context);
+    final copies =
+        compactCardAnswer &&
+        (typedAnswer ||
+            message.files.isNotEmpty ||
+            message.editorContext != null ||
+            message.peerFiles != null);
     final entry = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (folded)
+        if (compactCardAnswer)
+          const SizedBox.shrink()
+        else if (folded)
           ManagementRoomSentLine(
             message: message,
             when: when,
@@ -652,6 +661,7 @@ class ManagementRoomEntry extends StatelessWidget {
               onDismiss: actions.dismiss,
               onShowAnswer: actions.showAlso,
               cardAnswer: cardAnswer,
+              answeredAt: answeredAt,
               touch: touch,
             )
           else if (message.handoff case final handoff?)
@@ -771,7 +781,8 @@ class ManagementRoomEntry extends StatelessWidget {
             padding: const EdgeInsets.only(top: 2),
             child: ManagementText(problem, style: muted),
           ),
-        if (_mine && !apart && (busy ?? delivery ?? takenBack) != null ||
+        if (copies ||
+            _mine && !apart && (busy ?? delivery ?? takenBack) != null ||
             actions.accept != null ||
             open != null ||
             actions.changedFiles != null ||
@@ -867,6 +878,7 @@ class ManagementRoomEntry extends StatelessWidget {
                       values: {'name': worker?.remote?.hostName ?? ''},
                     ),
                   ),
+                if (copies) ...tools,
               ],
             ),
           ),
@@ -877,6 +889,13 @@ class ManagementRoomEntry extends StatelessWidget {
           ),
       ],
     );
+    // The first child only stands for the heading.
+    if (compactCardAnswer && entry.children.length == 1) {
+      return const SizedBox.shrink();
+    }
+    if (compactCardAnswer) {
+      return Padding(padding: const EdgeInsets.only(top: 8), child: entry);
+    }
     final ground = AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       padding: card == null ? EdgeInsets.zero : ManagementEntryKind.padding,

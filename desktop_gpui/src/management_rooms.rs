@@ -647,6 +647,13 @@ impl RoomQuestions {
         self.answered_by.as_ref().map(|answer| answer.id.as_str())
     }
 
+    /// Whether the card sent words the user typed, which can be copied and
+    /// replied to like any message.
+    pub fn has_typed_words(&self) -> bool {
+        let mut own = self.own.iter().flatten().flatten();
+        own.any(|words| !words.trim().is_empty())
+    }
+
     /// One question with the two choices of the Host, to agree or not.
     pub fn is_confirmation(&self) -> bool {
         self.host_confirmation.unwrap_or_else(|| {

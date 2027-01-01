@@ -5,12 +5,29 @@ import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_transcript_line.dart';
 
+/// The time of day, after the date for an earlier day.
+String managementMessageTime(BuildContext context, DateTime at) {
+  final time = at.toLocal();
+  final local = MaterialLocalizations.of(context);
+  return [
+    if (!DateUtils.isSameDay(time, DateTime.now()))
+      local.formatShortMonthDay(time),
+    local.formatTimeOfDay(
+      TimeOfDay.fromDateTime(time),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    ),
+  ].join(' ');
+}
+
 /// The first line of a question that takes no answer any more: that the user
 /// answered it, or why nobody has to. Each has a sign of its own, so they
 /// differ without their colors.
 class ManagementQuestionStatus extends StatelessWidget {
-  const ManagementQuestionStatus(this.asked, {super.key});
+  const ManagementQuestionStatus(this.asked, {super.key, this.answeredAt});
   final ManagementRoomQuestions asked;
+
+  /// When the card sent the answer, if that message is at hand.
+  final DateTime? answeredAt;
 
   @override
   Widget build(BuildContext context) {
@@ -50,9 +67,12 @@ class ManagementQuestionStatus extends StatelessWidget {
       children: [
         Icon(icon, size: 16, color: color),
         Expanded(
-          child: ManagementText(
-            words,
-            values: {'name': by, 'reason': reason},
+          child: Text(
+            [
+              managementText(context, words, {'name': by, 'reason': reason}),
+              if (answeredAt case final at? when answered)
+                managementMessageTime(context, at),
+            ].join(' · '),
             style: theme.textTheme.bodySmall?.copyWith(
               color: color,
               fontWeight: answered ? FontWeight.w600 : null,

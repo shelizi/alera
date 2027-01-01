@@ -28,6 +28,7 @@ class ManagementRoomQuestionCard extends StatefulWidget {
     this.onDismiss,
     this.onShowAnswer,
     this.cardAnswer,
+    this.answeredAt,
     this.touch = false,
     this.waiting = false,
     this.onCancelWaiting,
@@ -55,6 +56,9 @@ class ManagementRoomQuestionCard extends StatefulWidget {
   /// The stored message for an answer submitted from this card. Its answer
   /// content is already shown above; this keeps its time and message actions.
   final Widget? cardAnswer;
+
+  /// When this card sent its answer.
+  final DateTime? answeredAt;
   final bool touch;
 
   /// Whether its answer is stored and leaves once the Host is reached.
@@ -236,7 +240,7 @@ class _ManagementRoomQuestionCardState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!asked.open) ...[
-            ManagementQuestionStatus(asked),
+            ManagementQuestionStatus(asked, answeredAt: widget.answeredAt),
             const SizedBox(height: 8),
           ],
           // Above the question, which stays in view while this is folded.
@@ -268,8 +272,7 @@ class _ManagementRoomQuestionCardState
                 },
               ),
             ),
-          if (widget.cardAnswer case final answer?)
-            Padding(padding: const EdgeInsets.only(top: 8), child: answer),
+          ?widget.cardAnswer,
           if (asked.open && botCreation != null && !canResolveBotCreation)
             Padding(
               padding: const EdgeInsets.only(top: 6),
