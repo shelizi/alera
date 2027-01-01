@@ -116,3 +116,28 @@ async fn reading_from_a_drive_that_does_not_answer_takes_few_threads() {
     assert_eq!(read, Some(7));
     drop(release);
 }
+
+#[tokio::test]
+async fn a_path_that_stays_as_it_was_is_looked_at_less_often() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes.txt");
+    let looks = FileLooks::default();
+    let (inbox, _commands) = unbounded_channel();
+    let pause_after_a_look = async || {
+        for known in looks.lock().known.values_mut() {
+            known.again = Some(Instant::now());
+        }
+        looks.known([path.as_path()].into_iter(), &inbox);
+        looks.settle().await;
+        looks.lock().known[&path].pause
+    };
+    assert_eq!(pause_after_a_look().await, AGAIN);
+    assert_eq!(pause_after_a_look().await, AGAIN * 2);
+    assert_eq!(pause_after_a_look().await, AGAIN * 4);
+    std::fs::write(&path, "hello").unwrap();
+    assert_eq!(pause_after_a_look().await, AGAIN);
+    for _ in 0..8 {
+        pause_after_a_look().await;
+    }
+    assert_eq!(pause_after_a_look().await, LATEST);
+}
