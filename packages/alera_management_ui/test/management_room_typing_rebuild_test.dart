@@ -6,7 +6,6 @@ import 'package:alera_management_ui/src/management_room_messages.dart';
 import 'package:alera_management_ui/src/management_room_view.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_test/flutter_test.dart';
 
 import 'management_rooms_test.dart' hide main;
 
