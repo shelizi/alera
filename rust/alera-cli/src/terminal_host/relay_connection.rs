@@ -21,9 +21,18 @@ const RETRY_DELAYS: [Duration; 6] = [
     Duration::from_secs(30),
 ];
 
+/// For a Relay that refused the connection itself: asking often would not help.
+const SLOW_RETRY_DELAYS: [Duration; 4] = [
+    Duration::from_secs(60),
+    Duration::from_secs(120),
+    Duration::from_secs(240),
+    Duration::from_secs(480),
+];
+
 #[derive(Default)]
 pub(super) struct RelayRetryBackoff {
     index: usize,
+    slow_index: usize,
 }
 
 impl RelayRetryBackoff {
@@ -36,8 +45,16 @@ impl RelayRetryBackoff {
         )
     }
 
+    /// From one minute up to ten, with up to a quarter added at random.
+    pub(super) fn next_slow_delay(&mut self) -> Duration {
+        let delay = SLOW_RETRY_DELAYS[self.slow_index].as_millis() as u64;
+        self.slow_index = (self.slow_index + 1).min(SLOW_RETRY_DELAYS.len() - 1);
+        Duration::from_millis(delay + UnwrapErr(SysRng).next_u64() % (delay / 4 + 1))
+    }
+
     pub(super) fn reset(&mut self) {
         self.index = 0;
+        self.slow_index = 0;
     }
 }
 

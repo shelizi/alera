@@ -4,8 +4,9 @@ use super::{UnboundedReceiver, CLIENT_TERMINAL_OUT_QUEUE_CAPACITY};
 use crate::terminal_host::client_budget;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Arc,
+    Arc, OnceLock,
 };
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{Sender, UnboundedSender};
 /// The server's view of a connected client. Control traffic stays independent
 /// from bounded terminal output so a terminal burst cannot drop RPC responses.
@@ -15,6 +16,9 @@ pub struct ClientHandle {
     terminal_out: Sender<ClientFrame>,
     terminal_sequence: Arc<AtomicU64>,
     budget: Option<client_budget::ClientBudget>,
+    connected_at: Instant,
+    /// Why a reply could not be queued, for the log.
+    refused: Arc<OnceLock<&'static str>>,
 }
 
 impl ClientHandle {
@@ -27,6 +31,8 @@ impl ClientHandle {
             terminal_out,
             terminal_sequence: Arc::new(AtomicU64::new(0)),
             budget: None,
+            connected_at: Instant::now(),
+            refused: Arc::new(OnceLock::new()),
         }
     }
 
@@ -36,6 +42,7 @@ impl ClientHandle {
     ) -> Result<(), tokio::sync::mpsc::error::SendError<ClientFrame>> {
         let frame = if let Some(budget) = &self.budget {
             budget.reserve(frame).map_err(|frame| {
+                let _ = self.refused.set("budget_exhausted");
                 budget.disconnect();
                 tokio::sync::mpsc::error::SendError(frame)
             })?
@@ -43,10 +50,22 @@ impl ClientHandle {
             frame
         };
         let terminal_watermark = self.terminal_sequence.load(Ordering::SeqCst);
-        self.control_out.send(ClientFrame::OrderedControl {
-            terminal_watermark,
-            frame: Box::new(frame),
-        })
+        self.control_out
+            .send(ClientFrame::OrderedControl {
+                terminal_watermark,
+                frame: Box::new(frame),
+            })
+            .inspect_err(|_| {
+                let _ = self.refused.set("writer_closed");
+            })
+    }
+
+    pub(crate) fn connected_for(&self) -> Duration {
+        self.connected_at.elapsed()
+    }
+
+    pub(crate) fn refused(&self) -> Option<&'static str> {
+        self.refused.get().copied()
     }
 
     pub fn try_send_terminal(

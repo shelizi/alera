@@ -9,6 +9,7 @@ use crate::terminal_host::client::{
     ClientFrame, ClientFrameOrdering, ClientHandle, MOBILE_CLIENT_TERMINAL_OUT_QUEUE_CAPACITY,
 };
 use crate::terminal_host::frame_codec::encode_output_payload;
+use crate::terminal_host::log_repeats;
 use futures_util::StreamExt;
 use relay_crypto::IdentityKeyPair;
 use std::{
@@ -161,9 +162,16 @@ async fn run(
         };
         let mut delay = backoff.next_delay();
         let (cause, retryable, retry_after) = failure::retry_policy(&error);
+        let close_code = error
+            .downcast_ref::<failure::RelayClosed>()
+            .map(|closed| closed.0);
         if !retryable {
+            tracing::warn!(cause, close_code, "remote relay stopped");
             report(&inbox, generation, "blocked", Some(cause), None, &health);
             return;
+        }
+        if close_code.is_some() {
+            delay = backoff.next_slow_delay();
         }
         if let Some(retry) = retry_after {
             delay = delay.max(retry);
@@ -181,11 +189,21 @@ async fn run(
             );
             return;
         }
-        tracing::warn!(
-            retry_ms = delay.as_millis(),
-            cause,
-            "remote relay disconnected; retry scheduled"
-        );
+        match log_repeats::admit("relay_retry", cause) {
+            Some(repeats) => tracing::warn!(
+                retry_ms = delay.as_millis(),
+                cause,
+                close_code,
+                repeats,
+                "remote relay disconnected; retry scheduled"
+            ),
+            None => tracing::debug!(
+                retry_ms = delay.as_millis(),
+                cause,
+                close_code,
+                "remote relay disconnected; retry scheduled"
+            ),
+        }
         report(
             &inbox,
             generation,
@@ -229,7 +247,14 @@ async fn connect_and_serve(
     .await??;
     let (identity, mut grant, socket, response) = established;
     let mut expiry = grant_expiry(&grant)?;
-    health.connected(tokio::time::Instant::now());
+    let offline = health.connected(tokio::time::Instant::now());
+    if let Some(repeats) = log_repeats::admit("relay_connected", "") {
+        tracing::info!(
+            offline_ms = offline.map(|offline| offline.as_millis() as u64),
+            repeats,
+            "remote relay connected"
+        );
+    }
     report(inbox, generation, "connected", None, None, health);
     let negotiated = response
         .headers()
@@ -341,7 +366,7 @@ async fn connect_and_serve(
                         continue;
                     }
                     Some(Ok(Message::Close(Some(frame)))) if u16::from(frame.code) == 4001 => return Err(failure::RelayReplaced.into()),
-                    Some(Ok(Message::Close(Some(frame)))) if matches!(u16::from(frame.code), 1007..=1009) => return Err(RelayRejected.into()),
+                    Some(Ok(Message::Close(Some(frame)))) if matches!(u16::from(frame.code), 1007..=1009) => return Err(failure::RelayClosed(frame.code.into()).into()),
                     Some(Ok(Message::Close(_))) | None => anyhow::bail!("relay websocket closed"),
                     Some(Ok(_)) => continue,
                     Some(Err(error)) => return Err(error.into()),

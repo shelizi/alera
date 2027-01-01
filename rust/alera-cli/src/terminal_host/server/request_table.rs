@@ -13,18 +13,24 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::Duration;
 
+mod connectors;
 mod desktop;
+mod external;
+mod external_work;
 mod management;
 mod shared;
 mod workspace_files;
 mod workspace_git;
 
-const SECTIONS: [&[Request]; 5] = [
+const SECTIONS: [&[Request]; 8] = [
     desktop::REQUESTS,
     management::REQUESTS,
     shared::REQUESTS,
     workspace_files::REQUESTS,
     workspace_git::REQUESTS,
+    external::REQUESTS,
+    external_work::REQUESTS,
+    connectors::REQUESTS,
 ];
 
 pub(super) const MANAGEMENT_PREFIX: &str = "mobile.management.";

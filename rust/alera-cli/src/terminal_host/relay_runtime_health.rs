@@ -26,7 +26,8 @@ impl RelayHealth {
         }
     }
 
-    pub(super) fn connected(&mut self, now: Instant) {
+    /// Returns how long the outage that ends here lasted.
+    pub(super) fn connected(&mut self, now: Instant) -> Option<Duration> {
         self.connected_at = Some(chrono::Utc::now());
         self.pending_ping = None;
         self.last_rtt = None;
@@ -37,7 +38,9 @@ impl RelayHealth {
                 .map(|started| now.saturating_duration_since(started));
             self.recovery_attempting = false;
             self.recovered = self.recovered.saturating_add(1);
+            return self.last_recovery;
         }
+        None
     }
 
     pub(super) fn ended(&mut self, now: Instant) {

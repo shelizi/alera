@@ -9,6 +9,8 @@ const _sources = <String>[
   'rust/alera-cli/src',
   'rust/alera-cli/build.rs',
   'rust/alera-core/src',
+  // Compiled into the Host and the cloud.
+  'cloud/src/mcp_public/external_mcp_tools.json',
 ];
 
 void main() {

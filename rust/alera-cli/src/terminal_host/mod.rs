@@ -5,17 +5,20 @@ pub(crate) mod ai_dictation_capabilities;
 pub(crate) mod alera_account;
 pub mod buffer;
 pub mod client;
+mod client_write_failure;
 // Kept for re-enabling cloud services; the portable privacy build does not call it.
 #[allow(dead_code)]
 mod client_budget;
 pub mod control_file;
 pub mod demand_driven_ticker;
 pub mod diagnostics;
+mod external_agent;
 pub mod frame_codec;
 pub(crate) mod history_repository;
 mod history_store;
 pub(crate) mod host_capabilities;
 pub mod host_error;
+pub(crate) mod log_repeats;
 pub mod mobile_gateway;
 pub mod orchestration;
 pub(crate) mod peer_access;

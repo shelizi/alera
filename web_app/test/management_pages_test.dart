@@ -26,6 +26,9 @@ const _botId = '00000000-0000-4000-8000-000000000001';
 const _home = '00000000-0000-4000-8000-000000000011';
 
 class _Client extends Fake implements MobileRuntimeClient {
+  @override
+  DateTime? lastActivityAt;
+
   _Client(this.mode);
   String mode;
   Map<String, Object?> room = {

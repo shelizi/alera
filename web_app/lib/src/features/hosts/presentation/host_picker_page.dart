@@ -52,8 +52,11 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
     if (ModalRoute.of(context)?.isCurrent != true) return;
     final hosts = ref.read(onlineHostsProvider);
     if (hosts.isLoading) return;
-    final waiting = hosts.hasError
-        ? hosts.error is BrowserApprovalRequired
+    // A list that failed with the network is asked again too, or it would say
+    // so until someone refreshes it.
+    final error = hosts.error;
+    final waiting = error != null
+        ? error is BrowserApprovalRequired || isRetryableHostFailure(error)
         : hosts.value!.isEmpty || _offline(hosts.value!).isNotEmpty;
     if (waiting) _refresh();
   }

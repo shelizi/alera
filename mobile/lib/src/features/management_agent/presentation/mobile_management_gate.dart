@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/background_notices/application/rooms_i
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/domain/mobile_management_policy.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/management_slow_note.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_web_links.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -108,6 +109,10 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
 
   /// Whether access changed after the running check was sent.
   bool _outdated = false;
+
+  /// Whether the Host told of a change that no answer covers yet.
+  bool _changed = false;
+  int _misses = 0;
   bool _foreground = true;
   bool _unsupported = false;
   bool _denied = false;
@@ -156,6 +161,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
           _agentChanges.add(null);
         } else if (event.name == mobileManagementAccessChanged) {
           _outdated = _checking;
+          _changed = true;
           unawaited(_checkAccess());
         }
       }, onError: (Object _) {});
@@ -195,6 +201,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
     setState(() {
       _foreground = state == AppLifecycleState.resumed;
       _authorizedClient = null;
+      _misses = 0;
       _epoch++;
     });
     _timer?.cancel();
@@ -237,6 +244,8 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
     var capabilities = const <String>{};
     var answered = false;
     final epoch = _epoch;
+    MobileRuntimeClient? asked;
+    var askedAt = DateTime.now().toUtc();
     try {
       if (ref.read(pairedHostsControllerProvider).hasError) {
         // Unreadable storage says nothing about the pairing.
@@ -270,6 +279,8 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
         }
         return;
       }
+      asked = client;
+      askedAt = DateTime.now().toUtc();
       final access = verifiedMobileManagementAccess(
         await client.request(
           'mobile.management.access',
@@ -286,6 +297,8 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
       if (!identical(_authorizedClient, client)) _followRooms(client);
       capabilities = client.runtimeCapabilities;
       answered = true;
+      _misses = 0;
+      _changed = _outdated;
       setState(() {
         _access = mobileManagementAccessAt(access, capabilities);
         _authorizedClient = client;
@@ -296,6 +309,22 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
       });
     } catch (error) {
       if (mounted && epoch == _epoch) {
+        final client = asked;
+        if (client != null &&
+            mobileManagementOnlySlow(
+              error,
+              authorized:
+                  identical(_authorizedClient, client) &&
+                  identical(_usableClient(), client),
+              changed: _changed,
+              misses: _misses,
+              askedAt: askedAt,
+              lastReceivedAt: () => client.lastActivityAt,
+            )) {
+          _misses++;
+          setState(() => _error = mobileManagementSlowMessage);
+          return;
+        }
         setState(() {
           // A refused check on an otherwise usable transport may be a revoked
           // device. Do not show its previous private cache. A check without
@@ -417,32 +446,35 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
     final access = profileMatches ? _access : null;
     final connection = connected ? _authorizedClient : null;
     return MobileWebLinks(
-      child: widget.builder(context, (
-        access: access != null && access['enabled'] == true ? access : null,
-        connected: connected,
-        active: _foreground,
-        connection: connection ?? _disconnectedIdentity,
-        client: ManagementAgentClient.mobile(
-          (type, payload, timeout) =>
-              _request(connection, type, payload, timeout),
-        ),
-        roomChanges:
-            _followed?.runtimeCapabilities.contains(mobileRoomsCapability) ??
-                false
-            ? _roomChanges.stream
-            : null,
-        sessionChanges: _sessionChanges.stream,
-        botChanges: _botChanges.stream,
-        agentChanges: _agentChanges.stream,
-        checking: _checking,
-        refused: _unsupported || _denied,
-        message: _unsupported
-            ? widget.unsupportedMessage
-            : _denied
-            ? mobileManagementDisabledMessage
-            : _error ?? 'Checking management access...',
-        refresh: () => unawaited(_checkAccess()),
-      )),
+      child: ManagementSlowNote(
+        slow: connected && _error == mobileManagementSlowMessage,
+        child: widget.builder(context, (
+          access: access != null && access['enabled'] == true ? access : null,
+          connected: connected,
+          active: _foreground,
+          connection: connection ?? _disconnectedIdentity,
+          client: ManagementAgentClient.mobile(
+            (type, payload, timeout) =>
+                _request(connection, type, payload, timeout),
+          ),
+          roomChanges:
+              _followed?.runtimeCapabilities.contains(mobileRoomsCapability) ??
+                  false
+              ? _roomChanges.stream
+              : null,
+          sessionChanges: _sessionChanges.stream,
+          botChanges: _botChanges.stream,
+          agentChanges: _agentChanges.stream,
+          checking: _checking,
+          refused: _unsupported || _denied,
+          message: _unsupported
+              ? widget.unsupportedMessage
+              : _denied
+              ? mobileManagementDisabledMessage
+              : _error ?? 'Checking management access...',
+          refresh: () => unawaited(_checkAccess()),
+        )),
+      ),
     );
   }
 }
