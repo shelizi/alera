@@ -175,6 +175,7 @@ mod native_terminal_resize_ui;
 mod native_terminal_selection_ui;
 mod native_terminal_session_state_ui;
 mod native_terminal_stream_pump;
+mod terminal_pump_tally;
 mod native_terminal_tab_strip_ui;
 mod native_terminal_toolbar_ui;
 mod native_terminal_tools_ui;
@@ -1244,6 +1245,7 @@ struct Workbench {
     terminal_split_read_loading: bool,
     terminal_poll: TerminalPollGate,
     terminal_poll_cadence: TerminalPollCadence,
+    terminal_pump_tally: terminal_pump_tally::TerminalPumpTally,
     terminal_output_signal: Arc<alera_gpui_desktop::terminal_output_signal::TerminalOutputSignal>,
     terminal_stream: Option<NativeTerminalStreamBridge>,
     terminal_stream_retry: TerminalStreamRetryGate,

@@ -886,6 +886,7 @@ pub(super) fn workbench_state(
         terminal_split_read_loading: false,
         terminal_poll: TerminalPollGate::default(),
         terminal_poll_cadence: TerminalPollCadence::default(),
+        terminal_pump_tally: Default::default(),
         terminal_output_signal: Arc::default(),
         terminal_stream: None,
         terminal_stream_retry: TerminalStreamRetryGate::default(),
