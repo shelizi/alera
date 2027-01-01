@@ -143,6 +143,7 @@ const CAPABILITIES: &[(&str, Published)] = &[
     // Belongs to `logDirectory`, which is in the status too.
     (RUNTIME_HOST_DIAGNOSTICS_LOGS_CAPABILITY, StatusOnly),
     (RUNTIME_HOST_AUTOMATIONS_CAPABILITY, Both),
+    ("externalAgentsV1", Both),
 ];
 
 pub(crate) fn control_file_capabilities() -> Vec<&'static str> {

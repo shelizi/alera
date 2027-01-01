@@ -142,6 +142,7 @@ async fn relay_mcp_websocket_routes_reserved_calls_and_disconnects_live_reads() 
     let config = McpRelayConfig {
         runtime_dir: root.path().to_owned(),
         access,
+        external: None,
     };
     let grant = RelayGrant {
         grant: format!(

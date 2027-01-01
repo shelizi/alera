@@ -16,9 +16,13 @@ use serde_json::{json, Map, Value};
 
 use super::remote_mcp_policy::ToolAccess;
 
+mod admission;
 mod dispatch;
 mod files;
 mod work;
+
+pub(super) use admission::IncomingCall;
+pub(super) use dispatch::ExternalDispatcher;
 
 /// Shared with the cloud, which lists the same tools.
 const TOOLS_JSON: &str =
@@ -95,6 +99,33 @@ pub(super) enum ErrorCode {
 impl ErrorCode {
     pub(super) fn as_str(self) -> &'static str {
         self.describe().0
+    }
+
+    /// For a stored answer.
+    fn parse(name: &str) -> Option<Self> {
+        [
+            Self::CallGrantInvalid,
+            Self::WriteDisabled,
+            Self::ProjectNotShared,
+            Self::InvalidArguments,
+            Self::NoSuchWork,
+            Self::ClaimInvalid,
+            Self::LeaseExpired,
+            Self::WaitingForAnswer,
+            Self::WorkClosed,
+            Self::PathDenied,
+            Self::NotFound,
+            Self::NotText,
+            Self::TooLarge,
+            Self::StaleFile,
+            Self::AccessDenied,
+            Self::NothingToCommit,
+            Self::RepoBusy,
+            Self::SigningRequired,
+            Self::Internal,
+        ]
+        .into_iter()
+        .find(|code| code.as_str() == name)
     }
 
     pub(super) fn retryable(self) -> bool {
@@ -244,6 +275,20 @@ pub(super) fn worktree_lock(worktree: &Path) -> Arc<tokio::sync::Mutex<()>> {
     let lock = Arc::new(tokio::sync::Mutex::new(()));
     locks.insert(worktree.to_path_buf(), Arc::downgrade(&lock));
     lock
+}
+
+/// Waits until every change that had begun is done. What was refused before
+/// this call stays refused, because each change checks again under its lock.
+pub(super) async fn drain_worktree_locks() {
+    let locks: Vec<_> = {
+        let locks = WORKTREE_LOCKS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        locks.values().filter_map(Weak::upgrade).collect()
+    };
+    for lock in locks {
+        drop(lock.lock().await);
+    }
 }
 
 #[cfg(test)]
