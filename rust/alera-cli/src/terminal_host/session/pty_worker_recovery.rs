@@ -37,8 +37,11 @@ use crate::terminal_host::resources::{
 mod listener;
 use listener::RecoveryAcceptLoop;
 
+#[path = "pty_worker_codex_wrappers.rs"]
+mod codex_wrappers;
 #[path = "pty_worker_history_alignment.rs"]
 mod history_alignment;
+pub(super) use codex_wrappers::codex_wrappers_in_use;
 pub(super) const MAX_HISTORY_BYTES: usize = history_alignment::MAX_HISTORY_BYTES;
 
 #[cfg(windows)]
@@ -123,6 +126,10 @@ struct WorkerRecord {
     // query that the Host removes, so their cursors may be 4 bytes ahead.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     answers_startup_query: bool,
+    // Additive. The folder of the Codex launcher that this shell has on its
+    // PATH, empty for none. Older workers omit it, and then nobody knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    codex_wrapper: Option<String>,
     port: u16,
     token: String,
 }
@@ -454,6 +461,7 @@ impl WorkerRecoveryServer {
         max_backlog_bytes: usize,
         writer: Arc<Mutex<Option<Box<dyn Write + Send>>>>,
         master: Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>,
+        codex_wrapper: String,
     ) -> anyhow::Result<Self> {
         if session_id.is_empty() || tab_id.is_empty() || shell_pid == 0 {
             anyhow::bail!("PTY worker recovery identity is incomplete");
@@ -483,6 +491,7 @@ impl WorkerRecoveryServer {
             shell_pid,
             shell_creation_filetime,
             answers_startup_query: true,
+            codex_wrapper: Some(codex_wrapper),
             port: listener.local_addr()?.port(),
             token: uuid::Uuid::new_v4().to_string(),
         };
