@@ -1,5 +1,6 @@
 //! Common grant signing and response policy. Storage adapters decide whether
 //! the account, session and devices are authorized, and finalize atomically.
+use super::challenges::{invalid_proof, proof_required, DeviceChallenges};
 use crate::{
     api_models::{ClientKind, RelayGrantRequest, RelayGrantResponse},
     auth::{AuthContext, RelayGrantInput, TokenService, PEER_ROLE},
@@ -16,6 +17,10 @@ pub(crate) struct GrantKeys {
     pub client_version: i32,
     pub runtime_key: Vec<u8>,
     pub runtime_version: i32,
+    /// The asking computer has to prove its key. Only the private server knows
+    /// about access by MCP clients.
+    #[sqlx(default)]
+    pub proof_required: bool,
 }
 pub(crate) struct IssuedGrant<'a> {
     pub jti: &'a str,
@@ -80,6 +85,8 @@ pub(crate) struct RelayGrantService<'a, R> {
     pub repository: R,
     pub tokens: &'a TokenService,
     pub base: &'a Url,
+    /// None where no proof can be asked for.
+    pub challenges: Option<&'a DeviceChallenges>,
 }
 impl<R: RelayGrantRepository> RelayGrantService<'_, R> {
     pub(crate) async fn issue(
@@ -124,20 +131,33 @@ impl<R: RelayGrantRepository> RelayGrantService<'_, R> {
         {
             return Err(changed());
         }
+        // A wrong proof is refused even where none was needed.
+        let proven = match &request.device_proof {
+            Some(proof) => {
+                self.challenges
+                    .ok_or_else(invalid_proof)?
+                    .verify_relay_grant(auth, proof, &keys.client_key, &runtime, role)?;
+                true
+            }
+            None if keys.proof_required => return Err(proof_required()),
+            None => false,
+        };
         let client_public_key = URL_SAFE_NO_PAD.encode(&keys.client_key);
         let runtime_public_key = URL_SAFE_NO_PAD.encode(&keys.runtime_key);
-        let grant = self
-            .tokens
-            .issue_relay_grant(RelayGrantInput {
-                account_id: auth.account_id,
-                runtime_id: &runtime,
-                client_id: &auth.client_id,
-                role,
-                key_version: keys.client_version,
-                client_public_key: &client_public_key,
-                runtime_public_key: &runtime_public_key,
-            })
-            .await?;
+        let input = RelayGrantInput {
+            account_id: auth.account_id,
+            runtime_id: &runtime,
+            client_id: &auth.client_id,
+            role,
+            key_version: keys.client_version,
+            client_public_key: &client_public_key,
+            runtime_public_key: &runtime_public_key,
+        };
+        let grant = if proven {
+            self.tokens.issue_proven_relay_grant(input).await?
+        } else {
+            self.tokens.issue_relay_grant(input).await?
+        };
         let verified = self.tokens.verify_relay_peer(&grant)?;
         let claims = verified.claims();
         self.repository
@@ -151,6 +171,9 @@ impl<R: RelayGrantRepository> RelayGrantService<'_, R> {
                 },
             )
             .await?;
+        if let (true, Some(challenges)) = (proven, self.challenges) {
+            challenges.record_proven(auth, &keys.client_key)?;
+        }
         let expires_in = claims.exp - Utc::now().timestamp();
         if expires_in <= 0 {
             return Err(changed());
@@ -193,6 +216,7 @@ mod tests {
                 runtime_key: vec![1; 32],
                 client_version: 2,
                 runtime_version: 2,
+                proof_required: false,
             })
         }
         async fn finalize(
@@ -238,6 +262,7 @@ mod tests {
         let make = |id: &str| RelayGrantRequest {
             runtime_id: id.into(),
             role: None,
+            device_proof: None,
         };
         let mut service = RelayGrantService {
             repository: Fixture {
@@ -246,6 +271,7 @@ mod tests {
             },
             tokens: &tokens,
             base: &base,
+            challenges: None,
         };
         assert!(service.issue(&auth, make("../other")).await.is_err());
         assert!(service.issue(&auth, make("other")).await.is_err());

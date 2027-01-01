@@ -86,6 +86,13 @@ pub(crate) trait RuntimeAuthorizer: Send + Sync {
 }
 
 /// What the upgrade request offered to speak.
+/// A computer that MCP clients may reach receives their calls, so a login
+/// that only claims to be it must not take its place.
+fn unproven_computer(identity: &PeerIdentity, policy: McpAccess) -> bool {
+    identity.role == Role::Runtime && policy != McpAccess::Off && !identity.proven
+}
+
+/// What the upgrade request offered to speak.
 #[derive(Clone, Copy)]
 struct Offered {
     control: bool,
@@ -400,7 +407,7 @@ async fn serve(
 ) {
     let negotiated = offered.control;
     match access(&state, &identity).await {
-        Ok(current) if current == policy => {}
+        Ok(current) if current == policy && !unproven_computer(&identity, policy) => {}
         Ok(_) => {
             attempt.reject(Rejection::Policy);
             return;
@@ -509,7 +516,7 @@ async fn serve(
                                     closed = guard.closed() => break closed,
                                     current = access(&state,&next) => current,
                                 };
-                                if current != Ok(policy) { break 4003; }
+                                if current != Ok(policy) || unproven_computer(&next, policy) { break 4003; }
                                 let admitted = tokio::select! {
                                     biased;
                                     closed = guard.closed() => break closed,

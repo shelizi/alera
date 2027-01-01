@@ -58,8 +58,17 @@ impl Fixture {
         socket
     }
     async fn peer_socket(&self, from: &Actor<'_>, to: &str) -> Socket {
-        let (status, grant) = self.peer_grant(&from.token, to).await;
-        assert_eq!(status, 200);
+        let proof = self
+            .relay_proof((&from.token, from.id, &from.key), to, "peer")
+            .await;
+        let body = json!({"runtimeId":to,"role":"peer","deviceProof":proof});
+        let response = self
+            .post("/v1/relay/grants", body, Some(&from.token))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let grant: Value = response.json().await.unwrap();
         self.relay(to, grant["grant"].as_str().unwrap())
             .await
             .unwrap()

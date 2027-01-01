@@ -25,6 +25,8 @@ pub mod private;
 mod private_admission;
 mod private_admission_ledger;
 mod private_api;
+#[cfg(test)]
+mod private_gateway_tests;
 mod private_listener;
 mod private_maintenance;
 #[allow(dead_code)]

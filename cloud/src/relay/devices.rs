@@ -1,6 +1,8 @@
 //! Device management by the account owner. A password alone must never approve
 //! a device, and device ids are visible to any session of the account, so each
 //! change also needs proof of an approved device's private relay key.
+use super::challenges::{proof_required, Purpose};
+pub(crate) use super::challenges::{DeviceChallenge, DeviceChallenges};
 use crate::{
     api_models::{ClientKind, PeerHostSummary, PeerHostsResponse},
     auth::AuthContext,
@@ -8,21 +10,13 @@ use crate::{
     mcp_relay::McpRelay,
 };
 use async_trait::async_trait;
+#[cfg(test)]
 use aws_lc_rs::agreement::{agree, PrivateKey, UnparsedPublicKey, X25519};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chrono::DateTime;
-use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
-};
 use uuid::Uuid;
 
-const CHALLENGE_LIFETIME: Duration = Duration::from_secs(60);
-const MAX_CHALLENGES: usize = 1024;
 const MAX_NAME: usize = 64;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -55,13 +49,6 @@ pub(crate) struct ChangeDeviceRequest {
     /// The reviewed public key when approving, the new name when renaming.
     #[serde(default)]
     pub value: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct DeviceChallenge {
-    challenge_id: Uuid,
-    public_key: String,
 }
 
 #[derive(sqlx::FromRow)]
@@ -120,6 +107,14 @@ pub(crate) fn device_platform(kind: &str, id: &str, name: &str) -> &'static str 
     }
 }
 
+/// The calling device as the owner approved it.
+#[derive(sqlx::FromRow)]
+pub(crate) struct ApprovedDevice {
+    pub public_key: Vec<u8>,
+    /// A computer that MCP clients may reach has to prove its key.
+    pub proof_required: bool,
+}
+
 /// A change whose proof was verified against `actor_key`. The adapter must
 /// apply it only while that key is still the actor's approved key.
 pub(crate) struct ProvenChange {
@@ -137,8 +132,8 @@ pub(crate) enum DeviceChange {
 
 #[async_trait]
 pub(crate) trait DeviceRepository: Send + Sync {
-    /// The key of the calling device; refused unless it is approved.
-    async fn approved_key(&self, auth: &AuthContext) -> Result<Vec<u8>, ApiError>;
+    /// Refused unless the calling device is approved.
+    async fn approved_device(&self, auth: &AuthContext) -> Result<ApprovedDevice, ApiError>;
     /// Every device not removed; refused unless the caller is approved.
     async fn list(&self, auth: &AuthContext) -> Result<Vec<DeviceRecord>, ApiError>;
     /// Returns false when the device is gone or no longer matches the review.
@@ -149,12 +144,6 @@ pub(crate) fn not_approved() -> ApiError {
     ApiError::forbidden(
         "relay_disabled",
         "This requires an approved registered device.",
-    )
-}
-fn invalid_proof() -> ApiError {
-    ApiError::forbidden(
-        "invalid_device_proof",
-        "This device could not prove that it holds its approved key.",
     )
 }
 fn invalid_change() -> ApiError {
@@ -172,119 +161,25 @@ fn require_approver(auth: &AuthContext, action: DeviceAction) -> Result<(), ApiE
     Ok(())
 }
 
-struct Pending {
-    account: Uuid,
-    client: String,
-    key: PrivateKey,
-    expires: Instant,
-}
-
-/// One-use challenges, at most one per device. They live in memory because
-/// the relay itself already requires a single server process.
-#[derive(Clone, Default)]
-pub(crate) struct DeviceChallenges(Arc<Mutex<HashMap<Uuid, Pending>>>);
-impl DeviceChallenges {
-    fn issue(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError> {
-        let failed = |_| ApiError::internal(anyhow::anyhow!("device challenge key"));
-        let key = PrivateKey::generate(&X25519).map_err(failed)?;
-        let public_key = URL_SAFE_NO_PAD.encode(key.compute_public_key().map_err(failed)?);
-        let mut pending = self.lock()?;
-        let now = Instant::now();
-        pending.retain(|_, p| {
-            p.expires > now && (p.account != auth.account_id || p.client != auth.client_id)
-        });
-        if pending.len() >= MAX_CHALLENGES {
-            return Err(ApiError::unavailable("busy", "Try again in a minute."));
-        }
-        let challenge_id = Uuid::new_v4();
-        pending.insert(
-            challenge_id,
-            Pending {
-                account: auth.account_id,
-                client: auth.client_id.clone(),
-                key,
-                expires: now + CHALLENGE_LIFETIME,
-            },
-        );
-        Ok(DeviceChallenge {
-            challenge_id,
-            public_key,
-        })
-    }
-    fn take(&self, auth: &AuthContext, id: Uuid) -> Result<PrivateKey, ApiError> {
-        self.lock()?
-            .remove(&id)
-            .filter(|p| {
-                p.expires > Instant::now()
-                    && p.account == auth.account_id
-                    && p.client == auth.client_id
-            })
-            .map(|p| p.key)
-            .ok_or_else(invalid_proof)
-    }
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, HashMap<Uuid, Pending>>, ApiError> {
-        self.0
-            .lock()
-            .map_err(|_| ApiError::internal(anyhow::anyhow!("device challenge lock")))
-    }
-}
-
-/// HMAC keyed by the X25519 secret between the device's relay key and the
-/// challenge key. Every field is length-prefixed, so none can run into another.
-fn proof_mac(
-    shared: &[u8],
-    challenge_key: &[u8],
-    device_key: &[u8],
-    fields: &[&str],
-) -> Result<Hmac<Sha256>, ApiError> {
-    let key = Sha256::new()
-        .chain_update(b"alera-device-proof-v1")
-        .chain_update(shared)
-        .chain_update(challenge_key)
-        .chain_update(device_key)
-        .finalize();
-    let mut mac = Hmac::<Sha256>::new_from_slice(&key).map_err(ApiError::internal)?;
-    for field in fields {
-        mac.update(&(field.len() as u32).to_be_bytes());
-        mac.update(field.as_bytes());
-    }
-    Ok(mac)
-}
-
 fn verify(
+    challenges: &DeviceChallenges,
     auth: &AuthContext,
-    challenge: &PrivateKey,
     device_key: &[u8],
     request: &ChangeDeviceRequest,
 ) -> Result<(), ApiError> {
-    let proof = URL_SAFE_NO_PAD
-        .decode(&request.proof)
-        .map_err(|_| invalid_proof())?;
-    let public = challenge
-        .compute_public_key()
-        .map_err(|_| invalid_proof())?;
-    let mac = agree(
-        challenge,
-        UnparsedPublicKey::new(&X25519, device_key),
-        invalid_proof(),
-        |shared| {
-            proof_mac(
-                shared,
-                public.as_ref(),
-                device_key,
-                &[
-                    &request.challenge_id.to_string(),
-                    &auth.account_id.to_string(),
-                    &auth.client_id,
-                    request.action.as_str(),
-                    request.kind.as_str(),
-                    &request.id,
-                    &request.value,
-                ],
-            )
-        },
-    )?;
-    mac.verify_slice(&proof).map_err(|_| invalid_proof())
+    challenges.verify(
+        auth,
+        Purpose::DeviceChange,
+        device_key,
+        request.challenge_id,
+        &request.proof,
+        &[
+            request.action.as_str(),
+            request.kind.as_str(),
+            &request.id,
+            &request.value,
+        ],
+    )
 }
 
 fn parse_change(
@@ -338,6 +233,7 @@ pub(crate) struct DeviceService<'a, R> {
 impl<R: DeviceRepository> DeviceService<'_, R> {
     pub(crate) async fn list(&self, auth: &AuthContext) -> Result<DeviceList, ApiError> {
         auth.require_scope("relay:identity")?;
+        self.require_approved(auth).await?;
         let records = self.repository.list(auth).await?;
         let online = self.relay.online_runtimes(auth.account_id);
         let devices = records
@@ -372,6 +268,7 @@ impl<R: DeviceRepository> DeviceService<'_, R> {
                 "Only a Host can look for other Hosts.",
             ));
         }
+        self.require_approved(auth).await?;
         let records = self.repository.list(auth).await?;
         let online = self.relay.online_runtimes(auth.account_id);
         let hosts = records
@@ -392,12 +289,33 @@ impl<R: DeviceRepository> DeviceService<'_, R> {
         Ok(PeerHostsResponse { hosts })
     }
     pub(crate) async fn require_approved(&self, auth: &AuthContext) -> Result<(), ApiError> {
-        self.repository.approved_key(auth).await.map(drop)
+        let device = self.repository.approved_device(auth).await?;
+        if device.proof_required && !self.challenges.has_proven(auth, &device.public_key)? {
+            return Err(proof_required());
+        }
+        Ok(())
     }
     pub(crate) async fn challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError> {
         auth.require_scope("relay:identity")?;
-        self.repository.approved_key(auth).await?;
-        self.challenges.issue(auth)
+        let device = self.repository.approved_device(auth).await?;
+        self.challenges
+            .issue(auth, Purpose::DeviceChange, &device.public_key)
+    }
+    /// For a computer that is about to ask for a relay grant.
+    pub(crate) async fn relay_challenge(
+        &self,
+        auth: &AuthContext,
+    ) -> Result<DeviceChallenge, ApiError> {
+        auth.require_scope("relay:grant")?;
+        if auth.client_kind != ClientKind::Runtime {
+            return Err(ApiError::forbidden(
+                "runtime_client_required",
+                "Only a Host proves its key for a connection.",
+            ));
+        }
+        let device = self.repository.approved_device(auth).await?;
+        self.challenges
+            .issue(auth, Purpose::RelayGrant, &device.public_key)
     }
     pub(crate) async fn change(
         &self,
@@ -406,9 +324,8 @@ impl<R: DeviceRepository> DeviceService<'_, R> {
     ) -> Result<(), ApiError> {
         auth.require_scope("relay:identity")?;
         require_approver(auth, request.action)?;
-        let challenge = self.challenges.take(auth, request.challenge_id)?;
-        let actor_key = self.repository.approved_key(auth).await?;
-        verify(auth, &challenge, &actor_key, &request)?;
+        let actor_key = self.repository.approved_device(auth).await?.public_key;
+        verify(self.challenges, auth, &actor_key, &request)?;
         let proven = ProvenChange {
             actor_key,
             change: parse_change(auth, &request)?,
@@ -435,6 +352,8 @@ pub(crate) fn test_proof(
     challenge_key: &[u8],
     fields: &[&str],
 ) -> Result<String, ApiError> {
+    use super::challenges::{invalid_proof, proof_mac};
+    use hmac::Mac;
     let failed = |_| invalid_proof();
     let device_key = device.compute_public_key().map_err(failed)?;
     let mac = agree(

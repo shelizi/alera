@@ -121,7 +121,7 @@ impl Lane {
             "/v1/mobile/enrollments/redeem" => Self::Redeem,
             "/v1/auth/refresh" => Self::Refresh,
             "/v1/auth/revoke" => Self::Revoke,
-            "/v1/relay/grants" => Self::Grant,
+            "/v1/relay/grants" | "/v1/relay/grants/challenge" => Self::Grant,
             "/v1/relay/{runtime_id}" => Self::Handshake,
             "/.well-known/oauth-protected-resource"
             | "/.well-known/oauth-protected-resource/mcp"

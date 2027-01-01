@@ -365,3 +365,123 @@ pub(super) async fn a_password_alone_reaches_no_configuration_or_device_id(f: Fi
     assert_eq!(f.change(&owner, turn_off).await, ok());
     assert_eq!(f.read(&host.token, "/v1/configuration").await.0, 403);
 }
+
+impl Fixture {
+    /// What a computer holding `key` would send along to ask for a grant.
+    pub(super) async fn relay_proof(
+        &self,
+        (token, id, key): (&str, &str, &PrivateKey),
+        runtime: &str,
+        role: &str,
+    ) -> Value {
+        let response = self
+            .post("/v1/relay/grants/challenge", json!({}), Some(token))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let challenge: Value = response.json().await.unwrap();
+        let challenge_id = challenge["challengeId"].as_str().unwrap();
+        let server = URL_SAFE_NO_PAD
+            .decode(challenge["publicKey"].as_str().unwrap())
+            .unwrap();
+        let account = self.account.to_string();
+        let fields = [challenge_id, &account, id, "relay-grant", runtime, role];
+        json!({"challengeId":challenge_id,"proof":test_proof(key, &server, &fields).unwrap()})
+    }
+    pub(super) async fn grant_with(
+        &self,
+        token: &str,
+        runtime: &str,
+        proof: &Value,
+    ) -> (u16, Value) {
+        let body = json!({"runtimeId":runtime,"deviceProof":proof});
+        let response = self
+            .post("/v1/relay/grants", body, Some(token))
+            .send()
+            .await
+            .unwrap();
+        (response.status().as_u16(), response.json().await.unwrap())
+    }
+}
+fn code((status, body): (u16, Value)) -> (u16, String) {
+    (status, body["error"]["code"].as_str().unwrap_or("").into())
+}
+
+/// A computer that MCP clients may reach is more than its login.
+pub(super) async fn an_external_computer_must_prove_its_key(f: Fixture) {
+    let host = f.approved("host", "runtime", Role::Runtime, 2).await;
+    f.store
+        .set_policy(f.account, Role::Runtime, "host", true, McpAccess::Read)
+        .await
+        .unwrap();
+    // Signed in with the password under the same ID, without the key.
+    let thief = f.session("host", "runtime").await;
+    for token in [&host.token, &thief] {
+        assert_eq!(
+            code(f.grant_with(token, "host", &Value::Null).await),
+            refused(403, "device_proof_required")
+        );
+        assert_eq!(
+            code(f.read(token, "/v1/configuration").await),
+            refused(403, "device_proof_required")
+        );
+    }
+    let forged = f
+        .relay_proof((&thief, "host", &private(4)), "host", "runtime")
+        .await;
+    assert_eq!(
+        code(f.grant_with(&thief, "host", &forged).await),
+        refused(403, "invalid_device_proof")
+    );
+
+    let proof = f
+        .relay_proof((&host.token, "host", &host.key), "host", "runtime")
+        .await;
+    // A captured proof is of no use to another login, nor a second time.
+    assert_eq!(
+        code(f.grant_with(&thief, "host", &proof).await),
+        refused(403, "invalid_device_proof")
+    );
+    let proof = f
+        .relay_proof((&host.token, "host", &host.key), "host", "runtime")
+        .await;
+    assert_eq!(f.grant_with(&host.token, "host", &proof).await.0, 200);
+    assert_eq!(
+        code(f.grant_with(&host.token, "host", &proof).await),
+        refused(403, "invalid_device_proof")
+    );
+    // Only the login that proved the key passes as the computer.
+    assert_eq!(f.read(&host.token, "/v1/configuration").await.0, 200);
+    assert_eq!(
+        code(f.read(&thief, "/v1/configuration").await),
+        refused(403, "device_proof_required")
+    );
+
+    // A new key waits for an approval again, whatever was proven before.
+    let proof = f
+        .relay_proof((&host.token, "host", &host.key), "host", "runtime")
+        .await;
+    assert_eq!(
+        f.key(&host.token, public(&private(9)), 2).await.status(),
+        200
+    );
+    assert_eq!(f.grant_with(&host.token, "host", &proof).await.0, 404);
+    assert_eq!(f.read(&host.token, "/v1/configuration").await.0, 403);
+}
+
+/// Alera 1.36 sends no proof, and keeps working while nothing external can
+/// reach the computer.
+pub(super) async fn an_older_computer_connects_without_a_proof(f: Fixture) {
+    let host = f.approved("host", "runtime", Role::Runtime, 2).await;
+    assert_eq!(f.grant(&host.token, "host").await.status(), 200);
+    assert_eq!(f.read(&host.token, "/v1/configuration").await.0, 200);
+    // A wrong proof is not the same as none.
+    let forged = f
+        .relay_proof((&host.token, "host", &private(4)), "host", "runtime")
+        .await;
+    assert_eq!(
+        code(f.grant_with(&host.token, "host", &forged).await),
+        refused(403, "invalid_device_proof")
+    );
+}

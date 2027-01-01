@@ -242,6 +242,7 @@ impl PrivateBackend for SqliteBackend {
             repository: SqliteGrant(&self.store),
             tokens: &self.tokens,
             base: &self.relay_base,
+            challenges: Some(&self.challenges),
         }
         .issue(auth, request)
         .await?;
@@ -263,6 +264,9 @@ impl PrivateBackend for SqliteBackend {
     }
     async fn device_challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError> {
         self.device_service().challenge(auth).await
+    }
+    async fn relay_challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError> {
+        self.device_service().relay_challenge(auth).await
     }
     async fn change_device(
         &self,

@@ -45,6 +45,7 @@ fn peer(account: Uuid, role: Role) -> PeerIdentity {
         }
         .into(),
         role,
+        proven: false,
         key_version: 1,
         client_key: if role == Role::Runtime {
             runtime_key.clone()

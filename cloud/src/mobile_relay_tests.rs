@@ -6,6 +6,7 @@ fn identity(account: Uuid, runtime: &str, client: &str, role: Role) -> PeerIdent
         runtime: runtime.into(),
         client: client.into(),
         role,
+        proven: false,
         key_version: 1,
         client_key: if role == Role::Runtime {
             "runtime-key"

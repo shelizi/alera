@@ -1,6 +1,8 @@
 //! Private PostgreSQL adapter for owner device management. Changes and the check
 //! of the acting device share one write transaction.
-use super::devices::{not_approved, DeviceChange, DeviceRecord, DeviceRepository, ProvenChange};
+use super::devices::{
+    not_approved, ApprovedDevice, DeviceChange, DeviceRecord, DeviceRepository, ProvenChange,
+};
 use crate::{
     accounts::private_postgres::MAX_DEVICES,
     auth::{private_postgres::require_live, AuthContext},
@@ -13,16 +15,16 @@ use sqlx::PgConnection;
 
 pub(crate) struct PrivatePostgresDevices<'a>(pub &'a PrivatePostgresStore);
 
-async fn approved(conn: &mut PgConnection, auth: &AuthContext) -> Result<Vec<u8>, ApiError> {
+async fn approved(conn: &mut PgConnection, auth: &AuthContext) -> Result<ApprovedDevice, ApiError> {
     require_live(&mut *conn, auth).await?;
-    sqlx::query_scalar("SELECT public_key FROM relay_devices WHERE account_id=$1 AND kind=$2 AND id=$3 AND relay_enabled=TRUE AND public_key IS NOT NULL AND revoked_at IS NULL")
+    sqlx::query_as("SELECT public_key,mcp_access<>'off' AS proof_required FROM relay_devices WHERE account_id=$1 AND kind=$2 AND id=$3 AND relay_enabled=TRUE AND public_key IS NOT NULL AND revoked_at IS NULL")
         .bind(auth.account_id.to_string()).bind(auth.client_kind.as_str()).bind(&auth.client_id)
         .fetch_optional(conn).await?.ok_or_else(not_approved)
 }
 
 #[async_trait]
 impl DeviceRepository for PrivatePostgresDevices<'_> {
-    async fn approved_key(&self, auth: &AuthContext) -> Result<Vec<u8>, ApiError> {
+    async fn approved_device(&self, auth: &AuthContext) -> Result<ApprovedDevice, ApiError> {
         let mut tx = self.0.read().await?;
         approved(&mut tx, auth).await
     }
@@ -34,7 +36,7 @@ impl DeviceRepository for PrivatePostgresDevices<'_> {
     }
     async fn apply(&self, auth: &AuthContext, change: &ProvenChange) -> Result<bool, ApiError> {
         let mut tx = self.0.write().await?;
-        if approved(&mut tx, auth).await? != change.actor_key {
+        if approved(&mut tx, auth).await?.public_key != change.actor_key {
             return Err(not_approved());
         }
         let query = match &change.change {

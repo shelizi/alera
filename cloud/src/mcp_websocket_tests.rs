@@ -103,17 +103,28 @@ impl Fixture {
     async fn lease(&self, role: &str, account: Uuid, version: i32) -> String {
         let key = URL_SAFE_NO_PAD.encode([2_u8; 32]);
         self.tokens
-            .issue_relay_grant(RelayGrantInput {
-                account_id: account,
-                runtime_id: "runtime",
-                client_id: "runtime",
-                role,
-                key_version: version,
-                client_public_key: &key,
-                runtime_public_key: &key,
-            })
+            .issue_proven_relay_grant(Self::input(role, account, version, &key))
             .await
             .unwrap()
+    }
+    /// As a computer that sent no proof of its key gets it.
+    async fn unproven_lease(&self) -> String {
+        let key = URL_SAFE_NO_PAD.encode([2_u8; 32]);
+        self.tokens
+            .issue_relay_grant(Self::input("runtime", self.policy.account, 1, &key))
+            .await
+            .unwrap()
+    }
+    fn input<'a>(role: &'a str, account: Uuid, version: i32, key: &'a str) -> RelayGrantInput<'a> {
+        RelayGrantInput {
+            account_id: account,
+            runtime_id: "runtime",
+            client_id: "runtime",
+            role,
+            key_version: version,
+            client_public_key: key,
+            runtime_public_key: key,
+        }
     }
     async fn connect(&self, token: &str, path: &str) -> Result<Socket, Error> {
         let previous = self
@@ -706,4 +717,55 @@ async fn websocket_without_version_header_is_outdated_and_revocations_are_confir
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn an_unproven_login_cannot_take_the_place_of_an_external_computer() {
+    let fixture = Fixture::start().await;
+    let account = fixture.policy.account;
+    let proven = fixture.lease("runtime", account, 1).await;
+    let _computer = fixture.connect(&proven, "runtime").await.unwrap();
+    let current = fixture.relay.test_connection_id(account, "runtime");
+    assert!(current.is_some());
+
+    // The access policy of this fixture is read, so a proof is needed.
+    let unproven = fixture.unproven_lease().await;
+    let mut other = fixture.raw_connect(&unproven, "runtime").await.unwrap();
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(Ok(message)) = other.next().await {
+            if matches!(message, WireMessage::Close(_)) {
+                break;
+            }
+        }
+    });
+    closed.await.unwrap();
+    assert_eq!(
+        fixture.relay.test_connection_id(account, "runtime"),
+        current
+    );
+}
+
+#[tokio::test]
+async fn an_older_computer_without_external_access_needs_no_proof() {
+    let fixture = Fixture::start().await;
+    fixture.policy.mode.store(3, Ordering::Release);
+    let unproven = fixture.unproven_lease().await;
+    let _computer = fixture.connect(&unproven, "runtime").await.unwrap();
+}
+
+#[tokio::test]
+async fn a_login_token_is_not_a_relay_grant() {
+    let fixture = Fixture::start().await;
+    let token = fixture
+        .tokens
+        .issue(
+            fixture.policy.account,
+            Uuid::new_v4(),
+            "runtime",
+            crate::api_models::ClientKind::Runtime,
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    assert!(fixture.raw_connect(&token, "runtime").await.is_err());
 }
