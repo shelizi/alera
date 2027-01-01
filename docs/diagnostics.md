@@ -57,6 +57,17 @@ The runtime host names what takes longer than one second in `runtime.log`: `requ
 
 `slow statement` lines next to them are single database statements over one second.
 
+## Performance Counts
+
+A few `info` lines say where time and traffic go, as counts and sizes only: no content, path, identity or token.
+
+- `runtime host ready` carries `terminal_times`: for the steps of restoring terminals (`query`, `reconnected`, `failed`, `retried`, `started`, `absent`) each `count/total ms/slowest ms`.
+- `terminal traffic` (runtime, at most every five minutes while terminals send): frames and bytes of live output, of the part a client had missed (`delta`) and of snapshots, each with the part that went to Relay clients. A snapshot counts as its Base64 text; history pages fetched after an attach are not counted.
+- `workspace sidebar reads` (runtime, at most every five minutes): how often the whole sidebar was loaded, how many requests those loads answered and the encoded size of one answer.
+- `sidebar reloads` (phone log, web browser console): why the app read the sidebar again, by Host event, with the largest number of workspaces and running Agents.
+- `git history` lines (desktop app): the time of the Git query and of laying out rows, at once for a slow page and otherwise as a total of twenty pages.
+- `terminal.pump` (GPUI app log, every five minutes): how often the terminal pump ran, had stream updates, had output and asked for a frame.
+
 ## Crash Reporting
 
 Off by default on both apps and on the sidecar. When enabled, crashes go to Sentry, one project per surface (`alera-runtime`, `alera-desktop-app`, `alera-mobile-app`) because the three version independently and a shared project would make release tracking and issue grouping meaningless.
