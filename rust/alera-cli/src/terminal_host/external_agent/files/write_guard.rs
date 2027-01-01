@@ -3,6 +3,7 @@
 //! from.
 
 use std::collections::BTreeSet;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -24,11 +25,19 @@ const INSTRUCTIONS: &[&str] = &[
     "copilot-instructions.md",
     "skill.md",
 ];
-/// Run by Windows when named. `.js` is source code and stays open.
+/// Run by Windows when named. `.js` is source code and stays open, except for
+/// a new file that a command would find first.
 const RUNNABLE: &[&str] = &[
-    "bat", "cmd", "com", "exe", "hta", "jse", "lnk", "msi", "pif", "ps1", "psm1", "scr", "vbe",
-    "vbs", "wsf",
+    "bat", "cmd", "com", "exe", "hta", "jse", "lnk", "msc", "msi", "pif", "ps1", "psm1", "scr",
+    "vbe", "vbs", "wsf", "wsh",
 ];
+/// The default `PATHEXT` of Windows, and what PowerShell also runs by name.
+const COMMAND_KINDS: &[&str] = &[
+    "bat", "cmd", "com", "exe", "js", "jse", "msc", "ps1", "vbe", "vbs", "wsf", "wsh",
+];
+/// A project's OpenCode settings can declare MCP commands to run, and
+/// `commondir` sends Git to another folder for its settings.
+const SETTINGS: &[&str] = &["opencode.json", "opencode.jsonc", "commondir"];
 /// Together in one folder these make Git take it for a repository, whose
 /// `config` can name programs to run.
 const BARE_REPOSITORY: [&str; 3] = ["head", "objects", "refs"];
@@ -37,6 +46,8 @@ pub(super) struct WriteGuard {
     root: PathBuf,
     /// `core.hooksPath` inside the worktree, in lower case. Empty for the root.
     hooks: Option<String>,
+    /// Where commands are looked for.
+    commands: OsString,
 }
 
 impl WriteGuard {
@@ -49,6 +60,7 @@ impl WriteGuard {
         Self {
             root: root.to_path_buf(),
             hooks,
+            commands: crate::login_shell_environment::windows_program_search_path(),
         }
     }
 
@@ -68,7 +80,18 @@ impl WriteGuard {
                 lower == *hooks || lower.starts_with(&format!("{hooks}/"))
             }
         });
-        if INSTRUCTIONS.contains(&name) || runnable || hook || self.builds_repository(path, batch) {
+        // `cmd` runs `git.js` of the current folder before `git.exe` of PATH.
+        let shadows = name.strip_suffix(".js").is_some_and(|command| {
+            fs::symlink_metadata(self.root.join(path)).is_err()
+                && is_command(&self.commands, command)
+        });
+        if INSTRUCTIONS.contains(&name)
+            || SETTINGS.contains(&name)
+            || runnable
+            || shadows
+            || hook
+            || self.builds_repository(path, batch)
+        {
             return Err(ErrorCode::PathDenied);
         }
         Ok(())
@@ -97,6 +120,15 @@ impl WriteGuard {
             BARE_REPOSITORY.iter().all(|part| names.contains(*part))
         })
     }
+}
+
+fn is_command(search: &OsStr, command: &str) -> bool {
+    !command.is_empty()
+        && std::env::split_paths(search).any(|folder| {
+            COMMAND_KINDS
+                .iter()
+                .any(|kind| folder.join(format!("{command}.{kind}")).is_file())
+        })
 }
 
 /// The part of `hooks` below the worktree, or None when it is elsewhere.
@@ -133,7 +165,9 @@ mod tests {
             .unwrap()
             .set_str("core.hooksPath", "./tool/Hooks")
             .unwrap();
-        let guard = WriteGuard::new(&repo, folder.path());
+        let mut guard = WriteGuard::new(&repo, folder.path());
+        // Whatever this computer has on PATH.
+        guard.commands = OsString::new();
         for path in [
             "AGENTS.md",
             "a/b/Claude.MD",
@@ -142,6 +176,12 @@ mod tests {
             "x/run.ps1",
             "a.wsf",
             "tool/hooks/pre-commit",
+            "a/Run.WSH",
+            "console.Msc",
+            "opencode.json",
+            "a/OpenCode.JSONC",
+            "sub/commondir",
+            "CommonDir",
         ] {
             assert_eq!(
                 guard.check(path, &[path]),
@@ -153,8 +193,33 @@ mod tests {
             "src/app.js",
             "build.rs",
             "docs/agents-notes.md",
+            "docs/opencode.md",
+            "src/commondir.rs",
             "tool/a.py",
         ] {
+            assert_eq!(guard.check(path, &[path]), Ok(()), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_new_script_may_not_take_the_name_of_a_command() {
+        let folder = tempfile::tempdir().unwrap();
+        let repo = Repository::init(folder.path()).unwrap();
+        let programs = tempfile::tempdir().unwrap();
+        fs::write(programs.path().join("git.exe"), "").unwrap();
+        fs::write(folder.path().join("npm.js"), "").unwrap();
+        fs::write(programs.path().join("npm.cmd"), "").unwrap();
+        let mut guard = WriteGuard::new(&repo, folder.path());
+        guard.commands = programs.path().into();
+        for path in ["git.js", "src/GIT.JS"] {
+            assert_eq!(
+                guard.check(path, &[path]),
+                Err(ErrorCode::PathDenied),
+                "{path}"
+            );
+        }
+        // New scripts of other names, and one that is already there.
+        for path in ["app.js", "src/git.test.js", "npm.js", "git.json"] {
             assert_eq!(guard.check(path, &[path]), Ok(()), "{path}");
         }
     }
