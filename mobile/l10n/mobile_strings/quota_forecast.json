@@ -29,6 +29,11 @@
     "按目前速度，约 {date} 用完，比重置早 {span}",
     "現在のペースでは {date} 頃に使い切り、リセットより {span} 早くなります"
   ],
+  "Defaults were restored on {date}": [
+    "{date} 已還原成預設",
+    "{date} 已还原为默认",
+    "{date} に既定値へ戻しました"
+  ],
   "Enough at this pace": [
     "照目前速度夠用",
     "按目前速度够用",
@@ -43,6 +48,16 @@
     "推估",
     "推估",
     "推定"
+  ],
+  "Estimates went back to the defaults on {date}": [
+    "{date} 推估已改回預設",
+    "{date} 推估已改回默认",
+    "{date} に推定が既定値に戻りました"
+  ],
+  "Estimates were adjusted on {date}": [
+    "{date} 調整過推估",
+    "{date} 调整过推估",
+    "{date} に推定を調整しました"
   ],
   "Even Use": [
     "平均用完",
@@ -84,6 +99,11 @@
     "正在读取记录…",
     "履歴を読み込んでいます…"
   ],
+  "Recent {count} estimates were off by {percent}% on average": [
+    "最近 {count} 次推估平均差 {percent}%",
+    "最近 {count} 次推估平均差 {percent}%",
+    "直近 {count} 回の推定は平均 {percent}% ずれていました"
+  ],
   "Remaining": [
     "剩餘",
     "剩余",
@@ -98,6 +118,11 @@
     "最先用完",
     "最先用完",
     "最初に使い切り"
+  ],
+  "Still gathering records": [
+    "還在累積紀錄",
+    "还在积累记录",
+    "記録を蓄積しています"
   ],
   "This quota is used up": [
     "額度已用完",

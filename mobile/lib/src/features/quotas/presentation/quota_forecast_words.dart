@@ -95,6 +95,35 @@ List<String> quotaForecastDetails(
     for (final work in forecast.usualWork) ..._workLines(translate, work),
     if (forecast.workSamplesNeeded)
       translate('Not enough finished work to tell what one piece takes'),
+    if (forecast.accuracy case final accuracy?)
+      ..._accuracyLines(translate, accuracy),
+  ];
+}
+
+List<String> _accuracyLines(QuotaTranslate translate, QuotaAccuracy accuracy) {
+  final error = accuracy.errorPercent;
+  final changedAt = accuracy.changedAt;
+  final change = switch (accuracy.change) {
+    'adjusted' => 'Estimates were adjusted on {date}',
+    'reverted' => 'Estimates went back to the defaults on {date}',
+    'restored' => 'Defaults were restored on {date}',
+    _ => null,
+  };
+  return <String>[
+    if (error == null)
+      translate('Still gathering records')
+    else
+      translate(
+        'Recent {count} estimates were off by {percent}% on average',
+        <String, Object?>{
+          'count': '${accuracy.samples}',
+          'percent': '${error.round()}',
+        },
+      ),
+    if (change != null && changedAt != null)
+      translate(change, <String, Object?>{
+        'date': quotaForecastDate(changedAt),
+      }),
   ];
 }
 

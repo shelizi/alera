@@ -2469,6 +2469,11 @@ const mobileStrings = <String, List<String>>{
     '既定アカウントと CCS プロファイルの順序。',
   ],
   'Default workspace': ['預設工作區', '默认工作区', '既定のワークスペース'],
+  'Defaults were restored on {date}': [
+    '{date} 已還原成預設',
+    '{date} 已还原为默认',
+    '{date} に既定値へ戻しました',
+  ],
   'Delete': ['刪除', '删除', '削除'],
   'Delete "{name}" from all workspaces?': [
     '要從所有工作區刪除「{name}」嗎？',
@@ -2930,6 +2935,16 @@ const mobileStrings = <String, List<String>>{
   ],
   'Error': ['錯誤', '错误', 'エラー'],
   'Estimate': ['推估', '推估', '推定'],
+  'Estimates went back to the defaults on {date}': [
+    '{date} 推估已改回預設',
+    '{date} 推估已改回默认',
+    '{date} に推定が既定値に戻りました',
+  ],
+  'Estimates were adjusted on {date}': [
+    '{date} 調整過推估',
+    '{date} 调整过推估',
+    '{date} に推定を調整しました',
+  ],
   'Even Use': ['平均用完', '平均用完', '均等利用'],
   'Every key must map to an existing local id.': [
     '每個鍵都必須對應至現有的本機 ID。',
@@ -5736,6 +5751,11 @@ const mobileStrings = <String, List<String>>{
   'Recent folders': ['最近的資料夾', '最近的文件夹', '最近のフォルダー'],
   'Recent milestones': ['近期里程碑', '近期里程碑', '最近のマイルストーン'],
   'Recent searches': ['近期搜尋', '最近搜索', '最近の検索'],
+  'Recent {count} estimates were off by {percent}% on average': [
+    '最近 {count} 次推估平均差 {percent}%',
+    '最近 {count} 次推估平均差 {percent}%',
+    '直近 {count} 回の推定は平均 {percent}% ずれていました',
+  ],
   'Reconnect': ['重新連線', '重新连接', '再接続'],
   'Reconnecting terminal': ['正在重新連線終端機', '正在重新连接终端', 'ターミナルに再接続中'],
   'Record and review here, then transcribe with Whisper on the paired device.':
@@ -7406,6 +7426,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Steer': ['引導', '引导', '指示'],
   'Steer Agent': ['引導 Agent', '引导 Agent', 'Agent に指示'],
+  'Still gathering records': ['還在累積紀錄', '还在积累记录', '記録を蓄積しています'],
   'Stop Dictation': ['停止語音輸入', '停止语音输入', '音声入力を停止'],
   'Stop Recording': ['停止錄音', '停止录音', '録音を停止'],
   'Stop after current file': ['目前檔案完成後停止', '当前文件完成后停止', '現在のファイルの完了後に停止'],

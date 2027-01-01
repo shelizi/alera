@@ -61,6 +61,19 @@ void main() {
     expect(find.text('At this pace it is about to run out'), findsOneWidget);
   });
 
+  testWidgets('says how far off estimates were and offers no restore', (
+    tester,
+  ) async {
+    await _pump(tester, <String, Object?>{
+      'conclusion': 'enough',
+      'accuracy': <String, Object?>{'samples': 1, 'adjusted': true},
+    });
+    await tester.tap(find.text('Enough at this pace'));
+    await tester.pumpAndSettle();
+    expect(find.text('Still gathering records'), findsOneWidget);
+    expect(find.text('Restore Defaults'), findsNothing);
+  });
+
   testWidgets('shows nothing for an earlier Host', (tester) async {
     await _pump(tester, null);
     expect(tester.getSize(find.byType(QuotaForecastSection)).height, 0);
