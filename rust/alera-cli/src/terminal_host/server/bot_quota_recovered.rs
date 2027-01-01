@@ -24,6 +24,8 @@ const RISE: f64 = 2.0;
 const EARLY_FULL: f64 = 95.0;
 /// The minimum rise in one reading for an early reset.
 const EARLY_RISE: f64 = 25.0;
+/// A nearly empty quota can show a reset before the provider updates its time.
+const USED_UP_BELOW: f64 = 1.0;
 /// Two reset times this close are the same reset.
 const SAME_RESET_MS: i64 = 2 * 60_000;
 const ROLLING_WATCH: i64 = 0;
@@ -35,6 +37,7 @@ enum Recovery {
     None,
     Reset,
     EarlyReset,
+    EarlyResetWithoutTime,
     Rolling,
 }
 /// Providers need a moment after the reset until they report it.
@@ -98,13 +101,30 @@ fn after_reading(
     let reached = read_at >= time(known.resets_at);
     let rose = remaining > known.lowest_remaining + RISE;
     let another = resets_at.is_some_and(|at| at.abs_diff(known.resets_at) > SAME_RESET_MS as u64);
-    if !reached
-        && another
-        && is_used(&known)
-        && remaining >= EARLY_FULL
-        && remaining >= known.last_remaining.unwrap_or(known.lowest_remaining) + EARLY_RISE
-    {
-        return (begins, Recovery::EarlyReset);
+    let previous = known.last_remaining.unwrap_or(known.lowest_remaining);
+    if !reached && remaining >= previous + EARLY_RISE {
+        if another && is_used(&known) && remaining >= EARLY_FULL {
+            return (begins, Recovery::EarlyReset);
+        }
+        if !another {
+            if previous < USED_UP_BELOW {
+                // Start the new cycle now so updating its timestamp cannot
+                // report the same recovery a second time.
+                return (
+                    Some(QuotaPeriodCycle {
+                        lowest_remaining: remaining,
+                        last_remaining: Some(remaining),
+                        ..known
+                    }),
+                    Recovery::EarlyResetWithoutTime,
+                );
+            }
+            if is_used(&known) && remaining >= EARLY_FULL {
+                // Keep the comparison reading until the timestamp confirms
+                // the rollover. A full reading can arrive before that time.
+                return (Some(known), Recovery::None);
+            }
+        }
     }
     if reached && rose {
         let recovery = if is_used(&known) {
@@ -211,19 +231,26 @@ fn recovered_body(
 ) -> String {
     let owner = account.map_or_else(|| agent.to_owned(), |name| format!("{agent} ({name})"));
     let message = match (recovery, can_work) {
-        (Recovery::EarlyReset, true) => "has quota again and can take work (reset early)",
-        (Recovery::EarlyReset, false) => {
+        (Recovery::EarlyReset | Recovery::EarlyResetWithoutTime, true) => {
+            "has quota again and can take work (reset early)"
+        }
+        (Recovery::EarlyReset | Recovery::EarlyResetWithoutTime, false) => {
             "has quota again (reset early); another period still limits work"
         }
         (Recovery::Rolling, _) => "has recovered part of its rolling quota",
         (_, true) => "has quota again and can take work (scheduled reset)",
         (_, false) => "has quota again (scheduled reset); another period still limits work",
     };
+    let reset_time = if recovery == Recovery::EarlyResetWithoutTime {
+        "unknown".to_owned()
+    } else {
+        format_reset_time(period)
+    };
     format!(
         "- Agent: {owner} {message}\n  Period: {}\n  Remaining: {}\n  Next reset: {}",
         line(period["label"].as_str().unwrap_or("Quota")),
         format_remaining_percent(remaining),
-        format_reset_time(period),
+        reset_time,
     )
 }
 
@@ -564,14 +591,6 @@ mod tests {
             (next, Recovery::None)
         );
         assert_eq!(
-            after_reading(known, Some(before), 100.0, observed).1,
-            Recovery::None
-        );
-        assert_eq!(
-            after_reading(known, None, 100.0, observed).1,
-            Recovery::None
-        );
-        assert_eq!(
             after_reading(known, Some(renewed), 93.0, observed).1,
             Recovery::None
         );
@@ -583,6 +602,36 @@ mod tests {
             after_reading(gradually, Some(renewed), 97.0, observed).1,
             Recovery::None
         );
+    }
+
+    #[test]
+    fn a_used_up_quota_can_reset_before_the_provider_updates_its_time() {
+        for reported_time in [None, Some(ms(60))] {
+            let (next, recovery) = after_reading(cycle(60, 0.5), reported_time, 100.0, at(20));
+            assert_eq!(recovery, Recovery::EarlyResetWithoutTime);
+            assert_eq!(next, cycle(60, 100.0));
+            let (next, recovery) = after_reading(next, reported_time, 100.0, at(21));
+            assert_eq!(recovery, Recovery::None);
+            assert_eq!(
+                after_reading(next, Some(ms(360)), 100.0, at(22)),
+                (cycle(360, 100.0), Recovery::None)
+            );
+        }
+    }
+
+    #[test]
+    fn a_partly_used_quota_keeps_its_reset_evidence_until_the_new_time_arrives() {
+        for reported_time in [None, Some(ms(60))] {
+            let known = cycle(60, 19.0);
+            let (pending, recovery) = after_reading(known, reported_time, 100.0, at(20));
+            assert_eq!((pending, recovery), (known, Recovery::None));
+            let (next, recovery) = after_reading(pending, Some(ms(360)), 100.0, at(21));
+            assert_eq!((next, recovery), (cycle(360, 100.0), Recovery::EarlyReset));
+            assert_eq!(
+                after_reading(next, Some(ms(360)), 100.0, at(22)),
+                (next, Recovery::None)
+            );
+        }
     }
 
     #[test]
