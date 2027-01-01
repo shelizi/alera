@@ -1,12 +1,15 @@
 #[cfg(not(test))]
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
+// A row without an earlier reading shows these too, so none may promise one.
 const GROK_RUNNING_REFRESH_REASON: &str =
-    "Grok is running from this installation. Alera left its login untouched; showing the last quota reading.";
+    "The Grok login has expired. Alera does not renew it while Grok is running.";
+const GROK_RUNNING_REJECTED_REASON: &str =
+    "Grok refused the stored login. Alera does not renew it while Grok is running.";
+const GROK_REJECTED_REASON: &str = "Grok refused the stored login. Sign in with Grok again.";
 const GROK_LOCKED_REFRESH_REASON: &str =
-    "Grok authentication is busy. Alera did not update the login; showing the last quota reading.";
-const GROK_REFRESH_FAILED_REASON: &str =
-    "Grok authentication could not be refreshed safely. Showing the last quota reading.";
+    "Grok authentication is busy. Alera did not update the login.";
+const GROK_REFRESH_FAILED_REASON: &str = "Grok authentication could not be refreshed safely.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum GrokRefreshOutcome {
@@ -103,13 +106,13 @@ async fn fetch_grok(configured_executable: Option<&std::path::Path>) -> QuotaSna
     if auth.expired() {
         let installation_root =
             crate::grok_home::resolve_grok_installation_root_for_host(configured_executable).await;
-        if grok_installation_is_running(installation_root.as_deref()) {
+        if grok_installation_is_running(installation_root.as_deref(), &root) {
             return grok_refresh_paused(GROK_RUNNING_REFRESH_REASON);
         }
         if auth.can_refresh() {
             refresh_attempted = true;
             match refresh_grok_auth(&client, &auth_path, &mut auth, false, || {
-                grok_installation_is_running(installation_root.as_deref())
+                grok_installation_is_running(installation_root.as_deref(), &root)
             })
             .await
             {
@@ -130,13 +133,13 @@ async fn fetch_grok(configured_executable: Option<&std::path::Path>) -> QuotaSna
     if matches!(credits, Ok(None)) && !refresh_attempted {
         let installation_root =
             crate::grok_home::resolve_grok_installation_root_for_host(configured_executable).await;
-        if grok_installation_is_running(installation_root.as_deref()) {
-            return grok_refresh_paused(GROK_RUNNING_REFRESH_REASON);
-        }
         if auth.can_refresh() {
+            if grok_installation_is_running(installation_root.as_deref(), &root) {
+                return grok_refresh_paused(GROK_RUNNING_REJECTED_REASON);
+            }
             refresh_attempted = true;
             match refresh_grok_auth(&client, &auth_path, &mut auth, true, || {
-                grok_installation_is_running(installation_root.as_deref())
+                grok_installation_is_running(installation_root.as_deref(), &root)
             })
             .await
             {
@@ -181,12 +184,12 @@ async fn fetch_grok(configured_executable: Option<&std::path::Path>) -> QuotaSna
     if matches!(usage, Ok(None)) && !refresh_attempted {
         let installation_root =
             crate::grok_home::resolve_grok_installation_root_for_host(configured_executable).await;
-        if grok_installation_is_running(installation_root.as_deref()) {
-            return grok_refresh_paused(GROK_RUNNING_REFRESH_REASON);
-        }
         if auth.can_refresh() {
+            if grok_installation_is_running(installation_root.as_deref(), &root) {
+                return grok_refresh_paused(GROK_RUNNING_REJECTED_REASON);
+            }
             match refresh_grok_auth(&client, &auth_path, &mut auth, true, || {
-                grok_installation_is_running(installation_root.as_deref())
+                grok_installation_is_running(installation_root.as_deref(), &root)
             })
             .await
             {
@@ -210,7 +213,7 @@ async fn fetch_grok(configured_executable: Option<&std::path::Path>) -> QuotaSna
                 "grok",
                 "default",
                 "Grok Build",
-                "Grok sign-in expired. Sign in with Grok again.",
+                GROK_REJECTED_REASON,
             )
         }
         Err(error) => return command_error_snapshot("grok", "default", "Grok Build", error),
@@ -267,7 +270,10 @@ fn grok_refresh_paused(reason: &str) -> QuotaSnapshot {
 }
 
 #[cfg(not(test))]
-fn grok_installation_is_running(installation_root: Option<&std::path::Path>) -> bool {
+fn grok_installation_is_running(
+    installation_root: Option<&std::path::Path>,
+    grok_home: &std::path::Path,
+) -> bool {
     let mut system = System::new();
     system.refresh_processes_specifics(
         ProcessesToUpdate::All,
@@ -285,11 +291,17 @@ fn grok_installation_is_running(installation_root: Option<&std::path::Path>) -> 
             .map(|argument| argument.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
         grok_process_matches_installation(&name, process.exe(), &arguments, installation_root)
+            || process
+                .exe()
+                .is_some_and(|executable| grok_runs_from_home(executable, grok_home))
     })
 }
 
 #[cfg(test)]
-fn grok_installation_is_running(_installation_root: Option<&std::path::Path>) -> bool {
+fn grok_installation_is_running(
+    _installation_root: Option<&std::path::Path>,
+    _grok_home: &std::path::Path,
+) -> bool {
     false
 }
 
@@ -327,6 +339,16 @@ fn grok_process_matches_installation(
         return true;
     }
     grok_arguments.iter().any(|path| !path.is_absolute())
+}
+
+/// A portable Grok updates itself into its home, which may lie outside the
+/// package it was installed as.
+fn grok_runs_from_home(executable: &std::path::Path, grok_home: &std::path::Path) -> bool {
+    executable
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| stem.eq_ignore_ascii_case("grok"))
+        && path_is_within_installation(executable, grok_home)
 }
 
 fn path_is_within_installation(path: &std::path::Path, root: &std::path::Path) -> bool {

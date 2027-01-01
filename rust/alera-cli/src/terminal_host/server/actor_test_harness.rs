@@ -114,6 +114,7 @@ pub(super) async fn test_actor(
         managed_workspace_jobs: 0,
         mutation_queue: Default::default(),
         agent_quota_cache: None,
+        quota_retries: Default::default(),
         agent_quota_fetch_coalescer: Default::default(),
         agent_quota_pace: Default::default(),
         configuration_transfers: Default::default(),

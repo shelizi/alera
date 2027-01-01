@@ -10,6 +10,15 @@ class AgentQuotaService(
       <String, String>{};
   Future<void> _cacheWrite = Future<void>.value();
 
+  /// Says when the local Host read a quota that had failed.
+  Stream<void> get retriedReadings =>
+      _runtimeClient?.runtimeEvents.where(
+        (event) =>
+            event.name == 'agentQuotasChanged' &&
+            event.payload['retried'] == true,
+      ) ??
+      const Stream<void>.empty();
+
   void requestForceRefresh(String hostId) {
     _forceRefreshHosts.add(hostId);
   }

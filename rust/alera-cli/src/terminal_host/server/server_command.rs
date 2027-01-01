@@ -360,6 +360,15 @@ pub enum ServerCommand {
         generation: u64,
         rows: Vec<alera_core::runtime::QuotaCalibrationRow>,
     },
+    QuotaRetryDue {
+        row: (String, String),
+        attempt: u64,
+    },
+    QuotaRetried {
+        row: (String, String),
+        signature: u64,
+        result: HostResult<Value>,
+    },
     AgentQuotaClaudeTuiFinished {
         client_id: u64,
         request_id: i64,

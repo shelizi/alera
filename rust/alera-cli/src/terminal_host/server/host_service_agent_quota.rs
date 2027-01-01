@@ -259,6 +259,8 @@ impl ServerActor {
                 }
             }
         }
+        self.quota_retries
+            .remember_environment(environment_signature, &environment_values);
         let settings_query = AgentQuotaSettingsQuery::new(&self.runtime_store);
         let coalescer = self.agent_quota_fetch_coalescer.clone();
         let inbox = self.inbox.clone();
@@ -269,12 +271,16 @@ impl ServerActor {
             async move {
                 let result = async {
                     let settings = settings_query.load().await?;
-                    let quota_payload = quota_fetch_payload(
+                    let mut quota_payload = quota_fetch_payload(
                         &settings,
                         &environment_values,
                         provider.as_deref(),
                         account_id.as_deref(),
                     );
+                    // The user asked, so nothing holds the lookup back.
+                    if force_refresh || partial {
+                        quota_payload["manual"] = json!(true);
+                    }
                     let reply = fetch_coalesced_agent_quotas(
                         coalescer,
                         settings_query.runtime_store.clone(),
@@ -418,6 +424,7 @@ impl ServerActor {
                     .map(|(_, _, cached)| merge_quota_snapshots(cached, fresh.clone()))
                     .unwrap_or_else(|| fresh.clone());
                 self.note_quota_pace(&fresh);
+                self.note_quota_retries(&fresh, environment_signature);
                 self.start_quota_calibration_if_due();
                 self.agent_quota_cache =
                     Some((Instant::now(), environment_signature, merged.clone()));
@@ -473,6 +480,7 @@ impl ServerActor {
                     }
                 }
                 self.note_quota_pace(&fresh);
+                self.note_quota_retries(&fresh, environment_signature);
                 self.schedule_quota_threshold_check();
                 let reply = self.with_quota_forecasts(reply);
                 self.client_write(client_id, ok_response(request_id, reply));

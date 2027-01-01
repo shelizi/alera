@@ -220,12 +220,22 @@ String? _portableHomeFromLauncher(String launcher, p.Context context) {
       return null;
     }
     if (!_matchesScriptLines(wrapperLines, const <String>[
-      '@echo off',
-      'setlocal',
-      'call "%~dp0_grok-env.cmd"',
-      '"%GROK_PORTABLE_ROOT%\\grok.exe" %*',
-      'exit /b %ERRORLEVEL%',
-    ])) {
+          '@echo off',
+          'setlocal',
+          'call "%~dp0_grok-env.cmd"',
+          '"%GROK_PORTABLE_ROOT%\\grok.exe" %*',
+          'exit /b %ERRORLEVEL%',
+        ]) &&
+        // Newer packages run the copy that Grok updated inside its own home.
+        !_matchesScriptLines(wrapperLines, const <String>[
+          '@echo off',
+          'setlocal',
+          'call "%~dp0_grok-env.cmd"',
+          'set "GROK_EXE=%GROK_PORTABLE_ROOT%\\grok.exe"',
+          'if exist "%USERPROFILE%\\.grok\\bin\\grok.exe" set "GROK_EXE=%USERPROFILE%\\.grok\\bin\\grok.exe"',
+          '"%GROK_EXE%" %*',
+          'exit /b %ERRORLEVEL%',
+        ])) {
       return null;
     }
   }

@@ -117,6 +117,7 @@ pub(super) struct ServerActor {
     pub(super) managed_workspace_jobs: usize,
     pub(super) mutation_queue: runtime_mutation_queue::RuntimeMutationQueue,
     pub(super) agent_quota_cache: Option<(Instant, u64, Value)>,
+    pub(super) quota_retries: super::quota_retries::QuotaRetries,
     pub(super) agent_quota_fetch_coalescer: host_service_agent_quota::AgentQuotaFetchCoalescer,
     /// The stored readings per quota period, as far as estimates use them.
     /// They never leave the Host.
@@ -581,6 +582,12 @@ impl ServerActor {
             ServerCommand::QuotaCalibrated { generation, rows } => {
                 self.finish_quota_calibration(generation, rows).await
             }
+            ServerCommand::QuotaRetryDue { row, attempt } => self.start_quota_retry(row, attempt),
+            ServerCommand::QuotaRetried {
+                row,
+                signature,
+                result,
+            } => self.finish_quota_retry(row, signature, result),
             ServerCommand::AgentQuotaFinished {
                 client_id,
                 request_id,
