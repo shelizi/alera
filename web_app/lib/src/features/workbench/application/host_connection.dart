@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
+import 'package:alera_web/src/features/workbench/application/host_heartbeat.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/domain/web_host_retry_policy.dart';
+import 'package:flutter/widgets.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'host_connection.g.dart';
@@ -63,15 +65,34 @@ class HostConnection extends _$HostConnection {
     // Connecting is not enough: a Host that drops every new peer would
     // otherwise be retried at full speed forever.
     final stable = Timer(_stableAfter, () => _failures = 0);
-    final failures = client.connectionFailures.listen((failure) {
-      final (error, stackTrace) = failure;
+    void lose(Object error, StackTrace stackTrace) {
       // Or it would forget the failures while this one is still being retried.
       stable.cancel();
       _retryPolicy.connectionLost(error);
-      state = AsyncError(error, stackTrace ?? StackTrace.current);
+      state = AsyncError(error, stackTrace);
       if (_retryPolicy.shouldRetry(error)) _scheduleRetry(error);
+    }
+
+    late final HostHeartbeat heartbeat;
+    final failures = client.connectionFailures.listen((failure) {
+      final (error, stackTrace) = failure;
+      heartbeat.stop();
+      lose(error, stackTrace ?? StackTrace.current);
     });
+    heartbeat = HostHeartbeat(
+      client: client,
+      onSilent: () {
+        lose(const RuntimeConnectionLost(), StackTrace.current);
+        unawaited(client.dispose());
+      },
+    )..start();
+    final lifecycle = AppLifecycleListener(
+      onHide: heartbeat.pause,
+      onShow: heartbeat.wake,
+    );
     ref.onDispose(() {
+      heartbeat.stop();
+      lifecycle.dispose();
       stable.cancel();
       unawaited(failures.cancel());
       unawaited(client.dispose());
@@ -81,7 +102,15 @@ class HostConnection extends _$HostConnection {
 
   void _scheduleRetry(Object error) {
     final timer = Timer(hostRetryDelay(_failures++, error), ref.invalidateSelf);
-    ref.onDispose(timer.cancel);
+    // Someone looks at the page again, so nothing waits for the backoff, except
+    // a limit the server set.
+    final shown = error is AleraCloudException && error.retryAfter != null
+        ? null
+        : AppLifecycleListener(onShow: ref.invalidateSelf);
+    ref.onDispose(() {
+      timer.cancel();
+      shown?.dispose();
+    });
   }
 }
 
