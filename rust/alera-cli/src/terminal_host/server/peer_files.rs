@@ -7,6 +7,7 @@ use super::file_handle_place::{identity, identity_at, lies_at};
 use super::report_pictures::matches_image_magic;
 use super::room_mentioned_files::is_secret;
 use alera_core::runtime::prepare_private_runtime_directory;
+use alera_core::sensitive_names::is_windows_reserved_name;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
@@ -30,11 +31,6 @@ const MAX_FILE_NAME_CHARS: usize = 80;
 const MAX_FILE_NAME_BYTES: usize = 240;
 const HASH_BUFFER_BYTES: usize = 64 * 1024;
 const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
-const WINDOWS_RESERVED_NAMES: [&str; 24] = [
-    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM1", "COM2", "COM3", "COM4", "COM5",
-    "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8",
-    "LPT9",
-];
 
 #[cfg(windows)]
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
@@ -58,22 +54,6 @@ fn is_hidden_or_bidi(ch: char) -> bool {
             ch,
             '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'
         )
-}
-
-fn is_windows_reserved_name(name: &str) -> bool {
-    // Windows looks past spaces before the dot and reads superscript digits
-    // like plain ones.
-    let stem = name.split('.').next().unwrap_or(name).trim_end();
-    let upper: String = stem
-        .chars()
-        .map(|ch| match ch {
-            '\u{b9}' => '1',
-            '\u{b2}' => '2',
-            '\u{b3}' => '3',
-            ch => ch.to_ascii_uppercase(),
-        })
-        .collect();
-    WINDOWS_RESERVED_NAMES.contains(&upper.as_str())
 }
 
 /// The start of `text` that fits, without an end Windows would drop.
@@ -161,22 +141,7 @@ fn has_forbidden_raw_prefix(raw: &str) -> bool {
 
 fn is_secret_filename(name: &str) -> bool {
     let leaf = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    let lower = leaf.trim().to_ascii_lowercase();
-    if lower.is_empty() {
-        return false;
-    }
-    if lower == ".env"
-        || lower.starts_with(".env.")
-        || lower.ends_with(".env")
-        || lower.contains(".env.")
-        || matches!(
-            lower.as_str(),
-            "netrc" | "_netrc" | "git-credentials" | ".git-credentials" | ".npmrc" | ".pypirc"
-        )
-    {
-        return true;
-    }
-    is_secret(Path::new(leaf))
+    !leaf.trim().is_empty() && is_secret(Path::new(leaf))
 }
 
 /// Checks whether a filename or local source path looks like a secret.
