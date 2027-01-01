@@ -5,6 +5,7 @@ pub(crate) mod ai_dictation_capabilities;
 pub(crate) mod alera_account;
 pub mod buffer;
 pub mod client;
+mod client_write_failure;
 // Kept for re-enabling cloud services; the portable privacy build does not call it.
 #[allow(dead_code)]
 mod client_budget;
