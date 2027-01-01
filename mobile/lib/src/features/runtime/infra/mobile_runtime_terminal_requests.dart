@@ -619,7 +619,9 @@ mixin MobileRuntimeTerminalRequests
   /// Reuses `mobile.status.get`, which the runtime answers without touching a
   /// session, so a foreground check costs one round trip and cannot disturb a
   /// terminal that is working.
-  Future<void> probeConnection([Duration timeout = const Duration(seconds: 4)]) {
+  Future<void> probeConnection([
+    Duration timeout = const Duration(seconds: 4),
+  ]) {
     final pending = _probeAttempt;
     if (pending != null) return pending;
     late final Future<void> attempt;
