@@ -117,6 +117,7 @@ mod store_error;
 mod store_for_tests;
 mod store_for_tests_tests;
 mod store_lock_contention_tests;
+mod terminal_input_store;
 mod test_command_records;
 mod text_actions_validation;
 mod unaccepted_work_store;

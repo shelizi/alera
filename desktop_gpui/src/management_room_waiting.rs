@@ -17,6 +17,9 @@ pub enum RoomQuestionEnd {
     },
     NotNeeded,
     Replaced,
+    Terminal {
+        words: String,
+    },
 }
 
 fn text(value: &Value, key: &str) -> Option<String> {
@@ -34,6 +37,9 @@ impl RoomQuestionEnd {
             },
             "notNeeded" => Self::NotNeeded,
             "replaced" => Self::Replaced,
+            "terminal" => Self::Terminal {
+                words: text(value, "reason").unwrap_or_default(),
+            },
             _ => return None,
         })
     }

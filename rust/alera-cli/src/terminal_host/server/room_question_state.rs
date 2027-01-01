@@ -14,6 +14,7 @@ pub(super) fn mark(question: &mut Value) {
             Some("withdrawn") => "withdrawn",
             Some("notNeeded") => "notNeeded",
             Some("replaced") => "replaced",
+            Some("terminal") => "terminal",
             _ => "closed",
         }
     };

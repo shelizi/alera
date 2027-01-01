@@ -1126,6 +1126,12 @@ const managementStrings = <String, List<String>>{
   'Group Chat': ['群組聊天室', '群组聊天室', 'グループチャット'],
   'Group Chat Reminder': ['群組對話提醒', '群组对话提醒', 'グループチャット通知'],
   'Hand Back': ['交還', '交还', '返す'],
+  'Handled in the Terminal': ['已在終端機處理', '已在终端处理', 'ターミナルで対応済み'],
+  'Handled in the Terminal: {reason}': [
+    '已在終端機處理：{reason}',
+    '已在终端处理：{reason}',
+    'ターミナルで対応済み：{reason}',
+  ],
   'Happened at {time}, while this computer was not connected.': [
     '發生於 {time}，當時這台電腦離線。',
     '发生于 {time}，当时这台电脑离线。',
@@ -3878,6 +3884,11 @@ const managementStrings = <String, List<String>>{
         'このスマートフォンは閲覧のみです。変更するには、デスクトップ版の Management Agent 設定で操作を許可してください。',
       ],
   'This question is closed.': ['這個問題已結束。', '这个问题已结束。', 'この質問は終了しました。'],
+  'This question was handled in the Terminal. Your answer was not sent.': [
+    '這個問題已在終端機處理，你的回答沒有送出。',
+    '这个问题已在终端处理，你的回答没有发送。',
+    'この質問はターミナルで対応済みです。回答は送信されませんでした。',
+  ],
   'This repository has no commits yet.': [
     '這個儲存庫還沒有任何 Commit。',
     '这个仓库还没有任何提交。',
@@ -4322,6 +4333,11 @@ const managementStrings = <String, List<String>>{
   'Yesterday {time}': ['昨天 {time}', '昨天 {time}', '昨日 {time}'],
   'You': ['你', '你', 'あなた'],
   'You answered': ['你已回答', '你已回答', '回答しました'],
+  'You answered {agent} in its Terminal: {title}': [
+    '你在終端機回應了 {agent}：{title}',
+    '你在终端回应了 {agent}：{title}',
+    'ターミナルで {agent} に応答しました：{title}',
+  ],
   'You are in charge from this computer.': [
     '由你在這台電腦負責。',
     '由你在这台电脑负责。',
@@ -4344,6 +4360,11 @@ const managementStrings = <String, List<String>>{
         '改由你在这台负责。交还之前，{name} 的组长不能再对它下指令。',
         'このコンピューターであなたが担当します。返すまで {name} のリードは指示できません。',
       ],
+  'You typed to {agent}: {title}': [
+    '你直接輸入給 {agent}：{title}',
+    '你直接输入给 {agent}：{title}',
+    '{agent} に直接入力しました：{title}',
+  ],
   'Your AI Teammate': ['你的 AI 隊友', '你的 AI 队友', 'あなたの AI チームメイト'],
   'Your Own Answer': ['你的答案', '你的答案', '自分の回答'],
   'Zoom In': ['放大', '放大', '拡大'],

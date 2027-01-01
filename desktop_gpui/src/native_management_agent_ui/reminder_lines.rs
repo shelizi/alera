@@ -14,6 +14,7 @@ fn icon_of(kind: &str) -> UiIcon {
         "quota" | "quotaPaused" => UiIcon::Gauge,
         "remoteWork" | "peerWork" => UiIcon::Server,
         "idle" => UiIcon::Bot,
+        "typed" | "terminalAnswer" => UiIcon::Terminal,
         _ => UiIcon::Bell,
     }
 }
@@ -48,6 +49,8 @@ fn item_title(locale: UiLocale, reminder: &Reminder, item: &ReminderItem) -> Str
         "idle" => "Idle Agent reminder",
         "remoteWork" => "Work on another computer: {title}",
         "peerWork" => "Work from another computer: {title}",
+        "typed" => "You typed to {agent}: {title}",
+        "terminalAnswer" => "You answered {agent} in its Terminal: {title}",
         "autoCheck" => "Automatic check",
         _ => "Background work ended",
     };

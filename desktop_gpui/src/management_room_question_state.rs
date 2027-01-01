@@ -9,6 +9,8 @@ pub enum QuestionState {
     Withdrawn,
     NotNeeded,
     Replaced,
+    /// The user did in the Terminal what it waited for.
+    Terminal,
     /// No longer asked, and nothing tells why.
     Closed,
 }
@@ -21,6 +23,7 @@ impl QuestionState {
             "withdrawn" => Self::Withdrawn,
             "notNeeded" => Self::NotNeeded,
             "replaced" => Self::Replaced,
+            "terminal" => Self::Terminal,
             "closed" => Self::Closed,
             _ => return None,
         })
@@ -42,6 +45,7 @@ impl RoomQuestions {
                 Some(RoomQuestionEnd::Withdrawn { .. }) => QuestionState::Withdrawn,
                 Some(RoomQuestionEnd::NotNeeded) => QuestionState::NotNeeded,
                 Some(RoomQuestionEnd::Replaced) => QuestionState::Replaced,
+                Some(RoomQuestionEnd::Terminal { .. }) => QuestionState::Terminal,
                 None => QuestionState::Closed,
             }
         }

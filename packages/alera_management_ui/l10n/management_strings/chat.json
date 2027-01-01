@@ -1784,10 +1784,20 @@
     "你",
     "あなた"
   ],
+  "You answered {agent} in its Terminal: {title}": [
+    "你在終端機回應了 {agent}：{title}",
+    "你在终端回应了 {agent}：{title}",
+    "ターミナルで {agent} に応答しました：{title}"
+  ],
   "You chose this adapter. Clear its path to connect directly to the installed program.": [
     "這是你指定的介接器。清空路徑就會直接連線到已安裝的程式。",
     "这是你指定的适配器。清空路径就会直接连接到已安装的程序。",
     "指定されたアダプターを使用しています。パスを消去すると、インストール済みのプログラムに直接接続します。"
+  ],
+  "You typed to {agent}: {title}": [
+    "你直接輸入給 {agent}：{title}",
+    "你直接输入给 {agent}：{title}",
+    "{agent} に直接入力しました：{title}"
   ],
   "adapter not found": [
     "找不到介接器",

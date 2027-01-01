@@ -189,6 +189,7 @@ impl ServerActor {
             crate::terminal_host::orchestration::agent_prompt_injection::AGENT_PROMPT_SUBMIT,
         )?;
         self.rooms.warm.user_wrote = Some(chrono::Utc::now());
+        self.rooms.typed.note(&session_id, &[], true, false);
         // Mark only after queue admission. Even an unconfirmed write must not
         // automatically submit a second instruction to this idle epoch.
         self.agent_presence
@@ -338,6 +339,18 @@ impl ServerActor {
             bytes = crate::terminal_host::orchestration::agent_prompt_injection::build_agent_prompt_paste_bytes(
                 &String::from_utf8_lossy(&bytes),
             );
+        }
+        // A command line that writes does not attach; an app the user types
+        // in does.
+        let of_the_user = self
+            .sessions
+            .get(&session_id)
+            .is_some_and(|session| session.clients.contains(&client_id));
+        if of_the_user {
+            let asks = self.agent_presence.asks_the_user(&session_id);
+            self.rooms
+                .typed
+                .note(&session_id, &bytes, deferred_enter, asks);
         }
         self.agent_presence.invalidate_management_input(&session_id);
         let session = self

@@ -30,6 +30,8 @@ const _kinds = {
   'quotaPaused',
   'remoteWork',
   'peerWork',
+  'typed',
+  'terminalAnswer',
 };
 
 class ManagementReminderItem {
@@ -139,6 +141,8 @@ const _statusStarts = {
   'working, and not alone': 'shared',
   'a queued message': 'undelivered',
   'paused because': 'quotaPaused',
+  'the user typed': 'typed',
+  'the user answered': 'terminalAnswer',
 };
 
 List<ManagementReminderItem> _fromText(String text) {

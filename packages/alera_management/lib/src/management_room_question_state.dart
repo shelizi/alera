@@ -8,6 +8,9 @@ enum ManagementRoomQuestionState {
   notNeeded,
   replaced,
 
+  /// The user did in the Terminal what it waited for.
+  terminal,
+
   /// No longer asked, and nothing tells why.
   closed;
 
@@ -19,6 +22,7 @@ enum ManagementRoomQuestionState {
       ManagementRoomQuestionEnd.withdrawn => withdrawn,
       ManagementRoomQuestionEnd.notNeeded => notNeeded,
       ManagementRoomQuestionEnd.replaced => replaced,
+      ManagementRoomQuestionEnd.terminal => terminal,
       null => closed,
     };
   }

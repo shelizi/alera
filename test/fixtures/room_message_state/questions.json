@@ -308,6 +308,37 @@
     }
   },
   {
+    "name": "handled in the Terminal",
+    "question": {
+      "items": [
+        {
+          "question": "Which one?",
+          "multiple": false,
+          "options": [
+            {
+              "label": "A",
+              "description": ""
+            },
+            {
+              "label": "B",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "answers": null,
+      "open": false,
+      "ended": {
+        "how": "terminal",
+        "reason": "部署"
+      }
+    },
+    "expect": {
+      "state": "terminal",
+      "confirmation": false
+    }
+  },
+  {
     "name": "closed without a word",
     "question": {
       "items": [

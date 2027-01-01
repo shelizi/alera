@@ -111,6 +111,10 @@ fn section(update: &Update) -> String {
             "stopped before its work was done, by an error, an interruption or a closed Terminal"
         }
         BotWakeCause::Undelivered => "a queued message was not delivered",
+        BotWakeCause::UserTyped => "the user typed to its Agent directly",
+        BotWakeCause::TerminalAnswered => {
+            "the user answered what its screen asked; which answer is not known, and it allows nothing else"
+        }
         BotWakeCause::QuotaPaused => "paused because its quota or rate limit was reached",
         BotWakeCause::QuotaMenuOpen => {
             "reset time arrived, but a quota menu is still open in its Terminal"

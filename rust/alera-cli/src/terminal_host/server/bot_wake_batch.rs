@@ -20,6 +20,9 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Urgent notices retain the short collection window for workers ending together.
 const COLLECT_FOR: Duration = Duration::seconds(10);
 const QUIET_FOR: Duration = Duration::minutes(30);
+/// What the user did at a Terminal is often followed by the report about it,
+/// and one message for both costs one turn.
+const TYPED_FOR: Duration = Duration::minutes(2);
 
 pub(in crate::terminal_host::server) fn quiet_wake(wake: &BotWake, is_lead: bool) -> bool {
     is_lead
@@ -62,7 +65,13 @@ impl PendingWakes {
         let delay = |quiet| if quiet { QUIET_FOR } else { COLLECT_FOR };
         self.wakes
             .iter()
-            .map(move |wake| (wake.created_at, delay(quiet_wake(wake, is_lead))))
+            .map(move |wake| {
+                let wait = match wake.cause {
+                    BotWakeCause::UserTyped | BotWakeCause::TerminalAnswered => TYPED_FOR,
+                    _ => delay(quiet_wake(wake, is_lead)),
+                };
+                (wake.created_at, wait)
+            })
             .chain(self.reminders.iter().map(move |reminder| {
                 (
                     reminder.created_at,
@@ -260,6 +269,13 @@ impl ServerActor {
             current.push(wake);
         }
         pending.wakes = current;
+        // Two notices about the same work must not both quote the user.
+        let mut quoted = BTreeSet::new();
+        for update in &mut updates {
+            if !update.from_user.is_empty() && !quoted.insert(update.assignment.id.clone()) {
+                update.from_user.clear();
+            }
+        }
 
         for reminder in std::mem::take(&mut pending.reminders) {
             let keep = match reminder.kind {

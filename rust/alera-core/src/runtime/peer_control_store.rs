@@ -317,8 +317,18 @@ async fn fail(
 
 /// Enough to know a text again, without its line breaks.
 fn start_of(text: &str) -> String {
-    let words: Vec<&str> = text.split_whitespace().collect();
+    // Claude Code puts these tags around what was pasted into it.
+    let words: Vec<&str> = text
+        .lines()
+        .filter(|line| !is_paste_tag(line.trim()))
+        .flat_map(str::split_whitespace)
+        .collect();
     words.join(" ").chars().take(120).collect()
+}
+
+fn is_paste_tag(line: &str) -> bool {
+    (line.starts_with("<pasted_content") || line.starts_with("</pasted_content"))
+        && line.ends_with('>')
 }
 
 /// Files that did not arrive in time are gone, so only words go again.

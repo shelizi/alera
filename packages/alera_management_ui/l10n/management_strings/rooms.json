@@ -309,6 +309,16 @@
     "前往你的回复",
     "自分の回答へ移動"
   ],
+  "Handled in the Terminal": [
+    "已在終端機處理",
+    "已在终端处理",
+    "ターミナルで対応済み"
+  ],
+  "Handled in the Terminal: {reason}": [
+    "已在終端機處理：{reason}",
+    "已在终端处理：{reason}",
+    "ターミナルで対応済み：{reason}"
+  ],
   "Happened at {time}, while this computer was not connected.": [
     "發生於 {time}，當時這台電腦離線。",
     "发生于 {time}，当时这台电脑离线。",
@@ -1073,6 +1083,11 @@
     "這個問題已結束。",
     "这个问题已结束。",
     "この質問は終了しました。"
+  ],
+  "This question was handled in the Terminal. Your answer was not sent.": [
+    "這個問題已在終端機處理，你的回答沒有送出。",
+    "这个问题已在终端处理，你的回答没有发送。",
+    "この質問はターミナルで対応済みです。回答は送信されませんでした。"
   ],
   "This turn ended without an answer.": [
     "這一輪結束了，但沒有回答。",
