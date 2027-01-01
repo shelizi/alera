@@ -1,4 +1,6 @@
+import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/src/management_chat_find.dart';
+import 'package:alera_management_ui/src/management_chat_stamp.dart';
 import 'package:alera_management_ui/src/management_end_viewport.dart';
 import 'package:alera_management_ui/src/management_localizations.dart';
 import 'package:alera_management_ui/src/management_scroll_time.dart';
@@ -157,6 +159,29 @@ void main() {
       );
       await tester.pump(ManagementScrollTime.linger);
     }
+  });
+
+  test('a reply without a time gives none, and status lines are skipped', () {
+    final at = DateTime(2027);
+    expect(managementChatStamp(const []), isNull);
+    expect(
+      managementChatStamp(const [ManagementMessage('status', 'Done')]),
+      isNull,
+    );
+    expect(
+      managementChatStamp([
+        const ManagementMessage('assistant', 'old'),
+        ManagementMessage('assistant', 'new', at: at),
+      ])?.at,
+      isNull,
+    );
+    expect(
+      managementChatStamp([
+        const ManagementMessage('status', 'Done'),
+        ManagementMessage('user', 'Hi', at: at),
+      ])?.at,
+      at,
+    );
   });
 
   testWidgets('following new rows and jumps show nothing', (tester) async {

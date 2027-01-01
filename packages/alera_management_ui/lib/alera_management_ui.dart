@@ -29,6 +29,7 @@ import 'src/management_chat_settings.dart';
 import 'src/management_chat_selection.dart';
 import 'src/management_chat_settings_controller.dart';
 import 'src/management_chat_sidebar.dart';
+import 'src/management_chat_stamp.dart';
 import 'src/management_chat_sync_controller.dart';
 import 'src/management_file_access.dart';
 import 'src/management_empty_chat.dart';

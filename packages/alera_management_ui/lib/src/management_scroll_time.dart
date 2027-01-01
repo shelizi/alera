@@ -7,7 +7,7 @@ import 'management_localizations.dart';
 import 'management_transcript_scroll.dart';
 
 /// What the label beside the scrollbar says about a row.
-typedef ManagementRowStamp = ({DateTime at, String? task, String? project});
+typedef ManagementRowStamp = ({DateTime? at, String? task, String? project});
 
 /// Today the time, yesterday with that word, and the date before that.
 String managementStampTime(BuildContext context, DateTime at, {DateTime? now}) {
@@ -44,8 +44,8 @@ class ManagementScrollTime extends StatefulWidget {
   });
   final ManagementTranscriptScroll scroll;
 
-  /// By the key of a row. Null where nothing is known of it, and no function
-  /// at all where no row has a time.
+  /// By the key of a row. Null for a row without a message, which the next one
+  /// stands in for. A message without a time shows nothing.
   final ManagementRowStamp? Function(String row)? stampOf;
 
   /// Room for the scrollbar and what stands beside it.
@@ -144,7 +144,7 @@ class _ManagementScrollTimeState extends State<ManagementScrollTime> {
         .map((row) => widget.stampOf?.call(row))
         .nonNulls
         .firstOrNull;
-    if (stamp == null) {
+    if (stamp == null || stamp.at == null) {
       _visible.value = false;
       return;
     }
@@ -253,7 +253,7 @@ class _Label extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                managementStampTime(context, stamp.at),
+                managementStampTime(context, stamp.at!),
                 maxLines: 1,
                 style: style,
               ),

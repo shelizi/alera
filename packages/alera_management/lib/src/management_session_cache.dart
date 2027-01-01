@@ -204,6 +204,7 @@ class ManagementMessage {
     this.editorContext,
     this.sent,
     this.reminder,
+    this.at,
   });
 
   /// A message of a person, with what was attached to it set apart.
@@ -212,6 +213,7 @@ class ManagementMessage {
     String? key,
     List<ManagementAttachment> attachments = const [],
     ManagementProjectRef? project,
+    DateTime? at,
   }) {
     final parts = managementSplitEditorContext(sent);
     return ManagementMessage(
@@ -222,6 +224,7 @@ class ManagementMessage {
       project: project,
       editorContext: parts.context,
       sent: sent,
+      at: at,
     );
   }
 
@@ -240,6 +243,10 @@ class ManagementMessage {
 
   /// First contributing event, independent of its current page position.
   final String? key;
+
+  /// When it was sent, or when a reply began. Older Hosts do not say it, and
+  /// have not kept it for what was said before they were updated.
+  final DateTime? at;
 
   /// Why a turn ended, on the row that ends it. `end_turn` is the only normal
   /// end; `rejected` and `interrupted` come from the Host.
@@ -611,6 +618,7 @@ class ManagementSessionCache {
       case 'update':
         if (event['replay'] == true || event['update'] is! Map) return null;
         final update = managementJson(event['update']);
+        final at = event['at'];
         switch (update['sessionUpdate']) {
           case 'agent_message_chunk':
           case 'agent_thought_chunk':
@@ -621,6 +629,7 @@ class ManagementSessionCache {
             }
             return {
               'kind': 'update',
+              'at': ?at,
               'update': {
                 'sessionUpdate': update['sessionUpdate'],
                 'content': {'type': 'text', 'text': content['text']},
@@ -632,6 +641,7 @@ class ManagementSessionCache {
             final summary = _resultSummary(update);
             return {
               'kind': 'update',
+              'at': ?at,
               'update': {
                 'sessionUpdate': update['sessionUpdate'],
                 'toolCallId': update['toolCallId'],
@@ -650,12 +660,18 @@ class ManagementSessionCache {
     return null;
   }
 
+  static DateTime? _saidAt(ManagementJson event) => switch (event['at']) {
+    final int at when at > 0 => DateTime.fromMillisecondsSinceEpoch(at),
+    _ => null,
+  };
+
   List<ManagementMessage> get messages {
     if (_renderedVersion == _version) return _messages;
     final messages = <ManagementMessage>[];
     String? lastGeneration;
     String? lastKind;
     String? chunkKey;
+    DateTime? chunkAt;
     StringBuffer? chunk;
     final tools = <String, int>{};
     final actions = <String, int>{};
@@ -664,8 +680,17 @@ class ManagementSessionCache {
       if (chunk != null && chunk!.isNotEmpty) {
         messages.add(
           lastKind == 'user'
-              ? ManagementMessage.fromUser(chunk.toString(), key: chunkKey)
-              : ManagementMessage(lastKind!, chunk.toString(), key: chunkKey),
+              ? ManagementMessage.fromUser(
+                  chunk.toString(),
+                  key: chunkKey,
+                  at: chunkAt,
+                )
+              : ManagementMessage(
+                  lastKind!,
+                  chunk.toString(),
+                  key: chunkKey,
+                  at: chunkAt,
+                ),
         );
       }
       chunk = null;
@@ -699,6 +724,7 @@ class ManagementSessionCache {
         'tool',
         title,
         key: old?.key ?? '${e.generation}:${e.cursor}',
+        at: prior == null ? _saidAt(e.event) : prior.at,
         tool: ManagementToolCall(
           key: old?.key ?? '${e.generation}:${e.cursor}',
           id: id,
@@ -752,6 +778,7 @@ class ManagementSessionCache {
       lastGeneration = event.generation;
       lastKind = kind;
       chunkKey = '${event.generation}:${event.cursor}';
+      chunkAt = _saidAt(event.event);
       chunk = StringBuffer(value);
     }
 
@@ -780,6 +807,7 @@ class ManagementSessionCache {
                   'notice',
                   text,
                   key: '${e.generation}:${e.cursor}',
+                  at: _saidAt(event),
                   reminder: ManagementReminder.read(event['wake'], text),
                 ),
               );
@@ -792,6 +820,7 @@ class ManagementSessionCache {
                 key: '${e.generation}:${e.cursor}',
                 attachments: attachments,
                 project: project,
+                at: _saidAt(event),
               ),
             );
           }
