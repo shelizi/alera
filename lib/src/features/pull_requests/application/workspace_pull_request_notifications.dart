@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:ui';
 
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/features/agent_status/application/agent_status_notifications.dart';
 import 'package:alera/src/features/pull_requests/domain/hosted_review.dart';
 import 'package:alera/src/features/pull_requests/domain/workspace_pull_request_summary.dart';
@@ -131,14 +133,20 @@ AgentStatusNotification composeWorkspacePullRequestFailureNotification({
   required WorkspacePullRequestFailure failure,
   String? projectName,
   String? workspaceName,
+  AleraLocalizations words = const AleraLocalizations(Locale('en')),
 }) {
   final summary = failure.summary;
   final names = summary.failingCheckNames.join(', ');
   final hidden = summary.failedCheckCount - summary.failingCheckNames.length;
   final failedChecks = names.isEmpty
-      ? '${summary.failedCheckCount} checks failed'
+      ? words.translateTemplate('{count} checks failed', <String, String>{
+          'count': '${summary.failedCheckCount}',
+        })
       : hidden > 0
-      ? '$names, +$hidden more'
+      ? words.translateTemplate('{names}, +{count} more', <String, String>{
+          'names': names,
+          'count': '$hidden',
+        })
       : names;
   final project = projectName?.trim() ?? '';
   final workspace = workspaceName?.trim() ?? '';
@@ -150,7 +158,10 @@ AgentStatusNotification composeWorkspacePullRequestFailureNotification({
     id: _fnv1a(
       '${failure.workspaceId}|${summary.review.number}|${summary.review.headSha}',
     ),
-    title: 'PR #${summary.review.number} checks failed',
+    title: words.translateTemplate(
+      'PR #{number} checks failed',
+      <String, String>{'number': '${summary.review.number}'},
+    ),
     body: location.isEmpty ? failedChecks : '$location — $failedChecks',
     payload: WorkspacePullRequestNotificationPayload(
       workspaceId: failure.workspaceId,

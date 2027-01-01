@@ -16,6 +16,7 @@ part 'alera_localizations_quotas.dart';
 part 'alera_localizations_lead_settings.dart';
 part 'alera_localizations_peer_access.dart';
 part 'alera_localizations_merge_conflicts.dart';
+part 'alera_localizations_notifications.dart';
 part 'alera_localizations_sidebar_reorder.dart';
 part 'alera_localizations_tab_menu.dart';
 part 'alera_localizations_web_preview.dart';
@@ -161,6 +162,7 @@ class AleraLocalizations {
             _traditionalChineseLeadSettings[source] ??
             _traditionalChinesePeerAccess[source] ??
             _traditionalChineseExternalAgents[source] ??
+            _traditionalChineseNotifications[source] ??
             _translateDynamicTraditionalChinese(source) ??
             source,
       _AleraTranslationTable.simplifiedChinese =>
@@ -178,6 +180,7 @@ class AleraLocalizations {
             _simplifiedChineseLeadSettings[source] ??
             _simplifiedChinesePeerAccess[source] ??
             _simplifiedChineseExternalAgents[source] ??
+            _simplifiedChineseNotifications[source] ??
             _translateDynamicSimplifiedChinese(source) ??
             source,
       _AleraTranslationTable.japanese =>
@@ -195,6 +198,7 @@ class AleraLocalizations {
             _japaneseLeadSettings[source] ??
             _japanesePeerAccess[source] ??
             _japaneseExternalAgents[source] ??
+            _japaneseNotifications[source] ??
             _translateDynamicJapanese(source) ??
             source,
     };

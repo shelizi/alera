@@ -71,6 +71,8 @@ AgentStatusNotification composeManagementRoomNotification(
   AleraLocalizations words = const AleraLocalizations(Locale('en')),
 ]) {
   final agent = notice.agentName.isEmpty ? 'Agent' : notice.agentName;
+  String named(String template) =>
+      words.translateTemplate(template, <String, String>{'name': agent});
   final body = [
     notice.projectName,
     notice.title,
@@ -78,15 +80,12 @@ AgentStatusNotification composeManagementRoomNotification(
   return AgentStatusNotification(
     id: _notificationId(notice.key),
     title: switch (notice.kind) {
-      .failed => '$agent did not start',
-      .lost => '$agent stopped without a report',
-      .question => '$agent asks you to choose',
-      .wakesLow => '$agent is close to its limit for today',
-      .wakesUsedUp => '$agent reached its limit for today',
-      .externalWaiting => words.translateTemplate(
-        '{name} has not claimed its work',
-        <String, String>{'name': agent},
-      ),
+      .failed => named('{name} did not start'),
+      .lost => named('{name} stopped without a report'),
+      .question => named('{name} asks you to choose'),
+      .wakesLow => named('{name} is close to its limit for today'),
+      .wakesUsedUp => named('{name} reached its limit for today'),
+      .externalWaiting => named('{name} has not claimed its work'),
     },
     body: notice.work != null
         ? <String>[
@@ -96,7 +95,7 @@ AgentStatusNotification composeManagementRoomNotification(
             if (body.isNotEmpty) body,
           ].join(' ')
         : body.isEmpty
-        ? 'Open the group chat'
+        ? words.translate('Open the group chat')
         : body,
     payload: jsonEncode({
       'kind': _payloadKind,

@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:ui';
 
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 
 part 'agent_status_notification_grouping.dart';
@@ -162,6 +164,7 @@ AgentStatusNotification? composeAgentStatusNotification({
   String? projectName,
   String? workspaceName,
   String? tabTitle,
+  AleraLocalizations words = const AleraLocalizations(Locale('en')),
 }) {
   if (!_isNotifiableState(entry.state, includeFinished: includeFinished)) {
     return null;
@@ -169,8 +172,14 @@ AgentStatusNotification? composeAgentStatusNotification({
   final agent = _agentLabel(entry.agentType);
   final title = switch (entry.state) {
     AgentStatusState.waiting ||
-    AgentStatusState.blocked => '$agent needs attention',
-    AgentStatusState.done => '$agent finished',
+    AgentStatusState.blocked => words.translateTemplate(
+      '{name} needs attention',
+      <String, String>{'name': agent},
+    ),
+    AgentStatusState.done => words.translateTemplate(
+      '{name} finished',
+      <String, String>{'name': agent},
+    ),
     // coverage:ignore-start
     // _isNotifiableState excludes working and unknown entries before compose.
     AgentStatusState.working || AgentStatusState.unknown => agent,
@@ -180,6 +189,7 @@ AgentStatusNotification? composeAgentStatusNotification({
     projectName: projectName,
     workspaceName: workspaceName,
     tabTitle: tabTitle,
+    words: words,
   );
   return AgentStatusNotification(
     id: _notificationId(entry),
@@ -236,6 +246,7 @@ int _fnv1a(String value) {
 }
 
 String _notificationLocationBody({
+  required AleraLocalizations words,
   String? projectName,
   String? workspaceName,
   String? tabTitle,
@@ -246,16 +257,23 @@ String _notificationLocationBody({
   if (workspace.isNotEmpty &&
       project.isNotEmpty &&
       workspace.toLowerCase() != project.toLowerCase()) {
-    return 'Workspace $workspace in $project';
+    return words.translateTemplate(
+      'Workspace {workspace} in {project}',
+      <String, String>{'workspace': workspace, 'project': project},
+    );
   }
   if (workspace.isNotEmpty) {
-    return 'Workspace $workspace';
+    return words.translateTemplate('Workspace {workspace}', <String, String>{
+      'workspace': workspace,
+    });
   }
   final tab = tabTitle?.trim() ?? '';
   if (tab.isNotEmpty) {
-    return 'Terminal $tab';
+    return words.translateTemplate('Terminal {tab}', <String, String>{
+      'tab': tab,
+    });
   }
-  return 'Open Alera';
+  return words.translate('Open Alera');
 }
 
 String? _requiredString(Object? value) {

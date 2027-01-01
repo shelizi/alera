@@ -20,6 +20,7 @@ class const AgentStatusNotificationLocation({
 AgentStatusNotification? composeAgentStatusNotifications({
   required List<AgentStatusNotificationLocation> locations,
   required bool includeFinished,
+  AleraLocalizations words = const AleraLocalizations(Locale('en')),
 }) {
   final notifiable = locations
       .where(
@@ -40,17 +41,20 @@ AgentStatusNotification? composeAgentStatusNotifications({
       projectName: only.projectName,
       workspaceName: only.workspaceName,
       tabTitle: only.tabTitle,
+      words: words,
     );
   }
   final finished = notifiable
       .where((location) => location.entry.state == AgentStatusState.done)
       .length;
-  final title = switch (finished) {
-    0 => '${notifiable.length} agents need attention',
-    _ when finished == notifiable.length =>
-      '${notifiable.length} agents finished',
-    _ => '${notifiable.length} agent updates',
-  };
+  final title = words.translateTemplate(
+    switch (finished) {
+      0 => '{count} agents need attention',
+      _ when finished == notifiable.length => '{count} agents finished',
+      _ => '{count} agent updates',
+    },
+    <String, String>{'count': '${notifiable.length}'},
+  );
   // Selecting the group opens the terminal that moved last, which is the one
   // the user is most likely reacting to.
   final newest = notifiable.reduce(
@@ -59,7 +63,7 @@ AgentStatusNotification? composeAgentStatusNotifications({
   return AgentStatusNotification(
     id: _groupedNotificationId,
     title: title,
-    body: _groupedLocationBody(notifiable),
+    body: _groupedLocationBody(notifiable, words),
     payload: _encodePayload(newest.entry),
   );
 }
@@ -68,7 +72,10 @@ AgentStatusNotification? composeAgentStatusNotifications({
 /// notification centre instead of stacking beside it.
 final int _groupedNotificationId = _fnv1a('alera.agent-status.group');
 
-String _groupedLocationBody(List<AgentStatusNotificationLocation> locations) {
+String _groupedLocationBody(
+  List<AgentStatusNotificationLocation> locations,
+  AleraLocalizations words,
+) {
   final names = <String>[];
   for (final location in locations) {
     final name = _groupedLocationName(location);
@@ -80,7 +87,10 @@ String _groupedLocationBody(List<AgentStatusNotificationLocation> locations) {
     return names.join(', ');
   }
   final shown = names.take(_groupedBodyNameLimit).join(', ');
-  return '$shown and ${names.length - _groupedBodyNameLimit} more';
+  return words.translateTemplate('{names} and {count} more', <String, String>{
+    'names': shown,
+    'count': '${names.length - _groupedBodyNameLimit}',
+  });
 }
 
 /// The long form ("Workspace main in alera") reads as noise once it repeats,

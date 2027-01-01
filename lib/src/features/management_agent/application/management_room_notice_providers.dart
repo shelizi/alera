@@ -1,9 +1,8 @@
 import 'dart:async';
-import 'dart:ui';
 
-import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/features/agent_status/application/agent_status_notification_activation_service.dart';
 import 'package:alera/src/features/agent_status/application/agent_status_providers.dart';
+import 'package:alera/src/features/agent_status/application/notification_words.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
 import 'package:alera/src/features/management_agent/application/management_room_notice.dart';
@@ -78,11 +77,8 @@ void managementRoomNoticeCoordinator(Ref ref) {
             (_) => presenter.show(
               composeManagementRoomNotification(
                 notice,
-                AleraLocalizations(
-                  resolveAleraLocale(
-                    ref.read(settingsControllerProvider).general.language,
-                    PlatformDispatcher.instance.locale,
-                  ),
+                notificationWords(
+                  ref.read(settingsControllerProvider).general.language,
                 ),
               ),
             ),
