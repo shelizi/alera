@@ -15,6 +15,8 @@ mod hosts_ui;
 #[path = "native_settings_peer_access_ui.rs"]
 mod settings_ui;
 
+const POLL_SECONDS: u64 = 10;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum PendingActiveWork {
     Disable,
@@ -102,6 +104,11 @@ pub(super) struct PeerAccessUi {
     pub(super) max_concurrent_input: Entity<QuickOpenInput>,
     pub(super) daily_limit_input: Entity<QuickOpenInput>,
     pub(super) hosts: hosts_ui::PeerHostsUi,
+    /// Which opening of the page the running poll belongs to.
+    watch: u64,
+    /// Counts reads and changes, so that a poll never overwrites a newer one.
+    generation: u64,
+    polling: bool,
 }
 
 impl PeerAccessUi {
@@ -130,6 +137,9 @@ impl PeerAccessUi {
             max_concurrent_input,
             daily_limit_input,
             hosts: Default::default(),
+            watch: 0,
+            generation: 0,
+            polling: false,
         }
     }
 
@@ -215,6 +225,67 @@ impl PeerAccessUi {
 }
 
 impl Workbench {
+    /// Reads the page and keeps reading while it is shown: a computer that asks
+    /// to pair waits only a few minutes.
+    pub(super) fn open_peer_access(&mut self, cx: &mut Context<Self>) {
+        self.peer_access_ui.watch = self.peer_access_ui.watch.wrapping_add(1);
+        let watch = self.peer_access_ui.watch;
+        self.refresh_peer_access(cx);
+        cx.spawn(async move |owner, cx| loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(POLL_SECONDS))
+                .await;
+            let active = owner.update(cx, |view, cx| {
+                let active = view.settings_section.as_deref() == Some("peerAccess")
+                    && view.peer_access_ui.watch == watch;
+                if active {
+                    view.poll_peer_access(cx);
+                }
+                active
+            });
+            if !active.unwrap_or(false) {
+                break;
+            }
+        })
+        .detach();
+    }
+
+    /// Reads only what this computer holds, without asking other computers and
+    /// without disabling the controls.
+    fn poll_peer_access(&mut self, cx: &mut Context<Self>) {
+        if self.peer_access_ui.busy || self.peer_access_ui.polling {
+            return;
+        }
+        let Some(bridge) = self
+            .runtime_bridge
+            .clone()
+            .or_else(|| RuntimeCliBridge::discover().ok())
+        else {
+            return;
+        };
+        self.peer_access_ui.polling = true;
+        let generation = self.peer_access_ui.generation;
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move { bridge.peer_access_status() })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                let state = &mut view.peer_access_ui;
+                state.polling = false;
+                // A failed poll keeps the page; a manual refresh tells why.
+                let Ok(value) = result else {
+                    return;
+                };
+                if state.generation == generation && !state.busy {
+                    state.install_snapshot(value, false, cx);
+                    state.status_message.clear();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn refresh_peer_access(&mut self, cx: &mut Context<Self>) {
         if self.peer_access_ui.busy {
             return;
@@ -230,6 +301,7 @@ impl Workbench {
             return;
         };
         self.peer_access_ui.busy = true;
+        self.peer_access_ui.generation = self.peer_access_ui.generation.wrapping_add(1);
         self.peer_access_ui.error_message.clear();
         self.peer_access_ui.status_message = "Reading local Host settings…".into();
         cx.notify();
@@ -495,6 +567,7 @@ impl Workbench {
             return;
         }
         self.peer_access_ui.busy = true;
+        self.peer_access_ui.generation = self.peer_access_ui.generation.wrapping_add(1);
         self.peer_access_ui.error_message.clear();
         self.peer_access_ui.notice_message.clear();
         cx.notify();

@@ -105,6 +105,11 @@ _version: 2
   zh-TW: "轉發尚未連線。"
   zh-CN: "转发尚未连接。"
   ja: "リレーは接続されていません。"
+"Not Accepting":
+  en: "Not Accepting"
+  zh-TW: "未接受派工"
+  zh-CN: "未接受派工"
+  ja: "受付停止中"
 "Accepting Work":
   en: "Accepting Work"
   zh-TW: "接受派工中"

@@ -349,7 +349,14 @@ impl Workbench {
                 tr(locale, relay_detail),
                 CONTROL_WIDTH,
                 native_components::status_tag(
-                    tr(locale, if is_open { "Accepting Work" } else { "Off" }),
+                    tr(
+                        locale,
+                        if is_open {
+                            "Accepting Work"
+                        } else {
+                            "Not Accepting"
+                        },
+                    ),
                     if is_open { ACCENT } else { TOOLBAR },
                     if is_open { PANEL } else { TEXT },
                 ),

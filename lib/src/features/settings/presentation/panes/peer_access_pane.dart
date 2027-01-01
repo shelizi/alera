@@ -523,10 +523,10 @@ class _PeerAccessSettingsPaneState
           )
         : status.settings.enabled
         ? AleraBadge(
-            label: context.tr('Off'),
+            label: context.tr('Not Accepting'),
             foregroundColor: AleraTokens.warning,
           )
-        : AleraBadge(label: context.tr('Off'));
+        : AleraBadge(label: context.tr('Not Accepting'));
     final relayDescription = switch (status.relayState) {
       'connected' => 'Connected to the encrypted relay.',
       'connecting' => 'Connecting to the relay.',

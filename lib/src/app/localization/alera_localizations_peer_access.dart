@@ -32,6 +32,7 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
       '授權失敗，請檢查你的 Alera 帳號登入狀態。',
   'The relay is not connected.': '轉發尚未連線。',
   'This runtime does not report relay connection health.': '此執行環境未回報轉發連線狀態。',
+  'Not Accepting': '未接受派工',
   'Accepting Work': '接受派工中',
   'Enabled, but no project is selected so nothing is offered.':
       '已啟用，但尚未勾選任何專案，目前不會對外開放。',
@@ -275,6 +276,7 @@ const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
       '授权失败，请检查你的 Alera 账号登录状态。',
   'The relay is not connected.': '转发尚未连接。',
   'This runtime does not report relay connection health.': '此运行环境未上报转发连接状态。',
+  'Not Accepting': '未接受派工',
   'Accepting Work': '接受派工中',
   'Enabled, but no project is selected so nothing is offered.':
       '已启用，但尚未勾选任何项目，目前不会对外开放。',
@@ -519,6 +521,7 @@ const Map<String, String> _japanesePeerAccess = <String, String>{
   'The relay is not connected.': 'リレーは接続されていません。',
   'This runtime does not report relay connection health.':
       'このランタイムはリレーの接続状態を報告しません。',
+  'Not Accepting': '受付停止中',
   'Accepting Work': '受付中',
   'Enabled, but no project is selected so nothing is offered.':
       '有効ですがプロジェクトが選択されていないため、何も公開されていません。',
