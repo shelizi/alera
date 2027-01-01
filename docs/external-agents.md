@@ -33,7 +33,7 @@ Both desktop apps, Classic and GPUI, have the page under Settings > **External A
 
 ## Limits On What It Can Send
 
-One piece of work asks at most 10 questions and reports at most 10 times, and only its newest 40 progress notes are kept. A report that it failed does not count towards the failures that pause the lead. In the group chat, addresses in its messages stay text in every app. File names it chose reach the lead only as quoted lines.
+One piece of work asks at most 10 questions and reports at most 10 times, counted anew each time the lead sends it back, and only its newest 40 progress notes are kept. A report that it failed does not count towards the failures that pause the lead. In the group chat, addresses in its messages stay text in every app. File names it chose reach the lead only as quoted lines.
 
 ## Commands
 

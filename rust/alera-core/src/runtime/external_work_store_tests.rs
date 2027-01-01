@@ -392,3 +392,41 @@ async fn one_piece_of_work_asks_only_so_often_and_keeps_only_the_newest_notes() 
     let dispatched = store.bot_dispatch_state(&reported.bot_id).await.unwrap();
     assert_eq!(dispatched.consecutive_failures, 0);
 }
+
+#[tokio::test]
+async fn work_that_is_sent_back_may_ask_and_report_again() {
+    let (_dir, store) = store().await;
+    open(&store).await;
+    let number = dispatch(&store, 1).await.unwrap();
+    let now = start();
+    for round in 0..MAX_EXTERNAL_QUESTIONS {
+        let hash = format!("claim-{round}");
+        let item = claim(&store, number, &hash, 0).await;
+        let asked = store.ask_external_question(DOT, &hash, "Which?", now).await;
+        assert!(asked.unwrap().is_ok(), "{round}");
+        store
+            .post_external_message(&item.id, "lead", "That one", now)
+            .await
+            .unwrap();
+    }
+    // More reports than one round allows, each followed by a return.
+    for round in 0..=MAX_EXTERNAL_REPORTS {
+        let hash = format!("round-{round}");
+        let item = claim(&store, number, &hash, 0).await;
+        let reported = store
+            .report_external_work(DOT, &hash, "Done", "Done".into(), false, now)
+            .await
+            .unwrap();
+        assert!(reported.is_ok(), "{round}");
+        let kind = store
+            .post_external_message(&item.id, "lead", "Again", now)
+            .await
+            .unwrap();
+        assert_eq!(kind, "feedback");
+    }
+    claim(&store, number, "after", 0).await;
+    let asked = store
+        .ask_external_question(DOT, "after", "And now?", now)
+        .await;
+    assert!(asked.unwrap().is_ok());
+}

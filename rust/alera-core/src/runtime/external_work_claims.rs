@@ -20,8 +20,9 @@ const LONGEST_CLAIM: Duration = Duration::hours(8);
 const ABANDONED_AFTER: Duration = Duration::hours(24);
 const MAX_HISTORY: usize = 40;
 const MAX_HISTORY_BYTES: usize = 32 * 1024;
-/// How often one piece of work may ask and report. Each wakes the lead, whose
-/// turns a day are shared with all other work.
+/// How often one piece of work may ask and report, counted anew each time the
+/// lead sends it back. Each wakes the lead, whose turns a day are shared with all
+/// other work.
 pub const MAX_EXTERNAL_QUESTIONS: i64 = 10;
 pub const MAX_EXTERNAL_REPORTS: i64 = 10;
 
@@ -93,7 +94,8 @@ async fn mark_read(
     Ok(())
 }
 
-/// Whether the Agent wrote this kind as often as it may for this work.
+/// Whether the Agent wrote this kind as often as it may since the work was last
+/// sent back.
 async fn used_up(
     connection: &mut SqliteConnection,
     assignment: &str,
@@ -101,7 +103,7 @@ async fn used_up(
     most: i64,
 ) -> Result<bool> {
     let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM externalMessages WHERE assignmentId=? AND author='agent' AND kind=?",
+        "SELECT COUNT(*) FROM externalMessages WHERE assignmentId=?1 AND author='agent' AND kind=?2 AND rowid > COALESCE((SELECT MAX(rowid) FROM externalMessages WHERE assignmentId=?1 AND kind='feedback'),0)",
     )
     .bind(assignment)
     .bind(kind)
