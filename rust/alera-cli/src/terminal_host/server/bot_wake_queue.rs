@@ -120,6 +120,9 @@ impl ServerActor {
         let open = times
             .time("unaccepted", self.remind_of_unaccepted_work(now))
             .await;
+        let missed = times
+            .time("missedFollowups", self.report_missed_followups(now))
+            .await;
         let quota = times
             .time("quotaPauses", self.process_quota_pauses(now))
             .await;
@@ -146,6 +149,7 @@ impl ServerActor {
             .chain(silent)
             .chain(held)
             .chain(open)
+            .chain(missed)
             .chain(quota)
             .chain(thresholds)
             .chain(usage)

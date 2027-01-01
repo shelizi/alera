@@ -35,6 +35,9 @@ pub enum ContinuedTurn<'a> {
     Held(Option<&'a str>, HeldTurn<'a>),
     /// It ended and nobody saw it begin.
     Ended(Option<&'a str>),
+    /// Nothing of it was seen, but a message was sent and the Agent finished
+    /// afterwards. The report answers the messages except these IDs.
+    Missed(&'a str, &'a [String]),
 }
 
 impl RuntimeStore {
@@ -88,6 +91,7 @@ impl RuntimeStore {
             ContinuedTurn::Begun(_) => (None, None, false),
             ContinuedTurn::Held(report, held) => (report, Some(held), false),
             ContinuedTurn::Ended(report) => (report, None, true),
+            ContinuedTurn::Missed(report, _) => (Some(report), None, true),
         };
         let words = report.unwrap_or_default();
         let (report, truncated) = excerpt(words);
@@ -114,7 +118,7 @@ impl RuntimeStore {
         ] {
             sqlx::query(statement).bind(&id).bind(previous).execute(&mut *tx).await?;
         }
-        if let ContinuedTurn::Begun(read_before) = turn {
+        if let ContinuedTurn::Begun(read_before) | ContinuedTurn::Missed(_, read_before) = turn {
             let read_before = serde_json::to_string(read_before)?;
             // What its Agent was sent just before is answered by this turn.
             // What it read before that belongs to the accepted work, even when
@@ -145,9 +149,14 @@ impl RuntimeStore {
             if item.bot_id != USER_ASSIGNMENTS {
                 enqueue(&mut tx, &item, BotWakeCause::Reported, now).await?;
             }
-            // What was sent names the work before, so nothing is answered here.
+            // Without the messages, what was sent names the work before, so
+            // nothing is answered here.
             let running = BotAssignmentState::Running;
-            post_assignment_event(&mut tx, &item, running, Unanswered::All, now).await?;
+            let unanswered = match turn {
+                ContinuedTurn::Missed(..) => Unanswered::Messages(&[]),
+                _ => Unanswered::All,
+            };
+            post_assignment_event(&mut tx, &item, running, unanswered, now).await?;
         }
         tx.commit().await?;
         Ok(Some(item))

@@ -37,6 +37,7 @@ pub use super::context_compaction::{
     DEFAULT_REQUIREMENT_PREVIEW_CHARS,
 };
 pub use super::continued_assignment_store::ContinuedTurn;
+pub use super::missed_followup_store::MissedFollowup;
 pub use super::desktop_shared_settings::DesktopSettingChange;
 pub use super::keep_warm_store::{
     default_warm_minutes, AgentWarmth, KeepWarmSettings, WarmthInForce,

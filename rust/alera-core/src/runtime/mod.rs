@@ -60,6 +60,7 @@ mod management_session_branch;
 mod management_session_store;
 mod merge_batch_store;
 mod merge_run_store;
+mod missed_followup_store;
 mod mobile_access_settings_row;
 mod mobile_store_tests;
 mod models;
