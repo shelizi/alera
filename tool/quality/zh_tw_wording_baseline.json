@@ -1886,6 +1886,15 @@
       }
     },
     {
+      "source": "OK",
+      "translations": {
+        "classic": "成功",
+        "mobile": "正常",
+        "web": "正常",
+        "gpui": "成功"
+      }
+    },
+    {
       "source": "Only the first changed files are shown.",
       "translations": {
         "classic": "只顯示前面一部分變更的檔案。",
