@@ -18,6 +18,7 @@ pub(super) const QUOTA_RECOVERY_SCHEMA: &[&str] =
         periodLabel TEXT NOT NULL,
         resetsAt INTEGER NOT NULL,
         lowestRemaining REAL NOT NULL,
+        lastRemaining REAL,
         PRIMARY KEY (agent, accountKey, periodLabel)
     );"];
 
@@ -61,10 +62,11 @@ impl QuotaPeriodKey {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QuotaPeriodCycle {
-    /// Milliseconds since the epoch.
+    /// Milliseconds since the epoch. Zero is a watch for a rolling period.
     pub resets_at: i64,
     /// The least that was left in this cycle.
     pub lowest_remaining: f64,
+    pub last_remaining: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -92,15 +94,22 @@ pub struct QuotaPauseReset {
 
 impl RuntimeStore {
     pub async fn quota_recovery_watches(&self) -> Result<Vec<QuotaRecoveryWatch>> {
-        let rows: Vec<(String, String, String, i64, f64)> = sqlx::query_as(
-            "SELECT agent,accountKey,periodLabel,resetsAt,lowestRemaining FROM quotaRecoveryWatches",
+        let rows: Vec<(String, String, String, i64, f64, Option<f64>)> = sqlx::query_as(
+            "SELECT agent,accountKey,periodLabel,resetsAt,lowestRemaining,lastRemaining FROM quotaRecoveryWatches",
         )
         .fetch_all(self.pool())
         .await?;
         Ok(rows
             .into_iter()
             .map(
-                |(agent, account_key, period_label, resets_at, lowest_remaining)| {
+                |(
+                    agent,
+                    account_key,
+                    period_label,
+                    resets_at,
+                    lowest_remaining,
+                    last_remaining,
+                )| {
                     QuotaRecoveryWatch {
                         key: QuotaPeriodKey {
                             agent,
@@ -110,6 +119,7 @@ impl RuntimeStore {
                         cycle: QuotaPeriodCycle {
                             resets_at,
                             lowest_remaining,
+                            last_remaining,
                         },
                     }
                 },
@@ -131,13 +141,14 @@ impl RuntimeStore {
         match cycle {
             Some(cycle) => {
                 sqlx::query(
-                    "INSERT INTO quotaRecoveryWatches(agent,accountKey,periodLabel,resetsAt,lowestRemaining) VALUES(?,?,?,?,?) ON CONFLICT(agent,accountKey,periodLabel) DO UPDATE SET resetsAt=excluded.resetsAt,lowestRemaining=excluded.lowestRemaining",
+                    "INSERT INTO quotaRecoveryWatches(agent,accountKey,periodLabel,resetsAt,lowestRemaining,lastRemaining) VALUES(?,?,?,?,?,?) ON CONFLICT(agent,accountKey,periodLabel) DO UPDATE SET resetsAt=excluded.resetsAt,lowestRemaining=excluded.lowestRemaining,lastRemaining=excluded.lastRemaining",
                 )
                 .bind(&key.agent)
                 .bind(&key.account_key)
                 .bind(&key.period_label)
                 .bind(cycle.resets_at)
                 .bind(cycle.lowest_remaining)
+                .bind(cycle.last_remaining)
                 .execute(&mut *tx)
                 .await?;
             }
@@ -227,6 +238,7 @@ mod tests {
         let cycle = QuotaPeriodCycle {
             resets_at: 600_000,
             lowest_remaining: 4.5,
+            last_remaining: None,
         };
         let alert = |reset_at, body| {
             Some(NewQuotaRecoveryAlert {

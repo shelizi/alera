@@ -110,7 +110,8 @@ impl ServerActor {
             result,
         } = finished;
         let view = match result {
-            Ok(fresh) => {
+            Ok(mut fresh) => {
+                self.agent_quota_pace.stabilize_payload(&mut fresh);
                 let merged = self
                     .agent_quota_cache
                     .as_ref()

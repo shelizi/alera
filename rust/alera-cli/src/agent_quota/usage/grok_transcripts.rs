@@ -82,6 +82,7 @@ fn parse_turn(record: &Value) -> Option<Vec<UsageRecord>> {
                 model: model.to_string(),
                 session_id: session_id.to_string(),
                 totals,
+                cache_creation_one_hour: 0,
                 reported_cost_usd: cost_usd(value.get("costUsdTicks")),
                 // Missing identity must not merge unrelated same-second turns.
                 dedupe_key: prompt_id.filter(|_| !session_id.is_empty()).map(|prompt| {

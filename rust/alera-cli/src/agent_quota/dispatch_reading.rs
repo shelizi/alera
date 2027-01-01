@@ -487,6 +487,12 @@ fn percent_period(agent: &str, source: PeriodSource, item: &Value) -> Option<Val
         period["exhausted"] = json!(full);
     }
     copy_reset(&mut period, item);
+    if rolling_agy_window(agent, &label, period["resetsAt"].as_i64()).is_some() {
+        period["rolling"] = json!(true);
+    }
+    if item["readingPending"] == true {
+        period["readingPending"] = json!(true);
+    }
     Some(period)
 }
 

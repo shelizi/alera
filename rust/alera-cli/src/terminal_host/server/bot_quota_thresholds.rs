@@ -77,6 +77,9 @@ fn reset_key_for_period(period: &Value) -> String {
 }
 
 pub(super) fn format_reset_time(period: &Value) -> String {
+    if period["rolling"] == true {
+        return "rolling quota (recovers gradually)".to_owned();
+    }
     if let Some(ms) = period.get("resetsAt").and_then(Value::as_i64) {
         if let Some(dt) = DateTime::from_timestamp_millis(ms) {
             return dt.to_rfc3339();
@@ -186,6 +189,9 @@ impl ServerActor {
                 continue;
             };
             for period in periods {
+                if period["readingPending"] == true {
+                    continue;
+                }
                 // Skip unlimited or non-percentage periods.
                 let Some(remaining) = period
                     .get("remainingPercent")

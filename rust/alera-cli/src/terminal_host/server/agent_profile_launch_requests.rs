@@ -352,6 +352,9 @@ impl ServerActor {
             "automationOwned": automation_owned,
             "agyAccountId": selected_agy_account,
         });
+        if let Some(effort) = &choice.effort {
+            tab_payload["dispatchEffort"] = json!(effort);
+        }
         if peer_dispatch {
             tab_payload["peerDispatch"] = Value::Bool(true);
         }

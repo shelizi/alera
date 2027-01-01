@@ -19,13 +19,27 @@ use serde_json::{json, Value};
 const HARDLY_USED_ABOVE: f64 = 75.0;
 /// Less than this is rounding of the provider and no reset.
 const RISE: f64 = 2.0;
-/// Rounded by the provider, this is nothing left.
-const USED_UP_BELOW: f64 = 1.0;
-/// Before its reset time, a used up period needs this much more to count as
-/// reset. A window that moves along frees less from one reading to the next.
+/// A different reset time and an almost full limit distinguish reset credits
+/// from a gradual recovery.
+const EARLY_FULL: f64 = 95.0;
+/// The minimum rise in one reading for an early reset.
 const EARLY_RISE: f64 = 25.0;
+/// A nearly empty quota can show a reset before the provider updates its time.
+const USED_UP_BELOW: f64 = 1.0;
 /// Two reset times this close are the same reset.
 const SAME_RESET_MS: i64 = 2 * 60_000;
+const ROLLING_WATCH: i64 = 0;
+const ROLLING_LOW: f64 = 10.0;
+const ROLLING_USABLE: f64 = 25.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Recovery {
+    None,
+    Reset,
+    EarlyReset,
+    EarlyResetWithoutTime,
+    Rolling,
+}
 /// Providers need a moment after the reset until they report it.
 const READ_AFTER_RESET: Duration = Duration::minutes(1);
 /// Resets close together share a reading.
@@ -73,37 +87,88 @@ fn after_reading(
     resets_at: Option<i64>,
     remaining: f64,
     read_at: DateTime<Utc>,
-) -> (Option<QuotaPeriodCycle>, bool) {
+) -> (Option<QuotaPeriodCycle>, Recovery) {
     let begins = resets_at.map(|resets_at| QuotaPeriodCycle {
         resets_at,
         lowest_remaining: remaining,
+        last_remaining: Some(remaining),
     });
-    let Some(known) = known else {
-        return (begins, false);
+    let Some(known) = known.filter(|known| known.resets_at != ROLLING_WATCH) else {
+        return (begins, Recovery::None);
     };
     let reached = read_at >= time(known.resets_at);
     let rose = remaining > known.lowest_remaining + RISE;
-    let another = resets_at.is_some_and(|at| at > known.resets_at + SAME_RESET_MS);
-    // Somebody used a reset credit, or the provider reset it on its own.
-    let early = !reached
-        && known.lowest_remaining < USED_UP_BELOW
-        && remaining >= known.lowest_remaining + EARLY_RISE;
-    if early {
-        // Without a new time the old one stays, so the next use is followed.
-        let begins = begins.or(Some(QuotaPeriodCycle {
-            lowest_remaining: remaining,
+    let another = resets_at.is_some_and(|at| at.abs_diff(known.resets_at) > SAME_RESET_MS as u64);
+    let previous = known.last_remaining.unwrap_or(known.lowest_remaining);
+    if !reached && remaining >= previous + EARLY_RISE {
+        if another && is_used(&known) && remaining >= EARLY_FULL {
+            return (begins, Recovery::EarlyReset);
+        }
+        if !another {
+            if previous < USED_UP_BELOW {
+                // Start the new cycle now so updating its timestamp cannot
+                // report the same recovery a second time.
+                return (
+                    Some(QuotaPeriodCycle {
+                        lowest_remaining: remaining,
+                        last_remaining: Some(remaining),
+                        ..known
+                    }),
+                    Recovery::EarlyResetWithoutTime,
+                );
+            }
+            if is_used(&known) && remaining >= EARLY_FULL {
+                // Keep the comparison reading until the timestamp confirms
+                // the rollover. A full reading can arrive before that time.
+                return (Some(known), Recovery::None);
+            }
+        }
+    }
+    if reached && rose {
+        let recovery = if is_used(&known) {
+            Recovery::Reset
+        } else {
+            Recovery::None
+        };
+        return (begins, recovery);
+    }
+    // Track a fixed cycle's lowest point even while the provider moves its
+    // timestamp a little. A genuinely different window starts a fresh cycle.
+    if another {
+        return (begins, Recovery::None);
+    }
+    (
+        Some(QuotaPeriodCycle {
+            lowest_remaining: known.lowest_remaining.min(remaining),
+            last_remaining: Some(remaining),
             ..known
-        }));
-        return (begins, true);
-    }
-    if another || (reached && rose) {
-        return (begins, reached && rose && is_used(&known));
-    }
-    let cycle = QuotaPeriodCycle {
-        lowest_remaining: known.lowest_remaining.min(remaining),
-        ..known
+        }),
+        Recovery::None,
+    )
+}
+
+fn rolling_recovery(
+    known: Option<QuotaPeriodCycle>,
+    remaining: f64,
+) -> (Option<QuotaPeriodCycle>, Recovery) {
+    let armed = remaining < ROLLING_LOW
+        || known.is_some_and(|known| {
+            known.resets_at == ROLLING_WATCH && known.lowest_remaining < ROLLING_LOW
+        });
+    let keep = |left| {
+        Some(QuotaPeriodCycle {
+            resets_at: ROLLING_WATCH,
+            lowest_remaining: left,
+            last_remaining: Some(remaining),
+        })
     };
-    (Some(cycle), false)
+    if armed && remaining >= ROLLING_USABLE {
+        (keep(remaining), Recovery::Rolling)
+    } else if armed {
+        (keep(0.0), Recovery::None)
+    } else {
+        (None, Recovery::None)
+    }
 }
 
 fn is_readable(row: &Value) -> bool {
@@ -154,13 +219,36 @@ fn deciding_periods(row: &Value) -> (Vec<(&Value, f64)>, bool) {
     (models, available && free)
 }
 
-fn recovered_body(agent: &str, account: Option<&str>, period: &Value, remaining: f64) -> String {
+fn recovered_body(
+    agent: &str,
+    account: Option<&str>,
+    period: &Value,
+    remaining: f64,
+    recovery: Recovery,
+    can_work: bool,
+) -> String {
     let owner = account.map_or_else(|| agent.to_owned(), |name| format!("{agent} ({name})"));
+    let message = match (recovery, can_work) {
+        (Recovery::EarlyReset | Recovery::EarlyResetWithoutTime, true) => {
+            "has quota again and can take work (reset early)"
+        }
+        (Recovery::EarlyReset | Recovery::EarlyResetWithoutTime, false) => {
+            "has quota again (reset early); another period still limits work"
+        }
+        (Recovery::Rolling, _) => "has recovered part of its rolling quota",
+        (_, true) => "has quota again and can take work (scheduled reset)",
+        (_, false) => "has quota again (scheduled reset); another period still limits work",
+    };
+    let reset_time = if recovery == Recovery::EarlyResetWithoutTime {
+        "unknown".to_owned()
+    } else {
+        format_reset_time(period)
+    };
     format!(
-        "- Agent: {owner} has quota again and can take work\n  Period: {}\n  Remaining: {}\n  Next reset: {}",
+        "- Agent: {owner} {message}\n  Period: {}\n  Remaining: {}\n  Next reset: {}",
         line(period["label"].as_str().unwrap_or("Quota")),
         format_remaining_percent(remaining),
-        format_reset_time(period),
+        reset_time,
     )
 }
 
@@ -218,7 +306,7 @@ impl ServerActor {
             let Some(row_read_at) = row_read_at else {
                 continue;
             };
-            if waiting && !deciding_periods(row).1 {
+            if waiting && !matches!(agent, "codex" | "agy") && !deciding_periods(row).1 {
                 self.runtime_store
                     .drop_queued_quota_recoveries(agent, &account_of(row).0)
                     .await?;
@@ -260,23 +348,44 @@ impl ServerActor {
                 .find(|watch| watch.key == key)
                 .map(|watch| watch.cycle);
             let resets_at = period["resetsAt"].as_i64();
-            let (cycle, recovered) = after_reading(known, resets_at, remaining, read_at);
+            if period["readingPending"] == true {
+                continue;
+            }
+            let (cycle, recovered) = if period["rolling"] == true {
+                rolling_recovery(known, remaining)
+            } else {
+                after_reading(known, resets_at, remaining, read_at)
+            };
             if cycle == known {
                 continue;
             }
-            let body = recovered_body(agent, account.as_deref(), period, remaining);
-            // While another period is used up, its own reset will be the news.
-            let alert =
-                known
-                    .filter(|_| recovered && can_work)
-                    .map(|known| NewQuotaRecoveryAlert {
-                        bot_id: lead,
-                        chat_id: chat,
-                        // An early reset must not take the place of the one at
-                        // the stated time, which is told as well.
-                        reset_at: known.resets_at.min(read_at.timestamp_millis()),
-                        body: &body,
-                    });
+            let body = recovered_body(
+                agent,
+                account.as_deref(),
+                period,
+                remaining,
+                recovered,
+                can_work,
+            );
+            // Codex resets and rolling replenishment are worth reporting even
+            // when another period still limits the Agent.
+            let alert = known
+                .filter(|_| {
+                    recovered != Recovery::None
+                        && (can_work || agent == "codex" || recovered == Recovery::Rolling)
+                })
+                .map(|known| NewQuotaRecoveryAlert {
+                    bot_id: lead,
+                    chat_id: chat,
+                    // An early reset must not take the place of the one at
+                    // the stated time, which is told as well.
+                    reset_at: if recovered == Recovery::Rolling {
+                        read_at.timestamp_millis()
+                    } else {
+                        known.resets_at.min(read_at.timestamp_millis())
+                    },
+                    body: &body,
+                });
             if store.save_quota_recovery(&key, cycle, alert, now).await? {
                 queued += 1;
             }
@@ -311,6 +420,7 @@ impl ServerActor {
             let cycle = QuotaPeriodCycle {
                 resets_at,
                 lowest_remaining: 0.0,
+                last_remaining: None,
             };
             self.runtime_store
                 .save_quota_recovery(&key, Some(cycle), None, now)
@@ -397,65 +507,110 @@ mod tests {
         Some(QuotaPeriodCycle {
             resets_at: ms(resets_in),
             lowest_remaining,
+            last_remaining: Some(lowest_remaining),
         })
     }
 
     #[test]
-    fn a_reset_needs_the_time_and_a_reading_that_shows_it() {
+    fn fixed_quota_recovery_requires_a_reading() {
         let known = cycle(60, 5.0);
-        // The time alone, or a provider that is late, proves nothing.
         assert_eq!(
             after_reading(known, Some(ms(60)), 5.0, at(61)),
-            (known, false)
-        );
-        assert_eq!(
-            after_reading(known, Some(ms(61)), 3.0, at(30)),
-            (cycle(60, 3.0), false)
+            (known, Recovery::None)
         );
         assert_eq!(
             after_reading(known, Some(ms(360)), 100.0, at(61)),
-            (cycle(360, 100.0), true)
+            (cycle(360, 100.0), Recovery::Reset)
         );
-        // An unused period may have no reset time.
-        assert_eq!(after_reading(known, None, 100.0, at(61)), (None, true));
-        // Hardly used before.
+        assert_eq!(
+            after_reading(known, None, 100.0, at(61)),
+            (None, Recovery::Reset)
+        );
         assert_eq!(
             after_reading(cycle(60, 90.0), Some(ms(360)), 100.0, at(61)),
-            (cycle(360, 100.0), false)
-        );
-        // A window that moves along is no reset.
-        assert_eq!(
-            after_reading(cycle(60, 40.0), Some(ms(70)), 50.0, at(10)),
-            (cycle(70, 50.0), false)
+            (cycle(360, 100.0), Recovery::None)
         );
     }
 
     #[test]
-    fn a_used_up_period_may_be_reset_early() {
-        let used_up = cycle(60, 0.0);
+    fn codex_reset_credit_is_reported_before_the_former_reset_only_once() {
+        let before = DateTime::parse_from_rfc3339("2027-01-06T09:52:00+08:00")
+            .unwrap()
+            .timestamp_millis();
+        let renewed = DateTime::parse_from_rfc3339("2027-01-08T09:20:00+08:00")
+            .unwrap()
+            .timestamp_millis();
+        let observed = DateTime::parse_from_rfc3339("2027-01-01T09:27:00+08:00")
+            .unwrap()
+            .with_timezone(&Utc);
+        let known = Some(QuotaPeriodCycle {
+            resets_at: before,
+            lowest_remaining: 19.0,
+            last_remaining: Some(19.0),
+        });
+        let (next, event) = after_reading(known, Some(renewed), 100.0, observed);
+        assert_eq!(event, Recovery::EarlyReset);
         assert_eq!(
-            after_reading(used_up, Some(ms(360)), 100.0, at(20)),
-            (cycle(360, 100.0), true)
+            after_reading(next, Some(renewed), 100.0, observed),
+            (next, Recovery::None)
         );
-        // The provider may keep the time or name none.
-        for resets_at in [Some(ms(60)), None] {
-            let (after, told) = after_reading(used_up, resets_at, 100.0, at(20));
-            assert_eq!((after, told), (cycle(60, 100.0), true));
+        assert_eq!(
+            after_reading(known, Some(renewed), 93.0, observed).1,
+            Recovery::None
+        );
+        let gradually = known.map(|cycle| QuotaPeriodCycle {
+            last_remaining: Some(90.0),
+            ..cycle
+        });
+        assert_eq!(
+            after_reading(gradually, Some(renewed), 97.0, observed).1,
+            Recovery::None
+        );
+    }
+
+    #[test]
+    fn a_used_up_quota_can_reset_before_the_provider_updates_its_time() {
+        for reported_time in [None, Some(ms(60))] {
+            let (next, recovery) = after_reading(cycle(60, 0.5), reported_time, 100.0, at(20));
+            assert_eq!(recovery, Recovery::EarlyResetWithoutTime);
+            assert_eq!(next, cycle(60, 100.0));
+            let (next, recovery) = after_reading(next, reported_time, 100.0, at(21));
+            assert_eq!(recovery, Recovery::None);
             assert_eq!(
-                after_reading(after, resets_at, 98.0, at(35)),
-                (cycle(60, 98.0), false)
+                after_reading(next, Some(ms(360)), 100.0, at(22)),
+                (cycle(360, 100.0), Recovery::None)
             );
         }
-        // A window that moves along frees a little.
-        assert_eq!(
-            after_reading(used_up, Some(ms(75)), 10.0, at(20)),
-            (cycle(75, 10.0), false)
-        );
-        // It was not used up, so the lead never stopped using it.
-        assert_eq!(
-            after_reading(cycle(60, 5.0), Some(ms(360)), 100.0, at(20)),
-            (cycle(360, 100.0), false)
-        );
+    }
+
+    #[test]
+    fn a_partly_used_quota_keeps_its_reset_evidence_until_the_new_time_arrives() {
+        for reported_time in [None, Some(ms(60))] {
+            let known = cycle(60, 19.0);
+            let (pending, recovery) = after_reading(known, reported_time, 100.0, at(20));
+            assert_eq!((pending, recovery), (known, Recovery::None));
+            let (next, recovery) = after_reading(pending, Some(ms(360)), 100.0, at(21));
+            assert_eq!((next, recovery), (cycle(360, 100.0), Recovery::EarlyReset));
+            assert_eq!(
+                after_reading(next, Some(ms(360)), 100.0, at(22)),
+                (next, Recovery::None)
+            );
+        }
+    }
+
+    #[test]
+    fn rolling_recovery_rearms_only_after_dropping_below_ten() {
+        let (armed, event) = rolling_recovery(None, 9.0);
+        assert_eq!(event, Recovery::None);
+        let (armed, event) = rolling_recovery(armed, 24.0);
+        assert_eq!(event, Recovery::None);
+        let (free, event) = rolling_recovery(armed, 25.0);
+        assert_eq!(event, Recovery::Rolling);
+        let (free, event) = rolling_recovery(free, 35.0);
+        assert_eq!(event, Recovery::None);
+        let (armed, event) = rolling_recovery(free, 4.0);
+        assert_eq!(event, Recovery::None);
+        assert_eq!(rolling_recovery(armed, 30.0).1, Recovery::Rolling);
     }
 
     #[test]

@@ -17,6 +17,7 @@ pub(crate) struct AccountRise {
     pub(crate) account_key: String,
     pub(crate) week: Option<QuotaRise>,
     pub(crate) session: Option<QuotaRise>,
+    pub(crate) week_per_session: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -34,7 +35,7 @@ pub(crate) struct SessionUse {
 
 /// Quotas do not count every token alike. These are the usual proportions of
 /// the prices: a cached token costs a tenth, an output token five times as much.
-fn weight(totals: &UsageTokenTotals) -> f64 {
+fn fallback_weight(totals: &UsageTokenTotals) -> f64 {
     totals.uncached_input_tokens as f64
         + totals.cache_creation_tokens as f64
         + totals.cached_input_tokens as f64 * 0.1
@@ -68,10 +69,11 @@ pub(crate) async fn read_session_use(
     };
     let mut sources = resolve_sources(&request).await.ok()?;
     sources.retain(|source| source.provider == provider);
+    let (rates, _) = pricing::load_rates().await;
     tokio::task::spawn_blocking(move || {
         sources
             .iter()
-            .find_map(|source| session_use(source, &session, from, until, &rises))
+            .find_map(|source| session_use(source, &session, from, until, &rises, &rates))
     })
     .await
     .ok()?
@@ -83,6 +85,7 @@ fn session_use(
     from: i64,
     until: i64,
     rises: &[AccountRise],
+    rates: &pricing::RateTable,
 ) -> Option<SessionUse> {
     // A short text would be found in the paths of others.
     if session.len() < 8 || !source.directory.is_dir() {
@@ -112,7 +115,7 @@ fn session_use(
     let mut seen = HashSet::new();
     let mut own = UsageTokenTotals::default();
     let mut models: HashMap<String, f64> = HashMap::new();
-    let (mut week_all, mut five_hours_all) = (0.0, 0.0);
+    let (mut week_all, mut five_hours_all, mut own_weight) = (0.0, 0.0, 0.0);
     // The files of the work first, so that a line that was copied into another
     // conversation counts for the work.
     let (own_files, others): (Vec<_>, Vec<_>) = files.into_iter().partition(|path| is_own(path));
@@ -133,7 +136,8 @@ fn session_use(
                 continue;
             }
             let at = record.timestamp_ms;
-            let counts = weight(&record.totals);
+            let counts = pricing::quota_weight(rates, &record)
+                .unwrap_or_else(|| fallback_weight(&record.totals));
             for (rise, all) in [(week, &mut week_all), (five_hours, &mut five_hours_all)] {
                 if rise.is_some_and(|rise| (rise.from..=rise.until).contains(&at)) {
                     *all += counts;
@@ -141,11 +145,11 @@ fn session_use(
             }
             if index < own_count && (from..=until).contains(&at) {
                 own.add(&record.totals);
+                own_weight += counts;
                 *models.entry(record.model).or_default() += counts;
             }
         }
     }
-    let own_weight = weight(&own);
     if own_weight <= 0.0 {
         return None;
     }
@@ -154,6 +158,12 @@ fn session_use(
     let (model, _) = models
         .into_iter()
         .max_by(|(_, left), (_, right)| left.total_cmp(right))?;
+    let session_percent = part(five_hours, five_hours_all);
+    let week_percent = session_percent
+        .filter(|value| *value > 0.0)
+        .zip(rise.and_then(|rise| rise.week_per_session))
+        .map(|(session, per_session)| session * per_session / 100.0)
+        .or_else(|| part(week, week_all));
     Some(SessionUse {
         account_key,
         model,
@@ -161,8 +171,8 @@ fn session_use(
         cached_input: own.cached_input_tokens,
         cache_creation: own.cache_creation_tokens,
         output: own.output_tokens,
-        week_percent: part(week, week_all),
-        session_percent: part(five_hours, five_hours_all),
+        week_percent,
+        session_percent,
         shared: week_all.max(five_hours_all) > own_weight * 1.001,
     })
 }
@@ -236,8 +246,17 @@ mod work_usage_tests {
             week: Some(rise(start)),
             // This reading is older, so the earlier message counts too.
             session: Some(rise(start - 10_000)),
+            week_per_session: None,
         }];
-        let used = session_use(&source(dir.path()), OWN, start, start + 100, &rises).unwrap();
+        let used = session_use(
+            &source(dir.path()),
+            OWN,
+            start,
+            start + 100,
+            &rises,
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(used.output, 300);
         assert_eq!(used.model, "claude-opus-5");
         assert!(used.shared);
@@ -245,14 +264,75 @@ mod work_usage_tests {
         assert!((used.session_percent.unwrap() - 1.2).abs() < 1e-9);
 
         // Another account lost this quota, or nobody read it.
-        let none = session_use(&source(dir.path()), OWN, start, start + 100, &[]).unwrap();
+        let none = session_use(
+            &source(dir.path()),
+            OWN,
+            start,
+            start + 100,
+            &[],
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!((none.week_percent, none.shared), (None, false));
+    }
+
+    #[test]
+    fn modeled_cache_prices_and_five_hour_weight_drive_the_week() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = now_millis() - 30_000;
+        let transcript = |id: &str, model: &str, long: u64| {
+            let mut row: Value = serde_json::from_str(&line(id, id, start, 1)).unwrap();
+            row["message"]["model"] = json!(model);
+            row["message"]["usage"] = json!({
+                "input_tokens": 10, "cache_read_input_tokens": 100, "output_tokens": 10,
+                "cache_creation_input_tokens": 50, "cache_creation": {
+                    "ephemeral_5m_input_tokens": 50 - long, "ephemeral_1h_input_tokens": long
+                }
+            });
+            std::fs::write(dir.path().join(format!("{id}.jsonl")), row.to_string()).unwrap();
+        };
+        let rates = pricing::parse_rate_table(&json!({
+            "claude-opus-test": {"input_cost_per_token": 0.000005, "output_cost_per_token": 0.000025,
+                                 "cache_read_input_token_cost": 0.0000005},
+            "claude-sonnet-test": {"input_cost_per_token": 0.000001, "output_cost_per_token": 0.000004,
+                                   "cache_read_input_token_cost": 0.0000002}
+        }));
+        transcript(OWN, "claude-opus-test", 50);
+        transcript(OTHER, "claude-sonnet-test", 0);
+        let measured = QuotaRise {
+            from: start,
+            until: start + 100,
+            percent: 10.0,
+        };
+        let rises = [AccountRise {
+            account_key: "default".to_string(),
+            week: Some(QuotaRise {
+                percent: 0.0,
+                ..measured
+            }),
+            session: Some(measured),
+            week_per_session: Some(12.0),
+        }];
+        let used =
+            session_use(&source(dir.path()), OWN, start, start + 100, &rises, &rates).unwrap();
+        let share = 10.0 * 850.0 / (850.0 + 132.5);
+        assert!((used.session_percent.unwrap() - share).abs() < 1e-9);
+        assert!((used.week_percent.unwrap() - share * 0.12).abs() < 1e-9);
     }
 
     #[test]
     fn a_conversation_that_cannot_be_read_has_no_data() {
         let dir = tempfile::tempdir().unwrap();
-        let read = |session: &str| session_use(&source(dir.path()), session, 0, i64::MAX, &[]);
+        let read = |session: &str| {
+            session_use(
+                &source(dir.path()),
+                session,
+                0,
+                i64::MAX,
+                &[],
+                &Default::default(),
+            )
+        };
         assert_eq!(read(OWN), None);
         std::fs::write(dir.path().join(format!("{OWN}.jsonl")), "{}").unwrap();
         assert_eq!(read(OWN), None);

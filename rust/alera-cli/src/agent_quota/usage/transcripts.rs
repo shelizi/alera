@@ -9,6 +9,7 @@ pub(super) struct UsageRecord {
     pub model: String,
     pub session_id: String,
     pub totals: UsageTokenTotals,
+    pub cache_creation_one_hour: u64,
     pub reported_cost_usd: Option<f64>,
     pub dedupe_key: Option<String>,
 }
@@ -66,6 +67,9 @@ pub(super) fn parse_claude_line(line: &str) -> Option<UsageRecord> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string(),
+        cache_creation_one_hour: positive_int(
+            usage.pointer("/cache_creation/ephemeral_1h_input_tokens"),
+        ),
         totals,
         reported_cost_usd: record
             .get("costUSD")
@@ -152,6 +156,7 @@ pub(super) fn parse_codex_line(line: &str, state: &mut CodexScanState) -> Option
         model: state.model.clone(),
         session_id: state.session_id.clone(),
         totals,
+        cache_creation_one_hour: 0,
         reported_cost_usd: None,
         dedupe_key: None,
     })
