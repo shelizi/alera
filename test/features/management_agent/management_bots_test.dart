@@ -7,6 +7,7 @@ import 'package:alera/src/features/management_agent/application/management_bot_t
 import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_row.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
+import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bots_pane.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
@@ -210,6 +211,22 @@ ManagementBotWorktreeChoice _choice(String projectId, String id, String path) =>
       ),
     );
 
+class _LeavingController extends _SidebarController {
+  _LeavingController(this.leave);
+
+  final VoidCallback leave;
+
+  @override
+  Future<void> selectWorkspaceTab({
+    required String workspaceId,
+    required String tabId,
+  }) async {
+    leave();
+    await WidgetsBinding.instance.endOfFrame;
+    state = state.copyWith(activeTabIdByWorkspace: {workspaceId: tabId});
+  }
+}
+
 class _SidebarController extends WorkbenchController {
   @override
   WorkbenchState build() => WorkbenchState(
@@ -280,6 +297,54 @@ Future<void> _menu(WidgetTester tester, Finder row, String action) async {
 final _botRow = find.byKey(const ValueKey('management-bot-$botId'));
 
 void main() {
+  testWidgets('a worker opens although showing its tab takes the chat away', (
+    tester,
+  ) async {
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    late WidgetRef chat;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          workbenchControllerProvider.overrideWith(
+            () => _LeavingController(() => visible.value = false),
+          ),
+        ],
+        child: MaterialApp(
+          home: ValueListenableBuilder(
+            valueListenable: visible,
+            builder: (_, shown, _) => shown
+                ? Consumer(
+                    builder: (_, ref, _) {
+                      chat = ref;
+                      return const SizedBox();
+                    },
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+
+    final opened = openManagementWorker(
+      chat,
+      ManagementAssignment(
+        id: 'work',
+        title: 'Work',
+        state: ManagementAssignmentState.running,
+        chatId: oldId,
+        projectId: _first.project.id,
+        workspaceId: _first.workspace.id,
+        workspaceInstanceId: _first.workspace.instanceId!,
+        tabId: 'tab',
+      ),
+    );
+    await tester.pump();
+
+    expect(await opened, isTrue);
+    expect(visible.value, isFalse);
+  });
+
   testWidgets('stacked sidebar keeps Projects visible while using Bots', (
     tester,
   ) async {

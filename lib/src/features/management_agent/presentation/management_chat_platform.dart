@@ -266,11 +266,15 @@ Future<bool> openManagementWorker(
   if (tab == null || choice == null) return false;
   final workbench = ref.read(workbenchControllerProvider.notifier);
   final tabs = ref.read(managementBotTabsProvider.notifier);
+  // Showing the tab takes the chat away, and `ref` with it.
+  final container = ProviderScope.containerOf(ref.context, listen: false);
   await workbench.selectWorkspaceTab(
     workspaceId: choice.workspace.id,
     tabId: tab,
   );
-  final shown = ref.read(workbenchControllerProvider).activeTabIdByWorkspace;
+  final shown = container
+      .read(workbenchControllerProvider)
+      .activeTabIdByWorkspace;
   if (shown[choice.workspace.id] != tab) {
     return false;
   }
