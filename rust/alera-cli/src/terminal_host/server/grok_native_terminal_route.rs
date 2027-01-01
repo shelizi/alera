@@ -206,7 +206,19 @@ pub(super) fn grok_terminal_route(
         "\"%GROK_PORTABLE_ROOT%\\grok.exe\" %*",
         "exit /b %ERRORLEVEL%",
     ];
-    if !exact_script_lines(&wrapper_body, &wrapper_lines, &[]) {
+    // Newer packages run the copy that Grok updated inside its own home.
+    let self_updating_lines = [
+        "@echo off",
+        "setlocal",
+        "call \"%~dp0_grok-env.cmd\"",
+        "set \"GROK_EXE=%GROK_PORTABLE_ROOT%\\grok.exe\"",
+        "if exist \"%USERPROFILE%\\.grok\\bin\\grok.exe\" set \"GROK_EXE=%USERPROFILE%\\.grok\\bin\\grok.exe\"",
+        "\"%GROK_EXE%\" %*",
+        "exit /b %ERRORLEVEL%",
+    ];
+    if !exact_script_lines(&wrapper_body, &wrapper_lines, &[])
+        && !exact_script_lines(&wrapper_body, &self_updating_lines, &[])
+    {
         return None;
     }
     let helper = bin.join("_grok-env.cmd");

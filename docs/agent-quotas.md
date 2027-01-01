@@ -156,7 +156,7 @@ A Claude account with no usable OAuth credentials reports which of these it hit,
 - Antigravity scrapes its official interactive usage command in a hidden PTY on normal snapshot and refresh paths.
 - Codex first queries the authenticated `wham/usage` backend used by Codex itself, including reset-credit metadata, and falls back to the read-only app-server rate-limit method. Older app-server responses are enriched from the reset-credit endpoint when possible.
 - Kimi calls its usage endpoint with the API key from the configured host environment variable, which defaults to `KIMI_API_KEY`.
-- Grok reads its existing local login metadata and calls its usage endpoint.
+- Grok reads its existing local login metadata and calls its usage endpoint. A portable Grok is recognized only while its package scripts are exactly one of the known layouts; otherwise the login of `~/.grok` is read. While Grok runs from the package or its home, Alera does not renew the login and only reads with the one that is stored.
 - Cursor reads the local Cursor CLI session (`~/.config/cursor/auth.json`, or `$CURSOR_CONFIG_DIR/auth.json` / `$XDG_CONFIG_HOME/cursor/auth.json`) and queries the current-period usage endpoint used by `cursor-agent /usage`. Windows map to Included, Auto, and API percentages. This path is not a documented public Cursor API.
 - MiniMax and Z.ai call their plan usage endpoints with credentials read from the target host environment.
 

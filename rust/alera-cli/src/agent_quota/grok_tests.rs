@@ -202,3 +202,22 @@ fn running_grok_is_matched_to_its_installation_path() {
         Some(&installation)
     ));
 }
+
+#[test]
+fn the_copy_a_portable_grok_updated_in_its_home_counts_as_running() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().join("persist").join(".grok");
+    let executable = home.join("bin").join("grok.exe");
+    std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+    std::fs::write(&executable, "fixture").unwrap();
+
+    assert!(grok_runs_from_home(&executable, &home));
+    assert!(!grok_runs_from_home(
+        &executable,
+        &directory.path().join("other")
+    ));
+    assert!(!grok_runs_from_home(
+        &home.join("bin").join("rg.exe"),
+        &home
+    ));
+}

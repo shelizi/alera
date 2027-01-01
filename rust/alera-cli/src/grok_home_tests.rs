@@ -91,6 +91,35 @@ fn configured_nonportable_launcher_wins_over_a_portable_path_launcher() {
 }
 
 #[cfg(windows)]
+#[test]
+fn a_package_that_runs_the_updated_copy_is_still_portable() {
+    let root = tempfile::tempdir().unwrap();
+    let package = portable_fixture(root.path(), "updating");
+    let wrapper = dunce::canonicalize(package.join("bin/grok.cmd")).unwrap();
+    std::fs::write(
+        &wrapper,
+        concat!(
+            "@echo off\n",
+            "setlocal\n",
+            "call \"%~dp0_grok-env.cmd\"\n",
+            "set \"GROK_EXE=%GROK_PORTABLE_ROOT%\\grok.exe\"\n",
+            "if exist \"%USERPROFILE%\\.grok\\bin\\grok.exe\" set \"GROK_EXE=%USERPROFILE%\\.grok\\bin\\grok.exe\"\n",
+            "\"%GROK_EXE%\" %*\n",
+            "exit /b %ERRORLEVEL%\n",
+        ),
+    )
+    .unwrap();
+    let environment = BTreeMap::from([(
+        "PATH".to_string(),
+        package.join("bin").display().to_string(),
+    )]);
+
+    let resolved = resolve_grok_home(Some(&wrapper), &environment, root.path());
+    assert!(resolved.ends_with("data/home/.grok"));
+    assert_ne!(resolved, root.path().join(".grok"));
+}
+
+#[cfg(windows)]
 fn portable_fixture(root: &Path, name: &str) -> PathBuf {
     let package = root.join(name).join("scoop/apps/grok_portable/current");
     let bin = package.join("bin");
