@@ -811,13 +811,12 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         if (!lost)
           Offstage(
             offstage: view != .workspace && (view != .chats || _phone),
-          child: ExcludeFocus(
-            excluding: view != .workspace,
-            child: _tabs(client, catalog, workspace, view),
+            child: ExcludeFocus(
+              excluding: view != .workspace,
+              child: _tabs(client, catalog, workspace, view),
+            ),
           ),
-        ),
-        if (lost && !_phone)
-          Align(alignment: .topCenter, child: _chatStrip()),
+        if (lost && !_phone) Align(alignment: .topCenter, child: _chatStrip()),
         if (view == .agents)
           AgentsPage(
             runtimeId: _host.id,
