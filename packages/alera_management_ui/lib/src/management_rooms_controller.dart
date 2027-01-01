@@ -1137,6 +1137,7 @@ class ManagementRoomsController extends ChangeNotifier {
     ManagementRoomTarget? target,
     List<ManagementRoomTarget> alsoTo = const [],
     String? replyTo,
+    ManagementRoomMessage? quoted,
     String? startIn,
     ManagementRemoteStart? remote,
     ManagementWorkerChoice choice = (model: null, effort: null),
@@ -1168,7 +1169,8 @@ class ManagementRoomsController extends ChangeNotifier {
       return false;
     }
     final worker = target == null || target.bot ? null : _workers[target.id];
-    final answered = message(replyTo);
+    // [quoted] stands for the answered message while it is not loaded.
+    final answered = message(replyTo) ?? quoted;
     final outgoing = ManagementRoomOutgoing(
       id: const Uuid().v4(),
       text: text,
@@ -1180,7 +1182,9 @@ class ManagementRoomsController extends ChangeNotifier {
       target: target,
       alsoTo: alsoTo,
       replyTo: replyTo,
-      quote: answered == null
+      quote:
+          answered == null ||
+              answered.authorName.isEmpty && answered.text.isEmpty
           ? null
           : (author: answered.authorName, text: answered.text),
       startIn: startIn,

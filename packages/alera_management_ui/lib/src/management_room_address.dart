@@ -33,6 +33,25 @@ class ManagementRoomAddress {
   /// The worktree dropped on the composer, for an Agent chosen afterwards.
   String? dropped;
 
+  /// The message that a message written again answers. While it is not loaded,
+  /// a stand-in keeps its ID and the quoted words.
+  static ManagementRoomMessage? answered(
+    ManagementRoomsController rooms,
+    String? id,
+    ({String author, String text})? quote,
+    String projectId,
+  ) => id == null
+      ? null
+      : rooms.message(id) ??
+            ManagementRoomMessage(
+              sequence: 0,
+              id: id,
+              projectId: projectId,
+              author: ManagementRoomAuthor.bot,
+              authorName: quote?.author ?? '',
+              text: quote?.text ?? '',
+            );
+
   /// Nobody is chosen. [about] and [dropped] stay.
   void clearRecipient() {
     target = null;
@@ -286,6 +305,7 @@ class ManagementRoomAddress {
           : (bot: false, id: agent.id, name: agent.name),
       alsoTo: alsoTo,
       replyTo: replyTo?.id,
+      quoted: replyTo,
       startIn: starts ? startIn : null,
       remote: elsewhere?.start(host),
       // What was chosen for another computer counts only while it takes it.
