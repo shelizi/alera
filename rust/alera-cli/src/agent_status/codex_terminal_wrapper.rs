@@ -66,9 +66,9 @@ fn native_wrapper_directory(runtime_dir: &Path) -> anyhow::Result<std::path::Pat
         .join(wrapper_fingerprint(&executable)?);
     std::fs::create_dir_all(&directory)?;
     let wrapper = directory.join("codex.exe");
-    // A second name for the same file costs no space. It fails across
-    // drives and on file systems without hard links, where a copy is made.
-    if !wrapper.is_file() && std::fs::hard_link(&executable, &wrapper).is_err() {
+    // A copy, not a hard link: a running codex.exe under a second name of
+    // the Host could keep an installer from replacing it.
+    if !wrapper.is_file() {
         let staging = directory.join(format!("{}.tmp", uuid::Uuid::new_v4()));
         if let Err(error) = std::fs::copy(&executable, &staging) {
             let _ = std::fs::remove_file(&staging);
