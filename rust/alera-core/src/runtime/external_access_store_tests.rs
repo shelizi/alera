@@ -191,3 +191,31 @@ fn a_changed_index_is_read_again() {
         Some(vec!["server.pem".to_owned()])
     );
 }
+
+#[tokio::test]
+async fn many_failures_are_counted_and_never_push_out_a_write() {
+    let (_dir, store) = store().await;
+    let entry = |tool: &str, code: &str, path: &str| crate::runtime::ExternalAuditEntry {
+        agent_id: "a".into(),
+        grant_id: "g".into(),
+        tool: tool.into(),
+        path: Some(path.into()),
+        code: code.into(),
+        ..Default::default()
+    };
+    let now = Utc::now();
+    store
+        .add_external_audit(&entry("apply_patch", "ok", "a.txt"), now)
+        .await
+        .unwrap();
+    for path in 0..20 {
+        store
+            .add_external_audit(&entry("read_file", "path_denied", &path.to_string()), now)
+            .await
+            .unwrap();
+    }
+    let rows = store.external_audit(None, 100).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!((rows[0].repeats, rows[0].path.as_deref()), (20, Some("0")));
+    assert_eq!((rows[1].repeats, rows[1].tool.as_str()), (1, "apply_patch"));
+}

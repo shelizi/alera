@@ -376,7 +376,11 @@ fn audit_entry(agent_id: &str, grant_id: &str, tool: &str, code: &str) -> Extern
     ExternalAuditEntry {
         agent_id: agent_id.to_owned(),
         grant_id: grant_id.to_owned(),
-        tool: tool.to_owned(),
+        // A name the caller made up would make every failure a new row.
+        tool: match tools().iter().any(|spec| spec.name == tool) {
+            true => tool.to_owned(),
+            false => "unknown".to_owned(),
+        },
         code: code.to_owned(),
         ..Default::default()
     }
