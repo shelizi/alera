@@ -313,6 +313,8 @@ const managementStrings = <String, List<String>>{
     'Alera 回报了 worker 的进度',
     'Alera がワーカーの状況を報告しました',
   ],
+  'All': ['全部', '全部', 'すべて'],
+  'All Agents': ['所有 Agent', '所有 Agent', 'すべての Agent'],
   'All Projects': ['所有專案', '所有项目', 'すべてのプロジェクト'],
   'All Workers': ['所有工作 Agent', '所有工作 Agent', 'すべての作業 Agent'],
   'All Worktrees': ['所有 Worktree', '所有 Worktree', 'すべての Worktree'],
@@ -4293,6 +4295,11 @@ const managementStrings = <String, List<String>>{
     '{agent} {found} 版本太舊，需要 {needed} 以上。',
     '{agent} {found} 版本太旧，需要 {needed} 或更高版本。',
     '{agent} {found} は古すぎます。{needed} 以降が必要です。',
+  ],
+  '{count} Agent Types': [
+    '{count} 種 Agent',
+    '{count} 种 Agent',
+    'Agent {count} 種類',
   ],
   '{count} Not Checked Yet': [
     '{count} 項尚未驗收',

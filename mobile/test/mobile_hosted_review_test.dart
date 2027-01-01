@@ -1205,7 +1205,9 @@ void pagingTests() {
       await tester.tap(find.text('Review Comments'));
       await tester.pumpAndSettle();
       expect(find.text('60 Loaded Comments'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Conversation'));
+      await tester.tap(find.byKey(const ValueKey('review-comment-filter')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Conversation').last);
       await tester.pumpAndSettle();
       expect(find.text('30 Loaded Comments'), findsOneWidget);
       await tester.tap(find.text('Load More Comments'));
@@ -1216,7 +1218,9 @@ void pagingTests() {
       ));
       expect(find.text('31 Loaded Comments'), findsOneWidget);
       expect(find.text('Load More Comments'), findsNothing);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Inline'));
+      await tester.tap(find.byKey(const ValueKey('review-comment-filter')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Inline').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Load More Comments'));
       await tester.pumpAndSettle();
@@ -1310,7 +1314,9 @@ void commentLocationTests() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Review Comments'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Inline'));
+      await tester.tap(find.byKey(const ValueKey('review-comment-filter')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Inline').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Open Comment Location'));
       await tester.pumpAndSettle();

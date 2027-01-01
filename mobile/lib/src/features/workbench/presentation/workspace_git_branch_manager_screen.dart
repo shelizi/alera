@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
@@ -1556,29 +1558,38 @@ class _WorkspaceGitBranchManagerScreenState
                                   ),
                           ),
                         ),
-                        Wrap(
-                          spacing: 6,
+                        Row(
+                          spacing: 8,
                           children: [
                             if (!remote)
-                              for (final filter in MobileGitBranchFilter.values)
-                                ChoiceChip(
-                                  label: Text(switch (filter) {
-                                    MobileGitBranchFilter.all => mobileText(
-                                      context,
-                                      'All',
-                                    ),
-                                    MobileGitBranchFilter.available =>
-                                      mobileText(context, 'Unused'),
-                                    MobileGitBranchFilter.merged => mobileText(
-                                      context,
-                                      'Merged',
-                                    ),
-                                  }),
-                                  selected: _filter == filter,
-                                  onSelected: _mutating || _reviewing
-                                      ? null
-                                      : (_) => setState(() => _filter = filter),
+                              Expanded(
+                                child: AleraDropdownField(
+                                  key: const ValueKey('git-branch-filter'),
+                                  value: _filter,
+                                  enabled: !_mutating && !_reviewing,
+                                  tapHeight: AleraTokens.minTapTarget,
+                                  entries: [
+                                    for (final filter
+                                        in MobileGitBranchFilter.values)
+                                      AleraDropdownFieldEntry(
+                                        value: filter,
+                                        label: mobileText(
+                                          context,
+                                          switch (filter) {
+                                            MobileGitBranchFilter.all =>
+                                              'All Branches',
+                                            MobileGitBranchFilter.available =>
+                                              'Unused',
+                                            MobileGitBranchFilter.merged =>
+                                              'Merged',
+                                          },
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: (filter) =>
+                                      setState(() => _filter = filter),
                                 ),
+                              ),
                             if (favorites != null)
                               FilterChip(
                                 label: const MobileText('Favorites'),

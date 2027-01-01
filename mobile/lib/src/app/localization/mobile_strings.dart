@@ -306,6 +306,8 @@ const mobileStrings = <String, List<String>>{
   ],
   'All': ['全部', '全部', 'すべて'],
   'All Agents': ['所有 Agent', '所有 Agent', 'すべての Agent'],
+  'All Branches': ['所有分支', '所有分支', 'すべてのブランチ'],
+  'All Comments': ['所有留言', '所有评论', 'すべてのコメント'],
   'All Projects': ['所有專案', '所有项目', 'すべてのプロジェクト'],
   'All States': ['所有狀態', '所有状态', 'すべての状態'],
   'All Statuses': ['所有狀態', '所有状态', 'すべての状態'],

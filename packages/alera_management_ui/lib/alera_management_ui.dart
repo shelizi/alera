@@ -52,6 +52,7 @@ import 'src/management_turn_status.dart';
 
 export 'src/management_attention_button.dart';
 export 'src/management_agent_type_filter.dart';
+export 'src/management_agent_type_filter_menu.dart';
 export 'src/management_bot_labels.dart'
     show managementBotIcons, managementBotProviderName;
 export 'src/management_bot_work_controller.dart';

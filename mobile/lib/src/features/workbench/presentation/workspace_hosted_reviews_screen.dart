@@ -3,6 +3,7 @@ import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/terminal/application/tabs_controller.dart';
@@ -1121,23 +1122,24 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                spacing: AleraTokens.space8,
-                children: [
-                  ChoiceChip(
-                    label: const MobileText('All'),
-                    selected: filter == null,
-                    onSelected: (_) => setState(() => _commentFilter = null),
+              AleraDropdownField<MobileHostedReviewCommentCategory?>(
+                key: const ValueKey('review-comment-filter'),
+                value: filter,
+                tapHeight: AleraTokens.minTapTarget,
+                entries: [
+                  AleraDropdownFieldEntry(
+                    value: null,
+                    label: mobileText(context, 'All Comments'),
                   ),
                   for (final category
                       in MobileHostedReviewCommentCategory.values)
-                    ChoiceChip(
-                      label: MobileText(category.label),
-                      selected: filter == category,
-                      onSelected: (_) =>
-                          setState(() => _commentFilter = category),
+                    AleraDropdownFieldEntry(
+                      value: category,
+                      label: mobileText(context, category.label),
                     ),
                 ],
+                onChanged: (category) =>
+                    setState(() => _commentFilter = category),
               ),
               MobileText(
                 '{count} Loaded Comments',
