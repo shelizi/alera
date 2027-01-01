@@ -181,7 +181,10 @@ impl Fixture {
         let claim = self
             .call("dot", minutes, "work_claim", json!({"work":1}))
             .await;
-        claim["claimId"].as_str().unwrap().to_owned()
+        claim["claimId"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{claim}"))
+            .to_owned()
     }
 }
 
@@ -238,7 +241,7 @@ async fn a_question_is_answered_and_a_report_carries_the_commits() {
     fixture
         .tools
         .store
-        .post_external_message(WORK, "lead", "a", start())
+        .post_external_message(WORK, "lead", "a", start() + Duration::minutes(2))
         .await
         .unwrap();
     let list = fixture.call("dot", 2, "work_list", json!({})).await;

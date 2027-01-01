@@ -4,8 +4,8 @@ use alera_core::runtime::{BotAssignmentState, ExternalMessage, ExternalWork};
 use serde_json::{json, Map, Value};
 
 use super::{
-    caller, claim_hash, internal, new_claim_id, refused, text, timestamp, worktree_lock,
-    CallContext, ErrorCode, ExternalAccess, ExternalError, WorkTools,
+    caller, claim_hash, internal, new_claim_id, refused, timestamp, worktree_lock, CallContext,
+    ErrorCode, ExternalAccess, ExternalError, WorkTools,
 };
 
 const MAX_LISTED: usize = 20;
@@ -98,10 +98,10 @@ impl WorkTools {
             .and_then(Value::as_i64)
             .ok_or(ErrorCode::InvalidArguments)?;
         // A claim ends the one before it, so no write may be in the middle.
-        let lock = match self.worktree_of_number(context, number).await? {
-            Some(worktree) => Some(worktree_lock(&worktree)),
-            None => None,
-        };
+        let lock = self
+            .worktree_of_number(context, number)
+            .await?
+            .map(|worktree| worktree_lock(&worktree));
         let _held = match &lock {
             Some(lock) => Some(lock.lock().await),
             None => None,

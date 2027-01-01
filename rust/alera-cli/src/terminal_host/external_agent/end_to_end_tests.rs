@@ -425,7 +425,7 @@ async fn a_new_read_only_connection_waits_then_reports_but_changes_nothing() {
         .call(
             "apply_patch",
             "execute",
-            json!({ "claimId": claim, "requestId": "request-patch", "changes": [
+            json!({ "claimId": claim, "requestId": "request-patch-read-only", "changes": [
                 { "op": "create", "path": "b.txt", "content": "new\n" }
             ]}),
         )
@@ -459,7 +459,7 @@ async fn a_revocation_waits_for_the_writes_and_stops_one_not_yet_made() {
     let worktree = dunce::canonicalize(repo.path()).unwrap();
     let writing = super::super::worktree_lock(&worktree).lock_owned().await;
     let id = uuid::Uuid::new_v4().to_string();
-    let arguments = json!({ "claimId": claim, "requestId": "request-patch", "changes": [
+    let arguments = json!({ "claimId": claim, "requestId": "request-patch-revoked", "changes": [
         { "op": "create", "path": "b.txt", "content": "new\n" }
     ]})
     .to_string();

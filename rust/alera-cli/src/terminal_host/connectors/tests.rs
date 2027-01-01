@@ -470,7 +470,7 @@ async fn a_locked_keyring_is_tried_again_before_the_connector_says_why() {
     assert_eq!(state(&worker).await.0, "queued");
     for hours in 1..slack::MAX_TRIES {
         worker
-            .tick(now + chrono::Duration::hours(i64::from(hours)))
+            .tick(now + chrono::Duration::hours(hours))
             .await
             .unwrap();
     }

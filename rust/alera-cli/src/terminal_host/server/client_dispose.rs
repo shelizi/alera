@@ -244,6 +244,8 @@ fn ended_as_usual(
         && sessions_detached == 0
 }
 
+// One line of the log, and each argument is one of its fields.
+#[allow(clippy::too_many_arguments)]
 fn log_cleanup_completion(
     reason: DisconnectReason,
     client_id: u64,

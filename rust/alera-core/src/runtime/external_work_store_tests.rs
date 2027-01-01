@@ -301,8 +301,7 @@ async fn opening_the_database_again_keeps_the_work_as_it_was() {
 
 #[tokio::test]
 async fn a_connector_without_subagents_leaves_one_place() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = RuntimeStore::open_for_test(directory.path()).await.unwrap();
+    let (_dir, store) = store().await;
     open(&store).await;
     places(&store, 4).await;
     let connector = Connector {

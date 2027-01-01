@@ -10,8 +10,8 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::{
-    worktree_lock, CallContext, Claim, ClaimCheck, ErrorCode, ExternalError, ExternalFuture,
-    ExternalToolHandler,
+    worktree_lock, CallContext, Claim, ClaimCheck, ErrorCode, ExternalAccess, ExternalError,
+    ExternalFuture, ExternalToolHandler,
 };
 use crate::terminal_host::diagnostics::redaction::register_secret;
 

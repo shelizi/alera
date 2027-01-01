@@ -13,6 +13,7 @@
       "mobileRemoteResultsV1",
       "chatDiagramsV1",
       "configurationSyncV1",
+      "externalAgentsV1",
       "relayAuthorizationRenewalV1",
       "runtimeStore",
       "managedWorkspaceLifecycle",
