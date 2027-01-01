@@ -255,12 +255,15 @@ void main() {
           }
         }
 
+        // The tooltip of the row shows the name a second time.
+        final row = find.widgetWithText(InkWell, 'topic');
+
         Future<void> openMenu() async {
           if (hold) {
-            await tester.longPress(find.text('topic'));
+            await tester.longPress(row);
           } else {
             await tester.tap(
-              find.text('topic'),
+              row,
               buttons: kSecondaryButton,
               kind: PointerDeviceKind.mouse,
             );
@@ -277,12 +280,12 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await settle();
         expect(find.text('Add to Favorites'), findsNothing);
-        expect(find.text('topic'), findsOneWidget);
+        expect(row, findsOneWidget);
         await openMenu();
         await tester.tapAt(const Offset(4, 4));
         await settle();
         expect(find.text('Add to Favorites'), findsNothing);
-        expect(find.text('topic'), findsOneWidget);
+        expect(row, findsOneWidget);
 
         await openMenu();
         await tester.tap(find.text('Add to Favorites'));
@@ -295,12 +298,12 @@ void main() {
         await settle();
         expect(client.favorites, isEmpty);
         expect(find.byIcon(LucideIcons.star), findsNothing);
-        expect(find.text('topic'), findsOneWidget);
+        expect(row, findsOneWidget);
 
         // With no menu open, a click elsewhere closes the list again.
         await tester.tapAt(const Offset(4, 4));
         await settle();
-        expect(find.text('topic'), findsNothing);
+        expect(row, findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(minutes: 6));
