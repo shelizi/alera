@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/features/accounts/application/cloud_account_pro
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 import 'package:alera_mobile/src/features/hosts/application/host_providers.dart';
+import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
@@ -237,6 +238,9 @@ final class _Fixture {
       ],
     );
     addTearDown(fixture.container.dispose);
+    // The Host list watches it for as long as the app runs, and with it what
+    // was last discovered.
+    fixture.container.listen(availableHostsProvider, (_, _) {});
     final listener = fixture.container.listen(_provider, (_, _) {});
     addTearDown(listener.close);
     await fixture.container.read(_provider.future);

@@ -1287,6 +1287,8 @@ class ManagementSessionMemory {
     // Whoever lost access must not have anything sent in their name later.
     _conversations.roomOutgoing.clear();
     _conversations.roomAnswers.clear();
+    _conversations.roomDraft = '';
+    _conversations.roomAttachments = const [];
     _conversations.cleared++;
     unawaited(saveWaiting());
     selectedId = null;
