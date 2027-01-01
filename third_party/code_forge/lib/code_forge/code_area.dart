@@ -617,6 +617,7 @@ class _CodeForgeState extends State<CodeForge> with TickerProviderStateMixin {
   int _sugSelIndex = 0, _actionSelIndex = 0;
   String? _selectedSuggestionMd;
   Timer? _hoverTimer, _semanticTokenTimer, _hoverRequestTimer;
+  Timer? _caretBlinkTimer;
   ({String key, Map<String, int> lineChar})? _queuedHoverRequest;
 
   @override
@@ -806,10 +807,10 @@ class _CodeForgeState extends State<CodeForge> with TickerProviderStateMixin {
           })(),
         );
 
-    _caretBlinkController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    )..repeat(reverse: true);
+    // The caret is only on or off, so a timer flips it. A repeating animation
+    // redrew the editor on every display frame, also while nothing was typed.
+    _caretBlinkController = AnimationController(vsync: this);
+    _resetCursorBlink();
 
     _lineHighlightController = AnimationController(
       vsync: this,
@@ -1255,9 +1256,10 @@ class _CodeForgeState extends State<CodeForge> with TickerProviderStateMixin {
   void _resetCursorBlink() {
     if (!mounted) return;
     _caretBlinkController.value = 1.0;
-    _caretBlinkController
-      ..stop()
-      ..repeat(reverse: true);
+    _caretBlinkTimer?.cancel();
+    _caretBlinkTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      _caretBlinkController.value = _caretBlinkController.value > 0.5 ? 0 : 1;
+    });
   }
 
   @override
@@ -1284,6 +1286,7 @@ class _CodeForgeState extends State<CodeForge> with TickerProviderStateMixin {
     _suggestionNotifier.removeListener(_snippetNotifierListener);
     _connection?.close();
     _lspResponsesSubscription?.cancel();
+    _caretBlinkTimer?.cancel();
     _caretBlinkController.dispose();
     _lineHighlightController.dispose();
     _hoverNotifier.dispose();
