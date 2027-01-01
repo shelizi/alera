@@ -16,6 +16,8 @@ class ManagementExternalWork {
     this.wake,
     this.riskPaths = const [],
     this.riskPathsPending = false,
+    this.commands = 0,
+    this.runningCommands = 0,
   });
 
   static ManagementExternalWork? fromJson(Object? value) {
@@ -50,6 +52,14 @@ class ManagementExternalWork {
         _ => null,
       },
       riskPathsPending: json['riskPathsPending'] == true,
+      commands: switch (json['commands']) {
+        final num count => count.toInt(),
+        _ => 0,
+      },
+      runningCommands: switch (json['runningCommands']) {
+        final num count => count.toInt(),
+        _ => 0,
+      },
       riskPaths: [
         if (json['riskPaths'] case final List<Object?> paths)
           for (final path in paths)
@@ -76,4 +86,45 @@ class ManagementExternalWork {
 
   /// The changes are still being read, so an empty list says nothing yet.
   final bool riskPathsPending;
+
+  /// Commands it ran on this computer, and those that still run.
+  final int commands;
+  final int runningCommands;
+}
+
+/// One command an external Agent ran. Its output is not kept.
+class ManagementExternalCommand {
+  const ManagementExternalCommand({
+    required this.id,
+    this.command = '',
+    this.folder = '',
+    this.state = '',
+    this.exitCode,
+    this.startedAt,
+  });
+
+  static List<ManagementExternalCommand> listFromJson(Object? value) => [
+    if (value case {'items': final List<Object?> items})
+      for (final item in items)
+        if (item case {'commandId': final String id})
+          ManagementExternalCommand(
+            id: id,
+            command: item['command'] as String? ?? '',
+            folder: item['cwd'] as String? ?? '',
+            state: item['state'] as String? ?? '',
+            exitCode: (item['exitCode'] as num?)?.toInt(),
+            startedAt: DateTime.tryParse(item['startedAt'] as String? ?? ''),
+          ),
+  ];
+
+  final String id;
+  final String command;
+
+  /// Relative to the worktree.
+  final String folder;
+
+  /// `running`, `exited`, `stopped`, `timedOut`, `accessEnded` or `lost`.
+  final String state;
+  final int? exitCode;
+  final DateTime? startedAt;
 }

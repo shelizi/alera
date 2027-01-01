@@ -18,6 +18,48 @@ pub struct ExternalWork {
     /// Changed build or script files, to check before running anything.
     pub risk_paths: Vec<String>,
     pub risk_paths_pending: bool,
+    /// Commands it ran on this computer, and those that still run.
+    pub commands: u64,
+    pub running_commands: u64,
+}
+
+/// One command an external Agent ran. Its output is not kept.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExternalCommand {
+    pub id: String,
+    pub command: String,
+    pub folder: String,
+    pub state: &'static str,
+    pub running: bool,
+    pub exit_code: Option<i64>,
+}
+
+impl ExternalCommand {
+    pub fn list(value: &Value) -> Vec<Self> {
+        let items = value["items"].as_array().into_iter().flatten();
+        items
+            .filter_map(|item| {
+                let text = |key: &str| item[key].as_str().unwrap_or_default().to_owned();
+                let state = item["state"].as_str().unwrap_or_default();
+                Some(Self {
+                    id: item["commandId"].as_str()?.to_owned(),
+                    command: text("command"),
+                    folder: text("cwd"),
+                    running: state == "running",
+                    state: match state {
+                        "running" => "Running",
+                        "exited" => "Finished",
+                        "stopped" => "Stopped",
+                        "timedOut" => "Ran Out of Time",
+                        "accessEnded" => "Stopped Because Access Ended",
+                        "lost" => "Ended When Alera Restarted",
+                        _ => "State Unknown",
+                    },
+                    exit_code: item["exitCode"].as_i64(),
+                })
+            })
+            .collect()
+    }
 }
 
 /// A text of the shared catalog with what fills it.
@@ -66,6 +108,8 @@ impl ExternalWork {
                 .map(str::to_owned)
                 .collect(),
             risk_paths_pending: field("riskPathsPending") == true,
+            commands: field("commands").as_u64().unwrap_or(0),
+            running_commands: field("runningCommands").as_u64().unwrap_or(0),
         })
     }
 

@@ -517,5 +517,20 @@
     "zh-TW": "✓ Alera",
     "zh-CN": "✓ Alera",
     "ja": "✓ Alera"
+  },
+  "Computers You Can Give Work To": {
+    "zh-TW": "可派工的電腦",
+    "zh-CN": "可派工的电脑",
+    "ja": "作業を依頼できるコンピューター"
+  },
+  "Pair with another computer of your account.": {
+    "zh-TW": "與同一帳號的另一台電腦配對。",
+    "zh-CN": "与同一账号的另一台电脑配对。",
+    "ja": "同じアカウントの別のコンピューターとペアリングします。"
+  },
+  "Other computers of your account. On each one, turn on Accept Work From Other Computers and choose a project first.": {
+    "zh-TW": "同一帳號的其他電腦。請先在那台電腦開啟「接受來自其他電腦的派工」並勾選專案。",
+    "zh-CN": "同一账号的其他电脑。请先在那台电脑开启“接受来自其他电脑的派工”并勾选项目。",
+    "ja": "同じアカウントのほかのコンピューターです。先にそれぞれで「ほかのコンピューターからの作業を受け入れる」をオンにし、プロジェクトを選んでください。"
   }
 }

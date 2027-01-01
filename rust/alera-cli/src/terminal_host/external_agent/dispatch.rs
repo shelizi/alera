@@ -88,7 +88,11 @@ impl ExternalDispatcher {
             store: store.clone(),
             runtime_dir,
         });
-        let handlers: Vec<Arc<dyn ExternalToolHandler>> = vec![work, files];
+        let commands = Arc::new(super::commands::CommandTools {
+            claims: claims.clone(),
+            store: store.clone(),
+        });
+        let handlers: Vec<Arc<dyn ExternalToolHandler>> = vec![work, files, commands];
         Self::with_parts(store, inbox, handlers, claims)
     }
 
@@ -316,6 +320,7 @@ fn changed_nothing(code: ErrorCode) -> bool {
                 | ErrorCode::LeaseExpired
                 | ErrorCode::WaitingForAnswer
                 | ErrorCode::WorkClosed
+                | ErrorCode::CommandsDisabled
         )
 }
 

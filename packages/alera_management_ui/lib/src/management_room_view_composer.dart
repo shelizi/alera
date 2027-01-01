@@ -209,6 +209,16 @@ extension _RoomViewComposer on _ManagementRoomViewState {
                 ),
               ),
             ),
+          if (_pairComputers case final pair?
+              when _offers.offered.any((offer) => offer.project))
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: const Key('management-room-pair'),
+                onPressed: pair,
+                child: ManagementText('Pair Another Computer…'),
+              ),
+            ),
           Container(
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(

@@ -349,6 +349,9 @@ pub(super) fn cited_words(message: &RoomMessage, text: &str) -> Vec<MarkdownBloc
         management_markdown::parse(alera_gpui_desktop::editor_chat_context::words_only(text));
     cite(&mut words, &message.citations);
     link_files(&mut words, &message.file_links);
+    if message.external_agent {
+        management_markdown::drop_web_links(&mut words);
+    }
     words
 }
 

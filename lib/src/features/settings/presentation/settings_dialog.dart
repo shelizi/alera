@@ -243,6 +243,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       SettingsGroupSpec(id: 'devices', title: 'Paired Devices'),
     ];
     const peerAccessGroups = <SettingsGroupSpec>[
+      SettingsGroupSpec(id: 'hosts', title: 'Computers You Can Give Work To'),
       SettingsGroupSpec(id: 'access', title: 'Access From Other Computers'),
       SettingsGroupSpec(id: 'agents', title: 'Allowed Agents'),
       SettingsGroupSpec(id: 'pairing', title: 'Pairing Requests'),

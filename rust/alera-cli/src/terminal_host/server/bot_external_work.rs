@@ -376,8 +376,10 @@ impl ServerActor {
                 });
             }
         }
+        let (commands, running) = self.runtime_store.external_command_counts(&item.id).await?;
         let mut view = json!({"number":work.number,"agentName":item.profile_name,
-            "claimed":claimed,"unreadMessages":unread,"riskPaths":risk_paths});
+            "claimed":claimed,"unreadMessages":unread,"riskPaths":risk_paths,
+            "commands":commands,"runningCommands":running});
         if pending {
             view["riskPathsPending"] = json!(true);
         }

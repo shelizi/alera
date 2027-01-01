@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'management_assignment.dart';
 import 'management_bot.dart';
+import 'management_external_work.dart';
 import 'management_lead_todo.dart';
 import 'management_session_cache.dart';
 
@@ -57,6 +58,21 @@ class ManagementAgentClient {
     );
     return reply['command'] as String;
   }
+
+  /// The commands of an external Agent. Only for this computer.
+  Future<List<ManagementExternalCommand>> externalCommands(
+    String assignmentId,
+  ) async => ManagementExternalCommand.listFromJson(
+    await _rpc('external.commands', {
+      'assignmentId': assignmentId,
+    }, const Duration(seconds: 15)),
+  );
+
+  Future<void> stopExternalCommand(String commandId) => _rpc(
+    'external.stopCommand',
+    {'commandId': commandId},
+    const Duration(seconds: 20),
+  );
 
   Future<ManagementJson> mobileAccess() => request('access');
   Future<ManagementJson> attention() => request('attention');

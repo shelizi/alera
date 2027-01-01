@@ -18,9 +18,15 @@ use std::time::Duration;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, Mutex, Semaphore};
 
+mod external_agent_methods;
+mod host_refusal;
+
 const MAX_RESPONSE: usize = 2 * 1024 * 1024;
 const MAX_IN_FLIGHT_REQUESTS: usize = 64;
 const MAX_WORKSPACE_SCRATCH_BYTES: usize = 256 * 1024;
+
+/// Opening the connection to another computer and a few requests over it.
+const PEER_TIMEOUT: Duration = Duration::from_secs(70);
 
 fn valid_id(value: &Value, max_len: usize) -> bool {
     value.as_str().is_some_and(|s| {
@@ -327,6 +333,48 @@ fn project_peer_access_audit(data: &Value) -> Option<Value> {
     Some(json!({ "items": items }))
 }
 
+/// Only how many projects a computer offers leaves the bridge, never what
+/// its catalog lists.
+fn offered_projects(data: &Value) -> Value {
+    match data.get("catalog").filter(|catalog| catalog.is_object()) {
+        Some(catalog) => json!(catalog["projects"].as_array().map_or(0, Vec::len)),
+        None => Value::Null,
+    }
+}
+
+fn project_peer_hosts(data: &Value) -> Option<Value> {
+    let hosts: Vec<Value> = data
+        .get("hosts")?
+        .as_array()?
+        .iter()
+        .filter_map(|host| {
+            Some(json!({
+                "runtimeId": host.get("runtimeId")?.as_str()?,
+                "name": host.get("name")?.as_str()?,
+                "online": host.get("online")?.as_bool()?,
+                "state": host.get("state")?.as_str()?,
+                "offered": offered_projects(host),
+            }))
+        })
+        .collect();
+    Some(json!({"server": data.get("server")?.as_str()?, "hosts": hosts}))
+}
+
+fn project_peer_question(data: &Value) -> Option<Value> {
+    Some(json!({
+        "name": data.get("name")?.as_str()?,
+        "requestId": data.get("requestId")?.as_str()?,
+        "code": data.get("code")?.as_str()?,
+    }))
+}
+
+fn project_peer_look(data: &Value) -> Option<Value> {
+    Some(json!({
+        "state": data.get("state")?.as_str()?,
+        "offered": offered_projects(data),
+    }))
+}
+
 fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
     let obj = value
         .as_object()
@@ -407,9 +455,13 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "peerAccess.answer" => &["requestId", "code", "agreed"],
         "peerAccess.limitSource" => &["runtimeId", "projectIds", "profileIds"],
         "peerAccess.revoke" | "peerAccess.forgetSource" => &["runtimeId", "activeWork"],
+        "peerHosts.list" => &[],
+        "peerHosts.connect" | "peerHosts.refresh" | "peerHosts.forget" => &["runtimeId"],
+        "peerHosts.confirm" => &["requestId", "code", "agreed"],
         "terminalModel.get" | "terminalModel.cancel" => &["workspaceId", "tabId", "sessionId"],
         "terminalModel.switch" => &["workspaceId", "tabId", "sessionId", "model", "effort"],
-        _ => return Err(anyhow!("Unsupported RPC method")),
+        _ => external_agent_methods::allowed_fields(method)
+            .ok_or_else(|| anyhow!("Unsupported RPC method"))?,
     };
     if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
         return Err(anyhow!("Unexpected RPC payload field"));
@@ -708,13 +760,18 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 return Err(anyhow!("Invalid terminal model choice"));
             }
         }
-        "peerAccess.answer" => {
+        "peerAccess.answer" | "peerHosts.confirm" => {
             let code_ok = payload["code"]
                 .as_str()
                 .is_some_and(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_digit()));
             if !valid_id(&payload["requestId"], 128) || !code_ok || !payload["agreed"].is_boolean()
             {
                 return Err(anyhow!("Invalid peer access answer payload"));
+            }
+        }
+        "peerHosts.connect" | "peerHosts.refresh" | "peerHosts.forget" => {
+            if !valid_id(&payload["runtimeId"], 128) {
+                return Err(anyhow!("Invalid peer host runtimeId"));
             }
         }
         "peerAccess.limitSource" => {
@@ -735,7 +792,7 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 }
             }
         }
-        _ => {}
+        _ => external_agent_methods::validate(method, payload)?,
     }
     Ok((id, method, payload))
 }
@@ -798,10 +855,15 @@ fn translate_method(method: &str) -> &'static str {
         "peerAccess.limitSource" => "peerAccess.limitSource",
         "peerAccess.revoke" => "peerAccess.revoke",
         "peerAccess.forgetSource" => "peerAccess.forgetSource",
+        "peerHosts.list" => "peerHosts.list",
+        "peerHosts.connect" => "peerHosts.connect",
+        "peerHosts.confirm" => "peerHosts.confirm",
+        "peerHosts.refresh" => "peerHosts.refresh",
+        "peerHosts.forget" => "peerHosts.forget",
         "terminalModel.get" => "terminalModel.get",
         "terminalModel.switch" => "terminalModel.switch",
         "terminalModel.cancel" => "terminalModel.cancel",
-        _ => unreachable!("validated allowlist"),
+        _ => external_agent_methods::method_name(method).expect("validated allowlist"),
     }
 }
 
@@ -838,7 +900,9 @@ async fn host_data(
 fn request_timeout(method: &str) -> Duration {
     match method {
         "agentQuota.snapshot" => Duration::from_millis(QUOTA_DEADLINE_MS),
-        _ => REQUEST_TIMEOUT,
+        // These cross the relay to another computer.
+        "peerHosts.list" | "peerHosts.connect" | "peerHosts.refresh" => PEER_TIMEOUT,
+        _ => external_agent_methods::request_timeout(method).unwrap_or(REQUEST_TIMEOUT),
     }
 }
 
@@ -874,6 +938,15 @@ fn project_response(method: &str, data: Value) -> Result<Value, (&'static str, &
         | "peerAccess.revoke"
         | "peerAccess.forgetSource" => project_peer_access_status(&data)
             .ok_or(("invalid_response", "Invalid peer access status response")),
+        "peerHosts.list" => {
+            project_peer_hosts(&data).ok_or(("invalid_response", "Invalid peer host list response"))
+        }
+        "peerHosts.connect" => project_peer_question(&data)
+            .ok_or(("invalid_response", "Invalid peer pairing response")),
+        "peerHosts.refresh" => {
+            project_peer_look(&data).ok_or(("invalid_response", "Invalid peer host state response"))
+        }
+        "peerHosts.confirm" | "peerHosts.forget" => Ok(json!({})),
         "peerAccess.audit" => project_peer_access_audit(&data)
             .ok_or(("invalid_response", "Invalid peer access audit response")),
         "sidebarOrder.get" if data["kind"] == "sidebarOrder" => Ok(data),
@@ -1016,6 +1089,7 @@ async fn run_with_session(
             let _permit = permit;
             let started = tokio::time::Instant::now();
             let timeout = request_timeout(&method);
+            let secret = payload["value"].as_str().map(str::to_owned);
             let frame = match host_data(&session, &method, payload, timeout).await {
                 Ok(data) => {
                     let elapsed_ms = started.elapsed().as_millis() as u64;
@@ -1052,10 +1126,11 @@ async fn run_with_session(
                     } else {
                         "Runtime host request failed"
                     };
+                    let refusal = host_refusal::shown(&method, secret.as_deref(), &error);
                     json!({
                         "id": id,
                         "ok": false,
-                        "error": message,
+                        "error": refusal.as_deref().unwrap_or(message),
                         "errorKind": error_kind,
                         "elapsedMs": elapsed_ms,
                     })
@@ -1232,6 +1307,31 @@ mod tests {
         let mut extra_settings = valid_settings.clone();
         extra_settings["token"] = json!("secret");
         assert!(validate_envelope(&json!({"id":33,"method":"peerAccess.update","payload":{"expected":valid_settings,"settings":extra_settings}})).is_err());
+    }
+
+    #[test]
+    fn pairing_requests_pass_and_the_catalog_stays_behind() {
+        let accepts = |method: &str, payload: Value| {
+            validate_envelope(&json!({"id":1,"method":method,"payload":payload})).is_ok()
+        };
+        assert!(accepts("peerHosts.list", json!({})));
+        assert!(accepts("peerHosts.connect", json!({"runtimeId":"studio"})));
+        assert!(accepts(
+            "peerHosts.confirm",
+            json!({"requestId":"req-1","code":"123456","agreed":false})
+        ));
+        assert!(!accepts("peerHosts.forget", json!({})));
+        assert!(!accepts(
+            "peerHosts.refresh",
+            json!({"runtimeId":"studio","x":1})
+        ));
+        let listed = project_peer_hosts(&json!({"server":"ok","hosts":[{
+            "runtimeId":"studio","name":"Studio","online":true,"state":"confirmed",
+            "catalog":{"projects":[{"id":"p","name":"Secret"}]}
+        }]}))
+        .unwrap();
+        assert_eq!(listed["hosts"][0]["offered"], 1);
+        assert!(!listed.to_string().contains("Secret"));
     }
 
     #[test]

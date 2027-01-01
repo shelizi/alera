@@ -22,6 +22,7 @@ class ManagementProjectFilter extends StatelessWidget {
     required this.onChosen,
     required this.child,
     this.tooltip,
+    this.onPairComputer,
   });
   final List<ManagementProjectChoice> projects;
 
@@ -32,8 +33,12 @@ class ManagementProjectFilter extends StatelessWidget {
   final String? tooltip;
   final Widget child;
 
+  /// Offered below the list while there is no other computer to choose.
+  final VoidCallback? onPairComputer;
+
   Future<void> _open(BuildContext context) async {
     String? id;
+    var pair = false;
     await showManagementPopover(
       context,
       width: 320,
@@ -46,8 +51,15 @@ class ManagementProjectFilter extends StatelessWidget {
           id = chosen;
           Navigator.of(context).pop();
         },
+        onPairComputer: onPairComputer == null
+            ? null
+            : () {
+                pair = true;
+                Navigator.of(context).pop();
+              },
       ),
     );
+    if (pair && context.mounted) onPairComputer?.call();
     if (id case final id? when context.mounted) onChosen(id);
   }
 
@@ -72,11 +84,13 @@ class _ProjectList extends StatefulWidget {
     required this.chosen,
     required this.touch,
     required this.onChosen,
+    required this.onPairComputer,
   });
   final List<ManagementProjectChoice> projects;
   final String chosen;
   final bool touch;
   final ValueChanged<String> onChosen;
+  final VoidCallback? onPairComputer;
 
   @override
   State<_ProjectList> createState() => _ProjectListState();
@@ -218,6 +232,14 @@ class _ProjectListState extends State<_ProjectList> {
                   ),
                 ),
               ),
+            if (widget.onPairComputer case final pair?) ...[
+              Divider(height: 1, color: colors.outlineVariant),
+              TextButton(
+                key: const Key('management-project-pair'),
+                onPressed: pair,
+                child: ManagementText('Pair Another Computer…'),
+              ),
+            ],
           ],
         ),
       ),

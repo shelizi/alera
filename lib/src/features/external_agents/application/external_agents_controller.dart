@@ -152,7 +152,11 @@ class ExternalAgentsController extends ChangeNotifier {
   Future<bool> setEnabled(bool enabled) => _setAccess(enabled: enabled);
 
   /// Shares a project read-only or with writing, or takes it back with null.
-  Future<void> setProject(String projectId, {required bool? allowWrite}) async {
+  Future<void> setProject(
+    String projectId, {
+    required bool? allowWrite,
+    bool allowCommands = false,
+  }) async {
     final now = access;
     if (now == null) return;
     refused.remove(projectId);
@@ -161,7 +165,11 @@ class ExternalAgentsController extends ChangeNotifier {
         for (final project in now.projects)
           if (project.projectId != projectId) project,
         if (allowWrite != null)
-          ExternalSharedProject(projectId: projectId, allowWrite: allowWrite),
+          ExternalSharedProject(
+            projectId: projectId,
+            allowWrite: allowWrite,
+            allowCommands: allowWrite && allowCommands,
+          ),
       ],
     );
     if (!done && allowWrite != null && error != null) {
@@ -195,11 +203,13 @@ class ExternalAgentsController extends ChangeNotifier {
   Future<bool> updateAgent(
     String agentId, {
     bool? canWrite,
+    bool? allowCommands,
     int? maxConcurrent,
   }) => _change(
     () => _repository.updateAgent(
       agentId,
       canWrite: canWrite,
+      allowCommands: allowCommands,
       maxConcurrent: maxConcurrent,
     ),
   );

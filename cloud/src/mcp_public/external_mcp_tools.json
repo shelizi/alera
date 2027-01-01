@@ -601,5 +601,125 @@
       "openWorldHint": false
     },
     "maxArgumentBytes": 196608
+  },
+  {
+    "name": "run_command",
+    "title": "Run Command",
+    "description": "Starts a shell command (cmd on Windows) on the user's computer, in the worktree of your claimed work, only when the user allowed commands. Returns a commandId at once: read its output and exit code with read_command. One line, no interactive input. It ends when its time runs out or your claim does. Pushing, publishing, deploying, remote access and deleting outside the worktree are refused.",
+    "access": "execute",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "claimId": {
+          "type": "string",
+          "description": "The claimId returned by work_claim.",
+          "pattern": "^clm_[A-Za-z0-9_-]{43}$"
+        },
+        "requestId": {
+          "type": "string",
+          "description": "An ID you choose. Send the same one again to retry the same call.",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "cwd": {
+          "type": "string",
+          "maxLength": 1024,
+          "description": "Folder relative to the worktree, with / separators."
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        }
+      },
+      "required": [
+        "claimId",
+        "requestId",
+        "command"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    },
+    "maxArgumentBytes": 24576
+  },
+  {
+    "name": "read_command",
+    "title": "Read Command",
+    "description": "Reads the state, exit code and output of a command from an offset, waiting up to waitSeconds for more. Without commandId it lists the commands of your work, also after a lost connection. Obvious keys are masked and only the newest part of long output is kept.",
+    "access": "execute",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "claimId": {
+          "type": "string",
+          "description": "The claimId returned by work_claim.",
+          "pattern": "^clm_[A-Za-z0-9_-]{43}$"
+        },
+        "commandId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        }
+      },
+      "required": [
+        "claimId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "maxArgumentBytes": 8192
+  },
+  {
+    "name": "stop_command",
+    "title": "Stop Command",
+    "description": "Stops a running command and everything it started.",
+    "access": "execute",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "claimId": {
+          "type": "string",
+          "description": "The claimId returned by work_claim.",
+          "pattern": "^clm_[A-Za-z0-9_-]{43}$"
+        },
+        "commandId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "claimId",
+        "commandId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    },
+    "maxArgumentBytes": 8192
   }
 ]

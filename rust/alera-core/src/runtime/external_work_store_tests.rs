@@ -1,7 +1,7 @@
 use super::super::bot_assignment_store_tests::{id, new, start, store};
 use super::super::bot_wake_store::BotWakeCause;
 use super::super::connector_store::{Connector, SlackConfig};
-use super::claims::{trim_history, ExternalCaller};
+use super::claims::{trim_history, ExternalCaller, MAX_EXTERNAL_QUESTIONS};
 use super::*;
 use crate::runtime::{
     BotAssignmentEvent, BotAssignmentState as State, ExternalAgentChoice, ExternalProject,
@@ -23,6 +23,7 @@ async fn open(store: &RuntimeStore) {
     let project = ExternalProject {
         project_id: "project".into(),
         allow_write: true,
+        allow_commands: false,
     };
     let revision = store.external_settings().await.unwrap().revision;
     store
@@ -346,4 +347,86 @@ fn old_progress_goes_first_from_a_long_history() {
     let kept = trim_history(large);
     assert_eq!(kept.len(), 3);
     assert_eq!(kept[0].id, "1");
+}
+
+#[tokio::test]
+async fn one_piece_of_work_asks_only_so_often_and_keeps_only_the_newest_notes() {
+    let (_dir, store) = store().await;
+    open(&store).await;
+    let number = dispatch(&store, 1).await.unwrap();
+    let now = start();
+    for round in 0..MAX_EXTERNAL_QUESTIONS {
+        let hash = format!("claim-{round}");
+        let item = claim(&store, number, &hash, 0).await;
+        let asked = store.ask_external_question(DOT, &hash, "Which?", now).await;
+        assert!(asked.unwrap().is_ok(), "{round}");
+        store
+            .post_external_message(&item.id, "lead", "That one", now)
+            .await
+            .unwrap();
+    }
+    let item = claim(&store, number, "last", 0).await;
+    let asked = store.ask_external_question(DOT, "last", "And?", now).await;
+    assert_eq!(asked.unwrap().err(), Some(No::LimitReached));
+
+    for n in 0..50 {
+        let note = format!("note {n}");
+        let noted = store.add_external_progress(DOT, "last", &note, now).await;
+        assert!(noted.unwrap().is_ok());
+    }
+    let messages = store.external_messages(&item.id).await.unwrap();
+    let notes: Vec<_> = messages
+        .iter()
+        .filter(|message| message.author == "agent" && message.kind == "note")
+        .collect();
+    assert_eq!(notes.len(), 40);
+    assert_eq!(notes.first().unwrap().text, "note 10");
+
+    // Its own word that it failed does not count against the lead.
+    let reported = store
+        .report_external_work(DOT, "last", "No", "No".into(), true, now)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(reported.state, State::Failed);
+    let dispatched = store.bot_dispatch_state(&reported.bot_id).await.unwrap();
+    assert_eq!(dispatched.consecutive_failures, 0);
+}
+
+#[tokio::test]
+async fn work_that_is_sent_back_may_ask_and_report_again() {
+    let (_dir, store) = store().await;
+    open(&store).await;
+    let number = dispatch(&store, 1).await.unwrap();
+    let now = start();
+    for round in 0..MAX_EXTERNAL_QUESTIONS {
+        let hash = format!("claim-{round}");
+        let item = claim(&store, number, &hash, 0).await;
+        let asked = store.ask_external_question(DOT, &hash, "Which?", now).await;
+        assert!(asked.unwrap().is_ok(), "{round}");
+        store
+            .post_external_message(&item.id, "lead", "That one", now)
+            .await
+            .unwrap();
+    }
+    // More reports than one round allows, each followed by a return.
+    for round in 0..=MAX_EXTERNAL_REPORTS {
+        let hash = format!("round-{round}");
+        let item = claim(&store, number, &hash, 0).await;
+        let reported = store
+            .report_external_work(DOT, &hash, "Done", "Done".into(), false, now)
+            .await
+            .unwrap();
+        assert!(reported.is_ok(), "{round}");
+        let kind = store
+            .post_external_message(&item.id, "lead", "Again", now)
+            .await
+            .unwrap();
+        assert_eq!(kind, "feedback");
+    }
+    claim(&store, number, "after", 0).await;
+    let asked = store
+        .ask_external_question(DOT, "after", "And now?", now)
+        .await;
+    assert!(asked.unwrap().is_ok());
 }

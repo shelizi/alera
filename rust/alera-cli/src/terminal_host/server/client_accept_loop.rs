@@ -93,6 +93,11 @@ fn spawn_accept_loop_with_limit(
                 drop(stream);
                 continue;
             };
+            // A command of an external Agent could read the token of the Host.
+            if crate::terminal_host::external_agent::from_running_command(&stream) {
+                drop(stream);
+                continue;
+            }
             let _ = stream.set_nodelay(true);
             let addresses = stream.local_addr().ok().zip(stream.peer_addr().ok());
             let id = next_client_id.fetch_add(1, Ordering::Relaxed);

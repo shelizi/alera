@@ -56,12 +56,35 @@ pub enum Block {
     Table(Vec<Vec<Inline>>),
     Rule,
 }
+/// Leaves every web address as text, for words an outside Agent wrote.
+pub fn drop_web_links(blocks: &mut [Block]) {
+    for block in blocks {
+        match block {
+            Block::Text { inline, .. } => inline.web_links.clear(),
+            Block::Quote(blocks) => drop_web_links(blocks),
+            Block::List { items, .. } => {
+                for (_, blocks) in items {
+                    drop_web_links(blocks);
+                }
+            }
+            Block::Table(rows) => {
+                for inline in rows.iter_mut().flatten() {
+                    inline.web_links.clear();
+                }
+            }
+            Block::Code { .. } | Block::Rule => {}
+        }
+    }
+}
+
 /// What a Bot writes as the target of a link to a message, before its ID.
 fn linked_message(url: &str) -> Option<&str> {
     let id = url.strip_prefix("alera-message:")?;
     let sound = !id.is_empty()
         && id.len() <= 64
-        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
     sound.then_some(id)
 }
 fn safe_web_link(value: &str) -> bool {
@@ -704,6 +727,9 @@ mod tests {
         assert_eq!(inline.messages, [(4..12, "0a-1".to_owned())]);
         assert_eq!(inline.web_links, [(14..18, "https://a.test".to_owned())]);
         assert!(!safe_web_link("https://user:secret@a.test"));
+        let mut outside = parse("- [docs](https://a.test) and https://b.test");
+        drop_web_links(&mut outside);
+        assert!(!format!("{outside:?}").contains("web_links: [("));
     }
     #[test]
     fn bare_web_urls_allow_adjacent_cjk_and_trim_trailing_text_and_punctuation() {

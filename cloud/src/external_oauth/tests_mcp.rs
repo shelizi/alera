@@ -178,7 +178,7 @@ async fn both_eras_list_the_tools_of_the_file() {
     let file: Vec<Value> =
         serde_json::from_str(include_str!("../mcp_public/external_mcp_tools.json")).unwrap();
     let listed = legacy["tools"].as_array().unwrap();
-    assert_eq!(listed.len(), 11);
+    assert_eq!(listed.len(), 14);
     for (tool, source) in listed.iter().zip(&file) {
         assert_eq!(tool["name"], source["name"]);
         assert_eq!(tool["inputSchema"], source["inputSchema"]);

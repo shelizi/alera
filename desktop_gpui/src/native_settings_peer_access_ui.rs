@@ -91,6 +91,7 @@ impl Workbench {
             .into_any_element();
         };
         match title {
+            "Computers You Can Give Work To" => self.render_peer_hosts_group(snapshot, cx),
             "Access From Other Computers" => self.render_peer_access_group(snapshot, cx),
             "Allowed Agents" => self.render_peer_agents_group(snapshot, cx),
             "Pairing Requests" => self.render_peer_pairing_group(snapshot, cx),

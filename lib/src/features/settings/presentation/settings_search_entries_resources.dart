@@ -103,6 +103,12 @@ const List<SettingsSearchEntry> mobileDeviceSearchEntries =
 
 const List<SettingsSearchEntry> peerAccessSearchEntries = <SettingsSearchEntry>[
   SettingsSearchEntry(
+    title: 'Computers You Can Give Work To',
+    description: 'Pair with another computer of your account.',
+    keywords: <String>['pair', 'connect', 'computer', 'digits', 'cross host'],
+    groupId: 'hosts',
+  ),
+  SettingsSearchEntry(
     title: 'Access From Other Computers',
     description: 'Accept work from other Alera computers on your account.',
     keywords: <String>[

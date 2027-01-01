@@ -585,3 +585,278 @@ _version: 2
   zh-TW: "此配對請求已過期，請在另一台電腦重新發起。"
   zh-CN: "此配对请求已过期，请在另一台电脑重新发起。"
   ja: "このペアリング要求は期限切れです。もう一方のコンピューターからやり直してください。"
+"Pairing Is Not Available":
+  en: "Pairing Is Not Available"
+  zh-TW: "目前無法配對"
+  zh-CN: "目前无法配对"
+  ja: "ペアリングできません"
+"Enable your own private cloud server and sign in, both under Account, to pair computers.":
+  en: "Enable your own private cloud server and sign in, both under Account, to pair computers."
+  zh-TW: "要配對電腦，請先到「帳號」啟用自己的私有雲伺服器並登入。"
+  zh-CN: "要配对电脑，请先到“账号”启用自己的私有云服务器并登录。"
+  ja: "コンピューターをペアリングするには、「アカウント」で自分のプライベートクラウドサーバーを有効にしてサインインしてください。"
+"Sign in to your Alera account under Account to pair computers.":
+  en: "Sign in to your Alera account under Account to pair computers."
+  zh-TW: "要配對電腦，請先到「帳號」登入 Alera 帳號。"
+  zh-CN: "要配对电脑，请先到“账号”登录 Alera 账号。"
+  ja: "コンピューターをペアリングするには、「アカウント」で Alera アカウントにサインインしてください。"
+"Your private server is too old to pair computers. Update the server, then refresh.":
+  en: "Your private server is too old to pair computers. Update the server, then refresh."
+  zh-TW: "私有雲伺服器版本太舊，無法配對電腦。請更新伺服器後重新整理。"
+  zh-CN: "私有云服务器版本太旧，无法配对电脑。请更新服务器后刷新。"
+  ja: "プライベートサーバーが古いためペアリングできません。サーバーを更新してから再読み込みしてください。"
+"This computer is not approved in the account yet. Approve it under Account, then refresh.":
+  en: "This computer is not approved in the account yet. Approve it under Account, then refresh."
+  zh-TW: "這台電腦在帳號中尚未核准。請到「帳號」核准後重新整理。"
+  zh-CN: "这台电脑在账号中尚未批准。请到“账号”批准后刷新。"
+  ja: "このコンピューターはアカウントでまだ承認されていません。「アカウント」で承認してから再読み込みしてください。"
+"The server cannot be reached. Check that it runs, then refresh.":
+  en: "The server cannot be reached. Check that it runs, then refresh."
+  zh-TW: "連不上伺服器。請確認伺服器正在執行後重新整理。"
+  zh-CN: "连不上服务器。请确认服务器正在运行后刷新。"
+  ja: "サーバーに接続できません。動作を確認してから再読み込みしてください。"
+"Looking for computers…":
+  en: "Looking for computers…"
+  zh-TW: "正在尋找電腦…"
+  zh-CN: "正在查找电脑…"
+  ja: "コンピューターを検索中…"
+"No other computer is signed in to this account. Sign in on the other computer, then refresh.":
+  en: "No other computer is signed in to this account. Sign in on the other computer, then refresh."
+  zh-TW: "這個帳號沒有其他已登入的電腦。請在另一台電腦登入後重新整理。"
+  zh-CN: "这个账号没有其他已登录的电脑。请在另一台电脑登录后刷新。"
+  ja: "このアカウントにサインインしているほかのコンピューターがありません。もう一方でサインインしてから再読み込みしてください。"
+"Refresh List":
+  en: "Refresh List"
+  zh-TW: "重新整理清單"
+  zh-CN: "刷新列表"
+  ja: "一覧を再読み込み"
+"This computer stops asking it for work. Work already sent there may go on and cannot be followed until you pair again.":
+  en: "This computer stops asking it for work. Work already sent there may go on and cannot be followed until you pair again."
+  zh-TW: "這台電腦不再向它派工。已派出的工作可能繼續執行，重新配對前無法追蹤。"
+  zh-CN: "这台电脑不再向它派工。已派出的工作可能继续运行，重新配对前无法跟踪。"
+  ja: "このコンピューターは今後そちらに作業を依頼しません。送信済みの作業は続く場合があり、再ペアリングするまで追跡できません。"
+"Connect":
+  en: "Connect"
+  zh-TW: "連線"
+  zh-CN: "连接"
+  ja: "接続"
+"Connect Again":
+  en: "Connect Again"
+  zh-TW: "重新連線"
+  zh-CN: "重新连接"
+  ja: "再接続"
+"Not Paired":
+  en: "Not Paired"
+  zh-TW: "未配對"
+  zh-CN: "未配对"
+  ja: "未ペアリング"
+"Waiting For Approval":
+  en: "Waiting For Approval"
+  zh-TW: "等待對方批准"
+  zh-CN: "等待对方批准"
+  ja: "相手の承認待ち"
+"Needs Update":
+  en: "Needs Update"
+  zh-TW: "需要更新"
+  zh-CN: "需要更新"
+  ja: "更新が必要"
+"Not Accepting Work":
+  en: "Not Accepting Work"
+  zh-TW: "對方未開放派工"
+  zh-CN: "对方未开放派工"
+  ja: "作業を受け付けていません"
+"Access Refused":
+  en: "Access Refused"
+  zh-TW: "對方拒絕存取"
+  zh-CN: "对方拒绝访问"
+  ja: "アクセス拒否"
+"New Key":
+  en: "New Key"
+  zh-TW: "金鑰已更換"
+  zh-CN: "密钥已更换"
+  ja: "鍵が変わりました"
+"Removed From Account":
+  en: "Removed From Account"
+  zh-TW: "已從帳號移除"
+  zh-CN: "已从账号移除"
+  ja: "アカウントから削除済み"
+"Offline":
+  en: "Offline"
+  zh-TW: "離線"
+  zh-CN: "离线"
+  ja: "オフライン"
+"Busy":
+  en: "Busy"
+  zh-TW: "忙碌中"
+  zh-CN: "忙碌中"
+  ja: "ビジー"
+"Unreachable":
+  en: "Unreachable"
+  zh-TW: "無法確認"
+  zh-CN: "无法确认"
+  ja: "確認できません"
+"Connect and compare six digits on both computers.":
+  en: "Connect and compare six digits on both computers."
+  zh-TW: "連線後在兩台電腦比對六位數。"
+  zh-CN: "连接后在两台电脑比对六位数。"
+  ja: "接続して、両方のコンピューターで 6 桁の数字を照合します。"
+"Asking this computer how it stands.":
+  en: "Asking this computer how it stands."
+  zh-TW: "正在向這台電腦確認狀態。"
+  zh-CN: "正在向这台电脑确认状态。"
+  ja: "このコンピューターに状態を問い合わせています。"
+"Approve the request on that computer under Settings, Other Computers. A request ends after five minutes.":
+  en: "Approve the request on that computer under Settings, Other Computers. A request ends after five minutes."
+  zh-TW: "請到那台電腦的「設定 → 其他電腦」批准請求。請求五分鐘後失效。"
+  zh-CN: "请到那台电脑的“设置 → 其他电脑”批准请求。请求五分钟后失效。"
+  ja: "そのコンピューターの「設定 → ほかのコンピューター」でリクエストを承認してください。リクエストは 5 分で期限切れになります。"
+"Projects offered: {count}. Choose one in the group chat to give it work.":
+  en: "Projects offered: {count}. Choose one in the group chat to give it work."
+  zh-TW: "開放的專案：{count}。在群組聊天室選擇專案即可派工。"
+  zh-CN: "开放的项目：{count}。在群聊中选择项目即可派工。"
+  ja: "公開中のプロジェクト: {count}。グループチャットで選ぶと作業を依頼できます。"
+"It refused the connection or needs a newer Alera. Update Alera there and refresh.":
+  en: "It refused the connection or needs a newer Alera. Update Alera there and refresh."
+  zh-TW: "對方拒絕連線，或需要更新版本的 Alera。請更新那台電腦的 Alera 後重新整理。"
+  zh-CN: "对方拒绝连接，或需要更新版本的 Alera。请更新那台电脑的 Alera 后刷新。"
+  ja: "接続が拒否されたか、新しい Alera が必要です。そちらの Alera を更新して再読み込みしてください。"
+"Turn on Accept Work From Other Computers there and choose a project.":
+  en: "Turn on Accept Work From Other Computers there and choose a project."
+  zh-TW: "請在那台電腦開啟「接受來自其他電腦的派工」並勾選專案。"
+  zh-CN: "请在那台电脑开启“接受来自其他电脑的派工”并勾选项目。"
+  ja: "そちらで「ほかのコンピューターからの作業を受け入れる」をオンにし、プロジェクトを選んでください。"
+"It no longer accepts work from this computer. Remove this computer from its list there, then connect again.":
+  en: "It no longer accepts work from this computer. Remove this computer from its list there, then connect again."
+  zh-TW: "對方不再接受這台電腦派工。請在那台電腦的清單移除這台電腦後重新連線。"
+  zh-CN: "对方不再接受这台电脑派工。请在那台电脑的列表移除这台电脑后重新连接。"
+  ja: "このコンピューターからの作業は受け付けられていません。そちらの一覧からこのコンピューターを削除して、接続し直してください。"
+"Its key changed. Connect again and compare the digits.":
+  en: "Its key changed. Connect again and compare the digits."
+  zh-TW: "對方的金鑰已更換，請重新連線並比對數字。"
+  zh-CN: "对方的密钥已更换，请重新连接并比对数字。"
+  ja: "相手の鍵が変わりました。接続し直して数字を照合してください。"
+"It is no longer a computer of this account.":
+  en: "It is no longer a computer of this account."
+  zh-TW: "它已不是這個帳號的電腦。"
+  zh-CN: "它已不是这个账号的电脑。"
+  ja: "このアカウントのコンピューターではなくなりました。"
+"Open Alera there and let it accept work from other computers.":
+  en: "Open Alera there and let it accept work from other computers."
+  zh-TW: "請在那台電腦開啟 Alera，並開放接受其他電腦派工。"
+  zh-CN: "请在那台电脑打开 Alera，并开放接受其他电脑派工。"
+  ja: "そちらで Alera を開き、ほかのコンピューターからの作業を受け付けてください。"
+"It is busy. Refresh in a moment.":
+  en: "It is busy. Refresh in a moment."
+  zh-TW: "對方忙碌中，請稍後重新整理。"
+  zh-CN: "对方忙碌中，请稍后刷新。"
+  ja: "相手はビジーです。しばらくしてから再読み込みしてください。"
+"Its state could not be read. Refresh.":
+  en: "Its state could not be read. Refresh."
+  zh-TW: "無法讀取對方狀態，請重新整理。"
+  zh-CN: "无法读取对方状态，请刷新。"
+  ja: "状態を取得できませんでした。再読み込みしてください。"
+"Compare The Six Digits":
+  en: "Compare The Six Digits"
+  zh-TW: "比對六位數"
+  zh-CN: "比对六位数"
+  ja: "6 桁の数字を照合"
+"{name} shows six digits under Pairing Requests. Continue only when both computers show the same ones, and approve there too.":
+  en: "{name} shows six digits under Pairing Requests. Continue only when both computers show the same ones, and approve there too."
+  zh-TW: "「{name}」的「配對請求」會顯示六位數。兩台電腦數字相同才繼續，對方也要批准。"
+  zh-CN: "“{name}”的“配对请求”会显示六位数。两台电脑数字相同才继续，对方也要批准。"
+  ja: "{name} の「ペアリングリクエスト」に 6 桁の数字が表示されます。両方が同じ場合のみ続行し、相手側でも承認してください。"
+"They Match":
+  en: "They Match"
+  zh-TW: "數字相符"
+  zh-CN: "数字相符"
+  ja: "一致する"
+"They Do Not Match":
+  en: "They Do Not Match"
+  zh-TW: "不相符"
+  zh-CN: "不相符"
+  ja: "一致しない"
+"The other computer is not connected.":
+  en: "The other computer is not connected."
+  zh-TW: "另一台電腦沒有連線。"
+  zh-CN: "另一台电脑尚未连接。"
+  ja: "もう一方のコンピューターは接続されていません。"
+"The other computer is busy. Try again in a moment.":
+  en: "The other computer is busy. Try again in a moment."
+  zh-TW: "另一台電腦正在忙，請稍後再試。"
+  zh-CN: "另一台电脑忙碌中，请稍后再试。"
+  ja: "もう一方のコンピューターはビジーです。しばらくしてから再試行してください。"
+"The other computer does not accept work.":
+  en: "The other computer does not accept work."
+  zh-TW: "另一台電腦沒有開啟接受工作。"
+  zh-CN: "另一台电脑未接受派工。"
+  ja: "もう一方のコンピューターは作業を受け付けていません。"
+"The other computer refused the connection or needs a newer Alera.":
+  en: "The other computer refused the connection or needs a newer Alera."
+  zh-TW: "另一台電腦拒絕連線，或需要更新 Alera。"
+  zh-CN: "另一台电脑拒绝连接，或需要更新版本的 Alera。"
+  ja: "もう一方のコンピューターが接続を拒否したか、新しい Alera が必要です。"
+"This computer is not approved in the account yet.":
+  en: "This computer is not approved in the account yet."
+  zh-TW: "這台電腦還沒有在帳號中核准。"
+  zh-CN: "这台电脑在账号中尚未批准。"
+  ja: "このコンピューターはアカウントでまだ承認されていません。"
+"The other computer has a new key. Connect to it again.":
+  en: "The other computer has a new key. Connect to it again."
+  zh-TW: "另一台電腦換了新的金鑰，請重新連線。"
+  zh-CN: "另一台电脑的密钥已更换，请重新连接。"
+  ja: "もう一方のコンピューターの鍵が変わりました。接続し直してください。"
+"The server needs an update for this.":
+  en: "The server needs an update for this."
+  zh-TW: "伺服器需要更新才能使用這項功能。"
+  zh-CN: "服务器需要更新才能使用此功能。"
+  ja: "この操作にはサーバーの更新が必要です。"
+"The server cannot be reached.":
+  en: "The server cannot be reached."
+  zh-TW: "無法連到伺服器。"
+  zh-CN: "连不上服务器。"
+  ja: "サーバーに接続できません。"
+"The other computer sent an invalid answer.":
+  en: "The other computer sent an invalid answer."
+  zh-TW: "另一台電腦傳回無法辨識的回應。"
+  zh-CN: "另一台电脑回复了无效的内容。"
+  ja: "もう一方のコンピューターから無効な応答がありました。"
+"The other computer refused the request.":
+  en: "The other computer refused the request."
+  zh-TW: "另一台電腦拒絕了這個要求。"
+  zh-CN: "另一台电脑拒绝了请求。"
+  ja: "もう一方のコンピューターがリクエストを拒否しました。"
+"The other computer is being asked by another one.":
+  en: "The other computer is being asked by another one."
+  zh-TW: "另一台電腦正在回應其他電腦的連線要求。"
+  zh-CN: "另一台电脑正在处理其他电脑的请求。"
+  ja: "もう一方のコンピューターは別のコンピューターからのリクエストを処理中です。"
+"Too many requests. Try again in ten minutes.":
+  en: "Too many requests. Try again in ten minutes."
+  zh-TW: "要求次數過多，請十分鐘後再試。"
+  zh-CN: "请求次数过多，请十分钟后再试。"
+  ja: "リクエストが多すぎます。10 分後に再試行してください。"
+"The other computer does not accept work from this one any more.":
+  en: "The other computer does not accept work from this one any more."
+  zh-TW: "另一台電腦不再接受這一台的工作。"
+  zh-CN: "另一台电脑不再接受这台电脑派工。"
+  ja: "もう一方のコンピューターはこのコンピューターからの作業を受け付けなくなりました。"
+"The other computer needs a newer Alera.":
+  en: "The other computer needs a newer Alera."
+  zh-TW: "另一台電腦需要更新 Alera。"
+  zh-CN: "另一台电脑需要更新版本的 Alera。"
+  ja: "もう一方のコンピューターには新しい Alera が必要です。"
+"This request is gone. Start again.":
+  en: "This request is gone. Start again."
+  zh-TW: "這個請求已失效，請重新開始。"
+  zh-CN: "这个请求已失效，请重新开始。"
+  ja: "このリクエストは無効になりました。最初からやり直してください。"
+"Connect to this computer first.":
+  en: "Connect to this computer first."
+  zh-TW: "請先連線到這台電腦。"
+  zh-CN: "请先连接到这台电脑。"
+  ja: "先にこのコンピューターに接続してください。"
+"The other computer could not answer. Try again in a moment.":
+  en: "The other computer could not answer. Try again in a moment."
+  zh-TW: "另一台電腦暫時無法回應，請稍後再試。"
+  zh-CN: "另一台电脑暂时无法回应，请稍后再试。"
+  ja: "もう一方のコンピューターが応答できません。しばらくしてから再試行してください。"

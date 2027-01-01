@@ -660,6 +660,7 @@ const managementStrings = <String, List<String>>{
     'Codex はユーザーによる Hooks の確認を待っています。何も送信されていません。',
   ],
   'Collapse': ['收合', '收起', '折りたたむ'],
+  'Commands: {count}': ['指令：{count}', '指令：{count}', 'コマンド：{count}'],
   'Compact': ['縮小', '缩小', '縮小'],
   'Compact panel': ['縮小面板', '缩小面板', 'パネルを縮小'],
   'Compactions Before It Is Due': ['壓縮幾次後該換', '压缩几次后该换', '更新が必要になる圧縮回数'],
@@ -775,6 +776,11 @@ const managementStrings = <String, List<String>>{
     '無法讀取已儲存回執，請重新整理歷史後重試。',
     '无法读取已保存回执，请刷新历史后重试。',
     '保存済みレシートを取得できません。履歴を更新して再試行してください。',
+  ],
+  'Could not read the commands.': [
+    '讀不到指令紀錄。',
+    '读不到指令记录。',
+    'コマンドの記録を読み込めませんでした。',
   ],
   'Could not refresh Management Agent. Cached history is read-only until reconnected.':
       [
@@ -982,6 +988,7 @@ const managementStrings = <String, List<String>>{
         '请在桌面管理代理设置启用已配对手机的管理权限。',
         'デスクトップの管理エージェント設定でモバイル管理アクセスを有効にしてください。',
       ],
+  'Ended When Alera Restarted': ['Alera 重啟時結束', 'Alera 重启时结束', 'Alera の再起動で終了'],
   'Ends the Agent and closes its tab. Files and the conversation stay.': [
     '結束這個 Agent 並關閉它的分頁，檔案和對話都會保留。',
     '结束这个 Agent 并关闭它的标签页，文件和对话都会保留。',
@@ -1024,6 +1031,7 @@ const managementStrings = <String, List<String>>{
     '完整指令（仅发送一次）：',
     '正確な指示（一度だけ送信）：',
   ],
+  'Exit code {code}': ['結束碼 {code}', '退出码 {code}', '終了コード {code}'],
   'Expand': ['展開', '展开', '拡大'],
   'Expand All': ['全部展開', '全部展开', 'すべて展開'],
   'Expand panel': ['放大面板', '放大面板', 'パネルを拡大'],
@@ -1075,8 +1083,10 @@ const managementStrings = <String, List<String>>{
         'テストのない重要な動作を見つけ、プロジェクトの作法に沿ったテストを追加してください。',
       ],
   'Find in Chat': ['在聊天中尋找', '在聊天中查找', 'チャット内を検索'],
+  'Finished': ['已結束', '已结束', '終了'],
   'Fit to Window': ['符合視窗大小', '适应窗口大小', 'ウィンドウに合わせる'],
   'Fold': ['收合', '收起', '折りたたむ'],
+  'Folder: {folder}': ['資料夾：{folder}', '文件夹：{folder}', 'フォルダー：{folder}'],
   'Fork before Here': ['從這則訊息之前分支', '从这条消息之前分支', 'この前から分岐'],
   'Fork from Here': ['從這裡分支', '从这里分支', 'ここから分岐'],
   'Found outside of this worktree': [
@@ -1882,6 +1892,7 @@ const managementStrings = <String, List<String>>{
   'Owl': ['貓頭鷹', '猫头鹰', 'フクロウ'],
   'PTY instance: {id}': ['PTY 實例：{id}', 'PTY 实例：{id}', 'PTY インスタンス：{id}'],
   'Paid': ['付費', '付费', '有料'],
+  'Pair Another Computer…': ['配對其他電腦…', '配对其他电脑…', '別のコンピューターとペアリング…'],
   'Paired mobile management access': [
     '已配對手機管理權限',
     '已配对手机管理权限',
@@ -1993,6 +2004,7 @@ const managementStrings = <String, List<String>>{
     '利用枠のお知らせ：{agent} の残り {remaining}',
   ],
   'Quote': ['引用', '引用', '引用'],
+  'Ran Out of Time': ['超過時間上限', '超过时间上限', '制限時間を超過'],
   'Ran {count} command': [
     '執行 {count} 個指令',
     '执行 {count} 个命令',
@@ -2439,6 +2451,7 @@ const managementStrings = <String, List<String>>{
     '{name} の作業を停止しますか？',
   ],
   'Stopped': ['已停止', '已停止', '停止済み'],
+  'Stopped Because Access Ended': ['權限結束，已停止', '权限结束，已停止', '権限がなくなったため停止'],
   'Stopped before the Agent read it.': [
     '已停止，Agent 還沒讀到這則訊息。',
     '已停止，Agent 还没读到这条消息。',
@@ -4650,6 +4663,7 @@ const managementStrings = <String, List<String>>{
     '已排队 {count} 条，这一轮结束后发送',
     '{count} 件待機中、このターンの終了後に送信',
   ],
+  '{count} running': ['{count} 個執行中', '{count} 个运行中', '実行中 {count} 件'],
   '{count} sessions': ['{count} 個對話', '{count} 个会话', '{count} 件のセッション'],
   '{count} unread': ['{count} 則未讀', '{count} 条未读', '未読 {count} 件'],
   '{count} waiting': ['{count} 項等你處理', '{count} 项等你处理', '{count} 件が対応待ち'],

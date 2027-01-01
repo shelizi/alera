@@ -162,6 +162,87 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
       '儲存前請先確認每個所選 Agent Profile 的全部風險。',
   'This pairing request has expired. Start again on the other computer.':
       '此配對請求已過期，請在另一台電腦重新發起。',
+  'Computers You Can Give Work To': '可派工的電腦',
+  'Pair with another computer of your account.': '與同一帳號的另一台電腦配對。',
+  'Other computers of your account. On each one, turn on Accept Work From Other Computers and choose a project first.':
+      '同一帳號的其他電腦。請先在那台電腦開啟「接受來自其他電腦的派工」並勾選專案。',
+  'Pairing Is Not Available': '目前無法配對',
+  'Enable your own private cloud server and sign in, both under Account, to pair computers.':
+      '要配對電腦，請先到「帳號」啟用自己的私有雲伺服器並登入。',
+  'Sign in to your Alera account under Account to pair computers.':
+      '要配對電腦，請先到「帳號」登入 Alera 帳號。',
+  'Your private server is too old to pair computers. Update the server, then refresh.':
+      '私有雲伺服器版本太舊，無法配對電腦。請更新伺服器後重新整理。',
+  'This computer is not approved in the account yet. Approve it under Account, then refresh.':
+      '這台電腦在帳號中尚未核准。請到「帳號」核准後重新整理。',
+  'The server cannot be reached. Check that it runs, then refresh.':
+      '連不上伺服器。請確認伺服器正在執行後重新整理。',
+  'Looking for computers…': '正在尋找電腦…',
+  'No other computer is signed in to this account. Sign in on the other computer, then refresh.':
+      '這個帳號沒有其他已登入的電腦。請在另一台電腦登入後重新整理。',
+  'Refresh List': '重新整理清單',
+  'Refresh': '重新整理',
+  'This computer stops asking it for work. Work already sent there may go on and cannot be followed until you pair again.':
+      '這台電腦不再向它派工。已派出的工作可能繼續執行，重新配對前無法追蹤。',
+  'Connect': '連線',
+  'Connect Again': '重新連線',
+  'Not Paired': '未配對',
+  'Checking': '確認中',
+  'Waiting For Approval': '等待對方批准',
+  'Paired': '已配對',
+  'Needs Update': '需要更新',
+  'Not Accepting Work': '對方未開放派工',
+  'Access Refused': '對方拒絕存取',
+  'New Key': '金鑰已更換',
+  'Removed From Account': '已從帳號移除',
+  'Offline': '離線',
+  'Busy': '忙碌中',
+  'Unreachable': '無法確認',
+  'Connect and compare six digits on both computers.': '連線後在兩台電腦比對六位數。',
+  'Asking this computer how it stands.': '正在向這台電腦確認狀態。',
+  'Approve the request on that computer under Settings, Other Computers. A request ends after five minutes.':
+      '請到那台電腦的「設定 → 其他電腦」批准請求。請求五分鐘後失效。',
+  'Projects offered: {count}. Choose one in the group chat to give it work.':
+      '開放的專案：{count}。在群組聊天室選擇專案即可派工。',
+  'It refused the connection or needs a newer Alera. Update Alera there and refresh.':
+      '對方拒絕連線，或需要更新版本的 Alera。請更新那台電腦的 Alera 後重新整理。',
+  'Turn on Accept Work From Other Computers there and choose a project.':
+      '請在那台電腦開啟「接受來自其他電腦的派工」並勾選專案。',
+  'It no longer accepts work from this computer. Remove this computer from its list there, then connect again.':
+      '對方不再接受這台電腦派工。請在那台電腦的清單移除這台電腦後重新連線。',
+  'Its key changed. Connect again and compare the digits.':
+      '對方的金鑰已更換，請重新連線並比對數字。',
+  'It is no longer a computer of this account.': '它已不是這個帳號的電腦。',
+  'Open Alera there and let it accept work from other computers.':
+      '請在那台電腦開啟 Alera，並開放接受其他電腦派工。',
+  'It is busy. Refresh in a moment.': '對方忙碌中，請稍後重新整理。',
+  'Its state could not be read. Refresh.': '無法讀取對方狀態，請重新整理。',
+  'Compare The Six Digits': '比對六位數',
+  '{name} shows six digits under Pairing Requests. Continue only when both computers show the same ones, and approve there too.':
+      '「{name}」的「配對請求」會顯示六位數。兩台電腦數字相同才繼續，對方也要批准。',
+  'They Match': '數字相符',
+  'They Do Not Match': '不相符',
+  'The other computer is not connected.': '另一台電腦沒有連線。',
+  'The other computer is busy. Try again in a moment.': '另一台電腦正在忙，請稍後再試。',
+  'The other computer does not accept work.': '另一台電腦沒有開啟接受工作。',
+  'The other computer refused the connection or needs a newer Alera.':
+      '另一台電腦拒絕連線，或需要更新 Alera。',
+  'This computer is not approved in the account yet.': '這台電腦還沒有在帳號中核准。',
+  'The other computer has a new key. Connect to it again.':
+      '另一台電腦換了新的金鑰，請重新連線。',
+  'The server needs an update for this.': '伺服器需要更新才能使用這項功能。',
+  'The server cannot be reached.': '無法連到伺服器。',
+  'The other computer sent an invalid answer.': '另一台電腦傳回無法辨識的回應。',
+  'The other computer refused the request.': '另一台電腦拒絕了這個要求。',
+  'The other computer is being asked by another one.': '另一台電腦正在回應其他電腦的連線要求。',
+  'Too many requests. Try again in ten minutes.': '要求次數過多，請十分鐘後再試。',
+  'The other computer does not accept work from this one any more.':
+      '另一台電腦不再接受這一台的工作。',
+  'The other computer needs a newer Alera.': '另一台電腦需要更新 Alera。',
+  'This request is gone. Start again.': '這個請求已失效，請重新開始。',
+  'Connect to this computer first.': '請先連線到這台電腦。',
+  'The other computer could not answer. Try again in a moment.':
+      '另一台電腦暫時無法回應，請稍後再試。',
 };
 
 const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
@@ -324,6 +405,87 @@ const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
       '保存前请先确认每个所选 Agent 配置文件的全部风险。',
   'This pairing request has expired. Start again on the other computer.':
       '此配对请求已过期，请在另一台电脑重新发起。',
+  'Computers You Can Give Work To': '可派工的电脑',
+  'Pair with another computer of your account.': '与同一账号的另一台电脑配对。',
+  'Other computers of your account. On each one, turn on Accept Work From Other Computers and choose a project first.':
+      '同一账号的其他电脑。请先在那台电脑开启“接受来自其他电脑的派工”并勾选项目。',
+  'Pairing Is Not Available': '目前无法配对',
+  'Enable your own private cloud server and sign in, both under Account, to pair computers.':
+      '要配对电脑，请先到“账号”启用自己的私有云服务器并登录。',
+  'Sign in to your Alera account under Account to pair computers.':
+      '要配对电脑，请先到“账号”登录 Alera 账号。',
+  'Your private server is too old to pair computers. Update the server, then refresh.':
+      '私有云服务器版本太旧，无法配对电脑。请更新服务器后刷新。',
+  'This computer is not approved in the account yet. Approve it under Account, then refresh.':
+      '这台电脑在账号中尚未批准。请到“账号”批准后刷新。',
+  'The server cannot be reached. Check that it runs, then refresh.':
+      '连不上服务器。请确认服务器正在运行后刷新。',
+  'Looking for computers…': '正在查找电脑…',
+  'No other computer is signed in to this account. Sign in on the other computer, then refresh.':
+      '这个账号没有其他已登录的电脑。请在另一台电脑登录后刷新。',
+  'Refresh List': '刷新列表',
+  'Refresh': '刷新',
+  'This computer stops asking it for work. Work already sent there may go on and cannot be followed until you pair again.':
+      '这台电脑不再向它派工。已派出的工作可能继续运行，重新配对前无法跟踪。',
+  'Connect': '连接',
+  'Connect Again': '重新连接',
+  'Not Paired': '未配对',
+  'Checking': '确认中',
+  'Waiting For Approval': '等待对方批准',
+  'Paired': '已配对',
+  'Needs Update': '需要更新',
+  'Not Accepting Work': '对方未开放派工',
+  'Access Refused': '对方拒绝访问',
+  'New Key': '密钥已更换',
+  'Removed From Account': '已从账号移除',
+  'Offline': '离线',
+  'Busy': '忙碌中',
+  'Unreachable': '无法确认',
+  'Connect and compare six digits on both computers.': '连接后在两台电脑比对六位数。',
+  'Asking this computer how it stands.': '正在向这台电脑确认状态。',
+  'Approve the request on that computer under Settings, Other Computers. A request ends after five minutes.':
+      '请到那台电脑的“设置 → 其他电脑”批准请求。请求五分钟后失效。',
+  'Projects offered: {count}. Choose one in the group chat to give it work.':
+      '开放的项目：{count}。在群聊中选择项目即可派工。',
+  'It refused the connection or needs a newer Alera. Update Alera there and refresh.':
+      '对方拒绝连接，或需要更新版本的 Alera。请更新那台电脑的 Alera 后刷新。',
+  'Turn on Accept Work From Other Computers there and choose a project.':
+      '请在那台电脑开启“接受来自其他电脑的派工”并勾选项目。',
+  'It no longer accepts work from this computer. Remove this computer from its list there, then connect again.':
+      '对方不再接受这台电脑派工。请在那台电脑的列表移除这台电脑后重新连接。',
+  'Its key changed. Connect again and compare the digits.':
+      '对方的密钥已更换，请重新连接并比对数字。',
+  'It is no longer a computer of this account.': '它已不是这个账号的电脑。',
+  'Open Alera there and let it accept work from other computers.':
+      '请在那台电脑打开 Alera，并开放接受其他电脑派工。',
+  'It is busy. Refresh in a moment.': '对方忙碌中，请稍后刷新。',
+  'Its state could not be read. Refresh.': '无法读取对方状态，请刷新。',
+  'Compare The Six Digits': '比对六位数',
+  '{name} shows six digits under Pairing Requests. Continue only when both computers show the same ones, and approve there too.':
+      '“{name}”的“配对请求”会显示六位数。两台电脑数字相同才继续，对方也要批准。',
+  'They Match': '数字相符',
+  'They Do Not Match': '不相符',
+  'The other computer is not connected.': '另一台电脑尚未连接。',
+  'The other computer is busy. Try again in a moment.': '另一台电脑忙碌中，请稍后再试。',
+  'The other computer does not accept work.': '另一台电脑未接受派工。',
+  'The other computer refused the connection or needs a newer Alera.':
+      '另一台电脑拒绝连接，或需要更新版本的 Alera。',
+  'This computer is not approved in the account yet.': '这台电脑在账号中尚未批准。',
+  'The other computer has a new key. Connect to it again.':
+      '另一台电脑的密钥已更换，请重新连接。',
+  'The server needs an update for this.': '服务器需要更新才能使用此功能。',
+  'The server cannot be reached.': '连不上服务器。',
+  'The other computer sent an invalid answer.': '另一台电脑回复了无效的内容。',
+  'The other computer refused the request.': '另一台电脑拒绝了请求。',
+  'The other computer is being asked by another one.': '另一台电脑正在处理其他电脑的请求。',
+  'Too many requests. Try again in ten minutes.': '请求次数过多，请十分钟后再试。',
+  'The other computer does not accept work from this one any more.':
+      '另一台电脑不再接受这台电脑派工。',
+  'The other computer needs a newer Alera.': '另一台电脑需要更新版本的 Alera。',
+  'This request is gone. Start again.': '这个请求已失效，请重新开始。',
+  'Connect to this computer first.': '请先连接到这台电脑。',
+  'The other computer could not answer. Try again in a moment.':
+      '另一台电脑暂时无法回应，请稍后再试。',
 };
 
 const Map<String, String> _japanesePeerAccess = <String, String>{
@@ -488,4 +650,89 @@ const Map<String, String> _japanesePeerAccess = <String, String>{
       '保存する前に、選択した各 Agent プロファイルのすべてのリスクを確認してください。',
   'This pairing request has expired. Start again on the other computer.':
       'このペアリング要求は期限切れです。もう一方のコンピューターからやり直してください。',
+  'Computers You Can Give Work To': '作業を依頼できるコンピューター',
+  'Pair with another computer of your account.': '同じアカウントの別のコンピューターとペアリングします。',
+  'Other computers of your account. On each one, turn on Accept Work From Other Computers and choose a project first.': '同じアカウントのほかのコンピューターです。先にそれぞれで「ほかのコンピューターからの作業を受け入れる」をオンにし、プロジェクトを選んでください。',
+  'Pairing Is Not Available': 'ペアリングできません',
+  'Enable your own private cloud server and sign in, both under Account, to pair computers.':
+      'コンピューターをペアリングするには、「アカウント」で自分のプライベートクラウドサーバーを有効にしてサインインしてください。',
+  'Sign in to your Alera account under Account to pair computers.':
+      'コンピューターをペアリングするには、「アカウント」で Alera アカウントにサインインしてください。',
+  'Your private server is too old to pair computers. Update the server, then refresh.':
+      'プライベートサーバーが古いためペアリングできません。サーバーを更新してから再読み込みしてください。',
+  'This computer is not approved in the account yet. Approve it under Account, then refresh.':
+      'このコンピューターはアカウントでまだ承認されていません。「アカウント」で承認してから再読み込みしてください。',
+  'The server cannot be reached. Check that it runs, then refresh.':
+      'サーバーに接続できません。動作を確認してから再読み込みしてください。',
+  'Looking for computers…': 'コンピューターを検索中…',
+  'No other computer is signed in to this account. Sign in on the other computer, then refresh.':
+      'このアカウントにサインインしているほかのコンピューターがありません。もう一方でサインインしてから再読み込みしてください。',
+  'Refresh List': '一覧を再読み込み',
+  'Refresh': '再読み込み',
+  'This computer stops asking it for work. Work already sent there may go on and cannot be followed until you pair again.':
+      'このコンピューターは今後そちらに作業を依頼しません。送信済みの作業は続く場合があり、再ペアリングするまで追跡できません。',
+  'Connect': '接続',
+  'Connect Again': '再接続',
+  'Not Paired': '未ペアリング',
+  'Checking': '確認中',
+  'Waiting For Approval': '相手の承認待ち',
+  'Paired': 'ペアリング済み',
+  'Needs Update': '更新が必要',
+  'Not Accepting Work': '作業を受け付けていません',
+  'Access Refused': 'アクセス拒否',
+  'New Key': '鍵が変わりました',
+  'Removed From Account': 'アカウントから削除済み',
+  'Offline': 'オフライン',
+  'Busy': 'ビジー',
+  'Unreachable': '確認できません',
+  'Connect and compare six digits on both computers.':
+      '接続して、両方のコンピューターで 6 桁の数字を照合します。',
+  'Asking this computer how it stands.': 'このコンピューターに状態を問い合わせています。',
+  'Approve the request on that computer under Settings, Other Computers. A request ends after five minutes.':
+      'そのコンピューターの「設定 → ほかのコンピューター」でリクエストを承認してください。リクエストは 5 分で期限切れになります。',
+  'Projects offered: {count}. Choose one in the group chat to give it work.':
+      '公開中のプロジェクト: {count}。グループチャットで選ぶと作業を依頼できます。',
+  'It refused the connection or needs a newer Alera. Update Alera there and refresh.':
+      '接続が拒否されたか、新しい Alera が必要です。そちらの Alera を更新して再読み込みしてください。',
+  'Turn on Accept Work From Other Computers there and choose a project.':
+      'そちらで「ほかのコンピューターからの作業を受け入れる」をオンにし、プロジェクトを選んでください。',
+  'It no longer accepts work from this computer. Remove this computer from its list there, then connect again.':
+      'このコンピューターからの作業は受け付けられていません。そちらの一覧からこのコンピューターを削除して、接続し直してください。',
+  'Its key changed. Connect again and compare the digits.':
+      '相手の鍵が変わりました。接続し直して数字を照合してください。',
+  'It is no longer a computer of this account.': 'このアカウントのコンピューターではなくなりました。',
+  'Open Alera there and let it accept work from other computers.':
+      'そちらで Alera を開き、ほかのコンピューターからの作業を受け付けてください。',
+  'It is busy. Refresh in a moment.': '相手はビジーです。しばらくしてから再読み込みしてください。',
+  'Its state could not be read. Refresh.': '状態を取得できませんでした。再読み込みしてください。',
+  'Compare The Six Digits': '6 桁の数字を照合',
+  '{name} shows six digits under Pairing Requests. Continue only when both computers show the same ones, and approve there too.':
+      '{name} の「ペアリングリクエスト」に 6 桁の数字が表示されます。両方が同じ場合のみ続行し、相手側でも承認してください。',
+  'They Match': '一致する',
+  'They Do Not Match': '一致しない',
+  'The other computer is not connected.': 'もう一方のコンピューターは接続されていません。',
+  'The other computer is busy. Try again in a moment.':
+      'もう一方のコンピューターはビジーです。しばらくしてから再試行してください。',
+  'The other computer does not accept work.': 'もう一方のコンピューターは作業を受け付けていません。',
+  'The other computer refused the connection or needs a newer Alera.':
+      'もう一方のコンピューターが接続を拒否したか、新しい Alera が必要です。',
+  'This computer is not approved in the account yet.':
+      'このコンピューターはアカウントでまだ承認されていません。',
+  'The other computer has a new key. Connect to it again.':
+      'もう一方のコンピューターの鍵が変わりました。接続し直してください。',
+  'The server needs an update for this.': 'この操作にはサーバーの更新が必要です。',
+  'The server cannot be reached.': 'サーバーに接続できません。',
+  'The other computer sent an invalid answer.': 'もう一方のコンピューターから無効な応答がありました。',
+  'The other computer refused the request.': 'もう一方のコンピューターがリクエストを拒否しました。',
+  'The other computer is being asked by another one.':
+      'もう一方のコンピューターは別のコンピューターからのリクエストを処理中です。',
+  'Too many requests. Try again in ten minutes.':
+      'リクエストが多すぎます。10 分後に再試行してください。',
+  'The other computer does not accept work from this one any more.':
+      'もう一方のコンピューターはこのコンピューターからの作業を受け付けなくなりました。',
+  'The other computer needs a newer Alera.': 'もう一方のコンピューターには新しい Alera が必要です。',
+  'This request is gone. Start again.': 'このリクエストは無効になりました。最初からやり直してください。',
+  'Connect to this computer first.': '先にこのコンピューターに接続してください。',
+  'The other computer could not answer. Try again in a moment.':
+      'もう一方のコンピューターが応答できません。しばらくしてから再試行してください。',
 };

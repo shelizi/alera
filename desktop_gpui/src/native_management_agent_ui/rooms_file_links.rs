@@ -55,6 +55,7 @@ impl NativeManagementPanel {
         text: String,
         first: Option<(std::ops::Range<usize>, gpui::HighlightStyle)>,
         links: &[Arc<FileLink>],
+        addresses: bool,
         cx: &mut Context<Self>,
     ) -> SelectableStyledText {
         let start = first.as_ref().map_or(0, |(words, _)| words.end);
@@ -64,7 +65,7 @@ impl NativeManagementPanel {
         }
         let web_links = alera_gpui_desktop::management_markdown::web_links_in_text(&text)
             .into_iter()
-            .filter(|(words, _)| words.start >= start)
+            .filter(|(words, _)| addresses && words.start >= start)
             .collect::<Vec<_>>();
         found.retain(|(words, _)| {
             !web_links
@@ -124,7 +125,9 @@ impl NativeManagementPanel {
                     return;
                 };
                 match target {
-                    PlainTextLink::File(link) => panel.follow_file_link(&link, position, window, cx),
+                    PlainTextLink::File(link) => {
+                        panel.follow_file_link(&link, position, window, cx)
+                    }
                     PlainTextLink::Web(url) => {
                         if modifiers.control || modifiers.platform {
                             cx.emit(BotChatEvent::OpenWebPreview(url.clone()));

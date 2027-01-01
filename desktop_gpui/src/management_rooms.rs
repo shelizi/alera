@@ -430,6 +430,8 @@ pub struct RoomMessage {
     pub outbound: Option<RoomOutbound>,
     /// How many automatic turns its Bot used today, and how many it may.
     pub wakes: Option<(u64, u64)>,
+    /// An outside Agent wrote these words, so addresses in them stay text.
+    pub external_agent: bool,
     /// The worktree and tab of a Terminal it offers to open.
     pub terminal: Option<(String, String)>,
     /// A worktree it offers to look at.
@@ -858,6 +860,7 @@ impl RoomMessage {
             file_links: read_file_links(&value["fileLinks"]),
             changes: RoomChanges::read(&value["changes"]),
             wakes: wakes(value),
+            external_agent: value["externalAgent"] == true,
             terminal: known(&value["opensTerminal"], "workspaceId")
                 .zip(known(&value["opensTerminal"], "tabId")),
             shows: ReviewTarget::read(&value["showsWorktree"]),
@@ -1360,6 +1363,7 @@ impl RoomDraft {
             taken_back: None,
             outbound: None,
             wakes: None,
+            external_agent: false,
             terminal: None,
             shows: None,
             handoff: None,

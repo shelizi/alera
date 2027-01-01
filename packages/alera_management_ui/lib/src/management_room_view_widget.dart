@@ -33,6 +33,7 @@ class ManagementRoomView extends StatefulWidget {
     this.composerBuilder,
     this.runCommand,
     this.searchShortcutLabel,
+    this.onPairComputers,
   });
   final ManagementRoomsController controller;
 
@@ -92,6 +93,9 @@ class ManagementRoomView extends StatefulWidget {
   )?
   runCommand;
   final String? searchShortcutLabel;
+
+  /// Opens the settings that pair other computers. Only the desktop has them.
+  final VoidCallback? onPairComputers;
 
   @override
   State<ManagementRoomView> createState() => _ManagementRoomViewState();

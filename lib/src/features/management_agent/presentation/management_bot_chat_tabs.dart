@@ -16,6 +16,7 @@ import 'package:alera/src/features/management_agent/presentation/management_desk
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera/src/features/workbench/presentation/workbench_dialog_launchers.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -223,7 +224,13 @@ class ManagementBotChatPage extends ConsumerWidget {
           onClose: tabs.showWorkspace,
           onChoose: (chat, title) => _choose(tabs, chat, title),
           composerBuilder: managementComposerDropTarget,
-          platform: managementDesktopChatPlatform(ref, client),
+          platform: managementDesktopChatPlatform(
+            ref,
+            client,
+            pairComputers: () => unawaited(
+              openSettingsDialog(context, initialSectionId: 'peerAccess'),
+            ),
+          ),
         ),
       );
     }
@@ -332,6 +339,9 @@ class _BotChatState extends ConsumerState<_BotChat> {
           widget.client,
           openChat: (chat, title) => widget.tabs.open(chat, label: title),
           identity: _identity,
+          pairComputers: () => unawaited(
+            openSettingsDialog(context, initialSectionId: 'peerAccess'),
+          ),
         ),
         navigationTarget: request == null
             ? null

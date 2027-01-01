@@ -535,6 +535,9 @@ pub const SECTIONS: &[SettingsSection] = &[
         description: "Accept work from other Alera computers on your account.",
         nav_group: SettingsNavGroup::Resources, show_group_chips: true,
         groups: &[
+            group!("Computers You Can Give Work To", "Other computers of your account. On each one, turn on Accept Work From Other Computers and choose a project first." => [
+                row!("Computers You Can Give Work To", "Pair with another computer of your account.", Action),
+            ]),
             group!("Access From Other Computers", "Accept work from other Alera computers on your account." => [
                 row!("Access From Other Computers", "Accept work from other Alera computers on your account.", Toggle),
             ]),
@@ -549,6 +552,16 @@ pub const SECTIONS: &[SettingsSection] = &[
             ]),
             group!("Recent Activity", "Metadata only from the past 90 days (up to 200 entries). No prompts, file contents, or paths are recorded." => [
                 row!("Recent Activity", "View 90-day metadata-only peer access history.", Action),
+            ]),
+        ],
+    },
+    SettingsSection {
+        id: "externalAgents", title: "External Agents", icon: "◇",
+        description: "Agents outside this computer, such as Dot.",
+        nav_group: SettingsNavGroup::Resources, show_group_chips: false,
+        groups: &[
+            group!("", "", no_chip => [
+                row!("External Agents", "Let an Agent outside this computer, such as Dot, read and change the projects you share.", Action),
             ]),
         ],
     },
@@ -751,6 +764,11 @@ mod shared_row_tests {
                 SettingsOperationalAction::ConfigureAgentRuntime,
             ),
             (
+                "externalAgents",
+                "External Agents",
+                SettingsOperationalAction::ManageExternalAgents,
+            ),
+            (
                 "remoteHosts",
                 "Remote Hosts",
                 SettingsOperationalAction::ManageRemoteHosts,
@@ -784,6 +802,11 @@ mod shared_row_tests {
                 "mobileDevices",
                 "Paired Devices",
                 SettingsOperationalAction::ManageLocalMobile,
+            ),
+            (
+                "peerAccess",
+                "Computers You Can Give Work To",
+                SettingsOperationalAction::ManagePeerAccess,
             ),
             (
                 "peerAccess",
@@ -1217,6 +1240,7 @@ pub enum SettingsOperationalAction {
     TestAiDictation,
     ConfigureRemoteDictation,
     ManagePeerAccess,
+    ManageExternalAgents,
 }
 
 pub fn settings_operational_action(
@@ -1224,6 +1248,9 @@ pub fn settings_operational_action(
     title: &str,
 ) -> Option<SettingsOperationalAction> {
     match (section, title) {
+        ("externalAgents", "External Agents") => {
+            Some(SettingsOperationalAction::ManageExternalAgents)
+        }
         ("remoteHosts", "Remote Hosts") => Some(SettingsOperationalAction::ManageRemoteHosts),
         ("account", "Account") => Some(SettingsOperationalAction::ReadLocalAccount),
         ("account", "Devices") => Some(SettingsOperationalAction::ManageAccountDevices),
@@ -1233,7 +1260,8 @@ pub fn settings_operational_action(
         ) => Some(SettingsOperationalAction::ManageLocalMobile),
         (
             "peerAccess",
-            "Access From Other Computers"
+            "Computers You Can Give Work To"
+            | "Access From Other Computers"
             | "Allowed Agents"
             | "Pairing Requests"
             | "Approved Computers"
@@ -1491,6 +1519,7 @@ mod tests {
                 "projects",
                 "mobileDevices",
                 "peerAccess",
+                "externalAgents",
                 "remoteHosts",
                 "agentProfiles"
             ]
@@ -1500,7 +1529,7 @@ mod tests {
                 .iter()
                 .filter(|s| s.nav_group == SettingsNavGroup::Resources)
                 .count(),
-            6
+            7
         );
         assert_eq!(section("application").unwrap().groups.len(), 11);
         assert_eq!(section("historySync").unwrap().id, "quotas");

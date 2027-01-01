@@ -13,6 +13,8 @@ const RENEW_EVERY_SECONDS: u32 = 600;
 const RULES: &str = "Work only on this one piece of work, and only through these tools. Do not push and do not merge. Change files with apply_patch and commit them with commit. Send work_progress while you work: your claimId lasts 30 minutes and every successful call with it renews it; call work_claim again if it expires. Ask with work_ask only when you cannot go on without an answer. Finish with work_report, saying what you did, what you checked and what is left.";
 const READ_ONLY_RULES: &str = "Work only on this one piece of work, and only through these tools. This connection is read only: do not change or commit files, apply_patch and commit are refused. Read, check and report only. Do not push and do not merge. Send work_progress while you work: your claimId lasts 30 minutes and every successful call with it renews it; call work_claim again if it expires. Ask with work_ask only when you cannot go on without an answer. Finish with work_report, saying what you found, what you checked and what is left.";
 
+const COMMAND_RULES: &str = " You may also run commands in the worktree of this work with run_command, and read their output with read_command. They run on the computer of the user as the user: change nothing outside the worktree, and do not push, publish or deploy.";
+
 /// The speaker as the Agent is told.
 fn shown(message: &ExternalMessage) -> Value {
     json!({"from":message.author,"kind":message.kind,"text":message.text,
@@ -129,12 +131,26 @@ impl WorkTools {
             && project
                 .map_err(internal)?
                 .is_some_and(|project| project.allow_write);
-        let rules = if writable { RULES } else { READ_ONLY_RULES };
+        let commands = writable
+            && self
+                .store
+                .external_command_allowed(
+                    &item.id,
+                    &context.agent_id,
+                    &context.grant_id,
+                    context.now,
+                )
+                .await
+                .map_err(internal)?;
+        let mut rules = (if writable { RULES } else { READ_ONLY_RULES }).to_owned();
+        if commands {
+            rules.push_str(COMMAND_RULES);
+        }
         Ok(json!({"claimId":claim_id,"leaseExpiresAt":timestamp(lease),
             "renewEverySeconds":RENEW_EVERY_SECONDS,"work":claimed.work.number,
             "title":item.title,"task":item.task,"requirements":requirements,
             "messages":shown_messages(&claimed.messages),"branch":claimed.work.branch,
-            "writable":writable,"rules":rules}))
+            "writable":writable,"commands":commands,"rules":rules}))
     }
 
     /// None when the work is not this Agent's or has no worktree; the claim

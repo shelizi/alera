@@ -124,6 +124,7 @@ fn refused(refusal: ExternalRefusal) -> ExternalError {
         ExternalRefusal::WaitingForAnswer => ErrorCode::WaitingForAnswer,
         ExternalRefusal::WorkClosed => ErrorCode::WorkClosed,
         ExternalRefusal::ProjectNotShared => ErrorCode::ProjectNotShared,
+        ExternalRefusal::LimitReached => ErrorCode::WorkLimitReached,
     }
     .into()
 }

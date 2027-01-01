@@ -25,6 +25,7 @@ async fn everything_is_off_and_a_revision_guards_changes() {
     let project = ExternalProject {
         project_id: "p".into(),
         allow_write: false,
+        allow_commands: false,
     };
     let now = Utc::now();
     assert!(store
@@ -218,4 +219,63 @@ async fn many_failures_are_counted_and_never_push_out_a_write() {
     assert_eq!(rows.len(), 2);
     assert_eq!((rows[0].repeats, rows[0].path.as_deref()), (20, Some("0")));
     assert_eq!((rows[1].repeats, rows[1].tool.as_str()), (1, "apply_patch"));
+}
+
+#[tokio::test]
+async fn taking_writing_away_takes_commands_away_until_they_are_allowed_again() {
+    let (_dir, store) = store().await;
+    let now = Utc::now();
+    store
+        .see_external_grant("g1", "Dot", true, now)
+        .await
+        .unwrap();
+    store
+        .confirm_external_grant("g1", new_agent("dot"), true, now)
+        .await
+        .unwrap();
+    let allowed =
+        |store: RuntimeStore| async move { store.external_agent("dot").await.unwrap().unwrap() };
+    store
+        .set_external_agent_commands("dot", true)
+        .await
+        .unwrap();
+    assert!(allowed(store.clone()).await.allow_commands);
+    for write in [false, true] {
+        store
+            .update_external_agent("dot", None, Some(write), None)
+            .await
+            .unwrap();
+        assert!(!allowed(store.clone()).await.allow_commands);
+    }
+    // A read-only Agent cannot be allowed at all.
+    store
+        .update_external_agent("dot", None, Some(false), None)
+        .await
+        .unwrap();
+    store
+        .set_external_agent_commands("dot", true)
+        .await
+        .unwrap();
+    assert!(!allowed(store.clone()).await.allow_commands);
+
+    let mut project = ExternalProject {
+        project_id: "p".into(),
+        allow_write: true,
+        allow_commands: true,
+    };
+    for (write, commands) in [(true, true), (false, true), (true, false)] {
+        project.allow_write = write;
+        // What an app sends back after it read the stored row.
+        if let Some(stored) = store.external_project("p").await.unwrap() {
+            project.allow_commands = stored.allow_commands;
+        }
+        let revision = store.external_settings().await.unwrap().revision;
+        store
+            .set_external_access(revision, true, std::slice::from_ref(&project), &[], now)
+            .await
+            .unwrap()
+            .unwrap();
+        let stored = store.external_project("p").await.unwrap().unwrap();
+        assert_eq!(stored.allow_commands, write && commands);
+    }
 }

@@ -373,7 +373,14 @@ impl NativeManagementPanel {
                 let shown = |text: &String| if hosts { self.t(text) } else { text.clone() };
                 let words = close_question(self.locale, &item.question);
                 let key = format!("room-{place}-question-words-{}-{at}", message.id);
-                let words = self.words_with_files(key, words, None, &message.file_links, cx);
+                let words = self.words_with_files(
+                    key,
+                    words,
+                    None,
+                    &message.file_links,
+                    !message.external_agent,
+                    cx,
+                );
                 card = card.child(card_title().child(words));
                 if let Some(affects) = asked.affects.as_ref().filter(|_| confirms) {
                     let affects = self.tf("Affects: {text}", &[("text", affects)]);

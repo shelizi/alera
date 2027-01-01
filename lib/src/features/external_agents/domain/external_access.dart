@@ -20,6 +20,7 @@ DateTime? _time(Object? value) => DateTime.tryParse(_text(value));
 class const ExternalSharedProject({
   required final String projectId,
   final bool allowWrite = false,
+  final bool allowCommands = false,
 
   /// Why the Host does not share it, in its own words.
   final String? blockedReason,
@@ -29,6 +30,7 @@ class const ExternalAgentRecord({
   required final String agentId,
   required final String displayName,
   final bool canWrite = false,
+  final bool allowCommands = false,
   final int maxConcurrent = 1,
   final DateTime? lastSeenAt,
   final bool revoked = false,
@@ -70,6 +72,7 @@ class const ExternalAccess({
             ExternalSharedProject(
               projectId: _text(item['projectId']),
               allowWrite: item['allowWrite'] == true,
+              allowCommands: item['allowCommands'] == true,
               blockedReason: item['blockedReason'] as String?,
             ),
       ],
@@ -85,6 +88,7 @@ class const ExternalAccess({
               agentId: _text(item['agentId']),
               displayName: _text(item['displayName']),
               canWrite: item['access'] == 'write',
+              allowCommands: item['allowCommands'] == true,
               maxConcurrent: switch (item['maxConcurrent']) {
                 final num most => most.toInt().clamp(1, 4),
                 _ => 1,

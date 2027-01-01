@@ -49,6 +49,11 @@ errors! {
     NOTHING_TO_COMMIT = "nothing_to_commit", false, "There is nothing to commit.";
     REPO_BUSY = "repo_busy", false, "The repository is not ready for a commit.";
     SIGNING_REQUIRED = "signing_required", false, "This repository requires signing.";
+    COMMANDS_DISABLED = "commands_disabled", false, "Running commands is not allowed for this work.";
+    COMMAND_REFUSED = "command_refused", false, "This command is not run here. Pushing, publishing, deploying, remote access, driving Alera and deleting outside the worktree are left to the user.";
+    COMMAND_BUSY = "command_busy", true, "Too many commands are running, or cargo already runs. Wait or stop one.";
+    NO_SUCH_COMMAND = "no_such_command", false, "There is no such command of this work.";
+    WORK_LIMIT_REACHED = "work_limit_reached", false, "This work has asked or reported as often as it may. Leave it to the user.";
     INTERNAL = "internal", false, "The call failed.";
 }
 

@@ -20,6 +20,11 @@ const LONGEST_CLAIM: Duration = Duration::hours(8);
 const ABANDONED_AFTER: Duration = Duration::hours(24);
 const MAX_HISTORY: usize = 40;
 const MAX_HISTORY_BYTES: usize = 32 * 1024;
+/// How often one piece of work may ask and report, counted anew each time the
+/// lead sends it back. Each wakes the lead, whose turns a day are shared with all
+/// other work.
+pub const MAX_EXTERNAL_QUESTIONS: i64 = 10;
+pub const MAX_EXTERNAL_REPORTS: i64 = 10;
 
 /// Who calls, as the Host knows it.
 #[derive(Clone, Copy, Debug)]
@@ -36,6 +41,7 @@ pub enum ExternalRefusal {
     WaitingForAnswer,
     WorkClosed,
     ProjectNotShared,
+    LimitReached,
 }
 
 #[derive(Clone, Debug)]
@@ -86,6 +92,24 @@ async fn mark_read(
             .await?;
     }
     Ok(())
+}
+
+/// Whether the Agent wrote this kind as often as it may since the work was last
+/// sent back.
+async fn used_up(
+    connection: &mut SqliteConnection,
+    assignment: &str,
+    kind: &str,
+    most: i64,
+) -> Result<bool> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM externalMessages WHERE assignmentId=?1 AND author='agent' AND kind=?2 AND rowid > COALESCE((SELECT MAX(rowid) FROM externalMessages WHERE assignmentId=?1 AND kind='feedback'),0)",
+    )
+    .bind(assignment)
+    .bind(kind)
+    .fetch_one(connection)
+    .await?;
+    Ok(count >= most)
 }
 
 /// Whether the newest message of this kind came after the newest of `after`.
@@ -270,6 +294,12 @@ impl RuntimeStore {
         let unread = trim_history(unread);
         mark_read(&mut tx, &unread, now).await?;
         add_message(&mut tx, id, "agent", "note", note, now).await?;
+        // The history an Agent or the lead is shown is no longer than this.
+        sqlx::query("DELETE FROM externalMessages WHERE assignmentId=?1 AND author='agent' AND kind='note' AND id NOT IN (SELECT id FROM externalMessages WHERE assignmentId=?1 AND author='agent' AND kind='note' ORDER BY createdAt DESC,rowid DESC LIMIT ?2)")
+            .bind(id)
+            .bind(MAX_HISTORY as i64)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         note_change(&held.assignment.bot_id);
         Ok(Ok((held, unread)))
@@ -289,6 +319,9 @@ impl RuntimeStore {
             Err(refusal) => return Ok(Err(refusal)),
         };
         let id = &held.assignment.id;
+        if used_up(&mut tx, id, "question", MAX_EXTERNAL_QUESTIONS).await? {
+            return Ok(Err(ExternalRefusal::LimitReached));
+        }
         add_message(&mut tx, id, "agent", "question", question, now).await?;
         sqlx::query("UPDATE externalWork SET leaseExpiresAt=NULL,notifiedUnclaimedAt=NULL WHERE assignmentId=?")
             .bind(id)
@@ -317,6 +350,9 @@ impl RuntimeStore {
             Err(refusal) => return Ok(Err(refusal)),
         };
         let id = &held.assignment.id;
+        if used_up(&mut tx, id, "report", MAX_EXTERNAL_REPORTS).await? {
+            return Ok(Err(ExternalRefusal::LimitReached));
+        }
         add_message(&mut tx, id, "agent", "report", summary, now).await?;
         sqlx::query("UPDATE externalWork SET leaseExpiresAt=NULL WHERE assignmentId=?")
             .bind(id)

@@ -262,6 +262,14 @@ pub async fn run_terminal_host_server(
     let heard = actor.take_over_bots().await;
     times.lap("takeOverBots");
     actor.recover_bot_work().await;
+    // The commands of external Agents ended with the Host that ran them.
+    if let Err(error) = actor
+        .runtime_store
+        .lose_external_commands(chrono::Utc::now())
+        .await
+    {
+        tracing::warn!("the commands of external agents were not closed: {error}");
+    }
     times.lap("botWork");
     actor.start_rooms().await;
     times.lap("rooms");

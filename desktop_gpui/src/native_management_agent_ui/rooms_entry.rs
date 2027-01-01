@@ -308,6 +308,11 @@ impl NativeManagementPanel {
                 .and_then(|worker| self.external_lines(worker))
                 .map(|lines| lines.pl(px(20.))),
         );
+        entry = entry.children(
+            owner
+                .and_then(|worker| self.external_commands_view(worker, cx))
+                .map(|commands| commands.pl(px(20.))),
+        );
         let away = message
             .while_away
             .then(|| local_time(message.remote_at.as_deref()));
@@ -410,7 +415,9 @@ impl NativeManagementPanel {
                 return Some(evidence(line));
             }
             let key = format!("room-{}-evidence", message.id);
-            Some(evidence(self.words_with_files(key, line, None, links, cx)))
+            Some(evidence(
+                self.words_with_files(key, line, None, links, true, cx),
+            ))
         });
         entry = entry.children(checked.map(|line| line.pl(px(20.))));
         let actions = self.room_actions(message, peeked, cx);
@@ -667,6 +674,7 @@ impl NativeManagementPanel {
                 text,
                 (mention > 0).then_some((0..mention, color)),
                 &message.file_links,
+                !message.external_agent,
                 cx,
             ))
             .into_any_element()

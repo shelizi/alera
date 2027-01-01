@@ -370,6 +370,7 @@ impl NativeManagementPanel {
                 card.child(div().min_w_0().text_xs().line_clamp(3).child(said))
             })
             .children(self.external_lines(item))
+            .children(self.external_commands_view(item, cx))
             .child(
                 div()
                     .flex()

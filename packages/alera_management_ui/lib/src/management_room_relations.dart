@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'management_close_question.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
+import 'management_web_links.dart';
 import 'management_room_board.dart';
 import 'management_room_message_line.dart';
 import 'management_rooms_controller.dart';
@@ -149,18 +150,21 @@ class _ManagementRoomRelationsState extends State<ManagementRoomRelations> {
                     message: message,
                     marked: message.id == widget.messageId,
                     onTap: () => widget.onOpen(message),
-                    body: ManagementMarkdown(
-                      source:
-                          managementCardChoiceWords(
-                            context,
-                            story,
-                            message.id,
-                            message.text,
-                          ) ??
-                          managementHostWords(context, message.text.trim()),
-                      citations: message.citations,
-                      files: message.fileLinks,
-                      mouseOnly: widget.touch,
+                    body: ManagementWebLinks.unlinked(
+                      message.externalAgent,
+                      ManagementMarkdown(
+                        source:
+                            managementCardChoiceWords(
+                              context,
+                              story,
+                              message.id,
+                              message.text,
+                            ) ??
+                            managementHostWords(context, message.text.trim()),
+                        citations: message.citations,
+                        files: message.fileLinks,
+                        mouseOnly: widget.touch,
+                      ),
                     ),
                   ),
                 ),

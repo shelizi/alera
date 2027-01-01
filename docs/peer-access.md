@@ -36,6 +36,16 @@ The server hands out the public keys, so it could place its own key between two 
 
 Both users have to compare the digits. Without the check on the asking side, a false Host could tell it that the approval was given and would receive the work.
 
+## Pairing Screens
+
+Both desktop apps have **Computers You Can Give Work To** under Settings, Other Computers. It lists the other computers of the account with how each one stands: not paired, waiting for approval, paired, needs update, not accepting work, access refused, new key, removed from the account, offline, busy or unreachable. **Connect** shows the six digits, which only an explicit **They Match** confirms. **Refresh** asks one computer again and **Forget** removes it here. Without private cloud, a sign in, an approved device or a new enough server, the screen says what to do instead.
+
+Opening the screen asks only the confirmed computers that never told what they offer, because a look ends a file transfer that runs to the same computer.
+
+While the group chat names no other computer, its project list and the completion after `#` offer **Pair Another Computer…**, which opens that screen. The floating window of the Classic app has no such entry. Phones and browsers have neither the screen nor the entry, and the Host refuses `peerHosts.*` from them.
+
+The GPUI app reaches the Host through `native-rpc-bridge`, which passes only how many projects a computer offers, never its catalog, and the sentence of a refused `peerHosts.*` request. A Host without these requests in the bridge cannot pair from GPUI. Neither app has run these screens yet.
+
 ## Connection
 
 The asking Host opens a connection for one purpose and closes it. It lives at most as long as its grant of 120 seconds. The handshake is that of phones, with a transcript label of its own that also names the account, so a session of one kind never fits the other. The route `~host/<id>` and the signed role have to agree. See `docs/remote-access-relay.md`.
