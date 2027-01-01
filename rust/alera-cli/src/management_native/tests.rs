@@ -356,7 +356,13 @@ fn an_editor_assistant_can_only_read_and_propose() {
         .unwrap()
         .push(json!({"name":"ALERA_EDITOR_ROOT","value":"C:/work"}));
     let open = json!({"id":2,"method":"session/new","params":{"cwd":"x","mcpServers":servers}});
-    let arguments = host(&mut claude, open).launch.unwrap();
+    let launched = host(&mut claude, open);
+    // A turn only begins once the program has answered what opens it.
+    let ready = agreed(&launched, json!({"commands":[],"models":[]}));
+    let out = program(&mut claude, ready);
+    let settings = agreed(&out, json!({"effective":{}}));
+    program(&mut claude, settings);
+    let arguments = launched.launch.unwrap();
     for pair in [
         ["--tools", "Read,Grep,Glob"],
         ["--permission-mode", "default"],

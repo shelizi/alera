@@ -2,7 +2,7 @@
 use super::actor_test_harness::mobile_client;
 use super::bot_work_requests_tests::tool;
 use super::bot_worker_dispatch_tests::Fixture;
-use super::bot_worker_tracking_tests::{hook, working};
+use super::bot_worker_tracking_tests::{hook, working_on};
 use super::room_delivery_tests::call;
 use super::{ClientHandle, ServerCommand};
 use crate::agent_status::AgentHookEvent;
@@ -10,6 +10,9 @@ use alera_core::runtime::{BotAssignmentState as State, BotWakeCause, RuntimeClau
 use base64::Engine as _;
 use serde_json::json;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+
+/// The tools of the lead only take a canonical ID.
+const WORK: &str = "550e8400-e29b-41d4-a716-446655440012";
 
 fn id() -> String {
     uuid::Uuid::new_v4().to_string()
@@ -36,7 +39,7 @@ async fn account(fixture: &Fixture) -> std::path::PathBuf {
 fn transcript(fixture: &Fixture, native: &str, history: &str, next: Option<&str>) {
     let folder = fixture.dir.path().join("account/projects/-project");
     let mut lines = vec![json!({"type":"user","uuid":history,"sessionId":native,
-        "cwd":fixture.dir.path(),"message":{"role":"user","content":"Fix CI"}})];
+        "cwd":fixture.dir.path().join("project"),"message":{"role":"user","content":"Fix CI"}})];
     if let Some(next) = next {
         lines.push(json!({"type":"continued-in","sessionId":native,
             "continuedInSessionId":next}));
@@ -46,11 +49,11 @@ fn transcript(fixture: &Fixture, native: &str, history: &str, next: Option<&str>
 }
 
 async fn accepted(native: &str) -> (Fixture, UnboundedReceiver<ServerCommand>) {
-    let mut fixture = working("claude").await;
+    let mut fixture = working_on(WORK, "claude").await;
     account(&fixture).await;
     hook(&mut fixture, "claude", native, "UserPromptSubmit", "").await;
     hook(&mut fixture, "claude", native, "Stop", "First").await;
-    let request = json!({"assignmentId":"assignment","evidence":"Looks good"});
+    let request = json!({"assignmentId":WORK,"evidence":"Looks good"});
     call(&mut fixture, "acceptAssignment", request)
         .await
         .unwrap();
@@ -208,7 +211,7 @@ async fn words_typed_while_the_transcripts_are_read_are_told_once() {
     assert_eq!(states(&fixture).await, [State::Accepted, State::Reported]);
     assert_eq!(typed_notices(&fixture).await, 1);
     let store = &fixture.actor.runtime_store;
-    let next = store.newest_continuation("assignment").await.unwrap();
+    let next = store.newest_continuation(WORK).await.unwrap();
     assert_eq!(store.bot_requirements(&next).await.unwrap().len(), 1);
 }
 
@@ -220,7 +223,7 @@ async fn words_typed_where_a_message_went_are_told_once() {
     fixture.actor.rooms.enabled = true;
     let session = fixture.actor.sessions.get_mut("recipient").unwrap();
     let _typed = Box::leak(Box::new(session.capture_test_input()));
-    let request = json!({"assignmentId":"assignment","text":"Now the docs"});
+    let request = json!({"assignmentId":WORK,"text":"Now the docs"});
     tool(&mut fixture, "alera.message_worker", request)
         .await
         .unwrap();

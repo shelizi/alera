@@ -934,6 +934,8 @@ mod tests {
             "alera.list_rules",
             "alera.set_rule",
             "alera.retire_rule",
+            // It only proposes a change to the file of the editor.
+            "alera.propose_edit",
         ];
         for tool in crate::management_mcp::catalog()["tools"]
             .as_array()

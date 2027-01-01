@@ -178,10 +178,15 @@ async fn new_work_from_the_lead_is_in_progress_at_once_under_its_own_name() {
 const NOTICE: &str = "<task-notification>\n<status>completed</status>\n</task-notification>";
 
 async fn accepted(native: &str) -> Fixture {
-    let mut fixture = working("claude").await;
+    accepted_on("assignment", native).await
+}
+
+/// The tools of the lead only take a canonical ID for `work`.
+async fn accepted_on(work: &str, native: &str) -> Fixture {
+    let mut fixture = working_on(work, "claude").await;
     hook(&mut fixture, "claude", native, "UserPromptSubmit", "").await;
     hook(&mut fixture, "claude", native, "Stop", "First").await;
-    accept(&mut fixture, "assignment").await;
+    accept(&mut fixture, work).await;
     fixture
 }
 
@@ -298,7 +303,7 @@ async fn a_message_answered_under_a_new_conversation_id_is_told() {
     const ASKED: &str = "Now the docs";
     const HAND_BACK: &str = "<agent-message from=\"helper\">[Subagent hand-back]</agent-message>";
     let native = id();
-    let mut fixture = accepted(&native).await;
+    let mut fixture = accepted_on(WORK, &native).await;
     fixture.actor.rooms.enabled = true;
     let session = fixture.actor.sessions.get_mut("recipient").unwrap();
     let _typed = session.capture_test_input();
@@ -322,7 +327,7 @@ async fn a_message_answered_under_a_new_conversation_id_is_told() {
 #[tokio::test]
 async fn a_message_no_turn_was_recorded_for_is_told_after_a_while() {
     let native = id();
-    let mut fixture = accepted(&native).await;
+    let mut fixture = accepted_on(WORK, &native).await;
     fixture.actor.rooms.enabled = true;
     let session = fixture.actor.sessions.get_mut("recipient").unwrap();
     let _typed = session.capture_test_input();

@@ -104,7 +104,7 @@ fn now(line: &str) -> String {
 
 #[test]
 fn every_request_of_the_app_keeps_its_answer() {
-    assert_eq!(REQUESTS.lines().count(), 119);
+    assert_eq!(REQUESTS.lines().count(), 122);
     let changed: Vec<String> = REQUESTS
         .lines()
         .filter_map(|line| {

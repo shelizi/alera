@@ -1579,12 +1579,13 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 87);
+        assert_eq!(tools.len(), 88);
         assert!(ExtraRequest::parse("alera.list_agent_quotas", &json!({})).is_ok());
         assert!(ExtraRequest::parse("alera.list_agent_quotas", &json!({"token": "x"})).is_err());
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
-            if name.starts_with("alera.propose_")
+            // A proposal for the editor writes nothing: the user applies it there.
+            if (name.starts_with("alera.propose_") && name != "alera.propose_edit")
                 || matches!(
                     name,
                     "alera.accept_assignment"

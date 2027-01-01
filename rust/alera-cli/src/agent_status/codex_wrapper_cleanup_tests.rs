@@ -9,7 +9,7 @@ const OLD: &str = "cccccccccccccccc";
 const FOREIGN: &str = "dddddddddddddddd";
 
 fn build(root: &Path, name: &str, files: &[&str]) -> PathBuf {
-    let folder = root.join("agent-command-wrappers/codex").join(name);
+    let folder = root.join("agent-command-wrappers").join("codex").join(name);
     fs::create_dir_all(&folder).unwrap();
     for file in files {
         fs::write(folder.join(file), "x").unwrap();
@@ -44,8 +44,8 @@ fn a_link_is_never_followed() {
     let outside = tempfile::tempdir().unwrap();
     fs::write(outside.path().join("codex.exe"), "keep").unwrap();
     let root = dir.path();
-    fs::create_dir_all(root.join("agent-command-wrappers/codex")).unwrap();
-    let link = root.join("agent-command-wrappers/codex").join(OLD);
+    fs::create_dir_all(root.join("agent-command-wrappers").join("codex")).unwrap();
+    let link = root.join("agent-command-wrappers").join("codex").join(OLD);
     #[cfg(unix)]
     std::os::unix::fs::symlink(outside.path(), &link).unwrap();
     // A junction needs no rights of its own, unlike a symbolic link.
