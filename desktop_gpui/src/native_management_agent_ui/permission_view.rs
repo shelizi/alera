@@ -21,6 +21,31 @@ pub(super) fn selectable(review: &Value, option: &Value) -> bool {
     })
 }
 
+/// Why an answer is off and what to do about it, if one is.
+pub(super) fn problem(review: &Value, options: &[Value]) -> Option<&'static str> {
+    let once = options
+        .iter()
+        .any(|option| option["kind"] == "allow_once" && selectable(review, option));
+    let long = "The request is too long to show, so allowing is off. Reject or cancel it, then ask the Agent for a smaller step.";
+    match review["reason"].as_str() {
+        Some("ready") if review_text(&review["toolCall"]).is_none() => Some(long),
+        Some("ready") => None,
+        Some("tooLarge") => Some(long),
+        Some("invalidOptions") => Some(
+            "Alera does not know some of these answers, so they are off. Pick another one or cancel.",
+        ),
+        Some("incompleteToolDetails") if once => Some(
+            "The Agent sent only part of the details. Read them before allowing once. Allowing for good is off.",
+        ),
+        Some("incompleteToolDetails") => Some(
+            "The details are incomplete, so allowing is off. Reject or cancel, then ask the Agent to try again.",
+        ),
+        _ => Some(
+            "The details changed or do not match, so allowing is off. Reject or cancel, then ask the Agent to try again.",
+        ),
+    }
+}
+
 /// The narrowest permission leads; the order stays the one of the Agent.
 fn preferred_option(options: &[Value]) -> Option<usize> {
     ["allow_once", "allow_always"]
@@ -100,14 +125,18 @@ impl NativeManagementPanel {
         let review = &item["review"];
         let tool_call = &review["toolCall"];
         let details = review_text(tool_call);
-        let complete = details.is_some() && review["reason"] == "ready";
+        let fits = details.is_some();
+        let offered = item["params"]["options"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice);
+        let problem = problem(review, offered);
         let enabled = !self.busy && self.scope().as_ref() == Some(&scope);
         let title = tool_call["title"]
             .as_str()
             .filter(|title| !title.trim().is_empty())
             .map_or_else(|| self.t("Agent permission"), str::to_owned);
         let command = exact_command(tool_call, &title).map(str::to_owned);
-        let shown = !complete || local.chat.open_reviews.contains(&key);
+        let shown = review["reason"] != "ready" || local.chat.open_reviews.contains(&key);
         let more = (open.len() > 1).then(|| format!("1/{}", open.len()));
         let muted = |text: String| div().text_xs().text_color(rgb(MUTED)).child(text);
         let mut card = div()
@@ -152,12 +181,8 @@ impl NativeManagementPanel {
                     ),
             )
             .children(command.map(|command| exact_text("management-permission-command", command, 120.)));
-        if !complete {
-            card = card.child(
-                div()
-                    .text_xs()
-                    .child(self.t("Incomplete or changed review. Cancel this permission.")),
-            );
+        if let Some(problem) = problem {
+            card = card.child(div().text_xs().child(self.t(problem)));
         }
         let target = key.clone();
         let chevron = if shown {
@@ -194,7 +219,8 @@ impl NativeManagementPanel {
                 card = card.child(muted(self.t("Details matched to this turn's tool call.")));
             }
             let text =
-                details.unwrap_or_else(|| self.t("Incomplete request; cancel this permission."));
+                details
+                .unwrap_or_else(|| self.t("Request details truncated; cancel this request"));
             card = card.child(exact_text("management-permission-review", text, 200.));
         }
         let options = item["params"]["options"]
@@ -204,7 +230,9 @@ impl NativeManagementPanel {
         let mut buttons = div().flex().flex_wrap().gap_2();
         for (index, option) in options.iter().enumerate() {
             let id = field(option, "optionId");
-            let usable = enabled && complete && selectable(review, option);
+            // Rejecting needs no details.
+            let readable = fits || field(option, "kind").starts_with("reject");
+            let usable = enabled && readable && selectable(review, option);
             buttons = buttons.child(
                 Button::new(gpui::SharedString::from(format!(
                     "management-permission-{key}-{id}"
@@ -276,4 +304,9 @@ fn management_bot_chat_permissions_only_offer_verified_answers() {
     assert_eq!(exact_command(&call, "Clean up"), Some("rm -rf build"));
     assert_eq!(exact_command(&call, "rm -rf build "), None);
     assert_eq!(exact_command(&json!({}), "x"), None);
+    let partial = json!({"reason":"incompleteToolDetails","selectableOptionIds":["a"]});
+    let once = [option("a", "allow_once")];
+    assert!(problem(&partial, &once).is_some_and(|line| line.contains("before allowing once")));
+    assert!(problem(&partial, &[]).is_some_and(|line| line.contains("allowing is off")));
+    assert_eq!(problem(&json!({"reason":"ready","toolCall":{}}), &once), None);
 }

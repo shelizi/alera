@@ -1,7 +1,7 @@
 //! The lead asks to be allowed something, above the composer. Only the
 //! user in person answers, and never by accident.
 use super::{
-    permission_view::{exact_text, option_name, selectable},
+    permission_view::{exact_text, option_name, problem, selectable},
     rooms_folded,
     rooms_working::RoomPlace,
     *,
@@ -27,17 +27,17 @@ pub(super) struct RoomAsk {
     pub who: String,
     pub title: String,
     pub detail: String,
+    /// Why an answer is missing.
+    pub note: Option<String>,
     pub answers: Vec<AskAnswer>,
     pub open: Option<RoomPlace>,
 }
 
-/// The request of the lead, only when it is known completely.
+/// The request of the lead. The review says which answers can be given, and
+/// denying is always one of them.
 fn lead_ask(locale: UiLocale, name: &str, approval: &Value) -> Option<RoomAsk> {
     let asked = WorkerApproval::read(approval)?;
     let review = &approval["permission"]["review"];
-    if review["reason"] != "ready" {
-        return None;
-    }
     let options = approval["permission"]["params"]["options"].as_array()?;
     let answer = |option: Option<&Value>| {
         let mut payload = json!({"permissionKey":asked.id,"optionId":null});
@@ -72,6 +72,7 @@ fn lead_ask(locale: UiLocale, name: &str, approval: &Value) -> Option<RoomAsk> {
         who: name.to_owned(),
         title: asked.title,
         detail: asked.detail,
+        note: problem(review, options).map(|line| management_tr(locale, line)),
         answers,
         open: Some(RoomPlace::Chat(chat)),
     })
@@ -191,6 +192,11 @@ impl NativeManagementPanel {
                     160.,
                 ))
             })
+            .children(
+                ask.note
+                    .clone()
+                    .map(|note| div().min_w_0().text_xs().child(note)),
+            )
             .child(div().flex().flex_wrap().gap_2().children(open).children(answers));
         Some(transcript_view::column(card))
     }
@@ -224,10 +230,13 @@ mod tests {
     }
 
     #[test]
-    fn management_room_approval_that_is_not_complete_is_not_offered() {
+    fn management_room_approval_that_is_not_complete_can_still_be_denied() {
         let mut changed = approval();
-        changed["permission"]["review"]["reason"] = json!("changed");
-        assert!(lead_ask(UiLocale::English, "Scout", &changed).is_none());
+        changed["permission"]["review"] =
+            json!({"reason":"toolEvidenceChanged","selectableOptionIds":["no"]});
+        let ask = lead_ask(UiLocale::English, "Scout", &changed).unwrap();
+        assert!(ask.answers.iter().all(|answer| !answer.allows));
+        assert!(ask.note.is_some());
         assert!(lead_ask(UiLocale::English, "Scout", &Value::Null).is_none());
         // Without an answer that denies, the request itself is cancelled.
         let mut only = approval();
