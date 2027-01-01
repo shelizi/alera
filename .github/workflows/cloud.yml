@@ -74,8 +74,26 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      # Each private PostgreSQL test needs an empty database of its own. The
+      # names come from the sources, so a new test gets its database too.
+      - name: Create Private Test Databases
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          names="$(grep -rhoE '"alera_private_[a-z_]+"' src tests | tr -d '"' | sort -u)"
+          [[ -n "$names" ]] || { echo "::error::Found no private test database names."; exit 1; }
+          for name in $names; do
+            createdb --host=127.0.0.1 --username=postgres "$name"
+          done
+
+      # private_cloud_server_interop_fixture is not a test of its own: it waits
+      # for a Runtime Host fixture that tool/testing/private_relay_integration.mjs
+      # starts beside it, which needs a test build of rust/ as well.
       - name: PostgreSQL Contract Tests
-        run: cargo test --workspace -- --ignored --test-threads=1
+        env:
+          PRIVATE_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/alera_cloud_tests
+        run: cargo test --workspace -- --ignored --test-threads=1 --skip private_cloud_server_interop_fixture
 
       - name: Build Container
         run: docker build --file Dockerfile .

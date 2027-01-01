@@ -70,6 +70,13 @@ runs:
         "revision=$revision" >> $env:GITHUB_OUTPUT
         "FLUTTER_PREBUILT_ENGINE_VERSION=$revision" >> $env:GITHUB_ENV
 
+    # The pinned Windows revision is cloned from the Flutter repository, which
+    # has paths over MAX_PATH. Every caller needs this, not only the release.
+    - name: Allow long paths on Windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: git config --global core.longpaths true
+
     # Pinned on every platform, including the warm cache on main.
     - name: Setup Flutter
       uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
