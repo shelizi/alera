@@ -36,6 +36,7 @@ impl Session {
         }
         let buffer = ScrollbackBuffer::from_owned(max_bytes, checkpoint.buffer);
         Some(Session {
+            other_input: false,
             #[cfg(unix)]
             child_reaper: Arc::default(),
             instance_id: next_session_instance_id(),

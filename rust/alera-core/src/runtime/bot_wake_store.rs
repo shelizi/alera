@@ -70,6 +70,9 @@ pub enum BotWakeCause {
     UserTyped,
     /// The user answered, in its Terminal, what its screen asked.
     TerminalAnswered,
+    /// Somebody typed or answered in its Terminal, and Alera cannot tell the
+    /// user from a program there.
+    UnconfirmedInput,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -281,6 +284,7 @@ impl BotWake {
                 | BotWakeCause::Undelivered
                 | BotWakeCause::UserTyped
                 | BotWakeCause::TerminalAnswered
+                | BotWakeCause::UnconfirmedInput
         ) {
             return true;
         }

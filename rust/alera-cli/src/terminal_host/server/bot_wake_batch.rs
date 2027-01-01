@@ -67,7 +67,9 @@ impl PendingWakes {
             .iter()
             .map(move |wake| {
                 let wait = match wake.cause {
-                    BotWakeCause::UserTyped | BotWakeCause::TerminalAnswered => TYPED_FOR,
+                    BotWakeCause::UserTyped
+                    | BotWakeCause::TerminalAnswered
+                    | BotWakeCause::UnconfirmedInput => TYPED_FOR,
                     _ => delay(quiet_wake(wake, is_lead)),
                 };
                 (wake.created_at, wait)

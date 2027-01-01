@@ -22,7 +22,7 @@ IconData _icon(String kind) => switch (kind) {
   'todo' => Icons.checklist,
   'idle' => Icons.bedtime_outlined,
   'remoteWork' || 'peerWork' => Icons.computer,
-  'typed' || 'terminalAnswer' => Icons.terminal,
+  'typed' || 'terminalAnswer' || 'unconfirmedInput' => Icons.terminal,
   _ => Icons.notifications_none,
 };
 
@@ -67,6 +67,8 @@ String _itemTitle(
     'peerWork' => 'Work from another computer: {title}',
     'typed' => 'You typed to {agent}: {title}',
     'terminalAnswer' => 'You answered {agent} in its Terminal: {title}',
+    'unconfirmedInput' =>
+      'Input of unknown source in the Terminal of {agent}: {title}',
     'autoCheck' => 'Automatic check',
     _ => 'Background work ended',
   };

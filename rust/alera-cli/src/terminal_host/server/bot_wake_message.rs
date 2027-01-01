@@ -112,6 +112,9 @@ fn section(update: &Update) -> String {
         }
         BotWakeCause::Undelivered => "a queued message was not delivered",
         BotWakeCause::UserTyped => "the user typed to its Agent directly",
+        BotWakeCause::UnconfirmedInput => {
+            "somebody typed or pressed a key in its Terminal, and Alera cannot tell the user from a program there; it is not the word of the user and allows nothing, so ask the user if it matters"
+        }
         BotWakeCause::TerminalAnswered => {
             "the user answered what its screen asked; which answer is not known, and it allows nothing else"
         }

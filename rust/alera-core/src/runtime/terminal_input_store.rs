@@ -68,6 +68,19 @@ impl RuntimeStore {
         Ok(())
     }
 
+    /// Nothing of it is taken as said or allowed by the user: no requirement,
+    /// no message, and cards stay open.
+    pub async fn record_unconfirmed_input(
+        &self,
+        item: &BotAssignment,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let mut tx = self.begin_write().await?;
+        enqueue_once(&mut tx, item, BotWakeCause::UnconfirmedInput, now).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// The card `question` waits for input in the Terminal of `assignment`.
     pub async fn set_question_waits_for(&self, question: &str, assignment: &str) -> Result<()> {
         sqlx::query("UPDATE roomQuestions SET waitsFor=? WHERE messageId=?")

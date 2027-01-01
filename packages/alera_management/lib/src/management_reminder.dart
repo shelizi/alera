@@ -32,6 +32,7 @@ const _kinds = {
   'peerWork',
   'typed',
   'terminalAnswer',
+  'unconfirmedInput',
 };
 
 class ManagementReminderItem {
@@ -143,6 +144,7 @@ const _statusStarts = {
   'paused because': 'quotaPaused',
   'the user typed': 'typed',
   'the user answered': 'terminalAnswer',
+  'somebody typed': 'unconfirmedInput',
 };
 
 List<ManagementReminderItem> _fromText(String text) {

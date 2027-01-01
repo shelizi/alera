@@ -183,6 +183,9 @@ pub(crate) struct SessionAgentIdentity {
 /// state transitions run in its owning server actor. On Unix, a reaper lease
 /// preserves the shell's OS identity while workspace shutdown tracks its jobs.
 pub struct Session {
+    /// Alera or a program sent something off since the last keys of a window
+    /// that shows the Terminal.
+    pub(super) other_input: bool,
     #[cfg(unix)]
     child_reaper: Arc<tokio::sync::Mutex<()>>,
     instance_id: u64,
@@ -456,6 +459,7 @@ impl Session {
         let mode_seed_start = output_stream_bytes.saturating_sub(initial_scrollback.len() as u64);
         mode_tracker.feed(mode_seed_start, initial_scrollback);
         let mut session = Session {
+            other_input: false,
             #[cfg(unix)]
             child_reaper: Arc::default(),
             instance_id,

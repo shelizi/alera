@@ -1206,6 +1206,11 @@ const managementStrings = <String, List<String>>{
         '過去のユーザーメッセージの限定的な要約をローカルで索引化し、一致するタイトルとセッション ID を管理エージェントに共有します。',
       ],
   'Input': ['輸入', '输入', '入力'],
+  'Input of unknown source in the Terminal of {agent}: {title}': [
+    '{agent} 的終端機有人輸入，來源不明：{title}',
+    '{agent} 的终端有人输入，来源不明：{title}',
+    '{agent} のターミナルに入力がありました（送信元不明）：{title}',
+  ],
   'Install it again with: {command}': [
     '重新安裝指令：{command}',
     '重新安装命令：{command}',

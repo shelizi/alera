@@ -58,6 +58,8 @@ impl Session {
         let Some(input_tx) = self.input_tx.as_ref() else {
             return Err(HostError::state("terminal input writer is unavailable"));
         };
+        let sent_by_alera = !matches!(completion, PtyWriteCompletion::ClientRequest { .. })
+            && (deferred.is_some() || bytes.contains(&b'\r'));
         input_tx
             .try_send(PtyWrite {
                 completion,
@@ -76,6 +78,10 @@ impl Session {
                 TrySendError::Disconnected(_) => {
                     HostError::state("terminal input writer is unavailable")
                 }
-            })
+            })?;
+        if sent_by_alera {
+            self.other_input = true;
+        }
+        Ok(())
     }
 }
