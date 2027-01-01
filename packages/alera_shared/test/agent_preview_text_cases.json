@@ -1,0 +1,15 @@
+[
+{"name":"line break markers","source":"one<LF><LF>two<TAB>three","preview":"one\ntwo three"},
+{"name":"spaced line break marks","source":"one ⏎  ⏎ two","preview":"one\ntwo"},
+{"name":"heading, quote, bold and code","source":"## Result\n> **失敗／未確認：**關閉\n多一個提交 `0b350e039`","preview":"Result\n失敗／未確認：關閉\n多一個提交 0b350e039"},
+{"name":"a link","source":"see [the log](https://x.test/a)","preview":"see the log"},
+{"name":"a fenced block","source":"```dart\na ** b;\n```","preview":"a ** b;"},
+{"name":"cut short","source":"**cut short `open","preview":"cut short open"},
+{"name":"file patterns","source":"src/**/*.dart and lib/**/*.g.dart","preview":"src/**/*.dart and lib/**/*.g.dart"},
+{"name":"powers and identifiers","source":"2 ** 8 is more than a_b_c","preview":"2 ** 8 is more than a_b_c"},
+{"name":"underscores","source":"__pycache__ stays, x >= 1","preview":"__pycache__ stays, x >= 1"},
+{"name":"marks inside code","source":"run `a **b** [c](d)`","preview":"run a **b** [c](d)"},
+{"name":"a card","source":"Done\n```alera-card\n{\"text\":\"All passed\",\"v\":1}\n```","preview":"Done\nAll passed"},
+{"name":"a card with a title","source":"```alera-card\n{\"title\":\"結果\",\"text\":\"**三個**通過\",\"v\":1}\n```","preview":"結果\n三個通過"},
+{"name":"a card after line break marks","source":"Done ⏎ ```alera-card<LF>{\"text\":\"All passed\",\"v\":1}<LF>```","preview":"Done\nAll passed"}
+]
