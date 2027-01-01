@@ -146,6 +146,8 @@ def install_fake(host):
     # first-message guard expects for a Codex process in the isolated terminal.
     launcher = fixture / "codex"
     launcher.write_text(
+        # The prompt a local task is started with comes as an argument.
+        "require('fs').writeFileSync(__dirname + '/argv.json', JSON.stringify(process.argv.slice(2)));\n"
         "require('child_process').execFileSync("
         f"{json.dumps(sys.executable)}, [{json.dumps(str(Path(__file__).resolve()))}, "
         f"'fake-worker', {json.dumps(str(fixture))}], {{stdio:'inherit'}});\n",
@@ -154,7 +156,7 @@ def install_fake(host):
     node = shutil.which("node")
     require(node, "node was not found on PATH")
     script = fixture / "codex.cmd"
-    script.write_text(f'@echo off\n"{node}" "%~dp0codex"\n', encoding="utf-8")
+    script.write_text(f'@echo off\n"{node}" "%~dp0codex" %*\n', encoding="utf-8")
     # Reports come from Hooks, which a new runtime has off. The Host is
     # isolated, so nothing of the user's Codex is written.
     host.call("runtimeSettings.update", {"agentStatusHooks": {"codex": True}})
@@ -210,6 +212,8 @@ def fake_worker(folder):
                 marker = match[0].decode()
                 with (folder / marker).open("ab") as receipt:
                     receipt.write(b"received\n")
+                # What arrived, and what the command line carried.
+                (folder / f"{marker}.input").write_bytes(data)
                 print(f"\r\nFAKE received {marker}", flush=True)
                 # A real Agent shows its empty composer again, or nothing more
                 # can be typed into it.
