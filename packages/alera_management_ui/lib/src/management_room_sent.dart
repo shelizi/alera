@@ -135,7 +135,7 @@ class ManagementRoomSentLine extends StatelessWidget {
               onTap: onOpen,
               borderRadius: BorderRadius.circular(6),
               child: ConstrainedBox(
-                constraints: ManagementEntryKind.heading(touch),
+                constraints: ManagementEntryKind.line(touch),
                 child: Row(
                   children: [
                     Icon(
@@ -241,13 +241,14 @@ Widget managementEntryButton(
   required String label,
   required bool touch,
   required VoidCallback onPressed,
+  Size? size,
 }) => IconButton(
   tooltip: managementText(context, label),
   onPressed: onPressed,
   iconSize: 14,
   padding: EdgeInsets.zero,
   constraints: BoxConstraints.tight(
-    touch ? const Size(34, 32) : const Size.square(24),
+    size ?? (touch ? const Size(34, 32) : const Size.square(24)),
   ),
   style: IconButton.styleFrom(
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,

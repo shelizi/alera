@@ -922,7 +922,7 @@ class ManagementRoomLiveEntry extends StatelessWidget {
     final muted = theme.colorScheme.onSurfaceVariant;
     return Container(
       // As high as the card of the answer it turns into.
-      padding: ManagementEntryKind.padding,
+      padding: ManagementEntryKind.padding(touch),
       decoration: ManagementEntryKind.progress.decoration(theme.colorScheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

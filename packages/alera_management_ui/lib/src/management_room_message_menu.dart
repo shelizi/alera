@@ -147,6 +147,8 @@ class ManagementRoomMessageMenu extends StatelessWidget {
           label: label,
           touch: touch,
           onPressed: action,
+          // The two that a finger looks for.
+          size: touch ? const Size(44, 40) : null,
         );
     final entry = RawGestureDetector(
       behavior: HitTestBehavior.translucent,

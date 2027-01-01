@@ -21,6 +21,7 @@ import 'management_review_buttons.dart';
 import 'management_room_question.dart';
 import 'management_room_question_status.dart';
 import 'management_room_sent.dart';
+import 'management_room_status_heading.dart';
 import 'management_room_working.dart';
 import 'management_selection.dart';
 import 'management_transcript_line.dart';
@@ -545,7 +546,7 @@ class ManagementRoomEntry extends StatelessWidget {
     // The most the card can give its rows.
     final rowWidth =
         width * (_mine ? _mineShare : 1) -
-        (card == null ? 0 : ManagementEntryKind.padding.horizontal);
+        (card == null ? 0 : ManagementEntryKind.padding(touch).horizontal);
     final openAgent = onFold == null || actions.openWorker == null
         ? null
         : (bool labelled) => ManagementOpenAgentButton(
@@ -561,6 +562,68 @@ class ManagementRoomEntry extends StatelessWidget {
             message.files.isNotEmpty ||
             message.editorContext != null ||
             message.peerFiles != null);
+    // On a phone, what became of an own message stands beside its name.
+    final inline = touch && _mine && !folded && !compactCardAnswer;
+    final became = [
+      if (_mine && !apart) ?busy,
+      if (delivery case final delivery? when _mine && !apart)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: ManagementText(delivery, style: muted),
+        ),
+      if (takenBack case final takenBack? when !apart)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: ManagementText(
+            takenBack,
+            style: muted?.copyWith(
+              color: message.takenBack == ManagementRoomTakeBack.failed
+                  ? colors.error
+                  : ManagementColors.waiting,
+            ),
+          ),
+        ),
+    ];
+    final controls = [
+      for (final (label, action) in buttons)
+        TextButton(
+          style: TextButton.styleFrom(
+            visualDensity: touch
+                ? VisualDensity.standard
+                : VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            minimumSize: touch
+                ? Size(44, inline ? 40 : 44)
+                : Size(0, narrow ? height : 26),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            textStyle: theme.textTheme.labelMedium,
+          ),
+          onPressed:
+              // Only what stays on this computer works offline.
+              offline &&
+                      !_waits &&
+                      action != actions.openChat &&
+                      action != actions.discard ||
+                  label == 'Taking Back…' ||
+                  _asking && action == actions.reclaim
+              ? null
+              : action,
+          child: ManagementText(
+            label,
+            values: {'name': worker?.remote?.hostName ?? ''},
+          ),
+        ),
+    ];
+    final time = ConstrainedBox(
+      // Gives way in a very narrow card, unlike the buttons.
+      constraints: const BoxConstraints(maxWidth: 150),
+      child: Text(
+        when,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: muted,
+      ),
+    );
     final entry = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -579,6 +642,16 @@ class ManagementRoomEntry extends StatelessWidget {
             width: rowWidth,
             onOpen: onFold!,
           )
+        else if (inline)
+          ManagementRoomStatusHeading(
+            who: [...heading, time],
+            became: [
+              for (final each in became)
+                Padding(padding: const EdgeInsets.only(right: 4), child: each),
+              ...controls,
+            ],
+            tools: tools,
+          )
         else
           ConstrainedBox(
             constraints: ManagementEntryKind.heading(touch),
@@ -586,16 +659,7 @@ class ManagementRoomEntry extends StatelessWidget {
               children: [
                 Expanded(child: Row(children: heading)),
                 const SizedBox(width: 8),
-                // Gives way in a very narrow card, unlike the buttons.
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 150),
-                  child: Text(
-                    when,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: muted,
-                  ),
-                ),
+                time,
                 const SizedBox(width: 4),
                 ...tools,
                 ?openAgent?.call(
@@ -828,12 +892,12 @@ class ManagementRoomEntry extends StatelessWidget {
             child: ManagementText(problem, style: muted),
           ),
         if (copies ||
-            _mine && !apart && (busy ?? delivery ?? takenBack) != null ||
+            !inline && became.isNotEmpty ||
             actions.accept != null ||
             open != null ||
             actions.changedFiles != null ||
             actions.dispatchNow != null ||
-            buttons.isNotEmpty ||
+            !inline && buttons.isNotEmpty ||
             narrow && review != null)
           Padding(
             padding: narrow
@@ -878,25 +942,7 @@ class ManagementRoomEntry extends StatelessWidget {
                     busy: accepting,
                   ),
                 if (narrow) ...?review?.icons(context, height),
-                if (_mine && !apart) ?busy,
-                if (delivery case final delivery? when _mine && !apart)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: ManagementText(delivery, style: muted),
-                  ),
-                if (takenBack case final takenBack? when !apart)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: ManagementText(
-                      takenBack,
-                      style: muted?.copyWith(
-                        color:
-                            message.takenBack == ManagementRoomTakeBack.failed
-                            ? colors.error
-                            : ManagementColors.waiting,
-                      ),
-                    ),
-                  ),
+                if (!inline) ...became,
                 if (actions.changedFiles case final show?)
                   ManagementRemoteResultsButton(
                     key: ValueKey(
@@ -905,34 +951,7 @@ class ManagementRoomEntry extends StatelessWidget {
                     touch: touch,
                     onPressed: show,
                   ),
-                for (final (label, action) in buttons)
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      visualDensity: touch
-                          ? VisualDensity.standard
-                          : VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: touch
-                          ? const Size(44, 44)
-                          : Size(0, narrow ? height : 26),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      textStyle: theme.textTheme.labelMedium,
-                    ),
-                    onPressed:
-                        // Only what stays on this computer works offline.
-                        offline &&
-                                !_waits &&
-                                action != actions.openChat &&
-                                action != actions.discard ||
-                            label == 'Taking Back…' ||
-                            _asking && action == actions.reclaim
-                        ? null
-                        : action,
-                    child: ManagementText(
-                      label,
-                      values: {'name': worker?.remote?.hostName ?? ''},
-                    ),
-                  ),
+                if (!inline) ...controls,
                 if (copies) ...tools,
               ],
             ),
@@ -953,7 +972,9 @@ class ManagementRoomEntry extends StatelessWidget {
     }
     final ground = AnimatedContainer(
       duration: const Duration(milliseconds: 200),
-      padding: card == null ? EdgeInsets.zero : ManagementEntryKind.padding,
+      padding: card == null
+          ? EdgeInsets.zero
+          : ManagementEntryKind.padding(touch),
       decoration:
           card ??
           BoxDecoration(
