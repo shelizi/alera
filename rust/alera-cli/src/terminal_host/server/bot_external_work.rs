@@ -17,6 +17,10 @@ use std::path::{Path, PathBuf};
 use tokio::sync::OwnedMutexGuard;
 
 pub(super) const NO_TERMINAL: &str = "An external Agent does this work, so there is no Terminal to open or close. Write to it with alera.message_worker.";
+#[cfg(test)]
+#[path = "bot_external_work_tests.rs"]
+mod tests;
+
 const LEAD_ONLY: &str = "Only the lead of the group chat can give work to an external Agent.";
 const UNCLAIMED_AFTER: Duration = Duration::hours(24);
 /// Its tools run beside the Host's loop, so open work is looked at this often.

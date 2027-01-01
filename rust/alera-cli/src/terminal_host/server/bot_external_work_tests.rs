@@ -1,0 +1,108 @@
+use super::super::bot_worker_dispatch_tests::Fixture;
+use alera_core::runtime::{
+    BotAssignmentState, BotWakeCause, ExternalAgentChoice, ExternalProject, NewBotAssignment,
+};
+use chrono::{Duration, Utc};
+use serde_json::json;
+
+const WORK: &str = "external-work";
+
+/// Work that waits for the external Agent `dot`.
+async fn waiting() -> Fixture {
+    let fixture = Fixture::new(true).await;
+    let store = fixture.actor.runtime_store.clone();
+    let now = Utc::now();
+    let shared = ExternalProject {
+        project_id: "project".into(),
+        allow_write: true,
+    };
+    store
+        .set_external_access(0, true, &[shared], &[], now)
+        .await
+        .unwrap()
+        .unwrap();
+    store
+        .see_external_grant("grant", "Dot", true, now)
+        .await
+        .unwrap();
+    let agent = ExternalAgentChoice::New {
+        agent_id: "dot".into(),
+        display_name: "Dot".into(),
+    };
+    store
+        .confirm_external_grant("grant", agent, now)
+        .await
+        .unwrap();
+    store
+        .record_external_worktree("workspace-instance", "base", now)
+        .await
+        .unwrap();
+    store
+        .create_bot_assignment(
+            NewBotAssignment {
+                id: WORK.into(),
+                bot_id: fixture.bot.clone(),
+                chat_id: fixture.chat.clone(),
+                title: None,
+                task: "Fix CI".into(),
+                project_id: "project".into(),
+                workspace_id: "workspace".into(),
+                workspace_instance_id: "workspace-instance".into(),
+                workspace_name: "Main".into(),
+                profile_id: "external:dot".into(),
+                profile_name: "Dot".into(),
+                agent_type: "external".into(),
+            },
+            now,
+        )
+        .await
+        .unwrap();
+    fixture
+}
+
+async fn state(fixture: &Fixture) -> BotAssignmentState {
+    let item = fixture.actor.runtime_store.bot_assignment(WORK).await;
+    item.unwrap().unwrap().state
+}
+
+#[tokio::test]
+async fn a_new_host_and_a_closed_terminal_leave_external_work_alone() {
+    let mut fixture = waiting().await;
+    fixture.actor.recover_bot_work().await;
+    assert_eq!(state(&fixture).await, BotAssignmentState::Preparing);
+    fixture.actor.lose_bot_worker("recipient", "closed").await;
+    assert_eq!(state(&fixture).await, BotAssignmentState::Preparing);
+}
+
+#[tokio::test]
+async fn work_nobody_claims_is_told_once() {
+    let fixture = waiting().await;
+    let after = |hours| Utc::now() + Duration::hours(hours);
+    for hours in [1, 25, 26, 50] {
+        fixture.actor.notice_stalled_workers(after(hours)).await;
+    }
+    let wakes = fixture.actor.runtime_store.queued_bot_wakes().await;
+    let told = wakes
+        .unwrap()
+        .into_iter()
+        .filter(|wake| wake.cause == BotWakeCause::Stalled)
+        .count();
+    assert_eq!(told, 1);
+    assert_eq!(state(&fixture).await, BotAssignmentState::Preparing);
+}
+
+#[tokio::test]
+async fn only_the_lead_proposes_it_and_the_user_can_send_it_by_hand() {
+    let mut fixture = waiting().await;
+    let refused = fixture
+        .propose_with(json!({"profileId":"external:dot"}))
+        .await
+        .unwrap_err();
+    assert!(refused.contains("Only the lead"), "{refused}");
+    let sent = fixture
+        .actor
+        .dispatch_external_now(1, &json!({"assignmentId":WORK}))
+        .await
+        .unwrap();
+    assert_eq!(sent["command"], "【開新 agent】去領工作 #1");
+}
