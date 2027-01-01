@@ -60,6 +60,8 @@ extension _PanelState on _ManagementAgentPanelState {
   DateTime? get _lastList => _sync.lastList;
   String? get _error => _sync.error;
   set _error(String? value) => _sync.error = value;
+  bool get _refreshFailed =>
+      _error?.startsWith('Could not refresh Management Agent') == true;
   String? get _syncWarning => _sync.syncWarning;
   set _syncWarning(String? value) => _sync.syncWarning = value;
   String? get _preparedId => _sync.preparedId;

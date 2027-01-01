@@ -177,4 +177,63 @@ void main() {
     );
     await chat.disposePanel(tester);
   });
+
+  testWidgets('a lost connection alone is not reported as a failed load', (
+    tester,
+  ) async {
+    final rooms = Rooms()..host.memory.selectedRoom = '';
+    final answered = rooms.host.answers['roomMessages']!;
+    rooms.host.answers['roomMessages'] = (_) => throw StateError('broken');
+    final failed = find.textContaining('group chat could not be loaded');
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    expect(failed, findsOneWidget);
+
+    await tester.pumpWidget(rooms.panel(connected: false));
+    await settle(tester);
+    expect(failed, findsNothing);
+
+    // Still broken with a connection, so it is said again.
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    expect(failed, findsOneWidget);
+
+    await tester.pumpWidget(rooms.panel(connected: false));
+    rooms.host.answers['roomMessages'] = answered;
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    expect(failed, findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a lost connection alone is not reported as a failed refresh', (
+    tester,
+  ) async {
+    final f = chat.Fixture()..includeSavedMessage = true;
+    const access = <String, Object?>{
+      'enabled': true,
+      'mode': 'control',
+      'canControl': true,
+      'canReview': true,
+      'providers': <Object?>[],
+    };
+    final failed = find.textContaining('Cached history is read-only');
+    await tester.pumpWidget(chat.panel(f, policy: access));
+    await chat.settle(tester);
+    f.failStatus = true;
+    await chat.refresh(tester);
+    await chat.settle(tester);
+    expect(failed, findsOneWidget);
+
+    await tester.pumpWidget(chat.panel(f, policy: access, connected: false));
+    await chat.settle(tester);
+    expect(failed, findsNothing);
+
+    f.failStatus = false;
+    await tester.pumpWidget(chat.panel(f, policy: access));
+    await chat.settle(tester);
+    expect(failed, findsNothing);
+    expect(find.text('Saved message survives'), findsOneWidget);
+    await chat.disposePanel(tester);
+  });
 }
