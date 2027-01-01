@@ -101,6 +101,11 @@ impl RuntimeCliBridge {
                 | "peerAccess.limitSource"
                 | "peerAccess.revoke"
                 | "peerAccess.forgetSource"
+                | "peerHosts.list"
+                | "peerHosts.connect"
+                | "peerHosts.confirm"
+                | "peerHosts.refresh"
+                | "peerHosts.forget"
         ) {
             return Err(io::Error::new(
                 ErrorKind::InvalidInput,
@@ -113,9 +118,16 @@ impl RuntimeCliBridge {
                 "Classic Runtime Host is not running",
             ));
         }
-        self.rpc_client
-            .request(method, payload)
-            .map_err(|error| error.into_io())
+        // Connecting and looking cross the relay, which takes longer than a
+        // request the Host answers by itself.
+        let answer = if method.starts_with("peerHosts.") {
+            let within = std::time::Duration::from_secs(75);
+            self.rpc_client
+                .request_with_timeout(method, payload, within)
+        } else {
+            self.rpc_client.request(method, payload)
+        };
+        answer.map_err(|error| error.into_io())
     }
 
     pub fn local_mobile_gateway_set(&self, expected: &Value, enabled: bool) -> io::Result<Value> {

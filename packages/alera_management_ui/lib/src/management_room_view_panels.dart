@@ -331,6 +331,7 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                       chosen: _rooms.project ?? '',
                       touch: widget.touch,
                       onChosen: _rooms.open,
+                      onPairComputer: _pairComputers,
                       child: button(
                         Icons.filter_list,
                         _rooms.ofProject(_rooms.project)?.name ??

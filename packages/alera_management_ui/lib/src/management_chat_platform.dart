@@ -29,6 +29,7 @@ class ManagementChatPlatform {
     this.agentChanges,
     this.openRoom,
     this.openRoomMessage,
+    this.pairComputers,
     this.openWorker,
     this.openReview,
     this.openLinkedFile,
@@ -104,6 +105,10 @@ class ManagementChatPlatform {
 
   /// Shows the group chat on a page of its own.
   final VoidCallback? openRoom;
+
+  /// Opens the settings that pair other computers. Null on a phone and a
+  /// browser, which may not pair.
+  final VoidCallback? pairComputers;
 
   /// Shows a message of the group chat, for a chat that cannot switch to it
   /// itself.

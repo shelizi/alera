@@ -192,6 +192,24 @@ impl NativeManagementPanel {
         .detach();
     }
 
+    /// Whether to offer pairing: the Host answered and names no computer.
+    pub(super) fn lacks_other_computers(&self) -> bool {
+        self.rooms
+            .state
+            .as_ref()
+            .is_some_and(|state| state.peers.is_empty())
+    }
+
+    pub(super) fn pair_computers_button(
+        &self,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        action(id, self.t("Pair Another Computer…"), true)
+            .xsmall()
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(BotChatEvent::PairComputers)))
+    }
+
     pub(super) fn remote_project_offers(&self, wanted: &str) -> Vec<rooms_recipient::RoomOffer> {
         let Some(state) = self
             .rooms

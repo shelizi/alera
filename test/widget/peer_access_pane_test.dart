@@ -45,6 +45,37 @@ void main() {
     return client;
   }
 
+  testWidgets('pairs another computer after both digits were compared', (
+    tester,
+  ) async {
+    final client = _FakePeerRuntimeHostClient()
+      ..hosts = <Map<String, Object?>>[
+        <String, Object?>{
+          'runtimeId': 'rt-studio',
+          'name': 'Studio',
+          'online': true,
+          'state': 'new',
+          'catalog': null,
+        },
+      ];
+    await pumpPane(tester, client: client);
+    expect(find.text('Not Paired'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Connect'));
+    await tester.pumpAndSettle();
+    expect(find.text('123456'), findsOneWidget);
+    // A tap beside the dialog is no answer.
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('123456'), findsOneWidget);
+
+    await tester.tap(find.text('They Match'));
+    await tester.pumpAndSettle();
+    final confirmed = client.requestsOfType('peerHosts.confirm').single;
+    expect(confirmed['agreed'], isTrue);
+    expect(find.text('Waiting For Approval'), findsOneWidget);
+  });
+
   testWidgets('defaults off and states OS user and non-sandbox risks plainly', (
     tester,
   ) async {
@@ -77,6 +108,7 @@ void main() {
     final client = _FakePeerRuntimeHostClient();
     await pumpPane(tester, client: client);
 
+    await tester.ensureVisible(find.byType(Switch).first);
     await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
     expect(find.text('Enable Access From Other Computers?'), findsOneWidget);
@@ -85,6 +117,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<Switch>(find.byType(Switch).first).value, isFalse);
 
+    await tester.ensureVisible(find.byType(Switch).first);
     await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Enable Access'));
@@ -187,6 +220,7 @@ void main() {
       expect(toggle.value, isTrue);
       expect(toggle.onChanged, isNotNull);
 
+      await tester.ensureVisible(find.byType(Switch).first);
       await tester.tap(find.byType(Switch).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Ask In Group Chat'));
@@ -261,6 +295,7 @@ class _FakePeerRuntimeHostClient implements RuntimeHostClient {
   List<String> projectIds = <String>[];
   Map<String, List<String>> profiles = <String, List<String>>{};
   String? nextActiveWorkAction;
+  List<Map<String, Object?>> hosts = <Map<String, Object?>>[];
 
   List<Map<String, Object?>> requestsOfType(String type) => _requests
       .where((request) => request.type == type)
@@ -280,6 +315,25 @@ class _FakePeerRuntimeHostClient implements RuntimeHostClient {
     switch (type) {
       case 'peerAccess.status':
         return _status();
+      case 'peerHosts.list':
+        return <String, Object?>{'server': 'ok', 'hosts': hosts};
+      case 'peerHosts.connect':
+        return <String, Object?>{
+          'runtimeId': payload['runtimeId'],
+          'name': 'Studio',
+          'requestId': 'ask-1',
+          'code': '123456',
+        };
+      case 'peerHosts.confirm':
+        if (payload['agreed'] == true) {
+          hosts = <Map<String, Object?>>[
+            for (final host in hosts)
+              <String, Object?>{...host, 'state': 'confirmed'},
+          ];
+        }
+        return <String, Object?>{};
+      case 'peerHosts.refresh':
+        return <String, Object?>{'state': 'waiting', 'catalog': null};
       case 'peerAccess.audit':
         return <String, Object?>{
           'items': <Object?>[

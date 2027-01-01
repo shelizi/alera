@@ -32,6 +32,7 @@ extension _PanelConversationView on _ManagementAgentPanelState {
     composerBuilder: widget.composerBuilder,
     runCommand: widget.platform.runCommand,
     searchShortcutLabel: widget.platform.roomSearchShortcutLabel,
+    onPairComputers: widget.platform.pairComputers,
   );
 
   /// How a link leads from a chat to a message of the group chat. Null where

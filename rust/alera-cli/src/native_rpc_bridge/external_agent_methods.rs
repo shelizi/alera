@@ -2,13 +2,11 @@
 //! local clients and checks every value again; the shapes here only keep the
 //! relay from passing anything else.
 use super::{valid_display_name, valid_id};
-use crate::runtime_host_client::MultiplexError;
 use anyhow::{anyhow, Result};
 use serde_json::Value;
 use std::time::Duration;
 
 const MAX_LIST: usize = 1024;
-const MAX_ERROR_CHARS: usize = 600;
 
 pub(super) fn method_name(method: &str) -> Option<&'static str> {
     const METHODS: [&str; 11] = [
@@ -131,24 +129,6 @@ pub(super) fn request_timeout(method: &str) -> Option<Duration> {
     method_name(method).map(|_| Duration::from_secs(60))
 }
 
-/// The page shows why the Host refused. A secret is taken out of the words, in
-/// case the Host ever quotes what it was given.
-pub(super) fn refusal(
-    method: &str,
-    secret: Option<&str>,
-    error: &MultiplexError,
-) -> Option<String> {
-    method_name(method)?;
-    let MultiplexError::HostRejected { message, .. } = error else {
-        return None;
-    };
-    let message = match secret {
-        Some(secret) if !secret.is_empty() => message.replace(secret, "…"),
-        _ => message.clone(),
-    };
-    Some(message.chars().take(MAX_ERROR_CHARS).collect())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,19 +161,5 @@ mod tests {
             &json!({"connectorId": "c1", "secret": "other", "value": "x"}),
         )
         .is_err());
-    }
-
-    #[test]
-    fn a_refusal_never_repeats_a_secret() {
-        let error = MultiplexError::HostRejected {
-            message: "bad value fake-secret".into(),
-            code: None,
-            elapsed_ms: 0,
-        };
-        assert_eq!(
-            refusal("connector.setSecret", Some("fake-secret"), &error).as_deref(),
-            Some("bad value …")
-        );
-        assert_eq!(refusal("peerAccess.status", None, &error), None);
     }
 }
