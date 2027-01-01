@@ -471,11 +471,13 @@ impl RuntimeStore {
 
     pub async fn set_external_agent_commands(&self, agent_id: &str, allow: bool) -> Result<()> {
         // Only an Agent that may write can be allowed.
-        sqlx::query("UPDATE externalAgents SET allowCommands = ? AND access = 'write' WHERE agentId = ?")
-            .bind(i64::from(allow))
-            .bind(agent_id)
-            .execute(self.pool())
-            .await?;
+        sqlx::query(
+            "UPDATE externalAgents SET allowCommands = ? AND access = 'write' WHERE agentId = ?",
+        )
+        .bind(i64::from(allow))
+        .bind(agent_id)
+        .execute(self.pool())
+        .await?;
         Ok(())
     }
 

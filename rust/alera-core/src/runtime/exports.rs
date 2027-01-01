@@ -37,7 +37,6 @@ pub use super::context_compaction::{
     DEFAULT_REQUIREMENT_PREVIEW_CHARS,
 };
 pub use super::continued_assignment_store::ContinuedTurn;
-pub use super::missed_followup_store::MissedFollowup;
 pub use super::desktop_shared_settings::DesktopSettingChange;
 pub use super::keep_warm_store::{
     default_warm_minutes, AgentWarmth, KeepWarmSettings, WarmthInForce,
@@ -74,6 +73,7 @@ pub use super::merge_batch_store::{
     MergeBatch, MergeBatchBranch, MergeCheck, MergeCheckKind, NewMergeCheck,
 };
 pub use super::merge_run_store::MergeRunRecord;
+pub use super::missed_followup_store::MissedFollowup;
 pub use super::models::*;
 pub use super::native_ai_assist_settings::{
     apply_native_ai_assist_edit, NativeAiAssistEdit, NativeAiAssistSnapshot,
