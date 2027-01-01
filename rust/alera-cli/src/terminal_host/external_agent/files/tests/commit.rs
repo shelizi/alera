@@ -1,0 +1,149 @@
+use std::path::Path;
+
+use serde_json::json;
+
+use super::*;
+
+fn commit(paths: Option<&[&str]>) -> Value {
+    let mut arguments = json!({ "requestId": "request-1", "message": "work" });
+    if let Some(paths) = paths {
+        arguments["paths"] = json!(paths);
+    }
+    arguments
+}
+
+fn committed(fixture: &Fixture, path: &str) -> bool {
+    let repo = fixture.repo();
+    let tree = repo
+        .head()
+        .unwrap()
+        .peel_to_commit()
+        .unwrap()
+        .tree()
+        .unwrap();
+    tree.get_path(Path::new(path)).is_ok()
+}
+
+#[tokio::test]
+async fn commits_visible_changes_without_hooks() {
+    let fixture = Fixture::new().await;
+    let hook = fixture.worktree.join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    fixture.write("src/new.rs", "new");
+    fixture.write(".env", "TOKEN=1");
+    fixture.write("secrets.txt", "x");
+    fixture.write("new.log", "x");
+
+    let result = fixture.call("commit", commit(None)).await.unwrap();
+    assert_eq!(result["files"], 1);
+    assert!(committed(&fixture, "src/new.rs"));
+    for path in [".env", "secrets.txt", "new.log"] {
+        assert!(!committed(&fixture, path), "{path}");
+    }
+    assert_eq!(
+        fixture.code("commit", commit(None)).await,
+        ErrorCode::NothingToCommit
+    );
+}
+
+#[tokio::test]
+async fn commits_only_the_asked_paths_and_deletions() {
+    let fixture = Fixture::new().await;
+    std::fs::remove_file(fixture.worktree.join("src/main.rs")).unwrap();
+    fixture.write("other.txt", "x");
+    let result = fixture
+        .call("commit", commit(Some(&["src/main.rs"])))
+        .await
+        .unwrap();
+    assert_eq!(result["files"], 1);
+    assert!(!committed(&fixture, "src/main.rs"));
+    assert!(!committed(&fixture, "other.txt"));
+    assert_eq!(
+        fixture.code("commit", commit(Some(&[".env"]))).await,
+        ErrorCode::PathDenied
+    );
+}
+
+#[tokio::test]
+async fn staged_work_outside_the_scope_stops_the_commit() {
+    let fixture = Fixture::new().await;
+    fixture.write("staged.txt", "x");
+    fixture.write("other.txt", "x");
+    let repo = fixture.repo();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new("staged.txt")).unwrap();
+    index.write().unwrap();
+    assert_eq!(
+        fixture.code("commit", commit(Some(&["other.txt"]))).await,
+        ErrorCode::RepoBusy
+    );
+    assert!(!committed(&fixture, "other.txt"));
+}
+
+#[tokio::test]
+async fn another_branch_signing_and_filters_stop_the_commit() {
+    let fixture = Fixture::new().await;
+    fixture.write("new.txt", "x");
+
+    let branch = fixture.claims.claim.lock().unwrap().branch.clone();
+    fixture.claims.claim.lock().unwrap().branch = "assigned".into();
+    assert_eq!(
+        fixture.code("commit", commit(None)).await,
+        ErrorCode::RepoBusy
+    );
+    fixture.claims.claim.lock().unwrap().branch = branch;
+
+    let mut config = fixture.repo().config().unwrap();
+    config.set_bool("commit.gpgsign", true).unwrap();
+    assert_eq!(
+        fixture.code("commit", commit(None)).await,
+        ErrorCode::SigningRequired
+    );
+    config.set_bool("commit.gpgsign", false).unwrap();
+
+    fixture.write(".git/info/attributes", "*.txt filter=lfs\n");
+    assert_eq!(
+        fixture.code("commit", commit(None)).await,
+        ErrorCode::PathDenied
+    );
+    assert!(!committed(&fixture, "new.txt"));
+}
+
+#[tokio::test]
+async fn diff_pages_and_leaves_denied_files_out() {
+    let fixture = Fixture::new().await;
+    fixture.write("src/main.rs", "fn main() { changed() }\n");
+    fixture.write("secrets.txt", "hidden words\n");
+    fixture.write("long.txt", &"0123456789\n".repeat(20_000));
+
+    let first = fixture.call("diff", json!({})).await.unwrap();
+    assert_eq!(paths(&first["files"]), ["long.txt", "src/main.rs"]);
+    assert_eq!(first["hiddenFiles"], 1);
+    let mut patch = first["patch"].as_str().unwrap().to_owned();
+    assert!(patch.len() <= 128 * 1024);
+    let mut cursor = first["nextCursor"].clone();
+    while cursor.is_string() {
+        let next = fixture
+            .call("diff", json!({ "cursor": cursor }))
+            .await
+            .unwrap();
+        patch.push_str(next["patch"].as_str().unwrap());
+        cursor = next["nextCursor"].clone();
+    }
+    assert!(patch.contains("changed()"));
+    assert!(!patch.contains("hidden words"));
+    assert_eq!(patch.matches("+0123456789").count(), 20_000);
+
+    let one = fixture
+        .call("diff", json!({ "path": "src" }))
+        .await
+        .unwrap();
+    assert_eq!(paths(&one["files"]), ["src/main.rs"]);
+    assert_eq!(one["hiddenFiles"], 0);
+}

@@ -151,6 +151,7 @@ impl ServerActor {
                 external: Some(Arc::new(ExternalDispatcher::new(
                     self.runtime_store.clone(),
                     self.inbox.clone(),
+                    self.runtime_dir.clone(),
                 ))),
             }),
         };
