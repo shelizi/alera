@@ -35,6 +35,37 @@ pub(super) fn first_line(text: &str) -> String {
     said.trim().lines().next().unwrap_or_default().to_owned()
 }
 
+/// What introduces the exact words of the user in what a Bot tells an Agent.
+/// The Flutter panel skips the same.
+static LEAD_IN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(concat!(
+        r"(?i)^[\s>#*-]*(?:(?:使用者|用戶|用户)(?:的)?原[話话文]|原[話话]|ユーザーの原文|",
+        r"(?:the )?user(?:'s)?(?: exact| original)? (?:words|said))",
+        r"\*{0,2}\s*(?:[（(][^）)]*[）)])?\s*\*{0,2}\s*[:：]\*{0,2}\s*",
+    ))
+    .expect("the lead-in pattern")
+});
+
+/// The first line that says something, without such a lead-in.
+pub(super) fn said_start(text: &str) -> String {
+    let said = alera_core::chat_card::words(text);
+    said.lines()
+        .map(|line| LEAD_IN.replace(line.trim(), "").into_owned())
+        .find(|line| !line.is_empty())
+        .unwrap_or_default()
+}
+
+/// "Claude Code" says as much as "Claude" where there is little room.
+pub(super) fn short_name(mut name: &str) -> &str {
+    while let Some(shorter) = name
+        .strip_suffix(" Code")
+        .or_else(|| name.strip_suffix(" CLI"))
+    {
+        name = shorter.trim_end();
+    }
+    name
+}
+
 pub(super) fn event_tint(event: Option<AssignmentState>) -> u32 {
     use AssignmentState as State;
     match event {

@@ -312,19 +312,7 @@ fn parse_pull_request_details(data: &Value, repository: &str) -> Option<PullRequ
 }
 
 pub(super) fn valid_compare_branch_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= MAX_PR_REF_CHARS
-        && !name.starts_with('/')
-        && !name.ends_with('/')
-        && !name.ends_with(".lock")
-        && !name.contains("..")
-        && !name.contains("//")
-        && !name.contains("@{")
-        && !name.chars().any(|ch| {
-            ch.is_whitespace()
-                || ch.is_control()
-                || matches!(ch, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
-        })
+    name.len() <= MAX_PR_REF_CHARS && alera_core::git::is_local_branch_name(name)
 }
 
 fn find_non_symbolic_branch_ref(repo: &git2::Repository, branch: &str) -> Option<String> {

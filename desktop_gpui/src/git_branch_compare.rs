@@ -134,16 +134,6 @@ impl BranchFileComparison {
     }
 }
 
-fn valid_branch(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 255
-        && !name.starts_with('-')
-        && !name.contains(['\n', '\r', '\0', ':', '~', '^', '?', '*', '[', '\\'])
-        && !name.contains("..")
-        && !name.contains("@{")
-        && name.split('/').all(|part| !part.is_empty() && part != ".")
-}
-
 fn status(delta: Delta) -> &'static str {
     match delta {
         Delta::Added => "A",
@@ -227,7 +217,7 @@ fn compare_branch_files_with_basis(
     } else {
         (selected_branch, BranchType::Local)
     };
-    if !valid_branch(name) {
+    if !alera_core::git::is_local_branch_name(name) {
         return Err("Invalid branch for Git comparison".into());
     }
     let repo = repo_at(root)?;
@@ -506,7 +496,7 @@ pub fn compare_branch_range(root: &Path, base_ref: &str, head_ref: &str) -> Resu
         } else if let Some(name) = reference.strip_prefix("refs/heads/") {
             (name, BranchType::Local)
         } else { return Err("Expected an exact local or remote branch ref".into()); };
-        if !valid_branch(name) { return Err("Invalid comparison branch".into()); }
+        if !alera_core::git::is_local_branch_name(name) { return Err("Invalid comparison branch".into()); }
         let branch = repo.find_branch(name, kind).map_err(|_| format!("Branch unavailable: {reference}"))?;
         if branch.get().kind() == Some(git2::ReferenceType::Symbolic) {
             return Err("Symbolic ref aliases cannot be comparison targets".into());
@@ -521,12 +511,10 @@ pub fn compare_branch_range(root: &Path, base_ref: &str, head_ref: &str) -> Resu
 /// MCP accepts the same bounded ref syntax as the previous sidebar compare,
 /// but returns an immutable file inventory for the actual comparison tab.
 pub fn compare_mcp_ref_range(workspace: &Path, base_ref: &str, head_ref: &str, scope: Option<&str>) -> Result<(PathBuf, BranchFileComparison), String> {
-    fn valid_ref(name: &str) -> bool {
-        !name.is_empty() && name.len() <= 128 && !name.starts_with('-')
-            && !name.contains("..") && !name.contains("@{") && !name.ends_with(['.', '/'])
-            && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"/._-".contains(&c))
-    }
-    if !valid_ref(base_ref) || !valid_ref(head_ref) || base_ref == head_ref {
+    if !alera_core::git::is_mcp_git_ref(base_ref)
+        || !alera_core::git::is_mcp_git_ref(head_ref)
+        || base_ref == head_ref
+    {
         return Err("Invalid Git comparison refs".into());
     }
     let root = range_comparison_root(workspace, scope)?;

@@ -1,7 +1,7 @@
 //! What a Bot tells an Agent, as one quiet line until somebody wants to read it.
 use super::{
     center_tabs::BotChatEvent,
-    rooms_view::{first_line, LINK},
+    rooms_view::{said_start, short_name, LINK},
     transcript_view::column,
     *,
 };
@@ -105,6 +105,20 @@ impl NativeManagementPanel {
                 }))
         });
         let narrow = self.rooms.narrow.get();
+        let name = name.map(|name| match narrow {
+            true => short_name(&name).to_owned(),
+            false => name,
+        });
+        // The work of the Agent says more than how the message starts.
+        let page = self.rooms.page_with(&message.id);
+        let work = message.target.as_ref().filter(|target| !target.bot);
+        let work = work.and_then(|target| page.workers.get(&target.id));
+        let title = message.work_title.as_ref().or(work.map(|work| &work.title));
+        let start = title.filter(|title| !title.is_empty()).cloned();
+        let start = start.unwrap_or_else(|| {
+            let words = super::rooms_close_question::host_words(self.locale, &message.text);
+            said_start(&words)
+        });
         let label = self.t("Show Message");
         let toggled = id.clone();
         let line = div()
@@ -131,7 +145,7 @@ impl NativeManagementPanel {
                 let name = div().flex_shrink_0().max_w(gpui::relative(0.3)).truncate().child(name);
                 name.font_weight(gpui::FontWeight::MEDIUM)
             }))
-            .child(div().flex_1().min_w_0().truncate().child(first_line(&super::rooms_close_question::host_words(self.locale, &message.text))))
+            .child(div().flex_1().min_w_0().truncate().child(start))
             .children(busy.as_ref().map(|busy| match narrow {
                 true => self.busy_time(busy),
                 false => self.busy_mark(busy).flex_shrink_0(),

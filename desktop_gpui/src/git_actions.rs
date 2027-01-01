@@ -3,6 +3,7 @@
 //! No command invokes a shell. Only a confirmed Graph reset, or Discard All,
 //! resets the working tree. Commands that rewrite history keep the old tip
 //! under `refs/alera/`. Merges refuse unresolved conflicts.
+use alera_core::git::is_local_branch_name as valid_branch;
 use alera_core::git::{
     apply_index_changes, is_regular_file_mode, HeadIndexEntries, IndexChange, MAX_DIRECT_HEAD_PATHS,
 };
@@ -168,7 +169,12 @@ impl GitGraphNamedOperation {
     }
     pub fn valid_name(&self, name: &str) -> bool {
         let tag = matches!(self, Self::LightweightTag | Self::AnnotatedTag { .. });
-        valid_branch(name) && !name.starts_with('-') && (tag || name != "HEAD")
+        // A tag is no branch, so it keeps what only Git says about a reference.
+        let allowed = match tag {
+            true => name.len() <= 255 && !name.starts_with('-'),
+            false => valid_branch(name),
+        };
+        allowed
             && git2::Reference::is_valid_name(&format!("refs/{}/{name}", if tag {"tags"} else {"heads"}))
     }
 }
@@ -2919,17 +2925,6 @@ impl GitActions {
             "Git Fetch failed; check configured remote and noninteractive credentials".into()
         })
     }
-}
-
-fn valid_branch(branch: &str) -> bool {
-    !branch.is_empty()
-        && branch.len() <= 255
-        && !branch.contains(['\0', '\n', '\r', ' ', '~', '^', ':', '?', '*', '[', '\\'])
-        && !branch.contains("..")
-        && !branch.contains("@{")
-        && !branch.ends_with('.')
-        && !branch.starts_with('/')
-        && !branch.ends_with('/')
 }
 
 #[cfg(test)]

@@ -37,7 +37,7 @@ extension _RoomViewEntries on _ManagementRoomViewState {
     );
   }
 
-  Widget? _review(ManagementRoomMessage message, bool newest) {
+  ManagementReviewButtons? _review(ManagementRoomMessage message, bool newest) {
     final open = widget.openReview;
     if (open == null || !_rooms.offers('review')) return null;
     if (!newest && message.changes == null && message.shows == null) {
@@ -279,11 +279,20 @@ extension _RoomViewEntries on _ManagementRoomViewState {
         ManagementRoomEntry entry({
           bool folded = false,
           VoidCallback? onFold,
+          bool quoteOpen = false,
+          VoidCallback? onToggleQuote,
         }) => ManagementRoomEntry(
           message: message,
           tools: tools,
           folded: folded,
           onFold: onFold,
+          quoteOpen: quoteOpen,
+          onToggleQuote: onToggleQuote,
+          toldTitle: switch (message.target) {
+            final target? when !target.bot =>
+              message.workTitle ?? _rooms.worker(target.id)?.title,
+            _ => null,
+          },
           worker: _rooms.worker(message.assignmentId),
           sent: _sentTo(message),
           lastReport: look.report,
@@ -346,8 +355,12 @@ extension _RoomViewEntries on _ManagementRoomViewState {
         return ManagementRoomFold(
           id: message.id,
           opened: _opened,
-          builder: (open, toggle) =>
-              entry(folded: folds && !open, onFold: folds ? toggle : null),
+          builder: (open, toggle) => entry(
+            folded: folds && !open,
+            onFold: folds ? toggle : null,
+            quoteOpen: !folds && open,
+            onToggleQuote: folds ? null : toggle,
+          ),
         );
       },
     );

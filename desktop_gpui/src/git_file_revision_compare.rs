@@ -79,18 +79,6 @@ fn valid_relative(path: &Path) -> bool {
     !path.as_os_str().is_empty() && path.components().all(|p| matches!(p, Component::Normal(_)))
 }
 
-fn valid_local_branch(branch: &str) -> bool {
-    !branch.is_empty()
-        && branch.len() <= 255
-        && !branch.starts_with('-')
-        && !branch.contains(['\r', '\n', '\0', ':', '~', '^', '?', '*', '[', '\\'])
-        && !branch.contains("..")
-        && !branch.contains("@{")
-        && branch
-            .split('/')
-            .all(|part| !part.is_empty() && part != ".")
-}
-
 /// List local branches without requiring History to have loaded first.
 pub fn list_local_git_branches(workspace: &Path) -> Result<Vec<String>, String> {
     let repo = Repository::discover(workspace).map_err(|e| e.to_string())?;
@@ -107,7 +95,7 @@ pub fn list_local_git_branches(workspace: &Path) -> Result<Vec<String>, String> 
     {
         let (branch, _) = entry.map_err(|e| e.to_string())?;
         if let Some(name) = branch.name().map_err(|e| e.to_string())? {
-            if valid_local_branch(name) {
+            if alera_core::git::is_local_branch_name(name) {
                 branches.push(name.to_owned());
             }
         }
@@ -136,7 +124,7 @@ pub fn compare_file_with_git_reference(
         return Err("Compare root must match the active Git worktree".into());
     }
     let (commit, reference) = if let Some(branch) = branch {
-        if !valid_local_branch(branch) {
+        if !alera_core::git::is_local_branch_name(branch) {
             return Err("Invalid local Git branch".into());
         }
         let commit = repo

@@ -38,18 +38,6 @@ fn valid_host_id(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
 }
 
-fn valid_branch(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && !value.starts_with('-')
-        && !value.contains("..")
-        && !value.contains("@{")
-        && !value.ends_with(['.', '/'])
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
-}
-
 impl HostManagedWorkspaceRequest {
     pub fn from_host_arguments(arguments: &Value) -> io::Result<Self> {
         let args = arguments
@@ -64,8 +52,8 @@ impl HostManagedWorkspaceRequest {
         let new_branch = read("newBranchName")?.to_owned();
         let source_branch = read("sourceBranch")?.to_owned();
         if !valid_host_id(&project_id)
-            || !valid_branch(&new_branch)
-            || !valid_branch(&source_branch)
+            || !alera_core::git::is_mcp_git_ref(&new_branch)
+            || !alera_core::git::is_mcp_git_ref(&source_branch)
         {
             return Err(invalid("Host Workspace creation IDs or refs are invalid"));
         }

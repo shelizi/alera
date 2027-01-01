@@ -23,6 +23,31 @@ class ManagementReviewButtons extends StatelessWidget {
   final ManagementReviewOpener onOpen;
   final bool touch;
 
+  /// Only the icons, as high as the other buttons of a narrow card. A long
+  /// press says what each does.
+  List<Widget> icons(BuildContext context, double height) => [
+    for (final (view, icon, label) in _views)
+      IconButton.outlined(
+        key: ValueKey('management-review-${view.name}'),
+        tooltip: managementText(context, label),
+        onPressed: () => onOpen(target, view),
+        iconSize: 18,
+        padding: EdgeInsets.zero,
+        constraints: BoxConstraints.tight(Size.square(height)),
+        style: IconButton.styleFrom(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          side: BorderSide(color: Theme.of(context).colorScheme.outline),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+        icon: Icon(icon),
+      ),
+  ];
+
+  static const _views = [
+    (ManagementReviewView.changes, Icons.difference_outlined, 'View Changes'),
+    (ManagementReviewView.graph, Icons.account_tree_outlined, 'Git Graph'),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final style = OutlinedButton.styleFrom(
@@ -32,30 +57,20 @@ class ManagementReviewButtons extends StatelessWidget {
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       textStyle: Theme.of(context).textTheme.labelMedium,
     );
-    Widget button(ManagementReviewView view, IconData icon, String label) =>
-        OutlinedButton.icon(
-          key: ValueKey('management-review-${view.name}'),
-          style: style,
-          onPressed: () => onOpen(target, view),
-          icon: Icon(icon, size: 14),
-          label: ManagementText(label),
-        );
     return Padding(
       padding: const EdgeInsets.only(left: 20, top: 6),
       child: Wrap(
         spacing: 6,
         runSpacing: 6,
         children: [
-          button(
-            ManagementReviewView.changes,
-            Icons.difference_outlined,
-            'View Changes',
-          ),
-          button(
-            ManagementReviewView.graph,
-            Icons.account_tree_outlined,
-            'Git Graph',
-          ),
+          for (final (view, icon, label) in _views)
+            OutlinedButton.icon(
+              key: ValueKey('management-review-${view.name}'),
+              style: style,
+              onPressed: () => onOpen(target, view),
+              icon: Icon(icon, size: 14),
+              label: ManagementText(label),
+            ),
         ],
       ),
     );

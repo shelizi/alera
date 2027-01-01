@@ -1,5 +1,6 @@
 //! A prompt or message of an Agent as the plain text of a preview. It mirrors
-//! `packages/alera_shared/lib/agent_preview_text.dart`.
+//! `packages/alera_shared/lib/agent_preview_text.dart`;
+//! `agent_preview_text_cases.json` beside its tests holds both to it.
 
 use std::sync::LazyLock;
 
@@ -26,7 +27,9 @@ pub fn agent_preview_text(source: &str) -> String {
         .replace("<TAB>", " ");
     let mut lines = Vec::new();
     let mut fenced = false;
-    for raw in broken.split('\n') {
+    // A card reads as its words, not as its JSON.
+    let said = alera_core::chat_card::words(&broken);
+    for raw in said.split('\n') {
         if raw.trim_start().starts_with("```") {
             fenced = !fenced;
             continue;
@@ -105,40 +108,20 @@ mod tests {
     use super::agent_preview_text;
 
     #[test]
-    fn line_break_markers_become_line_breaks() {
-        assert_eq!(
-            agent_preview_text("one<LF><LF>two<TAB>three"),
-            "one\ntwo three"
-        );
-        assert_eq!(agent_preview_text("one ⏎  ⏎ two"), "one\ntwo");
-    }
-
-    #[test]
-    fn markdown_marks_are_dropped() {
-        assert_eq!(
-            agent_preview_text("## Result\n> **失敗／未確認：**關閉\n多一個提交 `0b350e039`"),
-            "Result\n失敗／未確認：關閉\n多一個提交 0b350e039"
-        );
-        assert_eq!(
-            agent_preview_text("see [the log](https://x.test/a)"),
-            "see the log"
-        );
-        assert_eq!(agent_preview_text("```dart\na ** b;\n```"), "a ** b;");
-        assert_eq!(agent_preview_text("**cut short `open"), "cut short open");
-    }
-
-    #[test]
-    fn code_file_patterns_and_identifiers_stay() {
-        for text in [
-            "src/**/*.dart and lib/**/*.g.dart",
-            "2 ** 8 is more than a_b_c",
-            "__pycache__ stays, x >= 1",
-        ] {
-            assert_eq!(agent_preview_text(text), text);
+    fn the_shared_cases_read_as_in_dart() {
+        let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../packages/alera_shared/test/agent_preview_text_cases.json"
+        ))
+        .unwrap();
+        assert!(cases.len() > 10);
+        for case in cases {
+            let source = case["source"].as_str().unwrap();
+            assert_eq!(
+                agent_preview_text(source),
+                case["preview"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
         }
-        assert_eq!(
-            agent_preview_text("run `a **b** [c](d)`"),
-            "run a **b** [c](d)"
-        );
     }
 }

@@ -8,7 +8,7 @@ use alera_core::runtime::{
 use chrono::Utc;
 
 use crate::managed_workspace::{
-    create_managed_workspace, slugify, switch_managed_workspace_branch, switch_observed_managed_workspace_branch, ObservedWorkspaceBranch,
+    create_managed_workspace, slugify, switch_managed_workspace_branch, switch_observed_managed_workspace_branch, workspace_folder_slug, ObservedWorkspaceBranch,
     ManagedWorkspaceCreateRequest, ManagedWorkspaceSwitchBranchRequest,
 };
 #[test]
@@ -657,4 +657,19 @@ async fn reviewed_remote_branch_worktree_creates_exact_tracking_branch_without_f
     assert_eq!(std::fs::read_to_string(repo_path.join("pending.txt")).unwrap(), "keep this");
     assert!(!worktree.join("main.txt").exists());
     assert!(create_managed_workspace(&store, request("remote-instance", "origin/topic", "local/topic", target)).await.is_err());
+}
+
+#[test]
+fn a_folder_of_a_name_in_another_script_stays_apart() {
+    assert_eq!(
+        workspace_folder_slug("feature/coverage").unwrap(),
+        "feature-coverage"
+    );
+    let chinese = workspace_folder_slug("功能/登入").unwrap();
+    assert!(chinese.starts_with("workspace-"), "{chinese}");
+    let first = workspace_folder_slug("feature/中文").unwrap();
+    let second = workspace_folder_slug("feature/日本").unwrap();
+    assert!(first.starts_with("feature-"), "{first}");
+    assert_ne!(first, second);
+    assert!(workspace_folder_slug("///").is_err());
 }
