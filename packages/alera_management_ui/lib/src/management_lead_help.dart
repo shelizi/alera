@@ -55,7 +55,7 @@ class ManagementLeadHelp extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       // The messages keep their place on a small screen, also with large text.
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: min(280, height * 0.4)),
+        constraints: BoxConstraints(maxHeight: min(240, height * 0.3)),
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
