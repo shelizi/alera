@@ -8,6 +8,13 @@ pub(super) fn validate_loopback_redirect(value: &str) -> Result<(), ApiError> {
     let url = url::Url::parse(value).map_err(|_| {
         ApiError::bad_request("invalid_redirect_uri", "The redirect URI is invalid.")
     })?;
+    // Stored before anybody signed in, so it must stay small.
+    if value.len() > 512 {
+        return Err(ApiError::bad_request(
+            "invalid_redirect_uri",
+            "The redirect URI is invalid.",
+        ));
+    }
     let valid_host = matches!(url.host_str(), Some("127.0.0.1" | "localhost"));
     let valid_path = url.path() == "/callback" || url.path().starts_with("/callback/");
     if url.scheme() != "http"

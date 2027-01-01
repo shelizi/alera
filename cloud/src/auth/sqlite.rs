@@ -32,7 +32,9 @@ use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 const TRANSACTION_SECONDS: i64 = 300;
-const MAX_TRANSACTIONS: i64 = 1024;
+// Above what all strangers together can start within one lifetime, so that a
+// flood cannot refuse everybody else a login.
+const MAX_TRANSACTIONS: i64 = 8192;
 const MAX_ACTIVE_FAMILIES_PER_DEVICE: i64 = 32;
 
 #[path = "sqlite_enrollment.rs"]
