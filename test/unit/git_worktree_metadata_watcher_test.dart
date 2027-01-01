@@ -223,7 +223,9 @@ void main() {
         onRefresh: () async => refreshes += 1,
         debounce: Duration.zero,
         pollInterval: const Duration(milliseconds: 12),
-        watchDirectory: watches.call,
+        // A watch that cannot start keeps the poll at its own interval.
+        watchDirectory: (_, {required recursive}) =>
+            throw const FileSystemException('no watch'),
       );
 
       await watcher.start();
@@ -237,6 +239,42 @@ void main() {
       await watches.dispose();
     },
   );
+
+  test('a working watch leaves the poll for every few ticks', () {
+    final repo = Directory(p.join(tempDir.path, 'repo'))..createSync();
+    final gitDir = Directory(p.join(repo.path, '.git'))..createSync();
+    final watches = _FakeWatchFactory();
+    var refreshes = 0;
+    fakeAsync((async) {
+      final watcher = GitWorktreeMetadataWatcher(
+        repoPath: repo.path,
+        onRefresh: () async => refreshes += 1,
+        debounce: Duration.zero,
+        pollInterval: const Duration(minutes: 1),
+        pollPhase: 0,
+        watchDirectory: watches.call,
+        resolveCommonDir: (_) async => gitDir.path,
+        directoryExists: (path) async => p.equals(path, gitDir.path),
+      );
+      unawaited(watcher.start());
+      async.elapse(const Duration(minutes: 4));
+      expect(refreshes, 0);
+      async.elapse(const Duration(minutes: 1));
+      expect(refreshes, 1);
+
+      watcher.recheck();
+      async.elapse(Duration.zero);
+      expect(refreshes, 2);
+
+      watches.emit(gitDir.path, p.join(gitDir.path, 'HEAD.lock'));
+      async.elapse(Duration.zero);
+      expect(refreshes, 3);
+
+      unawaited(watcher.dispose());
+      unawaited(watches.dispose());
+      async.flushMicrotasks();
+    });
+  });
 
   test('metadata probe bursts are serialized and coalesced', () async {
     final repo = Directory(p.join(tempDir.path, 'repo'))..createSync();

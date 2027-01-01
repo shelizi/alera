@@ -227,6 +227,9 @@ mixin _WorkbenchControllerInternals on _$WorkbenchController
       _tabLayoutOwner.clearedLayouts;
 
   @override
+  AppForeground get appForeground => ref.read(appForegroundProvider);
+
+  @override
   WorkspaceTabFocusHistory get tabFocusHistory =>
       _tabLayoutOwner.tabFocusHistory;
 

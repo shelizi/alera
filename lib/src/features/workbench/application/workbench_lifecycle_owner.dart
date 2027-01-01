@@ -1,3 +1,4 @@
+import 'package:alera/src/features/app_window/domain/app_foreground.dart';
 import 'package:alera/src/features/workbench/application/terminal_runtime_lifecycle.dart';
 import 'package:alera/src/features/workbench/application/workbench_explicit_resource_cleaner.dart';
 import 'package:alera/src/features/workbench/application/workbench_hosted_review_retention_service.dart';
@@ -49,6 +50,9 @@ abstract interface class WorkbenchLifecycleOwnerHost {
   /// Git backend behind the hosted-review retention service.
   GitHostedReviewRetentionPort get gitBackend;
 
+  /// Tells when the app is visible again.
+  AppForeground get appForeground;
+
   /// Per-workspace MRU tab history forgotten during retired cleanup.
   WorkspaceTabFocusHistory get tabFocusHistory;
 }
@@ -68,8 +72,10 @@ final class WorkbenchLifecycleOwner {
       WorkbenchWorkspaceSubscriptionRegistry();
   final WorkbenchTabSubscriptionRegistry _tabSubscriptions =
       WorkbenchTabSubscriptionRegistry();
-  final WorkbenchWorktreeMetadataWatcherRegistry
-  _worktreeMetadataWatcherRegistry = WorkbenchWorktreeMetadataWatcherRegistry();
+  late final WorkbenchWorktreeMetadataWatcherRegistry
+  _worktreeMetadataWatcherRegistry = WorkbenchWorktreeMetadataWatcherRegistry(
+    foreground: () => _host.appForeground,
+  );
 
   /// Root watchers: projects, sections and view prefs.
   WorkbenchRootSubscriptionRegistry get rootSubscriptions => _rootSubscriptions;
