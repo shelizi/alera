@@ -30,9 +30,16 @@ pub(super) struct BackgroundOrigin {
     /// as well, and goes on later under the same name.
     tasks: Vec<Task>,
     ended: Vec<Ended>,
+    /// Left behind by a turn and not back yet.
+    running: Vec<String>,
 }
 
 impl BackgroundOrigin {
+    /// How much the program still runs beside its turns.
+    pub(super) fn running(&self) -> usize {
+        self.running.len()
+    }
+
     /// The Agent was told this, at the beginning of a turn or within one.
     pub(super) fn told(&mut self, event: &Value) {
         let private = super::turn_course::stays_in_chat(event);
@@ -45,6 +52,16 @@ impl BackgroundOrigin {
             return;
         };
         let private = self.private_turn;
+        match what["state"].as_str() {
+            Some("left") if !self.running.iter().any(|one| one == id) => {
+                if self.running.len() == MAX_TASKS {
+                    self.running.remove(0);
+                }
+                self.running.push(id.to_owned());
+            }
+            Some("back") => self.running.retain(|one| one != id),
+            _ => {}
+        }
         let known = self.tasks.iter_mut().find(|task| task.id == id);
         match (what["state"].as_str(), known) {
             // Whoever sent it on last gets the result.

@@ -166,6 +166,11 @@ impl ServerActor {
             lead["chatId"] = json!(chat);
             lead["provider"] = json!(provider);
             lead["models"] = json!(models);
+            // An app shows the settings only when a Host sends this.
+            lead["freshChat"] = self.cached_fresh_view().await.unwrap_or_else(|error| {
+                tracing::warn!("the new conversation of the lead could not be read: {error}");
+                Value::Null
+            });
         }
         Ok(lead)
     }

@@ -52,6 +52,8 @@ const WEEKLY_QUOTAS: &str = "\n## Weekly Quotas\n\nBefore you hand out work, loo
 const TIMERS_AND_TODOS: &str = "\nNever rely on memory for what comes later: use alera.set_schedule for a follow-up at some time, and alera.upsert_todo for work in several steps (separate from your in-turn plan). Alera reminds you of both.\n";
 const MEMORY_SEED: &str = "# Memory\n";
 pub(crate) const BOTS: &str = "bots";
+/// For every lead.
+const KEEP_RULES: &str = "When the user gives a rule that should last, record it with alera.set_rule at once, and stop one they take back with alera.retire_rule. Alera writes the active rules here, so they survive a new or shortened conversation; your own memory of them may not.";
 const INSTRUCTIONS: &str = "AGENTS.md";
 
 /// The runtime directory of a chat folder. The folder of a Bot is one level
@@ -108,6 +110,8 @@ pub(crate) struct BotInstructions {
     /// Set for the lead of the group chat: whether it asks before it starts a
     /// worker.
     pub lead: Option<bool>,
+    /// The standing rules of the user, already one line each.
+    pub rules: Vec<String>,
 }
 
 impl BotInstructions {
@@ -124,6 +128,7 @@ impl BotInstructions {
                 name: name.to_owned(),
                 purpose: purpose.to_owned(),
                 lead: None,
+                rules: Vec::new(),
             })
     }
 
@@ -140,6 +145,15 @@ impl BotInstructions {
             Some(false) => "\n## Group Chat Lead\n\nYou lead the group chat of this user. Every message there that names nobody reaches you. You may start workers without asking first.\n",
             Some(true) => "\n## Group Chat Lead\n\nYou lead the group chat of this user. Every message there that names nobody reaches you. Before you start a worker, ask there with confirm of alera.ask_user whether this Agent should do this work in this place, then end your turn. Start it only after the user agreed to it there.\n",
         };
+        let rules = match self.lead {
+            None => String::new(),
+            Some(_) if self.rules.is_empty() => format!("\n## Standing Rules\n\n{KEEP_RULES}\n"),
+            Some(_) => format!(
+                "\n## Standing Rules\n\n{KEEP_RULES} These hold now and come before the purpose above:\n\n{}\n",
+                self.rules.join("\n")
+            ),
+        };
+        let lead = format!("{rules}{lead}");
         format!(
             "# {name}\n\nYou are {name}, a persistent assistant the user created in Alera. Reply in the user's language.\n\n## Purpose\n\n{purpose}\n\n## Memory\n\nYour memory is shared by all of your chats and lives in `{memory}`. Read it before you start. When you learn something that will matter in a later chat, such as a preference, a decision or where a project lives, add a short note there. Never store passwords, tokens or other secrets.\n\n## How To Work\n\nThis folder is only your workspace. When a task concerns a project, use the path the user gives you. When you need a decision, ask one clear question and wait. In the group chat, always ask it with alera.ask_user.\n\nWhen the Alera tools are available you can hand work to other Agents: pick a workspace and an Agent profile, start one with alera.propose_worker and tell the user what you started. Then end your turn: Alera sends you a message when a worker has finished, needs an answer or fails, so never wait for one or keep reading its Terminal. A turn that ends while work of the worker still runs in the background is only progress, which the user sees in the group chat. You are told of it only when the worker answered a message you sent it, and then it is an answer, not a report. If the receipt says that a worker does not report automatically, tell the user and look at its Terminal when they ask. Start no more than the task needs. alera.list_agents shows all Agents, also those the user started. When the user wants you to look after one of these, follow it with alera.follow_agent. alera.message_worker gives a worker or a followed Agent another instruction at once, also while it works. Accepting closes the work, not the Agent: when more has to be done on the same thing, give it to the same Agent with alera.message_worker and the ID of the accepted work, also when its tab was closed or Alera was started again since. It still knows what it did, which a new Agent does not. Start a new one only for other work, or when Alera says that this one cannot go on, and then tell the user why. Check what a worker did before you accept it with alera.accept_assignment or call it done, and record what you checked with alera.set_requirement_state. Leave no report without a decision: Alera names the ones that wait at the end of its messages and reminds you of each again until you decide. Check and accept them, or say with alera.keep_assignment_open why one has to wait, such as for a push by the user. When that reason is gone, accept it.\n{cite}{ask}{check}{long_check}{news}{in_a_row}{next}{lead_work}{lead}{pass_on}{other_bots}{handed_over}{merge_batches}{timers_and_todos}{weekly_quotas}",
             cite = CITE,

@@ -1,4 +1,5 @@
 import 'management_file_link.dart';
+import 'management_fresh_chat.dart';
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
@@ -988,6 +989,7 @@ class ManagementRoomLead {
     this.usage,
     this.approval,
     this.cache,
+    this.freshChat,
   });
 
   factory ManagementRoomLead.fromJson(ManagementJson json) {
@@ -1014,8 +1016,12 @@ class ManagementRoomLead {
       usage: json['usage'] is Map ? managementJson(json['usage']) : null,
       approval: ManagementLeadApproval.fromJson(json['approval']),
       cache: ManagementCache.fromJson(json['cache']),
+      freshChat: ManagementFreshChat.fromJson(json['freshChat']),
     );
   }
+
+  /// Null for an older Host.
+  final ManagementFreshChat? freshChat;
 
   final String id;
   final String name;

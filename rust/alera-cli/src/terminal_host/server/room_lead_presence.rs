@@ -130,6 +130,7 @@ impl ServerActor {
             self.rooms.lead.failed(Instant::now());
             self.look_at_lead_in(wait_after(self.rooms.lead.failures));
         }
+        self.look_for_fresh_chat().await;
     }
 
     async fn look_at_lead(&mut self) -> Result<()> {

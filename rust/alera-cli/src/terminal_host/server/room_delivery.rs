@@ -82,6 +82,7 @@ pub(super) struct RoomCourier {
     pub(super) unnamed: HashMap<String, tokio::time::Instant>,
     pub(super) warm: super::keep_warm::KeepWarm,
     pub(super) lead: super::room_lead_presence::LeadPresence,
+    pub(super) fresh: super::lead_fresh_chat::FreshChat,
     pub(super) rotation: super::lead_rotation::Watch,
     pub(super) settings_news: super::lead_settings_requests::LeadSettingsNews,
     /// What a test says is free.

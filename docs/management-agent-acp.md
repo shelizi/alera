@@ -49,3 +49,7 @@ This document is split by topic. Each section is in one of these files.
 - Native GPUI management panel
 - Mobile management center
 - Remaining work
+
+## New Conversation Of The Lead
+
+The Host can go on with the lead in a new conversation in the same chat and keeps standing rules of the user for it. See [New Conversation Of The Lead](lead-new-conversation.md).

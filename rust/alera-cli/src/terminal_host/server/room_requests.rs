@@ -253,6 +253,7 @@ impl ServerActor {
 
     /// Without a project, anything may have changed.
     pub(super) fn notice_rooms(&self, payload: Value) {
+        self.rooms.fresh.changed();
         let changed = event("roomsChanged", payload);
         self.broadcast_authenticated_local(changed.clone());
         self.broadcast_authenticated_mobile(changed);

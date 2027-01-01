@@ -5,6 +5,8 @@ use super::*;
 use crate::management_bot_instructions::runtime_of;
 use alera_core::runtime::BotAssignment;
 
+/// How a brief of the Host for a new conversation of the lead begins.
+pub(crate) const FRESH_HEAD: &str = "[You are the same lead in a new conversation.";
 const MAX_TRANSCRIPT: usize = 2 * 1024 * 1024;
 const BRIEF_MESSAGES: usize = 8;
 const BRIEF_WORKERS: usize = 20;
@@ -240,6 +242,14 @@ pub(super) fn introduce(folder: &Path, session: &str, text: &str) -> Option<Stri
     }
     let kept = std::fs::read_to_string(marker(folder, session)?).ok()?;
     let (path, brief) = kept.split_once('\n').unwrap_or((&kept, ""));
+    if brief.starts_with(FRESH_HEAD) {
+        let full = format!(
+            "{brief}\nThe earlier conversation is in `{path}`. Search it only when you need a detail.\n\n{text}"
+        );
+        if full.len() <= acp::MAX_PROMPT_BYTES {
+            return Some(full);
+        }
+    }
     if !brief.is_empty() {
         let full = format!(
             "[Another Agent held this conversation until now and you continue it, so what it said and did counts as yours. This is where things stand.\n\n{brief}\nThe whole conversation is in `{path}`. Read it before you rely on anything earlier that is not above. Continue without repeating it.]\n\n{text}"

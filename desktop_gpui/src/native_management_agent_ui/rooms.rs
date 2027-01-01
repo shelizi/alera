@@ -144,6 +144,9 @@ pub(super) struct NativeRooms {
     /// Who was closed last, and how many files it left uncommitted. None when
     /// Git could not tell.
     pub(super) left_behind: Option<(String, Option<u64>)>,
+    /// None until the user folded or unfolded the card of the lead's new
+    /// conversation.
+    pub(super) fresh_card_open: Option<bool>,
     /// Refusals the user is still to be asked about, in the order they came.
     pub(super) peer_questions: VecDeque<rooms_peer::PeerQuestion>,
     /// Orders the user confirmed while another request was on its way.
@@ -255,6 +258,7 @@ impl Default for NativeRooms {
             diffs: Default::default(),
             closing: None,
             left_behind: None,
+            fresh_card_open: None,
             peer_questions: VecDeque::new(),
             waiting_orders: VecDeque::new(),
             taking_back: Default::default(),
@@ -1134,6 +1138,11 @@ impl NativeManagementPanel {
             payload["confirmed"] = json!(true);
             (order, payload)
         });
+        // The Host says why a new conversation or a rule was refused.
+        let fresh_chat = method == "setRoomLeadOption"
+            && payload["configId"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("freshChat."));
         let took_back = (method == "takeBackRemoteWork")
             .then(|| payload["assignmentId"].as_str().map(str::to_owned))
             .flatten();
@@ -1156,6 +1165,7 @@ impl NativeManagementPanel {
                 panel.rooms.reason = reason
                     .filter(|_| {
                         elsewhere
+                            || fresh_chat
                             || matches!(
                                 method,
                                 "answerRoomQuestion"

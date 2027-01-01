@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'management_editor_context_card.dart';
+import 'management_lead_fresh_chat.dart';
 import 'management_agent_type_filter.dart';
 import 'management_attachments.dart';
 import 'management_cache_time.dart';
@@ -508,6 +509,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             ),
           ),
         ),
+        // A list or a search needs the room on a small screen.
+        if (_covered == null)
+          ManagementFreshChatCard(
+            rooms: _rooms,
+            canControl: widget.canControl,
+            touch: widget.touch,
+          ),
         if (_rooms.leftBehind case (:final name, :final closing))
           Padding(
             key: const Key('management-room-left-behind'),

@@ -118,6 +118,7 @@ const MANAGEMENT_CATALOGS: &[&str] = &[
     include_str!("../../packages/alera_management_ui/l10n/management_strings/bots.json"),
     include_str!("../../packages/alera_management_ui/l10n/management_strings/chat.json"),
     include_str!("../../packages/alera_management_ui/l10n/management_strings/computers.json"),
+    include_str!("../../packages/alera_management_ui/l10n/management_strings/fresh_chat.json"),
     include_str!("../../packages/alera_management_ui/l10n/management_strings/general.json"),
     include_str!("../../packages/alera_management_ui/l10n/management_strings/rooms.json"),
     include_str!("../../packages/alera_management_ui/l10n/management_strings/terminals.json"),

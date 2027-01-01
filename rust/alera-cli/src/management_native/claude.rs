@@ -958,6 +958,19 @@ impl Translator for Claude {
             Some("assistant") if !helper => self.wrote(out, &message["message"]),
             Some("user") if message["isReplay"] == true => self.seen(out, &message["uuid"]),
             Some("user") if !helper => self.results(out, &message),
+            Some("system") if !helper && message["subtype"] == "compact_boundary" => {
+                // Stream messages and stored transcripts spell these differently.
+                let about = &message["compact_metadata"];
+                let about = if about.is_null() {
+                    &message["compactMetadata"]
+                } else {
+                    about
+                };
+                let pre = about["pre_tokens"].as_u64().or(about["preTokens"].as_u64());
+                let update = json!({"sessionUpdate":super::COMPACTED,
+                    "manual":about["trigger"] == "manual","preTokens":pre});
+                out.update(&self.session, update);
+            }
             Some("system") => self.follow_tasks(out, &message),
             Some("result") => {
                 self.finished(out, &message);

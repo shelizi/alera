@@ -28,6 +28,22 @@ pub(super) struct Reported {
     prompted: bool,
     /// Calls the Agent made for itself while starting, such as its own hooks.
     startup_calls: BTreeSet<String>,
+    #[serde(default)]
+    compaction: Compaction,
+}
+
+/// What tells when the lead is better off in a new conversation. It counts for
+/// this Agent process only, the Host adds it up.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Compaction {
+    count: u32,
+    /// The context after the first request this process saw.
+    first_used: Option<u64>,
+    /// The context before the latest compactions the program did by itself.
+    autos: Vec<u64>,
+    /// The context after the latest compaction.
+    after: Option<u64>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -36,6 +52,8 @@ struct Detail {
     unsaved: bool,
     finished: bool,
 }
+
+const KEPT_AUTOS: usize = 3;
 
 fn short(value: &Value, limit: usize) -> String {
     let text = value.as_str().unwrap_or_default();
@@ -80,6 +98,13 @@ impl State {
             Some("usage_update") => {
                 let (used, size) = (update["used"].as_u64()?, update["size"].as_u64()?);
                 self.reported.usage = json!({"used":used,"size":size});
+                if !replay && used > 0 {
+                    let seen = &mut self.reported.compaction;
+                    seen.first_used.get_or_insert(used);
+                    if seen.count > 0 {
+                        seen.after.get_or_insert(used);
+                    }
+                }
                 if let (Some(amount), Some(currency)) = (
                     update["cost"]["amount"].as_f64(),
                     update["cost"]["currency"].as_str().filter(|c| c.len() <= 8),
@@ -92,6 +117,23 @@ impl State {
                     self.end_reply(false, false);
                     let guess = self.take_guess();
                     self.suggest(guess);
+                }
+                return None;
+            }
+            Some(crate::management_native::COMPACTED) => {
+                if !replay {
+                    let used = self.reported.usage["used"].as_u64();
+                    let pre = update["preTokens"].as_u64().or(used);
+                    let seen = &mut self.reported.compaction;
+                    seen.count = seen.count.saturating_add(1);
+                    seen.after = None;
+                    // One the user asked for says nothing of when it happens.
+                    if let Some(pre) = pre.filter(|_| update["manual"] != true) {
+                        seen.autos.push(pre);
+                        if seen.autos.len() > KEPT_AUTOS {
+                            seen.autos.remove(0);
+                        }
+                    }
                 }
                 return None;
             }
@@ -189,6 +231,10 @@ impl State {
         status["commands"] = self.reported.commands.clone();
         status["plan"] = self.reported.plan.clone();
         status["usage"] = self.reported.usage.clone();
+        let seen = &self.reported.compaction;
+        status["compaction"] = json!({"count":seen.count,"firstUsed":seen.first_used,
+            "autos":seen.autos,"after":seen.after});
+        status["backgroundTasks"] = json!(self.background.running());
         status["suggestion"] = json!(self.reported.suggestion);
         status["imagesSupported"] = json!(self.images);
     }
