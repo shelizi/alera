@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snaps
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/deferred_workspace_setup_launcher.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_list_refresh_gate.dart';
+import 'package:alera_mobile/src/features/workbench/application/sidebar_reload_tally.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_listing_tree.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
@@ -85,6 +86,7 @@ class WorkspaceListController extends _$WorkspaceListController {
     if (active && ref.mounted) {
       final subscription = client.events.listen((event) {
         if (active && ref.mounted && _refreshEvents.contains(event.name)) {
+          sidebarReloads.noted(hostId, event.name);
           gate.changed(
             coalesce: const {
               'agentPresenceChanged',
@@ -98,6 +100,7 @@ class WorkspaceListController extends _$WorkspaceListController {
     }
     // Keep legacy Hosts usable with their original read-only listing methods.
     final WorkspaceSidebarSnapshot snapshot;
+    final reasons = sidebarReloads.started(hostId);
     try {
       if (fullSidebar) {
         snapshot = await client.workspaceSidebarSnapshot();
@@ -118,6 +121,12 @@ class WorkspaceListController extends _$WorkspaceListController {
     } finally {
       gate.settled();
     }
+    final tally = sidebarReloads.loaded(
+      reasons,
+      workspaces: snapshot.workspaces.length,
+      agents: snapshot.agentPresence.length,
+    );
+    if (tally != null) Logger('SidebarReloads').info(tally);
     return WorkspaceListData(
       source: client,
       sections: snapshot.sections,

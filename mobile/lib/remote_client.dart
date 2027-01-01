@@ -63,6 +63,7 @@ export 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_syntax.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_replace.dart';
+export 'package:alera_mobile/src/features/workbench/application/sidebar_reload_tally.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_search.dart';
 export 'package:alera_mobile/src/features/workbench/application/workspace_agent_run_groups.dart';
 export 'package:alera_mobile/src/features/workbench/application/workspace_listing_tree.dart';

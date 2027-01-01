@@ -7,6 +7,7 @@ import 'package:alera_web/src/features/workbench/application/host_heartbeat.dart
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/domain/web_host_retry_policy.dart';
 import 'package:alera_web/src/features/workbench/infra/network_restored.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'host_connection.g.dart';
@@ -129,6 +130,7 @@ Future<T> _live<T>(
   Set<String> events,
   Future<T> Function() read, {
   String? workspaceId,
+  void Function(String event)? onChange,
 }) async {
   if (!ref.mounted) throw const RuntimeConnectionLost();
   final gate = MobileListRefreshGate(() {
@@ -142,7 +144,10 @@ Future<T> _live<T>(
         scope is! String ||
         scope.isEmpty ||
         scope == workspaceId;
-    if (concerned && events.contains(event.name)) gate.changed(coalesce: true);
+    if (concerned && events.contains(event.name)) {
+      onChange?.call(event.name);
+      gate.changed(coalesce: true);
+    }
   });
   ref.onDispose(() {
     gate.dispose();
@@ -158,7 +163,8 @@ Future<T> _live<T>(
 @Riverpod(retry: neverRetry)
 Future<HostCatalog> hostCatalog(Ref ref, String runtimeId) async {
   final client = await ref.watch(hostConnectionProvider(runtimeId).future);
-  return _live(
+  final reasons = sidebarReloads.started(runtimeId);
+  final catalog = await _live(
     ref,
     client,
     const {
@@ -188,7 +194,15 @@ Future<HostCatalog> hostCatalog(Ref ref, String runtimeId) async {
       ).wait;
       return HostCatalog(projects: projects, workspaces: workspaces);
     },
+    onChange: (event) => sidebarReloads.noted(runtimeId, event),
   );
+  final tally = sidebarReloads.loaded(
+    reasons,
+    workspaces: catalog.workspaces.length,
+    agents: catalog.agents.length,
+  );
+  if (tally != null) debugPrint(tally);
+  return catalog;
 }
 
 @Riverpod(retry: neverRetry)

@@ -391,6 +391,7 @@ mod workspace_relation_requests;
 mod workspace_requests;
 mod workspace_section_requests;
 mod workspace_sidebar_requests;
+mod workspace_sidebar_tally;
 mod workspace_tab_requests;
 mod worktree_file_names;
 

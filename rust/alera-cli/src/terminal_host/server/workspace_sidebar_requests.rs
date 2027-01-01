@@ -217,10 +217,12 @@ impl ServerActor {
 
     pub(super) fn finish_workspace_sidebar_snapshot(&mut self, result: HostResult<Value>) {
         let waiters = self.workspace_sidebar_snapshots.take_waiters();
-        let mut waiters = waiters
+        let waiters: Vec<_> = waiters
             .into_iter()
             .filter(|(client_id, _)| self.require_auth(*client_id).is_ok())
-            .peekable();
+            .collect();
+        let answers = waiters.len();
+        let mut waiters = waiters.into_iter().peekable();
         if waiters.peek().is_none() {
             // No authenticated recipient remains when the worker completes.
             return;
@@ -228,6 +230,7 @@ impl ServerActor {
         match result {
             Ok(mut payload) => {
                 payload["agentPresence"] = self.agent_presence_items();
+                super::workspace_sidebar_tally::note(&payload, answers);
                 while let Some((client_id, request_id)) = waiters.next() {
                     if waiters.peek().is_none() {
                         // Move the payload to the final authorized recipient;
@@ -250,6 +253,7 @@ impl ServerActor {
         self.require_auth(client_id)?;
         let mut payload = load_workspace_sidebar_snapshot(&self.runtime_store).await?;
         payload["agentPresence"] = self.agent_presence_items();
+        super::workspace_sidebar_tally::note(&payload, 1);
         Ok(payload)
     }
 
