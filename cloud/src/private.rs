@@ -5,6 +5,7 @@ use crate::{
     auth::TokenService,
     config::{github_config_with_credentials, google_config_with_credentials},
     database::{DatabaseDriver, StartupSelection},
+    external_oauth::ExternalSettings,
     mcp_relay::McpAccess,
     mobile_relay::Role,
     oauth::{HttpOAuthProvider, OAuthProvider, OAuthProviderRegistry},
@@ -113,6 +114,11 @@ alera-cloud private devices <account-uuid>
 alera-cloud private device-policy <account-uuid> <runtime|mobile> <device-id> <off|relay|read|full>
 alera-cloud private device-revoke <account-uuid> <runtime|mobile> <device-id>
 alera-cloud private account-revoke <account-uuid>
+alera-cloud private oauth-client-add <name> <redirect-uri> [<redirect-uri>...] (the secret is shown once)
+alera-cloud private oauth-client-list
+alera-cloud private oauth-client-revoke <client-id>
+alera-cloud private oauth-grant-list <account-uuid>
+alera-cloud private oauth-grant-revoke <grant-uuid>
 alera-cloud private backup-sqlite <new-backup-path>
 alera-cloud private verify-sqlite-backup <backup-path>
 alera-cloud private backup-postgres (configured archive repository)
@@ -284,6 +290,58 @@ async fn init(path: &Path) -> anyhow::Result<()> {
     println!("Private SQLite database initialized.");
     Ok(())
 }
+type Provider = Arc<dyn OAuthProvider>;
+
+/// The providers whose client ID and secret are set under these names.
+fn identity_providers(names: [&str; 4]) -> anyhow::Result<Vec<Provider>> {
+    let [google_id, google_secret, github_id, github_secret] = names;
+    let mut providers: Vec<Arc<dyn OAuthProvider>> = Vec::new();
+    for (kind, id, secret) in [
+        (ProviderKind::Google, google_id, google_secret),
+        (ProviderKind::Github, github_id, github_secret),
+    ] {
+        let client_id = optional_value(id)?;
+        let client_secret = configured_secret(secret)?;
+        if client_id.is_some() || client_secret.is_some() {
+            let client_id = client_id.context(format!("{id} is required for this provider"))?;
+            ensure!(valid(&client_id, 2048), "invalid {id}");
+            let client_secret =
+                client_secret.context(format!("{secret} or its _FILE is required"))?;
+            let cfg = match kind {
+                ProviderKind::Google => google_config_with_credentials(client_id, client_secret)?,
+                ProviderKind::Github => github_config_with_credentials(client_id, client_secret)?,
+            };
+            providers.push(Arc::new(HttpOAuthProvider::new(
+                kind,
+                cfg,
+                Duration::from_secs(15),
+            )?));
+        }
+    }
+    Ok(providers)
+}
+
+/// `None`, the default, mounts no OAuth route at all.
+fn external_settings() -> anyhow::Result<Option<ExternalSettings>> {
+    match optional_value("ALERA_EXTERNAL_OAUTH")?.as_deref() {
+        None | Some("disabled") => return Ok(None),
+        Some("enabled") => {}
+        Some(_) => bail!("ALERA_EXTERNAL_OAUTH must be enabled or disabled"),
+    }
+    let providers = identity_providers([
+        "ALERA_EXTERNAL_OAUTH_GOOGLE_CLIENT_ID",
+        "ALERA_EXTERNAL_OAUTH_GOOGLE_CLIENT_SECRET",
+        "ALERA_EXTERNAL_OAUTH_GITHUB_CLIENT_ID",
+        "ALERA_EXTERNAL_OAUTH_GITHUB_CLIENT_SECRET",
+    ])?;
+    let registry = OAuthProviderRegistry::new(providers);
+    Ok(Some(ExternalSettings {
+        google: registry.get(ProviderKind::Google).is_ok(),
+        github: registry.get(ProviderKind::Github).is_ok(),
+        providers: registry,
+    }))
+}
+
 async fn serve<S: PrivateStore>(
     store: S,
     backup_schedule: Option<BackupSchedule>,
@@ -312,37 +370,12 @@ async fn serve<S: PrivateStore>(
     )?);
     let tokens = TokenService::new(signer, issuer, "alera-cloud".into())
         .with_private_access_lifetime(settings::number("ALERA_PRIVATE_ACCESS_TOKEN_SECONDS")? as i64)?;
-    let mut providers: Vec<Arc<dyn OAuthProvider>> = Vec::new();
-    for (kind, id, secret) in [
-        (
-            ProviderKind::Google,
-            "ALERA_GOOGLE_CLIENT_ID",
-            "ALERA_GOOGLE_CLIENT_SECRET",
-        ),
-        (
-            ProviderKind::Github,
-            "ALERA_GITHUB_CLIENT_ID",
-            "ALERA_GITHUB_CLIENT_SECRET",
-        ),
-    ] {
-        let client_id = optional_value(id)?;
-        let client_secret = configured_secret(secret)?;
-        if client_id.is_some() || client_secret.is_some() {
-            let client_id = client_id.context(format!("{id} is required for this provider"))?;
-            ensure!(valid(&client_id, 2048), "invalid {id}");
-            let client_secret =
-                client_secret.context(format!("{secret} or its _FILE is required"))?;
-            let cfg = match kind {
-                ProviderKind::Google => google_config_with_credentials(client_id, client_secret)?,
-                ProviderKind::Github => github_config_with_credentials(client_id, client_secret)?,
-            };
-            providers.push(Arc::new(HttpOAuthProvider::new(
-                kind,
-                cfg,
-                Duration::from_secs(15),
-            )?));
-        }
-    }
+    let providers = identity_providers([
+        "ALERA_GOOGLE_CLIENT_ID",
+        "ALERA_GOOGLE_CLIENT_SECRET",
+        "ALERA_GITHUB_CLIENT_ID",
+        "ALERA_GITHUB_CLIENT_SECRET",
+    ])?;
     ensure!(
         !providers.is_empty() || crate::local_credentials::has_live_accounts(&store).await?,
         "configure an OAuth provider or create a local account"
@@ -360,6 +393,7 @@ async fn serve<S: PrivateStore>(
         relay,
         trust_local_proxy,
         monitor.clone(),
+        external_settings()?,
     )?;
     let listener = tokio::net::TcpListener::bind(bind)
         .await
@@ -497,6 +531,43 @@ async fn admin<S: PrivateStore>(store: &S, args: &[String]) -> anyhow::Result<se
         ["account-revoke", account] => {
             let account = account_id(account)?;
             store.revoke_account_checked(account).await?;
+            Ok(json!({"revoked":true}))
+        }
+        ["oauth-client-add", name, redirects @ ..] => {
+            let redirects: Vec<String> = redirects.iter().map(|uri| (*uri).to_owned()).collect();
+            // The secret is printed this once and cannot be read back.
+            let (id, secret) = crate::external_oauth::add_client(store, name, &redirects).await?;
+            Ok(json!({"clientId":id,"clientSecret":secret}))
+        }
+        ["oauth-client-list"] => Ok(json!(store
+            .clients()
+            .await?
+            .into_iter()
+            .map(|client| json!({
+                "clientId":client.id,"name":client.name,"redirectUris":client.redirects(),
+                "createdAt":client.created_at,"revokedAt":client.revoked_at
+            }))
+            .collect::<Vec<_>>())),
+        ["oauth-client-revoke", client] => {
+            let now = chrono::Utc::now().timestamp();
+            ensure!(store.revoke_client(client, now).await?, "active client not found");
+            Ok(json!({"revoked":true}))
+        }
+        ["oauth-grant-list", account] => Ok(json!(store
+            .account_grants(&account_id(account)?.to_string())
+            .await?
+            .into_iter()
+            .map(|grant| json!({
+                "grantId":grant.id,"clientName":grant.client_name,"runtimeId":grant.runtime_id,
+                "write":grant.can_write != 0,"createdAt":grant.created_at,"lastUsedAt":grant.last_used_at
+            }))
+            .collect::<Vec<_>>())),
+        ["oauth-grant-revoke", grant] => {
+            let now = chrono::Utc::now().timestamp();
+            ensure!(
+                store.revoke_external_grant(grant, None, None, "operator", now).await?,
+                "active grant not found"
+            );
             Ok(json!({"revoked":true}))
         }
         _ => bail!("invalid private command; use alera-cloud private help"),

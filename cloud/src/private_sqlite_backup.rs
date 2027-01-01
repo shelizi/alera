@@ -235,6 +235,10 @@ pub(super) async fn restore(source: &Path, destination: &Path) -> anyhow::Result
         "DELETE FROM refresh_token_families",
         "DELETE FROM auth_transactions",
         "DELETE FROM relay_used_grants",
+        "DELETE FROM external_oauth_requests",
+        "DELETE FROM external_oauth_codes",
+        "DELETE FROM external_oauth_refresh_tokens",
+        "DELETE FROM external_oauth_grants",
         "UPDATE relay_devices SET relay_enabled=0,mcp_access='off'",
     ] {
         sqlx::query(statement).execute(&mut *transaction).await?;

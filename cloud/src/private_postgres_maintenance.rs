@@ -68,6 +68,14 @@ pub(crate) async fn run_once(
     .execute(&mut *tx)
     .await?
     .rows_affected();
+    // External grants follow the same rule: retire first, forget later.
+    for statement in crate::external_oauth::CLEANUP {
+        sqlx::query(statement)
+            .bind(now)
+            .bind(cutoff)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     Ok(Cleanup {
         transactions,

@@ -6,6 +6,7 @@ use crate::{
     configuration::{service::ConfigurationKind, PublishConfiguration},
     database::DatabaseDriver,
     error::ApiError,
+    external_oauth::ExternalOAuth,
     mcp_relay::McpRelay,
     mcp_websocket::{self, RelayMonitor, RuntimeAuthorizer},
     private_admission::{self, PrivateAdmission},
@@ -129,6 +130,7 @@ struct ApiState {
 
 /// Admission, cache policy, request parsing and WebSocket routes are shared.
 /// A backend cannot add hosted-only routes to this boundary.
+#[allow(clippy::too_many_arguments)] // One value per shared boundary part.
 pub(crate) fn router(
     backend: Arc<dyn PrivateBackend>,
     tokens: TokenService,
@@ -137,10 +139,11 @@ pub(crate) fn router(
     authorizer: Arc<dyn RuntimeAuthorizer>,
     admission: PrivateAdmission,
     monitor: RelayMonitor,
+    external: Option<ExternalOAuth>,
 ) -> anyhow::Result<Router> {
     validate_relay_base(relay_base)?;
     let state = ApiState { backend, tokens };
-    Ok(Router::new()
+    let mut app = Router::new()
         .route("/health", get(health))
         .route("/.well-known/jwks.json", get(jwks))
         .route("/v1/auth/transactions", post(transaction))
@@ -172,7 +175,12 @@ pub(crate) fn router(
         .with_state(state)
         .merge(mcp_websocket::router_with_monitor(
             relay, authorizer, monitor,
-        ))
+        ));
+    // Without configuration none of the OAuth routes exist.
+    if let Some(external) = external {
+        app = app.merge(external.router());
+    }
+    Ok(app
         .route_layer(middleware::from_fn_with_state(
             admission,
             private_admission::admit,

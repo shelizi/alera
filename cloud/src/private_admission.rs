@@ -31,10 +31,16 @@ pub(crate) enum Lane {
     Grant,
     Handshake,
     Api,
+    OauthMetadata,
+    OauthAuthorize,
+    OauthConsent,
+    OauthToken,
+    OauthRevoke,
+    Mcp,
 }
 
 impl Lane {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; LANES] = [
         Self::Public,
         Self::Start,
         Self::Exchange,
@@ -46,6 +52,12 @@ impl Lane {
         Self::Grant,
         Self::Handshake,
         Self::Api,
+        Self::OauthMetadata,
+        Self::OauthAuthorize,
+        Self::OauthConsent,
+        Self::OauthToken,
+        Self::OauthRevoke,
+        Self::Mcp,
     ];
 
     // Burst, requests per minute, simultaneous HTTP handlers. Separate lanes
@@ -63,7 +75,24 @@ impl Lane {
             Self::Grant => (128, 600, 8),
             Self::Handshake => (64, 240, 4),
             Self::Api => (64, 600, 4),
+            Self::OauthMetadata => (64, 600, 4),
+            Self::OauthAuthorize => (16, 60, 2),
+            Self::OauthConsent => (8, 12, 2),
+            Self::OauthToken => (40, 120, 2),
+            Self::OauthRevoke => (32, 120, 2),
+            // A call holds its slot while the computer works, up to 30 s.
+            Self::Mcp => (64, 600, 16),
         }
+    }
+
+    // Burst and requests per minute of one source address: half the lane,
+    // except for token exchange, which is fixed at ten a minute.
+    fn source_limits(self) -> (u32, u32) {
+        if self == Self::OauthToken {
+            return (10, 10);
+        }
+        let (burst, rate, _) = self.limits();
+        ((burst / 2).max(1), (rate / 2).max(1))
     }
 
     fn from_path(path: &str) -> Self {
@@ -83,6 +112,14 @@ impl Lane {
             "/v1/auth/revoke" => Self::Revoke,
             "/v1/relay/grants" => Self::Grant,
             "/v1/relay/{runtime_id}" => Self::Handshake,
+            "/.well-known/oauth-protected-resource"
+            | "/.well-known/oauth-protected-resource/mcp"
+            | "/.well-known/oauth-authorization-server" => Self::OauthMetadata,
+            "/oauth/authorize" | "/oauth/callback" => Self::OauthAuthorize,
+            "/oauth/consent" => Self::OauthConsent,
+            "/oauth/token" => Self::OauthToken,
+            "/oauth/revoke" => Self::OauthRevoke,
+            "/mcp" => Self::Mcp,
             _ => Self::Api,
         }
     }
@@ -122,9 +159,11 @@ struct Budget {
     bucket: Mutex<Bucket>,
     slots: Semaphore,
 }
+const LANES: usize = 17;
 const SOURCE_CAP: usize = 1024;
 const SOURCE_IDLE: Duration = Duration::from_secs(300);
 const BODY_LIMIT: usize = 64 * 1024;
+const MCP_BODY_LIMIT: usize = 256 * 1024;
 pub(crate) const CONFIGURATION_BODY_LIMIT: usize =
     crate::configuration::MAX_DOCUMENT_BYTES + 32 * 1024;
 const PROXY_IP: &str = "x-alera-client-ip";
@@ -135,7 +174,7 @@ const PROXY_IP: &str = "x-alera-client-ip";
 pub(crate) struct ClientIp(pub(crate) Option<IpAddr>);
 
 struct Source {
-    buckets: [Bucket; 11],
+    buckets: [Bucket; LANES],
     last_seen: Instant,
 }
 
@@ -211,8 +250,8 @@ impl Sources {
         }
         let source = self.entries.entry(ip).or_insert_with(|| Source {
             buckets: Lane::ALL.map(|lane| {
-                let (burst, rate, _) = lane.limits();
-                Bucket::new((burst / 2).max(1), (rate / 2).max(1), now)
+                let (burst, rate) = lane.source_limits();
+                Bucket::new(burst, rate, now)
             }),
             last_seen: now,
         });
@@ -223,7 +262,7 @@ impl Sources {
 
 #[derive(Clone)]
 pub(crate) struct PrivateAdmission {
-    budgets: Arc<[Budget; 11]>,
+    budgets: Arc<[Budget; LANES]>,
     sources: Arc<Mutex<Sources>>,
     trust_proxy: bool,
     body_timeout: Duration,
@@ -271,15 +310,26 @@ impl PrivateAdmission {
     }
 }
 
-fn reject(error: ApiError, retry: u64) -> Response {
+fn reject(lane: Lane, error: ApiError, retry: u64) -> Response {
     let mut response = error.into_response();
+    if lane == Lane::OauthToken {
+        let body = serde_json::json!({
+            "error": "temporarily_unavailable",
+            "error_description": "Too many requests. Try again later.",
+        });
+        response = (response.status(), axum::Json(body)).into_response();
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
     if let Ok(value) = HeaderValue::from_str(&retry.to_string()) {
         response.headers_mut().insert(header::RETRY_AFTER, value);
     }
     response
 }
-fn busy() -> Response {
+fn busy(lane: Lane) -> Response {
     reject(
+        lane,
         ApiError::unavailable(
             "private_service_busy",
             "The private service is busy. Try again later.",
@@ -326,15 +376,16 @@ pub(crate) async fn admit(
     let source = client_ip.map(source_key);
     request.extensions_mut().insert(ClientIp(client_ip));
     let Ok(_slot) = budget.slots.try_acquire() else {
-        return busy();
+        return busy(lane);
     };
     if let Some(source) = source {
         let decision = match state.sources.lock() {
             Ok(mut sources) => sources.take(source, lane, Instant::now()),
-            Err(_) => return busy(),
+            Err(_) => return busy(lane),
         };
         if let Err(retry) = decision {
             return reject(
+                lane,
                 ApiError::too_many(
                     "private_source_limited",
                     "Too many requests from this source. Try again later.",
@@ -345,10 +396,11 @@ pub(crate) async fn admit(
     }
     let decision = match budget.bucket.lock() {
         Ok(mut bucket) => bucket.take(Instant::now()),
-        Err(_) => return busy(),
+        Err(_) => return busy(lane),
     };
     if let Err(retry) = decision {
         return reject(
+            lane,
             ApiError::too_many(
                 "private_rate_limited",
                 "Too many requests. Try again later.",
@@ -359,10 +411,10 @@ pub(crate) async fn admit(
     // Bound only the upload, before any state-changing handler starts.
     // Do not time out refresh/exchange after a credential is consumed.
     if request.method() == Method::POST {
-        let limit = if lane == Lane::Configuration {
-            CONFIGURATION_BODY_LIMIT
-        } else {
-            BODY_LIMIT
+        let limit = match lane {
+            Lane::Configuration => CONFIGURATION_BODY_LIMIT,
+            Lane::Mcp => MCP_BODY_LIMIT,
+            _ => BODY_LIMIT,
         };
         let (parts, body) = request.into_parts();
         let bytes = match tokio::time::timeout(state.body_timeout, to_bytes(body, limit)).await {
@@ -595,5 +647,41 @@ mod tests {
         first.abort();
         assert!(first.await.is_err());
         assert_eq!(state.budget(Lane::Exchange).slots.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn private_mcp_has_its_own_body_limit_and_oauth_refusals() {
+        use axum::{body::Bytes, middleware, routing::post, Router};
+        use tower::ServiceExt;
+        let state = PrivateAdmission::fixture(Lane::OauthToken, 1, 1, 1);
+        let app = Router::new()
+            .route(
+                "/mcp",
+                post(|body: Bytes| async move { body.len().to_string() }),
+            )
+            .route("/oauth/token", post(|| async { StatusCode::OK }))
+            .layer(middleware::from_fn_with_state(state, admit));
+        let send = |path: &str, length: usize| {
+            let request = Request::builder()
+                .method(Method::POST)
+                .uri(path)
+                .body(Body::from(vec![0_u8; length]))
+                .unwrap();
+            app.clone().oneshot(request)
+        };
+        let accepted = send("/mcp", MCP_BODY_LIMIT).await.unwrap();
+        assert_eq!(accepted.status(), StatusCode::OK);
+        let refused = send("/mcp", MCP_BODY_LIMIT + 1).await.unwrap();
+        assert_eq!(refused.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            send("/oauth/token", 1).await.unwrap().status(),
+            StatusCode::OK
+        );
+        let limited = send("/oauth/token", 1).await.unwrap();
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(limited.headers().contains_key(header::RETRY_AFTER));
+        let body = to_bytes(limited.into_body(), BODY_LIMIT).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["error"], "temporarily_unavailable");
     }
 }
