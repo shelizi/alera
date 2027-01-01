@@ -1,0 +1,119 @@
+import 'package:alera_mobile/src/features/quotas/domain/quota_forecast.dart';
+
+/// The translator of the app that shows a forecast: the phone or the web.
+typedef QuotaTranslate = String Function(
+  String source, [
+  Map<String, Object?> values,
+]);
+
+/// A date and time as this device writes them.
+String quotaForecastDate(DateTime at) {
+  final local = at.toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${local.month}/${local.day} ${two(local.hour)}:${two(local.minute)}';
+}
+
+String quotaForecastConclusion(
+  QuotaTranslate translate,
+  QuotaForecast forecast,
+) {
+  final runsOutAt = forecast.runsOutAt;
+  final earlyBy = forecast.earlyBy;
+  final left = forecast.leftAtResetPercent;
+  return switch (forecast.conclusion) {
+    QuotaConclusion.runsOut when runsOutAt != null && earlyBy != null =>
+      translate(
+        'At this pace it runs out around {date}, {span} before the reset',
+        <String, Object?>{
+          'date': quotaForecastDate(runsOutAt),
+          'span': _span(translate, earlyBy),
+        },
+      ),
+    QuotaConclusion.runsOut when runsOutAt != null => translate(
+      'At this pace it runs out around {date}',
+      <String, Object?>{'date': quotaForecastDate(runsOutAt)},
+    ),
+    QuotaConclusion.enough when left != null => translate(
+      'Enough until the reset, with about {percent}% left',
+      <String, Object?>{'percent': '${left.round()}'},
+    ),
+    QuotaConclusion.enough => translate('Enough at this pace'),
+    QuotaConclusion.usedUp => translate('This quota is used up'),
+    _ => translate('Not enough data to estimate yet'),
+  };
+}
+
+List<String> quotaForecastDetails(
+  QuotaTranslate translate,
+  QuotaForecast forecast,
+) {
+  final ahead = forecast.aheadPercent;
+  final periods = forecast.fiveHourPeriodsLeft;
+  final share = forecast.usePerPeriodPercent;
+  return <String>[
+    if (ahead != null)
+      ahead.abs().round() == 0
+          ? translate('On an even pace')
+          : translate(
+              ahead > 0
+                  ? '{percent}% ahead of an even pace'
+                  : '{percent}% behind an even pace',
+              <String, Object?>{'percent': '${ahead.abs().round()}'},
+            ),
+    if (periods != null)
+      translate('Five-hour periods until the reset: {count}', <String, Object?>{
+        'count': _plain(periods),
+      }),
+    if (share != null)
+      translate(
+        'Use about {percent}% of each five-hour period',
+        <String, Object?>{'percent': '${share.round()}'},
+      ),
+    for (final work in forecast.usualWork) ..._workLines(translate, work),
+    if (forecast.workSamplesNeeded)
+      translate('Not enough finished work to tell what one piece takes'),
+  ];
+}
+
+List<String> _workLines(QuotaTranslate translate, QuotaWork work) {
+  var name = work.model == 'unknown' ? translate('Unknown model') : work.model;
+  if (work.effort != 'unknown' && work.effort.isNotEmpty) {
+    name = '$name (${work.effort})';
+  }
+  final week = work.weekPercent;
+  final now = work.moreNow;
+  final untilReset = work.moreUntilReset;
+  return <String>[
+    if (week != null)
+      translate(
+        '{name}: one piece of work takes about {percent}% of the week',
+        <String, Object?>{'name': name, 'percent': _plain(week)},
+      ),
+    if (now != null)
+      translate('{name}: about {count} more fit now', <String, Object?>{
+        'name': name,
+        'count': '$now',
+      }),
+    if (untilReset != null)
+      translate(
+        '{name}: about {count} more fit until the reset',
+        <String, Object?>{'name': name, 'count': '$untilReset'},
+      ),
+  ];
+}
+
+String _span(QuotaTranslate translate, Duration span) {
+  final minutes = span.inMinutes;
+  final (one, many, count) = minutes >= 48 * 60
+      ? ('1 day', '{count} days', (minutes / (24 * 60)).round())
+      : minutes >= 60
+      ? ('1 hour', '{count} hours', (minutes / 60).round())
+      : ('1 minute', '{count} minutes', minutes < 1 ? 1 : minutes);
+  return translate(count == 1 ? one : many, <String, Object?>{
+    'count': '$count',
+  });
+}
+
+String _plain(double value) => value == value.roundToDouble()
+    ? '${value.round()}'
+    : value.toStringAsFixed(1);

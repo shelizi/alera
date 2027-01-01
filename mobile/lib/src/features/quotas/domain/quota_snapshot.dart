@@ -1,4 +1,5 @@
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
+import 'package:alera_mobile/src/features/quotas/domain/quota_forecast.dart';
 
 class const QuotaSnapshotState({
   required final List<QuotaSnapshot> snapshots,
@@ -32,6 +33,7 @@ class const QuotaSnapshot({
   final CodexResetCredits? rateLimitResetCredits,
   final String? dataQuality,
   final List<QuotaAmount> amounts = const <QuotaAmount>[],
+  final QuotaForecast? forecast,
 }) {
   factory fromJson(Map<String, Object?> json) {
     return QuotaSnapshot(
@@ -63,6 +65,10 @@ class const QuotaSnapshot({
         for (final item in json.objectList('amounts'))
           if (item is Map) QuotaAmount.fromJson(asJsonMap(item)),
       ],
+      forecast: switch (json['forecast']) {
+        final Map value => QuotaForecast.fromJson(asJsonMap(value)),
+        _ => null,
+      },
     );
   }
 }

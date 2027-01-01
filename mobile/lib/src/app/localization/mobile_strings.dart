@@ -41,6 +41,9 @@ const mobileStrings = <String, List<String>>{
     '/{root} · 已检查的暂存差异',
     '/{root} · 確認済みのステージ差分',
   ],
+  '1 day': ['1 天', '1 天', '1 日'],
+  '1 hour': ['1 小時', '1 小时', '1 時間'],
+  '1 minute': ['1 分鐘', '1 分钟', '1 分'],
   '1 not confirmed. Refresh and check the original path before trying again.': [
     '1 個項目尚未確認，請重新整理並確認原始路徑後再試。',
     '1 个项尚未确认，请刷新并确认原始路径后再试。',
@@ -475,6 +478,16 @@ const mobileStrings = <String, List<String>>{
   'Assigned': ['派工', '派工', '割り当て'],
   'Assistant': ['助理', '助手', 'アシスタント'],
   'At least {value}': ['至少 {value}', '至少 {value}', '{value} 以上'],
+  'At this pace it runs out around {date}': [
+    '照目前速度，約 {date} 用完',
+    '按目前速度，约 {date} 用完',
+    '現在のペースでは {date} 頃に使い切ります',
+  ],
+  'At this pace it runs out around {date}, {span} before the reset': [
+    '照目前速度，約 {date} 用完，比重置早 {span}',
+    '按目前速度，约 {date} 用完，比重置早 {span}',
+    '現在のペースでは {date} 頃に使い切り、リセットより {span} 早くなります',
+  ],
   'Attached branch': ['已連結分支', '已连结分支', 'ブランチに接続中'],
   'Attachment': ['附件', '附件', '添付ファイル'],
   'Attachment could not be added': ['無法新增附件', '无法添加附件', '添付ファイルを追加できませんでした'],
@@ -2859,6 +2872,12 @@ const mobileStrings = <String, List<String>>{
   ],
   'End of file': ['檔案結尾', '文件末尾', 'ファイルの末尾'],
   'Endpoint': ['端點', '端点', 'エンドポイント'],
+  'Enough at this pace': ['照目前速度夠用', '按目前速度够用', '現在のペースなら足ります'],
+  'Enough until the reset, with about {percent}% left': [
+    '重置前夠用，預計還剩約 {percent}%',
+    '重置前够用，预计还剩约 {percent}%',
+    'リセットまで足り、約 {percent}% 残る見込みです',
+  ],
   'Enter Code Manually': ['手動輸入配對碼', '手动输入配对码', 'コードを手動入力'],
   'Enter a line between 1 and {count}': [
     '請輸入 1 到 {count} 之間的行號',
@@ -2905,6 +2924,8 @@ const mobileStrings = <String, List<String>>{
     'ご自身のプライベートクラウドサーバーを入力してください。',
   ],
   'Error': ['錯誤', '错误', 'エラー'],
+  'Estimate': ['推估', '推估', '推定'],
+  'Even Use': ['平均用完', '平均用完', '均等利用'],
   'Every key must map to an existing local id.': [
     '每個鍵都必須對應至現有的本機 ID。',
     '每个键都必须映射到现有的本地 ID。',
@@ -3302,6 +3323,11 @@ const mobileStrings = <String, List<String>>{
   ],
   'Fit': ['適合畫面', '适合屏幕', '画面に合わせる'],
   'Five-field Cron': ['五欄 Cron 表達式', '五字段 Cron 表达式', '5 フィールドの Cron 式'],
+  'Five-hour periods until the reset: {count}': [
+    '到重置前還有幾個五小時：{count}',
+    '到重置前还有几个五小时：{count}',
+    'リセットまでの 5 時間枠：{count}',
+  ],
   'Fixed-commit comparison preview. GitHub may omit or truncate patches.': [
     '固定 Commit 的比較預覽，GitHub 可能省略或截斷 Patch。',
     '固定 Commit 的比较预览，GitHub 可能省略或截断 Patch。',
@@ -4750,6 +4776,7 @@ const mobileStrings = <String, List<String>>{
     '两次提交之间没有文件更改',
     'コミット間にファイルの変更はありません',
   ],
+  'No history yet': ['還沒有紀錄', '还没有记录', '履歴はまだありません'],
   'No hosted review response.': [
     '沒有 PR 審查回應。',
     '没有 PR 审查响应。',
@@ -4986,6 +5013,16 @@ const mobileStrings = <String, List<String>>{
   'Not attempted': ['尚未處理', '尚未处理', '未実行'],
   'Not confirmed': ['尚未確認', '尚未确认', '未確認'],
   'Not connected': ['未連線', '未连接', '未接続'],
+  'Not enough data to estimate yet': [
+    '資料還不夠，無法推估',
+    '数据还不够，无法推估',
+    'データが足りないため、まだ推定できません',
+  ],
+  'Not enough finished work to tell what one piece takes': [
+    '完成的工作還不夠，無法推估一件用多少',
+    '完成的工作还不够，无法推估一件用多少',
+    '完了した作業が足りず、1 件あたりの使用量はまだ分かりません',
+  ],
   'Not reviewed': ['尚未檢查', '尚未检查', '未確認'],
   'Not started': ['尚未開始', '尚未开始', '未開始'],
   'Nothing has been closed or deleted yet. Cancel keeps everything as it is.': [
@@ -5001,6 +5038,7 @@ const mobileStrings = <String, List<String>>{
   'Notification permission is off': ['通知權限已關閉', '通知权限已关闭', '通知権限がオフです'],
   'Notify About': ['通知項目', '通知项目', '通知する内容'],
   'Notify On Success': ['成功時通知', '成功时通知', '成功時に通知'],
+  'Now': ['現在', '现在', '現在'],
   'Numbering': ['編號', '编号', '連番'],
   'Numbers follow the preview order.': [
     '編號依預覽順序排列。',
@@ -5015,6 +5053,7 @@ const mobileStrings = <String, List<String>>{
     'オフラインです。前に読み込んだ内容を表示しています。',
   ],
   'On Success': ['成功時', '成功时', '成功時'],
+  'On an even pace': ['與平均進度相同', '与平均进度相同', '平均ペースどおりです'],
   'On this host': ['在此主機', '在此主机', 'このホスト'],
   'On this phone': ['此手機的設定', '此手机的设置', 'この端末の設定'],
   'On this phone · applies to all terminals': [
@@ -5666,6 +5705,7 @@ const mobileStrings = <String, List<String>>{
     '精简差异 · 仅供阅读',
     '差分要約 · 適用不可',
   ],
+  'Reading history…': ['正在讀取紀錄…', '正在读取记录…', '履歴を読み込んでいます…'],
   'Reading mode': ['閱讀模式', '阅读模式', '閲覧モード'],
   'Ready': ['就緒', '就绪', '準備完了'],
   'Ready via {transport}': [
@@ -5837,6 +5877,7 @@ const mobileStrings = <String, List<String>>{
   'Relative path copied': ['已複製相對路徑', '已复制相对路径', '相対パスをコピーしました'],
   'Reload file': ['重新載入檔案', '重新加载文件', 'ファイルを再読み込み'],
   'Reload messages': ['重新載入訊息', '重新加载消息', 'メッセージを再読み込み'],
+  'Remaining': ['剩餘', '剩余', '残り'],
   'Remap must be a JSON object.': [
     '對應資料必須是 JSON 物件。',
     '映射数据必须是 JSON 对象。',
@@ -6164,6 +6205,7 @@ const mobileStrings = <String, List<String>>{
     '{hours} 小时 {minutes} 分钟后重置',
     '{hours} 時間 {minutes} 分後にリセット',
   ],
+  'Resets {date}': ['{date} 重置', '{date} 重置', '{date} にリセット'],
   'Resolve and stage file?': ['解決衝突並暫存檔案？', '解决冲突并暂存文件？', '競合を解決してステージしますか？'],
   'Resolve conflicts and stage all changes before continuing.': [
     '請先解決衝突並暫存所有變更再繼續。',
@@ -7960,6 +8002,7 @@ const mobileStrings = <String, List<String>>{
         '此操作可能改写本地提交历史，不会推送至远程。',
         'ローカル履歴を書き換える可能性があります。リモートへのプッシュは行いません。',
       ],
+  'This quota is used up': ['額度已用完', '额度已用完', '割り当てを使い切りました'],
   'This removes local history for this tab. It does not change terminal output or shell history.':
       [
         '僅移除此分頁的本機紀錄，不會變更終端機輸出或 Shell 歷史。',
@@ -8188,6 +8231,7 @@ const mobileStrings = <String, List<String>>{
   'Unknown Author': ['未知作者', '未知作者', '作成者不明'],
   'Unknown author': ['作者不詳', '未知作者', '作成者不明'],
   'Unknown date': ['日期不詳', '日期未知', '日付不明'],
+  'Unknown model': ['未知模型', '未知模型', '不明なモデル'],
   'Unknown prompt variable: {variables}': [
     '未知的提示詞變數：{variables}',
     '未知的提示词变量：{variables}',
@@ -8433,6 +8477,11 @@ const mobileStrings = <String, List<String>>{
     '請輸入有效的檔名片段及不含開頭小數點的副檔名。',
     '请输入有效的文件名片段及不含前导点的扩展名。',
     '有効なファイル名の一部と、先頭にドットのない拡張子を入力してください。',
+  ],
+  'Use about {percent}% of each five-hour period': [
+    '建議每個五小時用約 {percent}%',
+    '建议每个五小时用约 {percent}%',
+    '5 時間枠ごとに約 {percent}% の利用が目安です',
   ],
   'Use at most 512 bytes.': ['最多 512 位元組。', '最多 512 字节。', '512 バイトまでです。'],
   'Use comma-separated existing tag IDs.': [
@@ -9034,6 +9083,7 @@ const mobileStrings = <String, List<String>>{
     '有 {count} 条图形轨道延伸至未加载历史。',
     '{count} レーンが読み込み済み履歴の先へ続きます。',
   ],
+  '{count} hours': ['{count} 小時', '{count} 小时', '{count} 時間'],
   '{count} index changes': [
     '{count} 項索引變更',
     '{count} 项索引变更',
@@ -9075,6 +9125,7 @@ const mobileStrings = <String, List<String>>{
     '{count} 条匹配的提交',
     '一致するコミット {count} 件',
   ],
+  '{count} minutes': ['{count} 分鐘', '{count} 分钟', '{count} 分'],
   '{count} new messages in Alera': [
     'Alera 有 {count} 則新訊息',
     'Alera 有 {count} 条新消息',
@@ -9320,6 +9371,21 @@ const mobileStrings = <String, List<String>>{
     '{name} · {count} 个工作区',
     '{name} · ワークスペース {count} 件',
   ],
+  '{name}: about {count} more fit now': [
+    '{name}：現在約還能做 {count} 件',
+    '{name}：现在约还能做 {count} 件',
+    '{name}：今はあと約 {count} 件できます',
+  ],
+  '{name}: about {count} more fit until the reset': [
+    '{name}：到重置前約還能做 {count} 件',
+    '{name}：到重置前约还能做 {count} 件',
+    '{name}：リセットまであと約 {count} 件できます',
+  ],
+  '{name}: one piece of work takes about {percent}% of the week': [
+    '{name}：一般工作一件約用本週的 {percent}%',
+    '{name}：一般工作一件约用本周的 {percent}%',
+    '{name}：通常の作業 1 件で週の約 {percent}% を使います',
+  ],
   '{path} will be removed from the workspace only after a verified backup is saved by the paired Runtime. You can restore it from Recoverable Files. Changes made after opening will block this action.':
       [
         '配對 Runtime 儲存並驗證備份後，才會將 {path} 從工作區移除。可從可復原檔案還原；開啟後的檔案變更將阻止此操作。',
@@ -9327,6 +9393,16 @@ const mobileStrings = <String, List<String>>{
         'ペアリング済み Runtime が検証済みバックアップを保存した後にのみ、{path} をワークスペースから削除します。復元可能なファイルから復元できます。開いた後に変更があれば操作は中止されます。',
       ],
   '{percent}% Remaining': ['剩餘 {percent}%', '剩余 {percent}%', '残り {percent}%'],
+  '{percent}% ahead of an even pace': [
+    '比平均進度快 {percent}%',
+    '比平均进度快 {percent}%',
+    '平均ペースより {percent}% 速いです',
+  ],
+  '{percent}% behind an even pace': [
+    '比平均進度慢 {percent}%',
+    '比平均进度慢 {percent}%',
+    '平均ペースより {percent}% 遅いです',
+  ],
   '{provider} Quotas': ['{provider} 額度', '{provider} 额度', '{provider} の利用枠'],
   '{received} of {total}': [
     '{received} / {total}',
