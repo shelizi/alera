@@ -60,6 +60,7 @@ pub(super) fn test_session() -> Session {
         child_reaper: Arc::default(),
         instance_id: next_session_instance_id(),
         initial_agent_prompt_delivered: false,
+        other_input: false,
         id: "session-1".to_string(),
         workspace_id: "workspace-1".to_string(),
         tab_id: "tab-1".to_string(),
