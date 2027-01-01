@@ -859,11 +859,24 @@ impl ServerActor {
                     .runtime_store
                     .bot_assignment(&id)
                     .await
-                    .map_err(stored)?
-                    .filter(can_be_told)
-                    .ok_or_else(|| {
-                        HostError::state("This worker has finished. Ask a Bot to start a new one.")
-                    })?;
+                    .map_err(stored)?;
+                // It has no Terminal, which is not the same as having finished.
+                let external = item.as_ref().is_some_and(|item| {
+                    use BotAssignmentState as State;
+                    item.is_external()
+                        && matches!(
+                            item.state,
+                            State::Preparing | State::Running | State::NeedsInput | State::Reported
+                        )
+                });
+                if external {
+                    return Err(HostError::state(
+                        super::bot_external_work::NOT_FROM_THE_CHAT,
+                    ));
+                }
+                let item = item.filter(can_be_told).ok_or_else(|| {
+                    HostError::state("This worker has finished. Ask a Bot to start a new one.")
+                })?;
                 check_worker_text(text)?;
                 work.insert(item).profile_name.clone()
             }

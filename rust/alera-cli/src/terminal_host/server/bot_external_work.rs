@@ -7,8 +7,9 @@ use crate::management_actions::{ManagementAction, Outcome, WorkerChoice, WorkerT
 use crate::terminal_host::external_agent::worktree_lock;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
-    external_changes, take_external_work_changes, BotAssignment, BotAssignmentState,
-    ExternalMessage, ExternalWork, NewBotAssignment, EXTERNAL_AGENT_TYPE, EXTERNAL_PROFILE_PREFIX,
+    external_changes, known_external_risks, take_external_work_changes, BotAssignment,
+    BotAssignmentState, ExternalMessage, ExternalWork, NewBotAssignment, EXTERNAL_AGENT_TYPE,
+    EXTERNAL_PROFILE_PREFIX,
 };
 use anyhow::Result;
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
@@ -17,6 +18,8 @@ use std::path::{Path, PathBuf};
 use tokio::sync::OwnedMutexGuard;
 
 pub(super) const NO_TERMINAL: &str = "An external Agent does this work, so there is no Terminal to open or close. Write to it with alera.message_worker.";
+/// For the user who writes to it in the group chat. Translated by the apps.
+pub(super) const NOT_FROM_THE_CHAT: &str = "An external Agent does this work and cannot be written to from here. Ask the lead of the group chat to pass it on.";
 #[cfg(test)]
 #[path = "bot_external_work_tests.rs"]
 mod tests;
@@ -45,6 +48,21 @@ fn latest_after<'a>(
     (!older).then(|| &messages[at])
 }
 
+/// The first of this kind after the newest of `after`, where a wait began.
+fn first_after<'a>(
+    messages: &'a [ExternalMessage],
+    kind: &str,
+    after: &str,
+) -> Option<&'a ExternalMessage> {
+    let start = messages
+        .iter()
+        .rposition(|message| message.kind == after)
+        .map_or(0, |at| at + 1);
+    messages[start..]
+        .iter()
+        .find(|message| message.kind == kind)
+}
+
 /// Work that waits, and since when, if nobody was told about that yet.
 fn overdue(
     item: &BotAssignment,
@@ -57,8 +75,12 @@ fn overdue(
     let (since, limit, silent) = match item.state {
         State::Preparing => (item.created_at, UNCLAIMED_AFTER, false),
         State::NeedsInput => {
-            let answer = latest_after(messages, "answer", "question")?;
+            let answer = first_after(messages, "answer", "question")?;
             (answer.created_at, UNCLAIMED_AFTER, false)
+        }
+        State::Reported => {
+            let feedback = first_after(messages, "feedback", "report")?;
+            (feedback.created_at, UNCLAIMED_AFTER, false)
         }
         State::Running if work.claimed => (work.last_contact_at?, silent_for, true),
         _ => return None,
@@ -299,15 +321,26 @@ impl ServerActor {
                 | BotAssignmentState::NeedsInput
                 | BotAssignmentState::Reported
         );
+        let mut pending = false;
         if let Some(worktree) = self.external_worktree(item).await.filter(|_| open) {
+            // The Host's loop only takes what is known. Reading goes on beside it.
             let base = work.base_commit.clone();
-            match tokio::task::spawn_blocking(move || external_changes(&worktree, &base)).await? {
-                Ok(changes) => risk_paths = changes.risk_paths,
-                Err(error) => tracing::warn!("external changes were not read: {error}"),
+            let (known, read_now) = known_external_risks(&worktree, &base);
+            pending = known.is_none();
+            risk_paths = known.unwrap_or_default();
+            if read_now {
+                tokio::task::spawn_blocking(move || {
+                    if let Err(error) = external_changes(&worktree, &base) {
+                        tracing::warn!("external changes were not read: {error}");
+                    }
+                });
             }
         }
         let mut view = json!({"number":work.number,"agentName":item.profile_name,
             "claimed":claimed,"unreadMessages":unread,"riskPaths":risk_paths});
+        if pending {
+            view["riskPathsPending"] = json!(true);
+        }
         if let Some(until) = work.lease_expires_at {
             view["leaseExpiresAt"] = json!(timestamp(until));
         }
@@ -347,6 +380,9 @@ impl ServerActor {
             ),
             BotAssignmentState::NeedsInput => latest_after(&messages, "answer", "question").map(
                 |_| "Your answer is a day old and the Agent has not claimed the work again. Tell the user.".to_owned(),
+            ),
+            BotAssignmentState::Reported => latest_after(&messages, "feedback", "report").map(
+                |_| "Your feedback on the report is a day old and the Agent has not claimed the work again. Tell the user.".to_owned(),
             ),
             BotAssignmentState::Running => work
                 .last_contact_at

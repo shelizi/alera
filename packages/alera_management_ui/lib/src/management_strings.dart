@@ -359,6 +359,12 @@ const managementStrings = <String, List<String>>{
         '追加したエージェントは、完了・質問・停止したときにチャットへ報告します。同じ会話を再開しても追加されたままです。',
       ],
   'An empty file cannot be sent.': ['無法傳送空檔案。', '无法发送空文件。', '空のファイルは送信できません。'],
+  'An external Agent does this work and cannot be written to from here. Ask the lead of the group chat to pass it on.':
+      [
+        '這項工作由外部 Agent 執行，無法從這裡傳訊息給它。請組長代為轉達。',
+        '这项工作由外部 Agent 执行，无法从这里向它发消息。请让组长代为转达。',
+        'この作業は外部の Agent が行っているため、ここからは送れません。グループチャットのリードに伝言を頼んでください。',
+      ],
   'Another Agent worked in the same worktree, so some changes may not be from this one.':
       [
         '同時有其他 Agent 在同一個 Worktree 工作，所以部分修改可能不是它做的。',

@@ -7,8 +7,8 @@ use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
     assignment_omission_note, extract_worker_summary, filter_assignments_by_completion,
-    page_report, BotAssignment, BotAssignmentAccepter, BotAssignmentEvent, BotAssignmentState,
-    BotProgress, PeerActor,
+    page_report, trim_external_history, BotAssignment, BotAssignmentAccepter, BotAssignmentEvent,
+    BotAssignmentState, BotProgress, PeerActor,
 };
 use anyhow::Result;
 use chrono::Utc;
@@ -293,8 +293,13 @@ impl ServerActor {
         value["progress"] = json!(self.progress(&item).await?);
         if let Some(mut external) = self.external_work_view(&item).await.map_err(stored)? {
             let messages = self.runtime_store.external_messages(id).await;
-            external["messages"] = messages
-                .map_err(stored)?
+            let messages = messages.map_err(stored)?;
+            let total = messages.len();
+            let kept = trim_external_history(messages);
+            if kept.len() < total {
+                external["omittedMessages"] = json!(total - kept.len());
+            }
+            external["messages"] = kept
                 .iter()
                 .map(|message| {
                     json!({"from":message.author,"kind":message.kind,"text":message.text,

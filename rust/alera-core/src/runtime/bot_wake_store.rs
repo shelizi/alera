@@ -244,7 +244,9 @@ impl BotWake {
                 || (assignment.is_external()
                     && matches!(
                         assignment.state,
-                        BotAssignmentState::Preparing | BotAssignmentState::NeedsInput
+                        BotAssignmentState::Preparing
+                            | BotAssignmentState::NeedsInput
+                            | BotAssignmentState::Reported
                     ));
         }
         // An answer or undelivered notice stays relevant, whatever became of
