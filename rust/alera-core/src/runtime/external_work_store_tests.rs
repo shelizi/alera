@@ -224,7 +224,14 @@ async fn feedback_opens_a_report_again_and_a_failure_ends_the_work() {
         .unwrap()
         .unwrap();
     assert_eq!((done.state, done.turn_sequence), (State::Reported, 1));
-    assert_eq!(used(&store, "one", 1).await, Some(No::ClaimInvalid));
+    assert_eq!(used(&store, "one", 1).await, Some(No::WorkClosed));
+    // A replaced grant learns nothing about the work.
+    let newer = ExternalCaller {
+        grant_id: "grant-3",
+        ..DOT
+    };
+    let replaced = store.use_external_claim(newer, "one", start()).await;
+    assert_eq!(replaced.unwrap().err(), Some(No::ClaimInvalid));
     let closed = store.claim_external_work(DOT, number, "two", start()).await;
     assert_eq!(closed.unwrap().err(), Some(No::WorkClosed));
     store

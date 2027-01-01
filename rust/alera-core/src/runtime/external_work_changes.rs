@@ -1,7 +1,40 @@
 //! What git shows an external Agent did since its work began.
 use anyhow::Result;
 use git2::{DiffOptions, Oid, Repository, Sort, StatusOptions};
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+/// A remembered answer older than this is read again.
+const KNOWN_FOR: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+struct Known {
+    risk_paths: Option<Vec<String>>,
+    read_at: Option<Instant>,
+    reading: bool,
+}
+
+/// By worktree and base commit.
+static KNOWN: LazyLock<Mutex<HashMap<(PathBuf, String), Known>>> = LazyLock::new(Default::default);
+
+fn known() -> std::sync::MutexGuard<'static, HashMap<(PathBuf, String), Known>> {
+    KNOWN.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+/// What the last reading found, without reading anything, and whether the
+/// caller has to start one with `external_changes` now.
+pub fn known_external_risks(worktree: &Path, base_commit: &str) -> (Option<Vec<String>>, bool) {
+    let mut all = known();
+    let entry = all
+        .entry((worktree.to_path_buf(), base_commit.to_owned()))
+        .or_default();
+    let stale = entry.read_at.is_none_or(|at| at.elapsed() >= KNOWN_FOR);
+    let read_now = stale && !entry.reading;
+    entry.reading |= read_now;
+    (entry.risk_paths.clone(), read_now)
+}
 
 const MAX_COMMITS: usize = 50;
 pub const MAX_RISK_PATHS: usize = 20;
@@ -42,6 +75,21 @@ fn is_risky(path: &str) -> bool {
 
 /// Reads the worktree, so it belongs on a blocking thread.
 pub fn external_changes(worktree: &Path, base_commit: &str) -> Result<ExternalChanges> {
+    let changes = read_changes(worktree, base_commit);
+    let mut all = known();
+    let entry = all
+        .entry((worktree.to_path_buf(), base_commit.to_owned()))
+        .or_default();
+    entry.reading = false;
+    // A failure is not tried again at once either.
+    entry.read_at = Some(Instant::now());
+    if let Ok(changes) = &changes {
+        entry.risk_paths = Some(changes.risk_paths.clone());
+    }
+    changes
+}
+
+fn read_changes(worktree: &Path, base_commit: &str) -> Result<ExternalChanges> {
     let repository = Repository::open(worktree)?;
     let base = Oid::from_str(base_commit)?;
     let mut walk = repository.revwalk()?;

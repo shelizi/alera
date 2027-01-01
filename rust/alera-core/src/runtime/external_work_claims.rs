@@ -61,7 +61,7 @@ fn lease_from(claimed_at: DateTime<Utc>, now: DateTime<Utc>) -> DateTime<Utc> {
 }
 
 /// Newest last. Old progress notes go first, then the oldest of the rest.
-pub(super) fn trim_history(mut messages: Vec<ExternalMessage>) -> Vec<ExternalMessage> {
+pub fn trim_history(mut messages: Vec<ExternalMessage>) -> Vec<ExternalMessage> {
     let mut bytes: usize = messages.iter().map(|message| message.text.len()).sum();
     while messages.len() > MAX_HISTORY || bytes > MAX_HISTORY_BYTES {
         let at = messages
@@ -123,10 +123,13 @@ async fn holder(
     let refused = match item.state {
         State::Running => None,
         State::NeedsInput => Some(No::WaitingForAnswer),
-        State::Preparing | State::Reported => Some(No::ClaimInvalid),
-        State::Accepted | State::Failed | State::Stopped | State::Lost | State::Uncertain => {
-            Some(No::WorkClosed)
-        }
+        State::Preparing => Some(No::ClaimInvalid),
+        State::Reported
+        | State::Accepted
+        | State::Failed
+        | State::Stopped
+        | State::Lost
+        | State::Uncertain => Some(No::WorkClosed),
     };
     if let Some(refused) = refused {
         return Ok(Err(refused));
@@ -297,7 +300,8 @@ impl RuntimeStore {
         Ok(Ok(item))
     }
 
-    /// The claim ends with the report.
+    /// The claim ends with the report. Its hash stays, so that a later use is
+    /// told that the work is closed and not that the claim is unknown.
     pub async fn report_external_work(
         &self,
         caller: ExternalCaller<'_>,
@@ -314,7 +318,7 @@ impl RuntimeStore {
         };
         let id = &held.assignment.id;
         add_message(&mut tx, id, "agent", "report", summary, now).await?;
-        sqlx::query("UPDATE externalWork SET claimHash=NULL,claimGrantId=NULL,leaseExpiresAt=NULL WHERE assignmentId=?")
+        sqlx::query("UPDATE externalWork SET leaseExpiresAt=NULL WHERE assignmentId=?")
             .bind(id)
             .execute(&mut *tx)
             .await?;

@@ -21,8 +21,13 @@ mod claims;
 #[path = "external_work_store_tests.rs"]
 mod tests;
 
-pub use changes::{external_changes, ExternalChanges, ExternalCommit, MAX_RISK_PATHS};
-pub use claims::{ExternalCaller, ExternalClaimed, ExternalRefusal, ExternalUse};
+pub use changes::{
+    external_changes, known_external_risks, ExternalChanges, ExternalCommit, MAX_RISK_PATHS,
+};
+pub use claims::{
+    trim_history as trim_external_history, ExternalCaller, ExternalClaimed, ExternalRefusal,
+    ExternalUse,
+};
 
 /// The profile of external work is this and the ID of the Agent.
 pub const EXTERNAL_PROFILE_PREFIX: &str = "external:";
@@ -404,10 +409,6 @@ impl RuntimeStore {
             _ => bail!("This work is closed."),
         };
         add_message(&mut tx, assignment, author, kind, text, now).await?;
-        sqlx::query("UPDATE externalWork SET notifiedUnclaimedAt=NULL WHERE assignmentId=?")
-            .bind(assignment)
-            .execute(&mut *tx)
-            .await?;
         tx.commit().await?;
         note_change(&item.bot_id);
         Ok(kind)

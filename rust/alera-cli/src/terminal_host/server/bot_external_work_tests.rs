@@ -1,6 +1,7 @@
 use super::super::bot_worker_dispatch_tests::Fixture;
 use alera_core::runtime::{
-    BotAssignmentState, BotWakeCause, ExternalAgentChoice, ExternalProject, NewBotAssignment,
+    BotAssignmentState, BotWakeCause, ExternalAgentChoice, ExternalCaller, ExternalProject,
+    NewBotAssignment,
 };
 use chrono::{Duration, Utc};
 use serde_json::json;
@@ -77,9 +78,15 @@ async fn a_new_host_and_a_closed_terminal_leave_external_work_alone() {
 #[tokio::test]
 async fn work_nobody_claims_is_told_once() {
     let fixture = waiting().await;
+    let store = fixture.actor.runtime_store.clone();
     let after = |hours| Utc::now() + Duration::hours(hours);
     for hours in [1, 25, 26, 50] {
         fixture.actor.notice_stalled_workers(after(hours)).await;
+        // A later message does not begin another wait.
+        store
+            .post_external_message(WORK, "lead", "Also this", after(hours))
+            .await
+            .unwrap();
     }
     let wakes = fixture.actor.runtime_store.queued_bot_wakes().await;
     let told = wakes
@@ -105,4 +112,35 @@ async fn only_the_lead_proposes_it_and_the_user_can_send_it_by_hand() {
         .await
         .unwrap();
     assert_eq!(sent["command"], "【開新 agent】去領工作 #1");
+}
+
+#[tokio::test]
+async fn feedback_nobody_claims_is_told_once() {
+    let fixture = waiting().await;
+    let store = fixture.actor.runtime_store.clone();
+    let now = Utc::now();
+    let dot = ExternalCaller {
+        agent_id: "dot",
+        grant_id: "grant",
+    };
+    let claimed = store.claim_external_work(dot, 1, "hash", now).await;
+    claimed.unwrap().unwrap();
+    let reported = store
+        .report_external_work(dot, "hash", "Done", "Done".into(), false, now)
+        .await;
+    reported.unwrap().unwrap();
+    store
+        .post_external_message(WORK, "lead", "One more test", now)
+        .await
+        .unwrap();
+    for hours in [1, 25, 50] {
+        let at = now + Duration::hours(hours);
+        fixture.actor.notice_stalled_workers(at).await;
+    }
+    let wakes = store.queued_bot_wakes().await.unwrap();
+    let told = wakes
+        .iter()
+        .filter(|wake| wake.cause == BotWakeCause::Stalled)
+        .count();
+    assert_eq!(told, 1);
 }
