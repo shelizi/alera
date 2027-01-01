@@ -179,8 +179,7 @@ class ManagementRoomOffers {
         ManagementRoomOffer(
           target: (bot: false, id: host.room(''), name: host.name),
           project: true,
-          closed:
-              'It has more than 500 projects. The rest are not listed and cannot be chosen here.',
+          closed: 'It has more than 500 projects. The rest are not listed and cannot be chosen here.',
         ),
     ],
   ];
