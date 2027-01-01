@@ -124,6 +124,7 @@ mod rooms_lead_help;
 mod rooms_lead_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_lead_smoke;
+mod rooms_note_fold;
 mod rooms_outgoing;
 mod rooms_own_answer;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]

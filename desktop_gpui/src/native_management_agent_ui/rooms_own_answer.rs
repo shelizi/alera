@@ -4,6 +4,7 @@ use super::rooms_choice_mark::{choice_ground, choice_mark};
 use super::rooms_close_question::asks_to_close;
 use super::rooms_undo::taken_back_label;
 use super::rooms_waiting::spot;
+use super::selectable_text::{dragged, selectable};
 use super::transcript_view::column;
 use super::*;
 use alera_gpui_desktop::editor_chat_context::split_editor_context;
@@ -23,11 +24,7 @@ pub(super) fn fits(text: &str) -> bool {
     !text.is_empty() && text.chars().count() <= MAX_CHARS
 }
 
-pub(super) fn is_answered(
-    chosen: &[BTreeSet<usize>],
-    own: &[Option<String>],
-    at: usize,
-) -> bool {
+pub(super) fn is_answered(chosen: &[BTreeSet<usize>], own: &[Option<String>], at: usize) -> bool {
     match own.get(at).and_then(Option::as_ref) {
         Some(text) => fits(text),
         None => chosen.get(at).is_some_and(|marked| !marked.is_empty()),
@@ -98,7 +95,10 @@ impl NativeManagementPanel {
             let hint = self.t("Your Own Answer");
             let field = cx.new(|cx| QuickOpenInput::automation_input(hint, true, cx));
             cx.observe(&field, |_, _, cx| cx.notify()).detach();
-            let own = OwnAnswer { chosen: false, field };
+            let own = OwnAnswer {
+                chosen: false,
+                field,
+            };
             self.rooms.own_answers.insert(key.clone(), own);
         }
         if let Some(own) = self.rooms.own_answers.get_mut(&key) {
@@ -129,6 +129,7 @@ impl NativeManagementPanel {
         let place = if listed { "list" } else { "chat" };
         let mark = spot(format!("{place}:other:{id}:{at}"));
         let sent = text.filter(|_| !asked.open).cloned();
+        let key = format!("room-{place}-own-{id}-{at}");
         let row = div()
             .id(gpui::SharedString::from(format!("room-other-{id}-{at}")))
             .flex()
@@ -148,7 +149,11 @@ impl NativeManagementPanel {
             .child(div().flex_1().min_w_0().map(|words| {
                 match sent {
                     Some(sent) => words
-                        .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(sent))
+                        .child(
+                            div()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child(selectable(key, sent, [])),
+                        )
                         .child(muted().child(self.t("Your Own Answer"))),
                     None => words.child(self.t("Other")),
                 }
@@ -185,11 +190,14 @@ impl NativeManagementPanel {
         // Blank when only files were sent.
         let text = by.text.as_ref()?.trim().to_owned();
         let shows = peeked || self.shows_relations();
+        let key = format!("room-answered-words-{}", message.id);
         let words = div()
             .flex_1()
             .min_w_0()
             .when(!text.is_empty(), |words| {
-                let text = div().line_clamp(3).child(text);
+                let text = div()
+                    .line_clamp(3)
+                    .child(selectable(key, text, []).pressable(shows));
                 words.child(text.font_weight(gpui::FontWeight::SEMIBOLD))
             })
             .child(
@@ -226,10 +234,13 @@ impl NativeManagementPanel {
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
                 })
-                .on_click(cx.listener(move |panel, _, _, cx| match peeked {
-                    true => panel.peek_message(&id, cx),
-                    false => panel.go_to_message(id.clone(), cx),
-                }))
+                .on_click(
+                    cx.listener(move |panel, event, _, cx| match (dragged(event), peeked) {
+                        (true, _) => {}
+                        (false, true) => panel.peek_message(&id, cx),
+                        (false, false) => panel.go_to_message(id.clone(), cx),
+                    }),
+                )
                 .into_any_element(),
         )
     }
@@ -310,8 +321,14 @@ impl NativeManagementPanel {
         let own = self.rooms.own_answers.get(&(message.to_owned(), at))?;
         let muted = || div().text_xs().text_color(rgb(MUTED));
         // Below a choice it stands under its words.
-        let asked = self.asked_message(message).and_then(|one| one.question.as_ref());
-        let indent = px(if asked.is_some_and(RoomQuestions::is_confirmation) { 0. } else { 30. });
+        let asked = self
+            .asked_message(message)
+            .and_then(|one| one.question.as_ref());
+        let indent = px(if asked.is_some_and(RoomQuestions::is_confirmation) {
+            0.
+        } else {
+            30.
+        });
         let elsewhere = !listed && self.listed_card() == Some(message);
         if elsewhere {
             return Some(div().pl(indent).pr_2().child(text.to_owned()));
@@ -330,7 +347,12 @@ impl NativeManagementPanel {
                 .flex_col()
                 .gap_1()
                 .child(own.field.clone())
-                .child(muted().h(px(16.)).text_color(rgb(AGENT_WAITING)).child(hint))
+                .child(
+                    muted()
+                        .h(px(16.))
+                        .text_color(rgb(AGENT_WAITING))
+                        .child(hint),
+                )
         })
     }
 }

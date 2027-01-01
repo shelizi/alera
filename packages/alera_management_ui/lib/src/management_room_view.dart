@@ -31,6 +31,7 @@ import 'management_message_links.dart';
 import 'management_project_filter.dart';
 import 'management_room_approval.dart';
 import 'management_room_board.dart';
+import 'management_room_card.dart';
 import 'management_peer_orders.dart';
 import 'management_room_changes_card.dart';
 import 'management_room_commands.dart';
@@ -613,7 +614,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       onKeyEvent: _mobileAndWebRoomSearchKey,
       child: ManagementRoomSearchShortcutScope(
         onFind: _openSearch,
-        child: ManagementMessageLinks(onOpen: _peek, child: view),
+        child: ManagementMessageLinks(
+          onOpen: _peek,
+          child: ManagementChatHeight.measure(view),
+        ),
       ),
     );
     if (!widget.touch) return linked;

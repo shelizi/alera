@@ -1,6 +1,6 @@
 //! A conversation the user had handed over to the lead: what the user wrote
 //! there and what its Agent says about it, kept apart.
-use super::{rooms_view::LINK, selectable_text::selectable, *};
+use super::{rooms_note_fold::fold_note, rooms_view::LINK, selectable_text::selectable, *};
 use alera_gpui_desktop::management_rooms::{RoomHandoff, RoomMessage};
 
 const FOLD_CHARS: usize = 240;
@@ -46,7 +46,16 @@ impl NativeManagementPanel {
         text: &str,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        self.folded_words(message, part, text, cx)
+        // The chat is not known before it was drawn once.
+        let chat = self.rooms.rows.viewport_bounds().size;
+        let (width, height) = match (f32::from(chat.width), f32::from(chat.height)) {
+            (width, height) if width > 0. && height > 0. => (width, height),
+            _ => (600., 600.),
+        };
+        // The margins of the entry and of the card, which is 560 wide at most.
+        let width = (width - 70.).min(534.).max(100.);
+        let cut = fold_note(text, width, height);
+        self.words_cut_at(message, part, text, cut, cx)
             .text_xs()
             .text_color(rgb(MUTED))
     }
@@ -59,8 +68,18 @@ impl NativeManagementPanel {
         text: &str,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
+        self.words_cut_at(message, part, text, fold_at(text), cx)
+    }
+
+    fn words_cut_at(
+        &self,
+        message: &str,
+        part: &str,
+        text: &str,
+        cut: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let key = format!("room-{part}-{message}");
-        let cut = fold_at(text);
         let full = self.rooms.full_texts.contains(&key);
         let shown = match cut {
             Some(at) if !full => format!("{} …", text[..at].trim_end()),
@@ -73,6 +92,8 @@ impl NativeManagementPanel {
             return words;
         };
         let label = self.t(if full { "Show Less" } else { "Show More" });
+        let arrow = if full { "▴" } else { "▾" };
+        let label = format!("{label} {arrow}");
         let message = message.to_owned();
         words.child(
             div()

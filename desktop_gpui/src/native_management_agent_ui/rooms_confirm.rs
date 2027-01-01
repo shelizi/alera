@@ -4,6 +4,7 @@ use super::{
     rooms_accept::main_button,
     rooms_own_answer::{all_answered, is_answered},
     rooms_waiting::spot,
+    selectable_text::selectable,
     *,
 };
 use alera_gpui_desktop::{
@@ -154,7 +155,7 @@ impl NativeManagementPanel {
     /// The first line of a question that takes no answer any more: that the
     /// user answered it, or why nobody has to. Each has a sign of its own, so
     /// they differ without their colors.
-    pub(super) fn question_status(&self, asked: &RoomQuestions) -> gpui::Div {
+    pub(super) fn question_status(&self, asked: &RoomQuestions, key: String) -> gpui::Div {
         let answered = asked.was_answered();
         let glyph = match asked.state() {
             QuestionState::Answered => UiIcon::Success,
@@ -184,7 +185,7 @@ impl NativeManagementPanel {
                 line.font_weight(gpui::FontWeight::SEMIBOLD)
             })
             .child(div().flex_shrink_0().child(icon(glyph, 14., color)))
-            .child(div().flex_1().min_w_0().child(words))
+            .child(div().flex_1().min_w_0().child(selectable(key, words, [])))
     }
 
     /// Why a question was closed without an answer.

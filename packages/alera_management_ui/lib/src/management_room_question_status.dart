@@ -111,43 +111,48 @@ class ManagementQuestionReply extends StatelessWidget {
         key: const Key('management-room-answered-by'),
         onTap: onShow,
         borderRadius: BorderRadius.circular(6),
-        child: Container(
-          constraints: BoxConstraints(minHeight: touch ? 44 : 0),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          decoration: BoxDecoration(
-            color: ManagementColors.mine.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(
-            spacing: 8,
-            children: [
-              const Icon(
-                Icons.check_circle,
-                size: 18,
-                color: ManagementColors.mine,
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (words.isNotEmpty)
-                      Text(
-                        words,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: managementBody(context)
-                            .copyWith(fontWeight: FontWeight.w600),
-                      ),
-                    ManagementText(
-                      'Your Own Answer',
-                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                    ),
-                  ],
+        child: DefaultSelectionStyle.merge(
+          mouseCursor: onShow == null ? null : SystemMouseCursors.click,
+          child: Container(
+            constraints: BoxConstraints(minHeight: touch ? 44 : 0),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(
+              color: ManagementColors.mine.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Row(
+              spacing: 8,
+              children: [
+                const Icon(
+                  Icons.check_circle,
+                  size: 18,
+                  color: ManagementColors.mine,
                 ),
-              ),
-              if (onShow != null)
-                Icon(Icons.arrow_forward, size: 16, color: muted),
-            ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (words.isNotEmpty)
+                        Text(
+                          words,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: managementBody(context)
+                              .copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ManagementText(
+                        'Your Own Answer',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (onShow != null)
+                  Icon(Icons.arrow_forward, size: 16, color: muted),
+              ],
+            ),
           ),
         ),
       ),
