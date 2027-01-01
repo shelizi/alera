@@ -513,6 +513,12 @@ pub enum ServerCommand {
     CodexMalformed {
         reason: String,
     },
+    /// Whether the transcript of the first conversation leads to the second.
+    ConversationLinkRead {
+        old: String,
+        new: String,
+        linked: bool,
+    },
     Account(account_requests::AccountCommand),
     Push(push_delivery::PushCommand),
 }

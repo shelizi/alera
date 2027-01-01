@@ -52,7 +52,11 @@ pub(super) struct WorkerStatus<'a> {
 }
 
 impl ServerActor {
-    pub(super) async fn track_bot_worker(&self, status: WorkerStatus<'_>, now: DateTime<Utc>) {
+    pub(super) async fn track_bot_worker(&mut self, status: WorkerStatus<'_>, now: DateTime<Utc>) {
+        // Comes back once the transcripts are read.
+        let Some(status) = self.park_until_linked(status, now).await else {
+            return;
+        };
         let begins = status.state == AgentPresenceState::Working && !status.was_busy;
         // So that an end nobody records is still looked at.
         if status.state == AgentPresenceState::Done && self.bot_wakes.enabled {

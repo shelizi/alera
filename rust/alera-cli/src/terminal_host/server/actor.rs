@@ -319,6 +319,9 @@ impl ServerActor {
                 self.handle_room_worker_step(&assignment, &text, said_at)
                     .await
             }
+            ServerCommand::ConversationLinkRead { old, new, linked } => {
+                self.handle_conversation_link(old, new, linked).await
+            }
             ServerCommand::BotWorkerStillWaiting(id) => {
                 self.handle_bot_worker_still_waiting(&id, chrono::Utc::now())
                     .await

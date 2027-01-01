@@ -120,6 +120,8 @@ mod configuration_requests;
 mod configuration_transfers;
 mod connector_requests;
 mod continued_bot_work_tests;
+mod continued_conversation;
+mod continued_conversation_tests;
 mod coordinator_dispatch;
 mod coordinator_drift_probe_tests;
 mod coordinator_requests;

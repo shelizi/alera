@@ -49,6 +49,7 @@ pub(super) struct BotWakeQueue {
     /// The use of finished work is being read.
     pub(super) measures_work: bool,
     pub(super) hooks_looked_at: Option<DateTime<Utc>>,
+    pub(super) links: super::continued_conversation::ConversationLinks,
     timer: Option<tokio::task::JoinHandle<()>>,
     pub(super) tick: TickRequest,
 }
