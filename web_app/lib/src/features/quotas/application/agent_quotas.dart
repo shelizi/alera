@@ -50,6 +50,16 @@ class AgentQuotas extends _$AgentQuotas {
     fresh.snapshots.forEach(_replace);
   }
 
+  /// What the Host stored about the limit of [forecast].
+  Future<QuotaHistory> history(
+    QuotaSnapshot snapshot,
+    QuotaForecast forecast,
+  ) async => (await _client).fetchAgentQuotaHistory(
+    provider: snapshot.provider,
+    accountId: snapshot.accountId,
+    periodLabel: forecast.periodLabel,
+  );
+
   /// Spends one of the resets that Codex gives.
   Future<void> useCodexReset(String offerRevision) async {
     final result = await (await _client).consumeCodexResetCredit(offerRevision);

@@ -261,6 +261,12 @@ class _AccountState extends ConsumerState<_Account> {
         if (readings.isEmpty && snapshot.error == null)
           Tr('No quota data', style: muted),
         for (final reading in readings) _reading(reading, muted),
+        QuotaForecastSection(
+          key: ValueKey('forecast:${quotaKey(snapshot)}'),
+          snapshot: snapshot,
+          translate: context.tr,
+          loadHistory: (forecast) => _quotas.history(snapshot, forecast),
+        ),
         if (credits != null && credits.availableCount > 0)
           Row(
             children: [
