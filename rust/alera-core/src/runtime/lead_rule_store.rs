@@ -182,7 +182,7 @@ impl RuntimeStore {
     }
 
     /// The newest first.
-    pub async fn open_room_questions(&self, limit: i64) -> Result<Vec<OpenRoomQuestion>> {
+    pub async fn unanswered_room_questions(&self, limit: i64) -> Result<Vec<OpenRoomQuestion>> {
         let rows: Vec<(String, String, bool)> = sqlx::query_as(
             "SELECT q.messageId,m.text,q.confirm IS NOT NULL FROM roomQuestions q JOIN roomMessages m ON m.id=q.messageId
              WHERE q.answers IS NULL AND q.closedAt IS NULL AND q.ended IS NULL AND q.answeredBy IS NULL

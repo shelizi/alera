@@ -475,11 +475,25 @@ impl RuntimeStore {
     }
 
     pub async fn block_bot_wakes(&self, chat: &str, reason: &str) -> Result<()> {
-        sqlx::query("UPDATE botWakes SET blockedReason=? WHERE chatId=? AND state='queued'")
+        // The reason is mostly the one that is saved already. A change takes
+        // the write lock as a transaction, so that the wait for it is counted.
+        let news: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM botWakes WHERE chatId=?1 AND state='queued' AND blockedReason IS NOT ?2)",
+        )
+        .bind(chat)
+        .bind(reason)
+        .fetch_one(self.pool())
+        .await?;
+        if !news {
+            return Ok(());
+        }
+        let mut tx = self.begin_write().await?;
+        sqlx::query("UPDATE botWakes SET blockedReason=?1 WHERE chatId=?2 AND state='queued' AND blockedReason IS NOT ?1")
             .bind(reason)
             .bind(chat)
-            .execute(self.pool())
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(())
     }
 

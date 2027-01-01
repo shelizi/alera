@@ -233,6 +233,39 @@ async fn only_a_report_without_a_reason_holds_a_new_conversation_back() {
 }
 
 #[tokio::test]
+async fn a_notice_that_can_wait_holds_a_new_conversation_back_only_while_it_is_sent() {
+    let fixture = working("claude").await;
+    let store = fixture.actor.runtime_store.clone();
+    let item = store.bot_assignment("assignment").await.unwrap().unwrap();
+    let (chat, state) = (fixture.chat.clone(), Fresh::default());
+    let stalled = store
+        .note_stalled_bot_worker(&item, Utc::now(), Utc::now())
+        .await
+        .unwrap();
+    assert!(stalled);
+
+    let blocked = fixture
+        .actor
+        .fresh_blockers(&item.bot_id, &chat, &state, true)
+        .await
+        .unwrap();
+    assert!(!blocked.contains(&"reports"), "{blocked:?}");
+
+    let queued = store.queued_bot_wakes().await.unwrap();
+    let ids: Vec<String> = queued.iter().map(|wake| wake.id.clone()).collect();
+    store
+        .claim_bot_wakes(&ids, "batch", Utc::now())
+        .await
+        .unwrap();
+    let blocked = fixture
+        .actor
+        .fresh_blockers(&item.bot_id, &chat, &state, true)
+        .await
+        .unwrap();
+    assert!(blocked.contains(&"reports"), "{blocked:?}");
+}
+
+#[tokio::test]
 async fn the_user_can_retire_a_rule_and_it_leaves_the_instructions() {
     let mut fixture = resumable().await;
     let (chat, bot) = (fixture.chat.clone(), fixture.bot.clone());

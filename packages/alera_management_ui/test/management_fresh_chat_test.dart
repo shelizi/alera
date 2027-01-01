@@ -67,4 +67,44 @@ void main() {
     expect(rooms.chosen.last['configId'], 'freshChat.retireRule');
     expect(rooms.chosen.last['value'], 'rule-1');
   });
+
+  testWidgets('unsaved switches are said before a source message is opened', (
+    tester,
+  ) async {
+    final rooms = withLead();
+    rooms.leadSettings = {
+      ...rooms.leadSettings!,
+      'freshChat': {
+        'mode': 'remind',
+        'rules': [
+          {
+            'id': 'rule-1',
+            'topic': 'Pushing',
+            'text': 'Ask before pushing.',
+            'sourceMessageId': 'message-1',
+            'createdAt': '2026-12-31T00:00:00Z',
+          },
+        ],
+      },
+    };
+    rooms.host.memory.selectedRoom = '';
+    await tester.pumpWidget(rooms.panel(expanded: true, providers: ['claude']));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-room-lead')));
+    await settle(tester);
+    final asks = find.byKey(const Key('management-lead-asks'));
+    await tester.ensureVisible(asks);
+    await tester.tap(asks);
+    await settle(tester);
+    final source = find.byKey(const Key('management-lead-rule-source-rule-1'));
+    await tester.ensureVisible(source);
+    await tester.tap(source);
+    await settle(tester);
+
+    expect(
+      find.text('Save or cancel your changes before you open the message.'),
+      findsOneWidget,
+    );
+    expect(asks, findsOneWidget);
+  });
 }

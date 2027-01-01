@@ -10,7 +10,7 @@ use super::host_service_agent_quota::AGENT_QUOTA_CACHE_TTL;
 use super::ServerActor;
 use alera_core::runtime::QuotaThresholdCheck;
 use anyhow::Result;
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
 pub(super) fn format_remaining_percent(value: f64) -> String {

@@ -17,7 +17,7 @@ use serde_json::json;
 use std::collections::HashMap;
 
 #[path = "bot_wake_batch.rs"]
-mod batch;
+pub(super) mod batch;
 
 use batch::PendingWakes;
 /// Lets an app send the messages its user had queued first.
@@ -51,6 +51,13 @@ pub(super) struct BotWakeQueue {
     pub(super) hooks_looked_at: Option<DateTime<Utc>>,
     timer: Option<tokio::task::JoinHandle<()>>,
     pub(super) tick: TickRequest,
+}
+
+impl BotWakeQueue {
+    /// Whether a message about workers or reminders is about to reach the chat.
+    pub(super) fn is_telling(&self, chat: &str) -> bool {
+        self.opening.contains_key(chat)
+    }
 }
 
 impl Drop for BotWakeQueue {
@@ -256,16 +263,13 @@ impl ServerActor {
                 .wakes
                 .iter()
                 .any(|wake| wake.cause == BotWakeCause::CheckRequested)
-                || pending
-                    .reminders
-                    .iter()
-                    .any(|reminder| {
-                        // The lead was promised the end of a merge.
-                        matches!(
-                            reminder.kind,
-                            BotReminderKind::Schedule | BotReminderKind::MergeBatch
-                        )
-                    });
+                || pending.reminders.iter().any(|reminder| {
+                    // The lead was promised the end of a merge.
+                    matches!(
+                        reminder.kind,
+                        BotReminderKind::Schedule | BotReminderKind::MergeBatch
+                    )
+                });
             let mut pending = pending;
             if used >= limit && !asked {
                 let quota = std::mem::take(&mut pending.quota);

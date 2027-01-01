@@ -299,7 +299,7 @@ async fn a_turn_that_did_not_finish_interrupts_only_what_it_answers() {
 #[test]
 fn each_event_takes_and_gives_the_states_of_the_table() {
     use RoomDeliveryEvent as E;
-    let rules: [(E, &[RoomDelivery], RoomDelivery); 23] = [
+    let rules: [(E, &[RoomDelivery], RoomDelivery); 24] = [
         (E::Taken, &[Queued], Sending),
         (E::CourierTakes, &[Queued, Sending], Sending),
         (E::RemoteWorkRetried, &[Failed], Sending),

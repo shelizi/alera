@@ -7,6 +7,7 @@
 //! conversation takes the place of that compaction, or once the prompt cache
 //! has expired, and never during a turn. "Nearly full" is measured against
 //! where the program really compacted, or else where its settings say.
+use super::bot_wake_queue::batch::quiet_wake;
 use super::lead_compaction_limits::{self, Compaction};
 pub(super) use super::lead_fresh_state::{Fresh, Mode};
 use super::room_requests::stored;
@@ -186,7 +187,10 @@ impl ServerActor {
         }
         // A report that waits for a stated reason is told as well.
         let unchecked = !store.unaccepted_bot_work(Some(bot)).await?.is_empty();
+        // A notice that can wait is told to the new conversation later. It may
+        // sit for half an hour, which is no reason to keep the old one.
         let mut wakes = store.queued_bot_wakes().await?;
+        wakes.retain(|wake| !quiet_wake(wake, true));
         wakes.extend(store.sending_bot_wakes().await?);
         if unchecked || wakes.iter().any(|wake| wake.chat_id == chat) {
             found.push("reports");

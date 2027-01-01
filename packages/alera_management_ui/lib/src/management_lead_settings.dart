@@ -334,7 +334,9 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
               rooms: widget.rooms,
               onSource: (message) {
                 // What was typed must not be lost to a link.
-                if (_instructions.text == (_original?.instructions ?? '')) {
+                if (_instructions.text == (_original?.instructions ?? '') &&
+                    _asksFirst == (_original?.asksFirst ?? false) &&
+                    _limit == _knownLimit) {
                   Navigator.of(context).pop(message);
                 } else {
                   setState(() => _sourceBlocked = true);

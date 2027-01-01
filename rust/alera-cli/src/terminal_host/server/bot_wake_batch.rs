@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const COLLECT_FOR: Duration = Duration::seconds(10);
 const QUIET_FOR: Duration = Duration::minutes(30);
 
-fn quiet_wake(wake: &BotWake, is_lead: bool) -> bool {
+pub(in crate::terminal_host::server) fn quiet_wake(wake: &BotWake, is_lead: bool) -> bool {
     is_lead
         && matches!(
             wake.cause,
@@ -183,11 +183,10 @@ impl ServerActor {
         let alerts: Vec<_> = pending
             .quota
             .iter()
-            .filter_map(|alert| {
-                (alert.blocked_reason.as_deref() != Some(reason)).then(|| {
-                    bots.insert(&alert.bot_id);
-                    alert.id.clone()
-                })
+            .filter(|alert| alert.blocked_reason.as_deref() != Some(reason))
+            .map(|alert| {
+                bots.insert(&alert.bot_id);
+                alert.id.clone()
             })
             .collect();
         if !alerts.is_empty() {

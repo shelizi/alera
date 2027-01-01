@@ -235,7 +235,7 @@ pub(crate) fn discard(folder: &Path, session: &str) {
 }
 
 /// What the Agent receives; the chat keeps showing what the user wrote.
-pub(super) fn introduce(folder: &Path, session: &str, text: &str) -> Option<String> {
+pub(crate) fn introduce(folder: &Path, session: &str, text: &str) -> Option<String> {
     // A command has to come first in a message. The next one introduces it.
     if text.starts_with('/') {
         return None;

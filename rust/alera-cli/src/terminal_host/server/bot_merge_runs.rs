@@ -225,6 +225,7 @@ impl ServerActor {
             started_at: Utc::now(),
         };
         let inbox = self.inbox.clone();
+        let tick = self.bot_wakes.tick.clone();
         let claim = self
             .rooms
             .merges
@@ -279,7 +280,7 @@ impl ServerActor {
                     let result = work.await;
                     lead.end_run(&record, Some(ended(&record, &result))).await;
                     drop(claim);
-                    let _ = inbox.send(ServerCommand::BotWakeTick);
+                    tick.ask(&inbox);
                 }
             }
         });
@@ -320,6 +321,7 @@ impl ServerActor {
                 received: tokio::time::Instant::now(),
             };
             let inbox = self.inbox.clone();
+            let tick = self.bot_wakes.tick.clone();
             tokio::spawn(async move {
                 // A closing Host leaves the row for the next one.
                 let Ok(_turn) = place.turn().await else {
@@ -347,7 +349,7 @@ impl ServerActor {
                 lead.end_run(&record, Some(found_notice(&record, &found)))
                     .await;
                 drop(claim);
-                let _ = inbox.send(ServerCommand::BotWakeTick);
+                tick.ask(&inbox);
             });
         }
     }

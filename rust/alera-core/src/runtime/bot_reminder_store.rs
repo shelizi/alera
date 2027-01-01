@@ -286,11 +286,24 @@ impl RuntimeStore {
     }
 
     pub async fn block_bot_reminders(&self, chat_id: &str, reason: &str) -> Result<()> {
-        sqlx::query("UPDATE botReminders SET blockedReason=? WHERE chatId=? AND state='queued'")
+        // As for the wakes: read first, and count the wait for a change.
+        let news: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM botReminders WHERE chatId=?1 AND state='queued' AND blockedReason IS NOT ?2)",
+        )
+        .bind(chat_id)
+        .bind(reason)
+        .fetch_one(self.pool())
+        .await?;
+        if !news {
+            return Ok(());
+        }
+        let mut tx = self.begin_write().await?;
+        sqlx::query("UPDATE botReminders SET blockedReason=?1 WHERE chatId=?2 AND state='queued' AND blockedReason IS NOT ?1")
             .bind(reason)
             .bind(chat_id)
-            .execute(self.pool())
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(())
     }
 

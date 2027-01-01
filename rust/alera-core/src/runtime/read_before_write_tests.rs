@@ -3,7 +3,7 @@
 //! What the Host asks at every look and finds done already must not wait for
 //! another writer, and the sums over large texts must not read them.
 
-use super::bot_assignment_store_tests::{id, new, start, store};
+use super::bot_assignment_store_tests::{id, new, reach, start, store};
 use super::*;
 use anyhow::Result;
 use std::collections::HashMap;
@@ -166,4 +166,20 @@ async fn the_sizes_are_summed_from_an_index() {
             "{plan:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_reason_that_is_saved_already_takes_no_lock() {
+    let (_dir, store) = store().await;
+    let work = reach(&store, 1, 1, &[crate::runtime::BotAssignmentState::Running]).await;
+    assert!(store
+        .note_stalled_bot_worker(&work, start(), start())
+        .await
+        .unwrap());
+    let chat = work.chat_id.clone();
+    store.block_bot_wakes(&chat, "Busy").await.unwrap();
+    let queued = store.queued_bot_wakes().await.unwrap();
+    assert_eq!(queued[0].blocked_reason.as_deref(), Some("Busy"));
+    unblocked(&store, store.block_bot_wakes(&chat, "Busy")).await;
+    unblocked(&store, store.block_bot_reminders(&chat, "Busy")).await;
 }
