@@ -435,6 +435,7 @@ mod quota_ui_tests {
             amounts: Vec::new(),
             data_quality: None,
             updated_at: Some(1_000),
+            forecast: None,
         };
         assert_eq!(
             quota_updated_at_label(UiLocale::English, &snapshot, 31_000).as_deref(),
@@ -650,6 +651,7 @@ mod quota_ui_tests {
             amounts: Vec::new(),
             data_quality: None,
             updated_at: None,
+            forecast: None,
         };
         assert_eq!(quota_lowest_remaining_percent(&snapshot), Some(60.0));
         let fill = quota_badge_fill(AGENT_DONE);
@@ -2409,7 +2411,17 @@ impl StatusBar {
         };
         let pin_key = snapshot.pin_key();
         let pinned = !unpinned.iter().any(|key| key == &pin_key);
-        div()
+        let forecast = self.quota_forecast_section(
+            index,
+            snapshot,
+            quota_updated_at_label(
+                self.inputs.locale,
+                snapshot,
+                chrono::Utc::now().timestamp_millis(),
+            ),
+            owner.clone(),
+        );
+        let row = div()
             .id(("native-quota-overview-row", index))
             .px(px(8.0))
             .py(px(2.0))
@@ -2469,7 +2481,13 @@ impl StatusBar {
                         false,
                         self.workbench.clone(),
                     )),
-            )
+            );
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(row)
+            .children(forecast.map(|section| div().pl(px(28.0)).pr(px(8.0)).child(section)))
             .into_any_element()
     }
 
@@ -2525,6 +2543,12 @@ impl StatusBar {
                     chrono::Utc::now().timestamp_millis(),
                 );
                 let empty = visible_readings.is_empty() && extra_progress.is_none();
+                let forecast = self.quota_forecast_section(
+                    index,
+                    &snapshot,
+                    updated_at.clone(),
+                    owner.clone(),
+                );
                 let empty_message = snapshot
                     .error
                     .clone()
@@ -2625,6 +2649,7 @@ impl StatusBar {
                                 })),
                         )
                     })
+                    .children(forecast)
             }))
             .into_any_element()
     }

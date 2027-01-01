@@ -1,0 +1,223 @@
+//! The forecast below each quota: one line, and its details with a chart of
+//! what was left over the week when opened.
+use super::*;
+use crate::native_status_bar::StatusBar;
+use alera_gpui_desktop::agent_quota::QuotaSnapshot;
+use alera_gpui_desktop::agent_quota_forecast::{forecast_date, QuotaForecast, QuotaHistory};
+use alera_gpui_desktop::native_i18n::{tr, UiLocale};
+use alera_gpui_desktop::visual_tokens::{AGENT_DONE, AGENT_WAITING, FAINT};
+use gpui::{canvas, point, PathBuilder};
+
+const CHART_HEIGHT: f32 = 64.0;
+
+/// The history of the forecast that is open.
+#[derive(Default)]
+pub(super) struct QuotaForecastState {
+    open: Option<String>,
+    /// `None` while it is read.
+    history: Option<QuotaHistory>,
+    request: u64,
+}
+
+fn line(color: u32, text: String) -> gpui::Div {
+    div()
+        .w_full()
+        .min_w_0()
+        .text_size(px(11.0))
+        .text_color(rgb(color))
+        .child(text)
+}
+
+fn chart(locale: UiLocale, history: &QuotaHistory) -> gpui::AnyElement {
+    let shares = history.shares();
+    let even_use = history.even_use;
+    let end = match history.resets_at {
+        Some(at) => tr(locale, "Resets {date}").replace("{date}", &forecast_date(at)),
+        None => tr(locale, "Now"),
+    };
+    let legend = if even_use {
+        format!("{} · {}", tr(locale, "Remaining"), tr(locale, "Even Use"))
+    } else {
+        tr(locale, "Remaining")
+    };
+    let marks_reset = history.resets_at.is_some();
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(2.0))
+        .child(line(FAINT, legend))
+        .child(
+            div().w_full().h(px(CHART_HEIGHT)).child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        let width = f32::from(bounds.size.width);
+                        let height = f32::from(bounds.size.height);
+                        let origin_x = f32::from(bounds.origin.x);
+                        let origin_y = f32::from(bounds.origin.y);
+                        let at = |x: f32, left: f32| {
+                            point(
+                                px(origin_x + x * (width - 1.0)),
+                                px(origin_y + 1.0 + (1.0 - left) * (height - 2.0)),
+                            )
+                        };
+                        let mut stroke = |points: &[(f32, f32)], color: u32| {
+                            let mut builder = PathBuilder::stroke(px(1.0));
+                            for (index, (x, left)) in points.iter().enumerate() {
+                                if index == 0 {
+                                    builder.move_to(at(*x, *left));
+                                } else {
+                                    builder.line_to(at(*x, *left));
+                                }
+                            }
+                            if let Ok(path) = builder.build() {
+                                window.paint_path(path, rgb(color));
+                            }
+                        };
+                        stroke(&[(0.0, 0.0), (1.0, 0.0)], BORDER);
+                        if marks_reset {
+                            stroke(&[(1.0, 0.0), (1.0, 1.0)], BORDER);
+                        }
+                        if even_use {
+                            stroke(&[(0.0, 1.0), (1.0, 0.0)], FAINT);
+                        }
+                        if shares.len() >= 2 {
+                            stroke(&shares, AGENT_DONE);
+                        }
+                    },
+                )
+                .w_full()
+                .h_full(),
+            ),
+        )
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .justify_between()
+                .gap_2()
+                .child(line(FAINT, forecast_date(history.from)).w_auto())
+                .child(line(FAINT, end).w_auto()),
+        )
+        .into_any_element()
+}
+
+impl StatusBar {
+    fn toggle_quota_forecast(
+        &mut self,
+        key: String,
+        provider: String,
+        account: String,
+        period: String,
+        cx: &mut Context<Self>,
+    ) {
+        let state = &mut self.quota_forecast;
+        state.request = state.request.wrapping_add(1);
+        state.history = None;
+        if state.open.as_ref() == Some(&key) {
+            state.open = None;
+            cx.notify();
+            return;
+        }
+        state.open = Some(key);
+        let request = state.request;
+        let bridge = self.runtime_bridge(cx);
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let history = cx
+                .background_spawn(async move {
+                    bridge?
+                        .agent_quota_history(&provider, &account, &period)
+                        .ok()
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                if view.quota_forecast.request == request {
+                    view.quota_forecast.history = Some(history.unwrap_or_default());
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Nothing for a row without a forecast, which is also what an earlier
+    /// Host sends.
+    pub(super) fn quota_forecast_section(
+        &self,
+        index: usize,
+        snapshot: &QuotaSnapshot,
+        updated_at: Option<String>,
+        owner: gpui::WeakEntity<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let forecast: &QuotaForecast = snapshot.forecast.as_ref()?;
+        if snapshot.status != "ok" {
+            return None;
+        }
+        let locale = self.inputs.locale;
+        let key = snapshot.key();
+        let open = self.quota_forecast.open.as_ref() == Some(&key);
+        let color = if forecast.is_warning() {
+            AGENT_WAITING
+        } else {
+            MUTED
+        };
+        let (provider, account, period) = (
+            snapshot.provider.clone(),
+            snapshot.account_id.clone(),
+            forecast.period_label.clone(),
+        );
+        let conclusion = div()
+            .id(("native-quota-forecast", index))
+            .w_full()
+            .cursor_pointer()
+            .child(line(color, forecast.conclusion_text(locale)))
+            .on_click(move |_, _, cx| {
+                let _ = owner.update(cx, |view, cx| {
+                    view.toggle_quota_forecast(
+                        key.clone(),
+                        provider.clone(),
+                        account.clone(),
+                        period.clone(),
+                        cx,
+                    );
+                });
+            });
+        let history = self.quota_forecast.history.as_ref();
+        Some(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(conclusion)
+                .when(open, |section| {
+                    section
+                        .child(line(
+                            FAINT,
+                            format!(
+                                "{} · {}",
+                                tr(locale, "Estimate"),
+                                tr(locale, &forecast.period_label)
+                            ),
+                        ))
+                        .children(
+                            forecast
+                                .detail_lines(locale)
+                                .into_iter()
+                                .map(|text| line(TEXT, text)),
+                        )
+                        .children(updated_at.map(|text| line(FAINT, text)))
+                        .child(match history {
+                            None => line(FAINT, tr(locale, "Reading history…")).into_any_element(),
+                            Some(history) if history.points.is_empty() => {
+                                line(FAINT, tr(locale, "No history yet")).into_any_element()
+                            }
+                            Some(history) => chart(locale, history),
+                        })
+                })
+                .into_any_element(),
+        )
+    }
+}

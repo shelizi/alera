@@ -1,0 +1,147 @@
+# How long a quota lasts. Same words as Classic and the phone.
+_version: 2
+"At this pace it runs out around {date}, {span} before the reset":
+  en: "At this pace it runs out around {date}, {span} before the reset"
+  zh-TW: "照目前速度，約 {date} 用完，比重置早 {span}"
+  zh-CN: "按目前速度，约 {date} 用完，比重置早 {span}"
+  ja: "現在のペースでは {date} 頃に使い切り、リセットより {span} 早くなります"
+"At this pace it runs out around {date}":
+  en: "At this pace it runs out around {date}"
+  zh-TW: "照目前速度，約 {date} 用完"
+  zh-CN: "按目前速度，约 {date} 用完"
+  ja: "現在のペースでは {date} 頃に使い切ります"
+"Enough until the reset, with about {percent}% left":
+  en: "Enough until the reset, with about {percent}% left"
+  zh-TW: "重置前夠用，預計還剩約 {percent}%"
+  zh-CN: "重置前够用，预计还剩约 {percent}%"
+  ja: "リセットまで足り、約 {percent}% 残る見込みです"
+"Enough at this pace":
+  en: "Enough at this pace"
+  zh-TW: "照目前速度夠用"
+  zh-CN: "按目前速度够用"
+  ja: "現在のペースなら足ります"
+"This quota is used up":
+  en: "This quota is used up"
+  zh-TW: "額度已用完"
+  zh-CN: "额度已用完"
+  ja: "割り当てを使い切りました"
+"Not enough data to estimate yet":
+  en: "Not enough data to estimate yet"
+  zh-TW: "資料還不夠，無法推估"
+  zh-CN: "数据还不够，无法推估"
+  ja: "データが足りないため、まだ推定できません"
+"1 day":
+  en: "1 day"
+  zh-TW: "1 天"
+  zh-CN: "1 天"
+  ja: "1 日"
+"{count} days":
+  en: "{count} days"
+  zh-TW: "{count} 天"
+  zh-CN: "{count} 天"
+  ja: "{count} 日"
+"1 hour":
+  en: "1 hour"
+  zh-TW: "1 小時"
+  zh-CN: "1 小时"
+  ja: "1 時間"
+"{count} hours":
+  en: "{count} hours"
+  zh-TW: "{count} 小時"
+  zh-CN: "{count} 小时"
+  ja: "{count} 時間"
+"1 minute":
+  en: "1 minute"
+  zh-TW: "1 分鐘"
+  zh-CN: "1 分钟"
+  ja: "1 分"
+"{count} minutes":
+  en: "{count} minutes"
+  zh-TW: "{count} 分鐘"
+  zh-CN: "{count} 分钟"
+  ja: "{count} 分"
+"Estimate":
+  en: "Estimate"
+  zh-TW: "推估"
+  zh-CN: "推估"
+  ja: "推定"
+"On an even pace":
+  en: "On an even pace"
+  zh-TW: "與平均進度相同"
+  zh-CN: "与平均进度相同"
+  ja: "平均ペースどおりです"
+"{percent}% ahead of an even pace":
+  en: "{percent}% ahead of an even pace"
+  zh-TW: "比平均進度快 {percent}%"
+  zh-CN: "比平均进度快 {percent}%"
+  ja: "平均ペースより {percent}% 速いです"
+"{percent}% behind an even pace":
+  en: "{percent}% behind an even pace"
+  zh-TW: "比平均進度慢 {percent}%"
+  zh-CN: "比平均进度慢 {percent}%"
+  ja: "平均ペースより {percent}% 遅いです"
+"Five-hour periods until the reset: {count}":
+  en: "Five-hour periods until the reset: {count}"
+  zh-TW: "到重置前還有幾個五小時：{count}"
+  zh-CN: "到重置前还有几个五小时：{count}"
+  ja: "リセットまでの 5 時間枠：{count}"
+"Use about {percent}% of each five-hour period":
+  en: "Use about {percent}% of each five-hour period"
+  zh-TW: "建議每個五小時用約 {percent}%"
+  zh-CN: "建议每个五小时用约 {percent}%"
+  ja: "5 時間枠ごとに約 {percent}% の利用が目安です"
+"Unknown model":
+  en: "Unknown model"
+  zh-TW: "未知模型"
+  zh-CN: "未知模型"
+  ja: "不明なモデル"
+"{name}: one piece of work takes about {percent}% of the week":
+  en: "{name}: one piece of work takes about {percent}% of the week"
+  zh-TW: "{name}：一般工作一件約用本週的 {percent}%"
+  zh-CN: "{name}：一般工作一件约用本周的 {percent}%"
+  ja: "{name}：通常の作業 1 件で週の約 {percent}% を使います"
+"{name}: about {count} more fit now":
+  en: "{name}: about {count} more fit now"
+  zh-TW: "{name}：現在約還能做 {count} 件"
+  zh-CN: "{name}：现在约还能做 {count} 件"
+  ja: "{name}：今はあと約 {count} 件できます"
+"{name}: about {count} more fit until the reset":
+  en: "{name}: about {count} more fit until the reset"
+  zh-TW: "{name}：到重置前約還能做 {count} 件"
+  zh-CN: "{name}：到重置前约还能做 {count} 件"
+  ja: "{name}：リセットまであと約 {count} 件できます"
+"Not enough finished work to tell what one piece takes":
+  en: "Not enough finished work to tell what one piece takes"
+  zh-TW: "完成的工作還不夠，無法推估一件用多少"
+  zh-CN: "完成的工作还不够，无法推估一件用多少"
+  ja: "完了した作業が足りず、1 件あたりの使用量はまだ分かりません"
+"Resets {date}":
+  en: "Resets {date}"
+  zh-TW: "{date} 重置"
+  zh-CN: "{date} 重置"
+  ja: "{date} にリセット"
+"Remaining":
+  en: "Remaining"
+  zh-TW: "剩餘"
+  zh-CN: "剩余"
+  ja: "残り"
+"Even Use":
+  en: "Even Use"
+  zh-TW: "平均用完"
+  zh-CN: "平均用完"
+  ja: "均等利用"
+"Now":
+  en: "Now"
+  zh-TW: "現在"
+  zh-CN: "现在"
+  ja: "現在"
+"Reading history…":
+  en: "Reading history…"
+  zh-TW: "正在讀取紀錄…"
+  zh-CN: "正在读取记录…"
+  ja: "履歴を読み込んでいます…"
+"No history yet":
+  en: "No history yet"
+  zh-TW: "還沒有紀錄"
+  zh-CN: "还没有记录"
+  ja: "履歴はまだありません"
