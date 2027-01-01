@@ -1,6 +1,7 @@
 //! `diff` from the commit the work started at, and `commit`.
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use alera_core::git::{commit_external_changes, ExternalCommitError};
 use alera_core::git_diff_mode::worktree_file_mode;
@@ -15,6 +16,8 @@ use super::path_rules::{self, DenyList};
 use super::worktree_view::{git_error, Found, WorktreeView};
 
 const MAX_FILES: usize = 500;
+/// After this long the rest is left out and the result says `truncated`.
+const DIFF_TIME: Duration = Duration::from_secs(10);
 /// Both are sizes as JSON, and together with the rest of a result they stay
 /// within 256 KiB.
 const FILE_LIST_BYTES: usize = 126 * 1024;
@@ -38,6 +41,17 @@ pub(super) fn diff(
     denied: DenyList,
     arguments: DiffArguments,
 ) -> Result<Value, ExternalError> {
+    diff_within(worktree, base_commit, denied, arguments, DIFF_TIME)
+}
+
+fn diff_within(
+    worktree: &Path,
+    base_commit: &str,
+    denied: DenyList,
+    arguments: DiffArguments,
+    time: Duration,
+) -> Result<Value, ExternalError> {
+    let started = Instant::now();
     let view = WorktreeView::open(worktree, denied)?;
     let only = arguments.path;
     if let Some(only) = &only {
@@ -83,6 +97,10 @@ pub(super) fn diff(
     let mut used = 0;
     let mut truncated = false;
     for (index, delta) in diff.deltas().enumerate() {
+        if started.elapsed() >= time {
+            truncated = true;
+            break;
+        }
         let file = match delta.status() {
             Delta::Deleted => delta.old_file(),
             _ => delta.new_file(),
@@ -256,4 +274,36 @@ pub(super) fn commit(
         ExternalCommitError::Git(_) => ErrorCode::Internal,
     })?;
     Ok(json!({ "commit": committed.commit, "files": committed.files }))
+}
+
+#[cfg(test)]
+mod time_tests {
+    use super::*;
+
+    #[test]
+    fn a_diff_that_takes_too_long_says_it_was_cut() {
+        let folder = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(folder.path()).unwrap();
+        let who = git2::Signature::now("a", "a@example.com").unwrap();
+        let tree = repo.index().unwrap().write_tree().unwrap();
+        let tree = repo.find_tree(tree).unwrap();
+        let base = repo
+            .commit(Some("HEAD"), &who, &who, "base", &tree, &[])
+            .unwrap();
+        std::fs::write(folder.path().join("new.txt"), "x").unwrap();
+        let arguments = DiffArguments {
+            path: None,
+            cursor: None,
+        };
+        let result = diff_within(
+            folder.path(),
+            &base.to_string(),
+            DenyList::default(),
+            arguments,
+            Duration::ZERO,
+        )
+        .unwrap();
+        assert_eq!(result["truncated"], true);
+        assert_eq!(result["files"], json!([]));
+    }
 }

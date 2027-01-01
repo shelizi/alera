@@ -9,6 +9,7 @@ use alera_core::runtime::{
 };
 use serde_json::{json, Map, Value};
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::Semaphore;
 
 use super::super::relay_runtime_auth::GrantVerifier;
 use super::super::server::ServerCommand;
@@ -23,12 +24,15 @@ use super::{
 const MAX_STORED_RESULT_BYTES: usize = 32 * 1024;
 const MAX_AUDIT_PATH_CHARS: usize = 512;
 const CHANGING_FILE_TOOLS: [&str; 2] = ["apply_patch", "commit"];
+/// Calls whose work may run at once.
+const RUNNING_CALLS: usize = 4;
 
 pub(in crate::terminal_host) struct ExternalDispatcher {
     store: RuntimeStore,
     inbox: UnboundedSender<ServerCommand>,
     handlers: Vec<Arc<dyn ExternalToolHandler>>,
     claims: Arc<dyn ClaimCheck>,
+    slots: Arc<Semaphore>,
 }
 
 /// The keys of the calls this process is running. A `started` record that is
@@ -99,6 +103,7 @@ impl ExternalDispatcher {
             inbox,
             handlers,
             claims,
+            slots: Arc::new(Semaphore::new(RUNNING_CALLS)),
         }
     }
 
@@ -140,10 +145,15 @@ impl ExternalDispatcher {
         tool: String,
         arguments: Map<String, Value>,
     ) -> Result<Value, ExternalError> {
-        let changes = tools()
-            .iter()
-            .any(|spec| spec.name == tool && spec.annotations["readOnlyHint"] == false);
+        // Held by the work itself, not by whoever waits for it: a call that
+        // timed out or was cancelled goes on reading or writing.
+        let slot = self
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| ErrorCode::RuntimeBusy)?;
         let run = async move {
+            let _slot = slot;
             let mut assignment = None;
             let result = self.run(&context, &tool, &arguments, &mut assignment).await;
             let code = result
@@ -156,13 +166,9 @@ impl ExternalDispatcher {
             self.record(entry).await;
             result
         };
-        if changes {
-            tokio::spawn(run)
-                .await
-                .unwrap_or_else(|_| Err(ErrorCode::Internal.into()))
-        } else {
-            run.await
-        }
+        tokio::spawn(run)
+            .await
+            .unwrap_or_else(|_| Err(ErrorCode::Internal.into()))
     }
 
     /// For `mcp.revoke`. True once it is stored, and calls of the grant are
