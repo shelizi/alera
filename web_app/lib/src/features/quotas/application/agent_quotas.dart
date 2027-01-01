@@ -23,6 +23,14 @@ class AgentQuotas extends _$AgentQuotas {
     final timer = Timer(_refreshEvery, ref.invalidateSelf);
     ref.onDispose(timer.cancel);
     final client = await ref.watch(hostConnectionProvider(runtimeId).future);
+    final retried = client.events.listen((event) {
+      if (event.name == 'agentQuotasChanged' &&
+          event.payload['retried'] == true &&
+          ref.mounted) {
+        ref.invalidateSelf();
+      }
+    });
+    ref.onDispose(retried.cancel);
     return client.supportsAgentQuotas
         ? sortedQuotaSnapshots(
             (await client.fetchAgentQuotas(forceRefresh: force)).snapshots,

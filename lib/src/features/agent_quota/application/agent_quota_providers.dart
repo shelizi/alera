@@ -76,6 +76,12 @@ class AgentQuotaSnapshotList extends _$AgentQuotaSnapshotList {
     });
     ref.onDispose(timer.cancel);
     final service = ref.watch(agentQuotaServiceProvider);
+    if (hostId == 'local') {
+      final retried = service.retriedReadings.listen((_) {
+        if (ref.mounted) ref.invalidateSelf();
+      });
+      ref.onDispose(retried.cancel);
+    }
     return service.fetch(
       hostId: hostId,
       target: target,

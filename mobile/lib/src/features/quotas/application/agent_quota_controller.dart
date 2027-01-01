@@ -25,6 +25,14 @@ class AgentQuotaController extends _$AgentQuotaController {
       }
     });
     ref.onDispose(timer.cancel);
+    final retried = client.events.listen((event) {
+      if (event.name == 'agentQuotasChanged' &&
+          event.payload['retried'] == true &&
+          ref.mounted) {
+        ref.invalidateSelf();
+      }
+    });
+    ref.onDispose(retried.cancel);
     return client.fetchAgentQuotas();
   }
 

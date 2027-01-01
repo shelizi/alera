@@ -76,6 +76,9 @@ struct AgentQuotaFetchRequest {
     environment_names: EnvironmentNames,
     #[serde(default)]
     environment_values: BTreeMap<String, String>,
+    /// Asked for by the user rather than by a timer.
+    #[serde(default)]
+    manual: bool,
     #[serde(default)]
     grok_executable_path: Option<String>,
     /// Retained for older clients; Claude snapshot never opens a TUI.
@@ -559,7 +562,10 @@ pub(crate) async fn fetch_agent_quotas(payload: Value) -> Result<Value> {
                         "agy",
                         "default".to_string(),
                         "Antigravity".to_string(),
-                        fetch_agy_tui,
+                        {
+                            let manual = request.manual;
+                            move || fetch_agy_tui(manual)
+                        },
                     );
                 }
                 for profile in &request.agy_profiles {
@@ -679,6 +685,7 @@ pub(crate) async fn fetch_agent_quotas(payload: Value) -> Result<Value> {
 
 include!("agent_quota/claude.rs");
 include!("agent_quota/agy_local_auth.rs");
+include!("agent_quota/quota_retry_delay.rs");
 include!("agent_quota/tui.rs");
 include!("agent_quota/codex.rs");
 include!("agent_quota/codex_accounts.rs");

@@ -4,7 +4,16 @@
 const AGY_MINIMUM_TOKEN_LIFETIME_SECONDS: i64 = 120;
 type AgyCredentialFingerprint = [u8; 32];
 
-static AGY_FAILED_CREDENTIAL: tokio::sync::Mutex<Option<AgyCredentialFingerprint>> =
+/// The last start of the CLI that did not give a reading. Starting it can
+/// lead to a sign-in window when the login was revoked, so the same login is
+/// tried again only after a growing wait.
+struct AgyFailedStart {
+    credential: AgyCredentialFingerprint,
+    failures: u32,
+    retry_at: std::time::Instant,
+}
+
+static AGY_FAILED_START: tokio::sync::Mutex<Option<AgyFailedStart>> =
     tokio::sync::Mutex::const_new(None);
 
 #[cfg(any(windows, test))]
@@ -63,14 +72,25 @@ fn agy_local_auth_probe() -> Result<AgyCredentialFingerprint, &'static str> {
 }
 
 fn agy_auth_unavailable(message: &str) -> QuotaSnapshot {
-    let mut snapshot = QuotaSnapshot::unavailable("agy", "default", "Antigravity", message);
-    // Do not revive stale quota readings for an unverified login.
-    snapshot.data_quality = Some("identity-unverified".into());
-    snapshot
+    // Without a login there is no one whose earlier reading may be shown.
+    if matches!(
+        message,
+        "AGY is not signed in locally"
+            | "AGY local access token is missing"
+            | "Non-interactive AGY local credential verification is not supported on this platform"
+    ) {
+        let mut snapshot = QuotaSnapshot::unavailable("agy", "default", "Antigravity", message);
+        snapshot.data_quality = Some("identity-unverified".into());
+        return snapshot;
+    }
+    // An expired token or a busy credential store passes, so the earlier
+    // reading stays and the Host looks again.
+    QuotaSnapshot::error("agy", "default", "Antigravity", message)
 }
 
 async fn fetch_agy_tui_with<P, PF, F, FF>(
-    failed: &tokio::sync::Mutex<Option<AgyCredentialFingerprint>>,
+    failed: &tokio::sync::Mutex<Option<AgyFailedStart>>,
+    manual: bool,
     probe: P,
     fetch: F,
 ) -> QuotaSnapshot
@@ -86,28 +106,47 @@ where
         Ok(fingerprint) => fingerprint,
         Err(message) => return agy_auth_unavailable(message),
     };
-    if *failed == Some(fingerprint) {
-        return agy_auth_unavailable(
-            "AGY quota startup previously failed for this local credential; refresh the login in AGY manually",
+    let earlier = failed
+        .as_ref()
+        .filter(|start| start.credential == fingerprint);
+    if !manual && earlier.is_some_and(|start| std::time::Instant::now() < start.retry_at) {
+        return QuotaSnapshot::error(
+            "agy",
+            "default",
+            "Antigravity",
+            "AGY did not report its quota. Alera tries again later.",
         );
     }
+    let failures = earlier.map_or(0, |start| start.failures);
     let snapshot = fetch().await;
     if snapshot.status == "ok" {
         *failed = None;
-        snapshot
-    } else {
-        // Local metadata cannot detect remote revocation. Do not repeatedly
-        // launch an interactive CLI for the same failed local credential.
-        *failed = Some(fingerprint);
-        agy_auth_unavailable(
-            "AGY quota startup did not complete; automatic retry is paused until the local login changes",
-        )
+        return snapshot;
     }
+    // A try the user asked for does not lengthen the wait.
+    let failures = if manual {
+        failures.max(1)
+    } else {
+        failures.saturating_add(1)
+    };
+    *failed = Some(AgyFailedStart {
+        credential: fingerprint,
+        failures,
+        retry_at: std::time::Instant::now() + quota_retry_delay(failures),
+    });
+    let cause = snapshot.error.unwrap_or_else(|| "no figures".to_string());
+    QuotaSnapshot::error(
+        "agy",
+        "default",
+        "Antigravity",
+        format!("AGY did not report its quota: {cause}"),
+    )
 }
 
-async fn fetch_agy_tui() -> QuotaSnapshot {
+async fn fetch_agy_tui(manual: bool) -> QuotaSnapshot {
     fetch_agy_tui_with(
-        &AGY_FAILED_CREDENTIAL,
+        &AGY_FAILED_START,
+        manual,
         || async {
             tokio::task::spawn_blocking(agy_local_auth_probe)
                 .await
@@ -146,6 +185,7 @@ mod agy_local_auth_tests {
         let failed = tokio::sync::Mutex::new(None);
         let snapshot = fetch_agy_tui_with(
             &failed,
+            false,
             || async { Err("AGY is not signed in locally") },
             || async { panic!("must not launch AGY") },
         )
@@ -157,30 +197,78 @@ mod agy_local_auth_tests {
         );
     }
 
+    fn failure() -> QuotaSnapshot {
+        QuotaSnapshot::error("agy", "default", "Antigravity", "synthetic failure")
+    }
+
+    fn success() -> QuotaSnapshot {
+        QuotaSnapshot::ok("agy", "default", "Antigravity", Vec::new(), Vec::new())
+    }
+
     #[tokio::test]
-    async fn agy_local_auth_failed_login_does_not_retry_until_credential_changes() {
+    async fn agy_failed_start_waits_but_a_user_or_a_new_login_does_not() {
         let failed = tokio::sync::Mutex::new(None);
         let first = fetch_agy_tui_with(
             &failed,
+            false,
             || async { Ok([1; 32]) },
-            || async { QuotaSnapshot::error("agy", "default", "Antigravity", "synthetic failure") },
+            || async { failure() },
         )
         .await;
-        assert_eq!(first.status, "unavailable");
-        let repeat = fetch_agy_tui_with(
+        assert_eq!(first.status, "error");
+        assert_eq!(first.data_quality, None);
+        assert!(first.error.unwrap().contains("synthetic failure"));
+        let early = fetch_agy_tui_with(
             &failed,
+            false,
             || async { Ok([1; 32]) },
-            || async { panic!("must not retry failed local credential") },
+            || async { panic!("must wait before the next try") },
         )
         .await;
-        assert_eq!(repeat.status, "unavailable");
+        assert_eq!(early.status, "error");
+        let asked = fetch_agy_tui_with(
+            &failed,
+            true,
+            || async { Ok([1; 32]) },
+            || async { failure() },
+        )
+        .await;
+        assert_eq!(asked.status, "error");
+        assert_eq!(failed.lock().await.as_ref().unwrap().failures, 1);
         let renewed = fetch_agy_tui_with(
             &failed,
+            false,
             || async { Ok([2; 32]) },
-            || async { QuotaSnapshot::ok("agy", "default", "Antigravity", Vec::new(), Vec::new()) },
+            || async { success() },
         )
         .await;
         assert_eq!(renewed.status, "ok");
         assert!(failed.lock().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn agy_failed_start_is_tried_again_once_the_wait_is_over() {
+        let failed = tokio::sync::Mutex::new(Some(AgyFailedStart {
+            credential: [1; 32],
+            failures: 2,
+            retry_at: std::time::Instant::now(),
+        }));
+        let snapshot = fetch_agy_tui_with(
+            &failed,
+            false,
+            || async { Ok([1; 32]) },
+            || async { success() },
+        )
+        .await;
+        assert_eq!(snapshot.status, "ok");
+    }
+
+    #[test]
+    fn an_expired_token_keeps_the_earlier_reading() {
+        let snapshot = agy_auth_unavailable(
+            "AGY local access token is expired or close to expiry; sign in or refresh in AGY manually",
+        );
+        assert_eq!(snapshot.status, "error");
+        assert_eq!(snapshot.data_quality, None);
     }
 }

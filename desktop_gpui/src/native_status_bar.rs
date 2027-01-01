@@ -15,7 +15,8 @@ use gpui::WeakEntity;
 #[path = "native_status_bar_smoke.rs"]
 pub(super) mod smoke;
 
-/// After a failed refresh the quotas are asked for again sooner.
+/// After a failed refresh or with a failed reading the quotas are asked for
+/// again sooner. The Host answers from what it has.
 const FAILED_QUOTA_REFRESH_SECS: u64 = 45;
 
 /// Everything the closed bar shows from the Workbench.
@@ -147,7 +148,11 @@ impl StatusBar {
     }
 
     fn refresh_agent_quotas_if_due(&mut self, cx: &mut Context<Self>) {
-        let interval = if self.quota_error.is_some() {
+        let failed = self
+            .quota_snapshots
+            .iter()
+            .any(|snapshot| matches!(snapshot.status.as_str(), "error" | "stale"));
+        let interval = if self.quota_error.is_some() || failed {
             FAILED_QUOTA_REFRESH_SECS
         } else {
             REFRESH_INTERVAL_SECS
