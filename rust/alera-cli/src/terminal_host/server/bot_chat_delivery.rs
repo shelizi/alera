@@ -131,10 +131,29 @@ impl ServerActor {
         }
         match phase.as_str() {
             "ready" => {
-                let Some(prompt) = delivery.prompt.clone() else {
+                let Some(mut prompt) = delivery.prompt.clone() else {
                     return Ready { generation };
                 };
-                match self.management_agent.prompt(&generation, prompt) {
+                let quiet = if prompt.trim_start().starts_with('/') {
+                    None
+                } else {
+                    self.append_quiet_wakes(
+                        &mut prompt,
+                        &delivery.session,
+                        Some(&delivery.bot),
+                        now,
+                    )
+                    .await
+                };
+                let sent = self.management_agent.prompt(&generation, prompt);
+                if let Some(claim) = quiet {
+                    if let Err(error) = self.finish_wake_batch(claim, sent.is_ok()).await {
+                        tracing::warn!(
+                            "Quiet notices in the scheduled run could not be settled: {error}"
+                        );
+                    }
+                }
+                match sent {
                     Ok(sent) => {
                         let turn = sent["turnId"].as_str().unwrap_or_default().to_owned();
                         delivery.turn = Some((generation, turn));

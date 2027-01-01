@@ -84,6 +84,9 @@ pub fn lowest_crossed_threshold(remaining_percent: f64) -> Option<i64> {
     if !remaining_percent.is_finite() || !(0.0..=100.0).contains(&remaining_percent) {
         return None;
     }
+    if remaining_percent == 0.0 {
+        return Some(0);
+    }
     QUOTA_THRESHOLDS
         .into_iter()
         .filter(|&threshold| remaining_percent <= threshold as f64)
@@ -367,7 +370,7 @@ mod tests {
         assert_eq!(lowest_crossed_threshold(50.0), Some(50));
         assert_eq!(lowest_crossed_threshold(25.0), Some(25));
         assert_eq!(lowest_crossed_threshold(10.0), Some(10));
-        assert_eq!(lowest_crossed_threshold(0.0), Some(10));
+        assert_eq!(lowest_crossed_threshold(0.0), Some(0));
         assert_eq!(lowest_crossed_threshold(-1.0), None);
         assert_eq!(lowest_crossed_threshold(f64::NAN), None);
     }

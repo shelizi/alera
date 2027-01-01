@@ -37,8 +37,18 @@ impl ManagementAgent {
         text: String,
         attached: Vec<Attachment>,
         project: Option<AboutProject>,
+        wire_appendix: &str,
     ) -> Result<Value, ManagerError> {
-        self.prompt_from(generation, text, attached, None, None, project, Value::Null)
+        self.prompt_from(
+            generation,
+            text,
+            attached,
+            None,
+            None,
+            project,
+            Value::Null,
+            wire_appendix,
+        )
     }
 }
 

@@ -35,8 +35,19 @@ pub(super) async fn setup_lead(providers: &[&str]) -> Fixture {
 }
 
 pub(super) async fn deliver_thresholds(fixture: &mut Fixture, at: DateTime<Utc>) {
-    tick(fixture, at).await;
-    tick(fixture, at + Duration::seconds(3)).await;
+    let before = sent(fixture).len();
+    for delay in [
+        Duration::zero(),
+        Duration::seconds(3),
+        Duration::seconds(10),
+        Duration::seconds(13),
+        Duration::minutes(30),
+    ] {
+        tick(fixture, at + delay).await;
+        if sent(fixture).len() > before {
+            break;
+        }
+    }
 }
 
 pub(super) fn wake_texts(fixture: &Fixture) -> Vec<String> {
@@ -53,6 +64,43 @@ fn snapshot_payload(snapshots: Value) -> Value {
 
 pub(super) fn set_cache(fixture: &mut Fixture, fetched_at: Instant, snapshots: Value) {
     fixture.actor.agent_quota_cache = Some((fetched_at, 0, snapshot_payload(snapshots)));
+}
+
+#[tokio::test]
+async fn exhausted_quota_wakes_now_and_carries_the_pending_threshold() {
+    let mut fixture = setup_lead(&["codex"]).await;
+    let at = Utc::now();
+    let reset = (at + Duration::hours(4)).timestamp_millis();
+    let snapshot = |used: f64, read_at: DateTime<Utc>| {
+        json!([{
+            "provider": "codex",
+            "accountId": "default",
+            "status": "ok",
+            "updatedAt": read_at.timestamp_millis(),
+            "windows": [{"label": "5 Hour", "usedPercent": used, "resetsAt": reset}]
+        }])
+    };
+
+    set_cache(&mut fixture, Instant::now(), snapshot(95.0, at));
+    tick(&mut fixture, at).await;
+    tick(&mut fixture, at + Duration::seconds(15)).await;
+    assert!(wake_texts(&fixture).is_empty());
+
+    let exhausted_at = at + Duration::minutes(1);
+    set_cache(&mut fixture, Instant::now(), snapshot(100.0, exhausted_at));
+    tick(&mut fixture, exhausted_at).await;
+    tick(&mut fixture, exhausted_at + Duration::seconds(3)).await;
+    let wakes = wake_texts(&fixture);
+    assert_eq!(wakes.len(), 1);
+    assert!(wakes[0].contains("5% (crossed 10% threshold)"));
+    assert!(wakes[0].contains("0% (quota exhausted)"));
+    assert!(fixture
+        .actor
+        .runtime_store
+        .queued_quota_threshold_alerts()
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]

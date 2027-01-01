@@ -409,25 +409,41 @@ impl ServerActor {
                     false => payload["text"].as_str().unwrap_or_default(),
                 };
                 let project = self.project_of_prompt(payload).await?;
+                let generation = required(payload, "generation")?;
+                let text = text.to_owned();
+                let quiet = if payload["meanwhile"] != true && !text.trim_start().starts_with('/') {
+                    match self.management_agent.session_id_of(generation) {
+                        Some(chat)
+                            if self
+                                .management_agent
+                                .named_status(&chat)
+                                .is_some_and(|live| live["phase"] == "ready") =>
+                        {
+                            self.quiet_wake_appendix(text.len(), &chat, None, chrono::Utc::now())
+                                .await
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let wire_appendix = quiet.as_ref().map_or("", |(appendix, _)| appendix.as_str());
                 let res: HostResult<Value> = if payload["meanwhile"] == true {
                     self.management_agent
-                        .tell_meanwhile(
-                            required(payload, "generation")?,
-                            text.to_owned(),
-                            attached,
-                            project,
-                        )
+                        .tell_meanwhile(generation, text, attached, project)
                         .map_err(|error| HostError::state(error.to_string()))
                 } else {
                     self.management_agent
-                        .prompt_about(
-                            required(payload, "generation")?,
-                            text.to_owned(),
-                            attached,
-                            project,
-                        )
+                        .prompt_about(generation, text, attached, project, wire_appendix)
                         .map_err(manager_error)
                 };
+                if let Some((_, claim)) = quiet {
+                    if let Err(error) = self.finish_wake_batch(claim, res.is_ok()).await {
+                        tracing::warn!(
+                            "Quiet notices in the lead's message could not be settled: {error}"
+                        );
+                    }
+                }
                 if res.is_ok() {
                     if let Some(id) = session_id_for_change(&self.management_agent, payload) {
                         self.notice_management_session(&id).await;

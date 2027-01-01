@@ -34,8 +34,6 @@ const READ_APART: Duration = Duration::minutes(5);
 const READ_TAKES: Duration = Duration::minutes(5);
 /// A rate limit shorter than this is no quota that the lead plans with.
 const LONG_RATE_LIMIT: Duration = Duration::minutes(30);
-/// Marks the reset that a stopped Agent showed in its Terminal.
-const PAUSE: &str = "@pause";
 
 pub(super) fn is_used(cycle: &QuotaPeriodCycle) -> bool {
     cycle.lowest_remaining <= HARDLY_USED_ABOVE
@@ -238,43 +236,6 @@ impl ServerActor {
         Ok(next)
     }
 
-    /// Puts the waiting quota reminders into a message that goes to the same
-    /// chat now. Returns the ones it took, already claimed. Without them the
-    /// message still goes out.
-    pub(super) async fn add_quota_alerts(
-        &self,
-        text: &mut String,
-        bot: &str,
-        chats: &[&str],
-        now: DateTime<Utc>,
-        items: &mut Vec<Value>,
-    ) -> Vec<String> {
-        let store = &self.runtime_store;
-        let mut alerts = match store.queued_quota_threshold_alerts().await {
-            Ok(alerts) => alerts,
-            Err(error) => {
-                tracing::warn!("quota alerts were not added to the Bot wake: {error}");
-                return Vec::new();
-            }
-        };
-        alerts.retain(|alert| alert.bot_id == bot && chats.contains(&alert.chat_id.as_str()));
-        let ids: Vec<String> = alerts.iter().map(|alert| alert.id.clone()).collect();
-        if ids.is_empty() {
-            return ids;
-        }
-        if let Err(error) = store.claim_quota_threshold_alerts(&ids, now).await {
-            tracing::warn!("quota alerts were not added to the Bot wake: {error}");
-            return Vec::new();
-        }
-        text.push_str("\n\nQuota changes for your next dispatch plans:");
-        for alert in &alerts {
-            text.push('\n');
-            text.push_str(&alert.body);
-            items.extend(super::wake_summary::quota_items(&alert.body));
-        }
-        ids
-    }
-
     async fn follow_quota_row(
         &self,
         agent: &str,
@@ -340,7 +301,7 @@ impl ServerActor {
             let key = QuotaPeriodKey {
                 agent: agent.to_owned(),
                 account_key: String::new(),
-                period_label: PAUSE.to_owned(),
+                period_label: QuotaPeriodKey::UNCONFIRMED_RESET.to_owned(),
             };
             let resets_at = pause.resets_at.timestamp_millis();
             let known = watches.iter().position(|watch| watch.key == key);
@@ -374,7 +335,10 @@ impl ServerActor {
         let mut queued = 0;
         let mut next: Option<DateTime<Utc>> = None;
         let mut look_at = |at: DateTime<Utc>| next = Some(next.map_or(at, |known| known.min(at)));
-        for watch in watches.iter().filter(|w| w.key.period_label == PAUSE) {
+        for watch in watches
+            .iter()
+            .filter(|w| w.key.period_label == QuotaPeriodKey::UNCONFIRMED_RESET)
+        {
             let due = time(watch.cycle.resets_at) + READ_AFTER_RESET;
             if due > now {
                 look_at(due);

@@ -84,6 +84,122 @@ pub(super) async fn waiting(fixture: &Fixture) -> Vec<Option<String>> {
     wakes.into_iter().map(|wake| wake.blocked_reason).collect()
 }
 
+async fn queue_quiet_report_reminder(fixture: &Fixture, at: DateTime<Utc>) {
+    let store = &fixture.actor.runtime_store;
+    store.set_room_lead(Some(&fixture.bot)).await.unwrap();
+    report(fixture, 1, "Already reported", at).await;
+    store.consume_bot_assignment_wakes("work-1").await.unwrap();
+    let work = store.bot_assignment("work-1").await.unwrap().unwrap();
+    store.queue_reminder(&work, at).await.unwrap();
+}
+
+#[tokio::test]
+async fn quiet_notices_wait_then_share_an_urgent_report() {
+    let mut fixture = waking().await;
+    let at = Utc::now();
+    queue_quiet_report_reminder(&fixture, at).await;
+    tick(&mut fixture, at + Duration::minutes(4)).await;
+    assert!(sent(&fixture).is_empty());
+    assert_eq!(waiting(&fixture).await, [None]);
+
+    let report_at = at + Duration::minutes(5);
+    report(&fixture, 2, "Fresh report", report_at).await;
+    tick(&mut fixture, report_at + Duration::seconds(10)).await;
+    tick(&mut fixture, report_at + Duration::seconds(12)).await;
+    let messages = sent(&fixture);
+    assert_eq!(messages.len(), 1);
+    let text = messages[0]["text"].as_str().unwrap();
+    assert!(text.contains("Fresh report"));
+    assert!(text.contains("Title: Task 1"));
+    assert!(text.contains("not accepted yet"));
+    assert!(waiting(&fixture).await.is_empty());
+}
+
+#[tokio::test]
+async fn quiet_notices_keep_their_deadline_after_queue_restart() {
+    let mut fixture = waking().await;
+    let at = Utc::now();
+    queue_quiet_report_reminder(&fixture, at).await;
+    tick(&mut fixture, at + Duration::minutes(10)).await;
+    assert!(sent(&fixture).is_empty());
+
+    fixture.actor.bot_wakes = Default::default();
+    fixture.actor.bot_wakes.enabled = true;
+    fixture
+        .actor
+        .runtime_store
+        .settle_interrupted_bot_wakes()
+        .await
+        .unwrap();
+    tick(&mut fixture, at + Duration::minutes(29)).await;
+    assert!(sent(&fixture).is_empty());
+    tick(&mut fixture, at + Duration::minutes(30)).await;
+    assert_eq!(sent(&fixture).len(), 1);
+    assert!(waiting(&fixture).await.is_empty());
+
+    fixture.actor.bot_wakes = Default::default();
+    fixture.actor.bot_wakes.enabled = true;
+    tick(&mut fixture, at + Duration::minutes(31)).await;
+    assert_eq!(sent(&fixture).len(), 1);
+}
+
+#[tokio::test]
+async fn a_direct_lead_message_keeps_the_users_original_text() {
+    use super::room_delivery_tests::call;
+    use serde_json::json;
+
+    let mut fixture = waking().await;
+    queue_quiet_report_reminder(&fixture, Utc::now()).await;
+    let generation = fixture.generation.clone();
+    let user_text = "現在進度如何？";
+    call(
+        &mut fixture,
+        "prompt",
+        json!({"generation": generation, "text": user_text}),
+    )
+    .await
+    .unwrap();
+
+    let messages = sent(&fixture);
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["text"], user_text);
+    assert!(waiting(&fixture).await.is_empty());
+}
+
+#[tokio::test]
+async fn user_message_carries_quiet_notices_and_drops_obsolete_work() {
+    use super::room_delivery_tests::post;
+    use serde_json::json;
+
+    let mut fixture = super::room_delivery_tests::room().await;
+    fixture.actor.bot_wakes.enabled = true;
+    let at = Utc::now();
+    queue_quiet_report_reminder(&fixture, at).await;
+    report(&fixture, 2, "Obsolete report", at).await;
+    let store = fixture.actor.runtime_store.clone();
+    store.consume_bot_assignment_wakes("work-2").await.unwrap();
+    let work = store.bot_assignment("work-2").await.unwrap().unwrap();
+    store.queue_reminder(&work, at).await.unwrap();
+    store
+        .advance_bot_assignment("work-2", BotAssignmentEvent::Resumed, at)
+        .await
+        .unwrap();
+
+    let target = json!({"target":{"kind":"bot","id":fixture.bot}});
+    post(&mut fixture, "What should we do next?", target)
+        .await
+        .unwrap();
+    let messages = sent(&fixture);
+    assert_eq!(messages.len(), 1);
+    let text = messages[0]["text"].as_str().unwrap();
+    assert!(text.contains("What should we do next?"));
+    assert!(text.contains("Pending notices for context"));
+    assert!(text.contains("Title: Task 1"));
+    assert!(!text.contains("Title: Task 2"));
+    assert!(!text.contains("ALERA_OK"));
+    assert!(waiting(&fixture).await.is_empty());
+}
+
 #[tokio::test]
 async fn reports_close_together_make_one_message_after_a_free_moment() {
     let mut fixture = waking().await;

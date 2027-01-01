@@ -1,27 +1,17 @@
 //! Evaluates cached agent quota readings against remaining-quota thresholds
 //! (75%, 50%, 25%, 10%) and delivers reminders to the lead Bot using the
 //! existing `BotWakeQueue` chat delivery path.
-use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 #[cfg(not(test))]
 use super::bot_quota_recovered::{is_used, next_quota_read};
 use super::bot_wake_message::line;
 #[cfg(not(test))]
 use super::host_service_agent_quota::quota_environment_signature;
 use super::host_service_agent_quota::AGENT_QUOTA_CACHE_TTL;
-use super::wake_summary::{self, quota_items};
 use super::ServerActor;
-use crate::terminal_host::protocol::event;
-use alera_core::runtime::{QuotaThresholdAlert, QuotaThresholdCheck};
+use alera_core::runtime::QuotaThresholdCheck;
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
-use std::collections::HashMap;
-
-const HEAD: &str = "[Alera] Quota alert. This message was sent by Alera, not by the user.\n";
-const TAIL: &str = "\nAdjust upcoming dispatch plans accordingly. If no action is needed right now, answer only with: ALERA_OK";
-const WATCH_EVERY: Duration = Duration::seconds(1);
-const RETRY_AFTER: Duration = Duration::minutes(5);
-const SETTLE_FOR: Duration = Duration::seconds(2);
 
 pub(super) fn format_remaining_percent(value: f64) -> String {
     let rounded = value.round();
@@ -119,8 +109,13 @@ fn format_alert_body(
     } else {
         ""
     };
+    let reason = if threshold == 0 {
+        "quota exhausted".to_owned()
+    } else {
+        format!("crossed {threshold}% threshold")
+    };
     format!(
-        "- Agent: {owner}\n  Period: {}\n  Remaining: {remaining} (crossed {threshold}% threshold)\n  Resets at: {reset}\n  Estimated usable time: {pace}{advice}",
+        "- Agent: {owner}\n  Period: {}\n  Remaining: {remaining} ({reason})\n  Resets at: {reset}\n  Estimated usable time: {pace}{advice}",
         line(period_label),
     )
 }
@@ -261,14 +256,7 @@ impl ServerActor {
             tracing::warn!("weekly quotas could not be planned: {error}");
         }
         let refresh_at = self.maybe_refresh_quota_for_thresholds(now).await;
-        let send_at = match self.send_quota_threshold_alerts(now).await {
-            Ok(next) => next,
-            Err(error) => {
-                tracing::warn!("quota threshold alerts could not be sent: {error}");
-                Some(now + Duration::minutes(1))
-            }
-        };
-        send_at.into_iter().chain(refresh_at).chain(reset_at).min()
+        refresh_at.into_iter().chain(reset_at).min()
     }
 
     async fn maybe_refresh_quota_for_thresholds(
@@ -355,143 +343,5 @@ impl ServerActor {
             );
             Some(next_quota_read(now, read_at, Some(now), &resets))
         }
-    }
-
-    async fn send_quota_threshold_alerts(
-        &mut self,
-        now: DateTime<Utc>,
-    ) -> Result<Option<DateTime<Utc>>> {
-        let mut by_chat: HashMap<String, Vec<QuotaThresholdAlert>> = HashMap::new();
-        for alert in self.runtime_store.queued_quota_threshold_alerts().await? {
-            by_chat
-                .entry(alert.chat_id.clone())
-                .or_default()
-                .push(alert);
-        }
-        if by_chat.is_empty() {
-            self.bot_wakes.threshold_opening.clear();
-            return Ok(None);
-        }
-        let all = self
-            .bots()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let mut next: Option<DateTime<Utc>> = None;
-        let mut wanted = Vec::new();
-        let mut sooner = |at: DateTime<Utc>| {
-            next = Some(next.map_or(at, |known| known.min(at)));
-        };
-        for (source, alerts) in by_chat {
-            let Some(bot) = all.bot(&alerts[0].bot_id).cloned() else {
-                continue;
-            };
-            let state = self.runtime_store.bot_dispatch_state(&bot.id).await?;
-            if state.paused_reason.is_some() {
-                continue;
-            }
-            let Some(target) = self.wake_target(&all, &bot, &source).await? else {
-                let ids: Vec<_> = alerts.iter().map(|a| a.id.clone()).collect();
-                self.runtime_store
-                    .block_quota_threshold_alerts(&ids, "This Bot has no chat that can continue.")
-                    .await?;
-                sooner(now + RETRY_AFTER);
-                continue;
-            };
-            if self.bot_schedules.uses(&target) || wanted.contains(&target) {
-                sooner(now + WATCH_EVERY);
-                continue;
-            }
-            // News about workers is on its way to this chat and takes them along.
-            if self.bot_wakes.is_telling(&target) {
-                sooner(now + WATCH_EVERY);
-                continue;
-            }
-            wanted.push(target.clone());
-            let mut opening = match self.bot_wakes.threshold_opening.remove(&target) {
-                Some(entry) => entry,
-                None => {
-                    if !self.management_agent.named_is_active(&target) {
-                        if let Err(error) = self.instruct(&bot, &target).await {
-                            let ids: Vec<_> = alerts.iter().map(|a| a.id.clone()).collect();
-                            self.runtime_store
-                                .block_quota_threshold_alerts(&ids, &error.to_string())
-                                .await?;
-                            sooner(now + RETRY_AFTER);
-                            continue;
-                        }
-                    }
-                    (ChatDelivery::opening(bot.id.clone(), target.clone()), None)
-                }
-            };
-            let progress = self.continue_chat_delivery(&mut opening.0, now).await;
-            match progress {
-                DeliveryProgress::Ready { generation } => {
-                    let live = self.management_agent.named_status(&target);
-                    if live.as_ref().is_some_and(waits_for_user) {
-                        opening.1 = None;
-                    } else if now - *opening.1.get_or_insert(now) >= SETTLE_FOR {
-                        let ids: Vec<_> = alerts.iter().map(|a| a.id.clone()).collect();
-                        let bodies: Vec<&str> = alerts.iter().map(|a| a.body.as_str()).collect();
-                        let mut text = format!("{HEAD}\n{}\n{TAIL}", bodies.join("\n\n"));
-                        let agent_changes =
-                            match self.prepare_lead_agent_changes(&bot.id, &target).await {
-                                Ok(prepared) => prepared,
-                                Err(error) => {
-                                    tracing::warn!(
-                                        "Agent changes were not added to the quota alert: {error}"
-                                    );
-                                    None
-                                }
-                            };
-                        if let Some(prepared) = &agent_changes {
-                            super::agent_changes_note::append(&mut text, prepared);
-                        }
-                        self.runtime_store
-                            .claim_quota_threshold_alerts(&ids, now)
-                            .await?;
-                        let about = bodies.iter().flat_map(|body| quota_items(body));
-                        let sent = self.management_agent.prompt_wake(
-                            &generation,
-                            text,
-                            wake_summary::wake(about.collect()),
-                        );
-                        self.runtime_store
-                            .finish_quota_threshold_alerts(&ids, sent.is_ok())
-                            .await?;
-                        if sent.is_ok() {
-                            if let Some(prepared) = agent_changes {
-                                if let Err(error) = self.commit_lead_agent_changes(prepared).await {
-                                    tracing::warn!(
-                                    "Agent changes were sent but their snapshot was not saved: {error}"
-                                );
-                                }
-                            }
-                            self.notice_management_session(&target).await;
-                            self.broadcast_authenticated_local(event(
-                                "botWorkChanged",
-                                json!({"botId": bot.id}),
-                            ));
-                            continue;
-                        }
-                        opening.1 = None;
-                    }
-                }
-                DeliveryProgress::NotSent(error) => {
-                    let ids: Vec<_> = alerts.iter().map(|a| a.id.clone()).collect();
-                    self.runtime_store
-                        .block_quota_threshold_alerts(&ids, &error)
-                        .await?;
-                    sooner(now + RETRY_AFTER);
-                    continue;
-                }
-                _ => opening.1 = None,
-            }
-            sooner(now + WATCH_EVERY);
-            self.bot_wakes.threshold_opening.insert(target, opening);
-        }
-        self.bot_wakes
-            .threshold_opening
-            .retain(|chat, _| wanted.contains(chat));
-        Ok(next)
     }
 }

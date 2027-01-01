@@ -81,6 +81,36 @@ async fn management_named_runs_route_prompts_tokens_and_stop_independently() {
 }
 
 #[tokio::test]
+async fn direct_prompt_sends_host_context_only_on_the_wire() {
+    let shared = Arc::new(Mutex::new(State::new(ManagementProvider::Codex)));
+    state(&shared).phase = Phase::Ready;
+    let generation = state(&shared).generation.clone();
+    let (commands, mut rx) = mpsc::channel(2);
+    let manager = ManagementAgent {
+        run: Some(Run {
+            shared,
+            commands,
+            task: tokio::spawn(std::future::pending()),
+            persistence: None,
+        }),
+        ..Default::default()
+    };
+    let original = "現在進度如何？";
+    let appendix = "\n\n[Alera] Pending notices: a worker is still running.";
+    manager
+        .prompt_about(&generation, original.into(), Vec::new(), None, appendix)
+        .unwrap();
+    assert!(
+        matches!(rx.try_recv().unwrap(), Command::Prompt { text, .. }
+        if text == format!("{original}{appendix}"))
+    );
+    assert_eq!(
+        manager.events(&generation, 0, 8).unwrap()["items"][0]["event"]["text"],
+        original
+    );
+}
+
+#[tokio::test]
 async fn ui_admission_is_generation_bound_and_prevents_duplicate_actions() {
     let shared = Arc::new(Mutex::new(State::new(ManagementProvider::Codex)));
     state(&shared).phase = Phase::Ready;
