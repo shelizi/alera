@@ -267,6 +267,43 @@ void main() {
     expect(tester.widget<TextField>(field).controller!.text, isEmpty);
   });
 
+  testWidgets('says why Alera turned Slack off and that no project is served', (
+    tester,
+  ) async {
+    final host = _Host(
+      connector: <String, Object?>{'id': 'c1', 'kind': 'slack'},
+    );
+    await _pump(tester, host);
+    expect(
+      find.text('No project is chosen, so Slack serves no work at all.'),
+      findsOneWidget,
+    );
+
+    host.connector = <String, Object?>{
+      'id': 'c1',
+      'kind': 'slack',
+      'problem': 'channel_not_found',
+    };
+    host.events.add(
+      const RuntimeHostEvent('connectorsChanged', <String, Object?>{}),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Slack cannot post to this channel. Check the channel. (channel_not_found)',
+      ),
+      findsOneWidget,
+    );
+
+    await _press(
+      tester,
+      find.byKey(const ValueKey('external-slack-project-p1')),
+    );
+    await _press(tester, find.byKey(const ValueKey('external-slack-save')));
+    expect(host.last('connector.set')['connectorId'], 'c1');
+    expect(host.last('connector.set')['projects'], ['p1']);
+  });
+
   testWidgets('copies the instructions that match the subagent switch', (
     tester,
   ) async {

@@ -19,16 +19,26 @@ class const SlackConnector({
   final String name = 'Slack',
   final bool enabled = false,
 
-  /// Kept as the Host sent it.
-  final List<Object?> projects = const <Object?>[],
+  /// The projects it wakes and reports for. None means it serves no project.
+  final List<String> projects = const <String>[],
   final String channelId = '',
   final String channelLabel = '',
   final String dotMemberId = '',
   final bool useSubagents = true,
-  final Set<String> notices = const <String>{},
+  final Set<String> notices = const <String>{
+    'claimed',
+    'question',
+    'reported',
+    'accepted',
+  },
   final bool hasUserToken = false,
   final bool hasWebhook = false,
+
+  /// The code for why Alera turned it off.
   final String? problem,
+
+  /// The code for why only the notices stopped.
+  final String? notifyProblem,
 }) {
   factory SlackConnector.fromJson(Map<String, Object?> json) {
     final config = _map(json['config']);
@@ -37,10 +47,11 @@ class const SlackConnector({
       id: _text(json['id'] ?? json['connectorId']),
       name: _text(json['name']),
       enabled: json['enabled'] == true,
-      projects: switch (json['projects']) {
-        final List<Object?> projects => projects,
-        _ => const <Object?>[],
-      },
+      projects: <String>[
+        if (json['projects'] case final List<Object?> projects)
+          for (final project in projects)
+            if (project is String) project,
+      ],
       channelId: _text(config['channelId']),
       channelLabel: _text(config['channelLabel']),
       dotMemberId: _text(config['dotMemberId']),
@@ -52,6 +63,7 @@ class const SlackConnector({
       hasUserToken: json['hasUserToken'] == true,
       hasWebhook: json['hasWebhook'] == true,
       problem: json['problem'] as String?,
+      notifyProblem: json['notifyProblem'] as String?,
     );
   }
 
@@ -78,11 +90,12 @@ class const SlackConnector({
     String? dotMemberId,
     bool? useSubagents,
     Set<String>? notices,
+    List<String>? projects,
   }) => SlackConnector(
     id: id,
     name: name,
     enabled: enabled ?? this.enabled,
-    projects: projects,
+    projects: projects ?? this.projects,
     channelId: channelId ?? this.channelId,
     channelLabel: channelLabel ?? this.channelLabel,
     dotMemberId: dotMemberId ?? this.dotMemberId,
@@ -91,10 +104,11 @@ class const SlackConnector({
     hasUserToken: hasUserToken,
     hasWebhook: hasWebhook,
     problem: problem,
+    notifyProblem: notifyProblem,
   );
 
   Map<String, Object?> toSetPayload() => <String, Object?>{
-    if (saved) 'id': id,
+    if (saved) 'connectorId': id,
     'kind': 'slack',
     'name': name.isEmpty ? 'Slack' : name,
     'enabled': enabled,

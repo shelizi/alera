@@ -29,6 +29,47 @@ String externalReason(BuildContext context, String reason) {
   return context.tr(reason);
 }
 
+/// A code of Slack, said in plain words.
+String slackProblem(BuildContext context, String code) {
+  final source = switch (code) {
+    'invalid_auth' ||
+    'not_authed' ||
+    'token_revoked' ||
+    'token_expired' ||
+    'account_inactive' ||
+    'missing_scope' ||
+    'not_allowed_token_type' ||
+    'no_permission' ||
+    'access_denied' ||
+    'org_login_required' ||
+    'two_factor_setup_required' ||
+    'team_access_not_granted' ||
+    'ekm_access_denied' => 'Slack refused the token. Install the app again and paste the new token, or ask the workspace admin. ({code})',
+    'channel_not_found' ||
+    'not_in_channel' ||
+    'is_archived' ||
+    'posting_to_channel_denied' ||
+    'restricted_action' ||
+    'restricted_action_read_only_channel' ||
+    'restricted_action_thread_only_channel' =>
+      'Slack cannot post to this channel. Check the channel. ({code})',
+    'message_limit_exceeded' =>
+      'The message limit of the workspace is used up. ({code})',
+    'invalid_token' ||
+    'no_service' ||
+    'no_active_hooks' ||
+    'channel_is_archived' ||
+    'action_prohibited' ||
+    'no_team' ||
+    'team_disabled' =>
+      'Slack refused the webhook address. Check it or make a new one. ({code})',
+    'unreachable' => 'Slack could not be reached. ({code})',
+    'uncertain' => 'It is not known whether the message arrived. ({code})',
+    _ => 'Slack refused the message. ({code})',
+  };
+  return context.trTemplate(source, <String, String>{'code': code});
+}
+
 /// A tool of an external Agent, as the audit names it.
 String externalToolName(String tool) => switch (tool) {
   'work_list' => 'List Work',

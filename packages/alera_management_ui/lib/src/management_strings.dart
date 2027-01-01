@@ -2226,6 +2226,7 @@ const managementStrings = <String, List<String>>{
     '正在发送切换指令...',
     '切り替えコマンドを送信中...',
   ],
+  'Sending the wake message…': ['正在送出叫醒訊息…', '正在发送唤醒消息…', '呼び出しメッセージを送信中…'],
   'Sending…': ['傳送中…', '发送中…', '送信中…'],
   'Sent, Unconfirmed': ['已送出（未確認）', '已发送（未确认）', '送信済み（未確認）'],
   'Session creation is pending. Retry using the same session ID.': [
@@ -2380,6 +2381,11 @@ const managementStrings = <String, List<String>>{
   ],
   'Status not reported': ['未回報狀態', '未报告状态', '状態未報告'],
   'Status since: {time}': ['狀態起始時間：{time}', '状态起始时间：{time}', 'この状態の開始: {time}'],
+  'Still checking which files it changed…': [
+    '還在檢查改了哪些檔案…',
+    '还在检查改了哪些文件…',
+    '変更されたファイルを確認中…',
+  ],
   'Stop': ['停止', '停止', '停止'],
   'Stop After Hours Without You': [
     '你沒有發言幾小時後停止',

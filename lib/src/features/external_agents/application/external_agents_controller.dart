@@ -13,12 +13,16 @@ const int externalAuditPage = 20;
 class ExternalAgentsController extends ChangeNotifier {
   ExternalAgentsController(this._repository) {
     _changes = _repository.changes.listen((_) => unawaited(refresh()));
+    _connectorChanges = _repository.connectorChanges.listen(
+      (_) => unawaited(refreshSlack()),
+    );
     unawaited(refresh());
     unawaited(refreshSlack());
   }
 
   final RuntimeExternalAgentsRepository _repository;
   late final StreamSubscription<void> _changes;
+  late final StreamSubscription<void> _connectorChanges;
 
   ExternalAccess? access;
 
@@ -192,12 +196,17 @@ class ExternalAgentsController extends ChangeNotifier {
     return true;
   }
 
-  Future<bool> testSlack() async {
+  /// What the last test message said: empty when it was sent.
+  String? testResult;
+
+  Future<void> testSlack() async {
     final id = slack?.id ?? '';
-    if (id.isEmpty) return false;
-    final done = await _change(() => _repository.testSlack(id));
+    if (id.isEmpty) return;
+    testResult = null;
+    await _change(() async {
+      testResult = await _repository.testSlack(id) ?? '';
+    });
     await refreshSlack();
-    return done;
   }
 
   void _notify() {
@@ -208,6 +217,7 @@ class ExternalAgentsController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     unawaited(_changes.cancel());
+    unawaited(_connectorChanges.cancel());
     super.dispose();
   }
 }

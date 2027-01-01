@@ -8,8 +8,40 @@ extension _RoomViewNavigation on _ManagementRoomViewState {
     final id = widget.memory.takeWantedMessage();
     if (id == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_openLink(id));
+      if (!mounted) return;
+      unawaited(
+        id.startsWith(_workLink)
+            ? _openWork(id.substring(_workLink.length))
+            : _openLink(id),
+      );
     });
+  }
+
+  static const _workLink = 'work:';
+
+  /// Goes to the newest card of a work, once the messages are there.
+  Future<void> _openWork(String assignment) async {
+    if (_rooms.messages.isEmpty) {
+      final loaded = Completer<void>();
+      void look() {
+        if (_rooms.messages.isNotEmpty && !loaded.isCompleted) {
+          loaded.complete();
+        }
+      }
+
+      final rooms = _rooms..addListener(look);
+      final give = Timer(const Duration(seconds: 10), () {
+        if (!loaded.isCompleted) loaded.complete();
+      });
+      await loaded.future;
+      give.cancel();
+      rooms.removeListener(look);
+    }
+    if (!mounted) return;
+    final card = _rooms.messages
+        .where((message) => message.assignmentId == assignment)
+        .lastOrNull;
+    if (card != null) await _find(card);
   }
 
   /// Only other messages are shown. What is being written stays.

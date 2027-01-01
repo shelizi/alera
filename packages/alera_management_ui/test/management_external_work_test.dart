@@ -80,6 +80,31 @@ void main() {
     expect(find.textContaining('Taken back'), findsNothing);
   });
 
+  testWidgets('tells a wake on its way and risks still being read', (
+    tester,
+  ) async {
+    await _show(
+      tester,
+      ManagementExternalWorkLines(
+        _work({
+          'wake': {'state': 'queued'},
+          'riskPathsPending': true,
+        }, state: 'preparing'),
+      ),
+    );
+    expect(find.text('Sending the wake message…'), findsOneWidget);
+    expect(find.text('Still checking which files it changed…'), findsOneWidget);
+    await _show(
+      tester,
+      ManagementExternalWorkLines(
+        _work({
+          'wake': {'state': 'skipped'},
+        }, state: 'preparing'),
+      ),
+    );
+    expect(find.textContaining('wake message'), findsNothing);
+  });
+
   testWidgets('copies the sentence the Host gives', (tester) async {
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

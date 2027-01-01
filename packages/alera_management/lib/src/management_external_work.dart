@@ -15,6 +15,7 @@ class ManagementExternalWork {
     this.unreadMessages = 0,
     this.wake,
     this.riskPaths = const [],
+    this.riskPathsPending = false,
   });
 
   static ManagementExternalWork? fromJson(Object? value) {
@@ -48,6 +49,7 @@ class ManagementExternalWork {
         {'state': final String state} => (state: state, problem: null),
         _ => null,
       },
+      riskPathsPending: json['riskPathsPending'] == true,
       riskPaths: [
         if (json['riskPaths'] case final List<Object?> paths)
           for (final path in paths)
@@ -71,4 +73,7 @@ class ManagementExternalWork {
 
   /// Changed files that run when the project is built.
   final List<String> riskPaths;
+
+  /// The changes are still being read, so an empty list says nothing yet.
+  final bool riskPathsPending;
 }

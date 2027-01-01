@@ -112,6 +112,11 @@ class _ManagementExternalWorkLinesState
             ),
             style: muted,
           ),
+        if (open && !work.claimed && (wake == 'queued' || wake == 'sending'))
+          Text(
+            managementText(context, 'Sending the wake message…'),
+            style: muted,
+          ),
         if (open && !work.claimed && (wake == 'failed' || wake == 'uncertain'))
           Text(
             managementText(
@@ -119,6 +124,11 @@ class _ManagementExternalWorkLinesState
               'The wake message may not have arrived. Use Dispatch Now.',
             ),
             style: warning,
+          ),
+        if (work.riskPathsPending)
+          Text(
+            managementText(context, 'Still checking which files it changed…'),
+            style: muted,
           ),
         if (files.isNotEmpty)
           Text(

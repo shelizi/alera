@@ -99,9 +99,19 @@ class RuntimeExternalAgentsRepository(final RuntimeHostClient _client) {
         'value': value,
       });
 
-  Future<void> testSlack(String connectorId) => _client.runtimeRequest(
-    'connector.test',
-    <String, Object?>{'connectorId': connectorId},
-    _slow,
-  );
+  Stream<void> get connectorChanges =>
+      _client.runtimeEvents.where((event) => event.name == 'connectorsChanged');
+
+  /// Null when Slack took the test message, or the code for why not.
+  Future<String?> testSlack(String connectorId) async {
+    final reply = await _client.runtimeRequest(
+      'connector.test',
+      <String, Object?>{'connectorId': connectorId},
+      _slow,
+    );
+    if (reply is Map && reply['ok'] == true) return null;
+    return reply is Map && reply['problem'] is String
+        ? reply['problem'] as String
+        : 'uncertain';
+  }
 }

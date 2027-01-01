@@ -413,6 +413,8 @@ const Set<String> runtimeHostEventNames = <String>{
   'roomsChanged',
   'roomAgentsChanged',
   'roomNotice',
+  'externalAccessChanged',
+  'connectorsChanged',
   'managementSessionChanged',
   'managementBotsChanged',
   'botWorkChanged',

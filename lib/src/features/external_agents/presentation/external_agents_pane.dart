@@ -172,7 +172,17 @@ class _ExternalAgentsSettingsPaneState
               ),
             ),
             if (_controller.slack != null)
-              _keyed('slack', ExternalSlackGroup(controller: _controller)),
+              _keyed(
+                'slack',
+                ExternalSlackGroup(
+                  controller: _controller,
+                  projects: <({String id, String name})>[
+                    for (final project in projects)
+                      if (access.project(project.id) != null)
+                        (id: project.id, name: project.name),
+                  ],
+                ),
+              ),
           ],
         ],
       ),

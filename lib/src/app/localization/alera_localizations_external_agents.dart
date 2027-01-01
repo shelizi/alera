@@ -3,6 +3,39 @@ part of 'alera_localizations.dart';
 /// External Agents, such as Dot. The wake sentences stay in Chinese because the
 /// Host sends them as they are.
 const Map<String, String> _traditionalChineseExternalAgents = <String, String>{
+  'Slack refused the token. Install the app again and paste the new token, or ask the workspace admin. ({code})':
+      'Slack 不接受這組權杖。請重新安裝 app 貼新權杖，或找工作區管理員。（{code}）',
+  'Slack cannot post to this channel. Check the channel. ({code})':
+      'Slack 無法發到這個頻道，請檢查頻道。（{code}）',
+  'The message limit of the workspace is used up. ({code})':
+      '工作區的訊息額度用完了。（{code}）',
+  'Slack refused the webhook address. Check it or make a new one. ({code})':
+      'Slack 不接受這個 webhook 網址，請檢查或重建。（{code}）',
+  'Slack could not be reached. ({code})': '連不上 Slack。（{code}）',
+  'It is not known whether the message arrived. ({code})':
+      '不確定訊息有沒有送到。（{code}）',
+  'Slack refused the message. ({code})': 'Slack 拒絕了這則訊息。（{code}）',
+  'Enter a channel ID that starts with C or G, and the member ID of Dot, which starts with U.':
+      '請填以 C 或 G 開頭的頻道 ID，以及以 U 開頭的 Dot 成員 ID。',
+  'Paste the user token before turning it on.': '開啟前請先貼上使用者權杖。',
+  'Work that already waited before you turn this on is not woken. Use Dispatch Now on its card.':
+      '開啟之前就在等的工作不會自動叫醒，請到該工作卡片按「立刻派」。',
+  'Projects To Wake For': '要服務的專案',
+  'No project is chosen, so Slack serves no work at all.':
+      '沒有選任何專案，Slack 不會服務任何工作。',
+  'Only work in these projects wakes Dot and sends notices.':
+      '只有這些專案的工作會叫醒 Dot 和發通知。',
+  'The test message was sent.': '測試訊息已送出。',
+  '{name} has not claimed its work': '{name} 還沒領取工作',
+  'Look in the Dot chat whether it waits for your approval.':
+      '請到 Dot 的對話看看是不是在等你同意。',
+  'Use the channel ID, which starts with C or G, not its name.':
+      '請填以 C 或 G 開頭的頻道 ID，不是頻道名稱。',
+  'Use the member ID, which starts with U.': '請填以 U 開頭的成員 ID。',
+  'Set the token, the channel ID and the member ID before turning it on.':
+      '開啟前請先設定權杖、頻道 ID 和成員 ID。',
+  'Set the token and the channel ID first.': '請先設定權杖和頻道 ID。',
+  'The credential store of this computer refused.': '這台電腦的金鑰庫拒絕儲存。',
   'External Agents': '外部 Agent',
   'Agents outside this computer, such as Dot.': '這台電腦以外的 Agent，例如 Dot。',
   'Let an Agent outside this computer, such as Dot, read and change the projects you share.':
@@ -158,6 +191,39 @@ const Map<String, String> _traditionalChineseExternalAgents = <String, String>{
 };
 
 const Map<String, String> _simplifiedChineseExternalAgents = <String, String>{
+  'Slack refused the token. Install the app again and paste the new token, or ask the workspace admin. ({code})':
+      'Slack 不接受这组令牌。请重新安装 app 贴新令牌，或找工作区管理员。（{code}）',
+  'Slack cannot post to this channel. Check the channel. ({code})':
+      'Slack 无法发到这个频道，请检查频道。（{code}）',
+  'The message limit of the workspace is used up. ({code})':
+      '工作区的消息额度用完了。（{code}）',
+  'Slack refused the webhook address. Check it or make a new one. ({code})':
+      'Slack 不接受这个 webhook 网址，请检查或重建。（{code}）',
+  'Slack could not be reached. ({code})': '连不上 Slack。（{code}）',
+  'It is not known whether the message arrived. ({code})':
+      '不确定消息有没有送到。（{code}）',
+  'Slack refused the message. ({code})': 'Slack 拒绝了这条消息。（{code}）',
+  'Enter a channel ID that starts with C or G, and the member ID of Dot, which starts with U.':
+      '请填以 C 或 G 开头的频道 ID，以及以 U 开头的 Dot 成员 ID。',
+  'Paste the user token before turning it on.': '开启前请先贴上用户令牌。',
+  'Work that already waited before you turn this on is not woken. Use Dispatch Now on its card.':
+      '开启之前就在等的工作不会自动唤醒，请到该工作卡片按“立刻派”。',
+  'Projects To Wake For': '要服务的项目',
+  'No project is chosen, so Slack serves no work at all.':
+      '没有选任何项目，Slack 不会服务任何工作。',
+  'Only work in these projects wakes Dot and sends notices.':
+      '只有这些项目的工作会唤醒 Dot 和发通知。',
+  'The test message was sent.': '测试消息已发送。',
+  '{name} has not claimed its work': '{name} 还没领取工作',
+  'Look in the Dot chat whether it waits for your approval.':
+      '请到 Dot 的对话看看是不是在等你同意。',
+  'Use the channel ID, which starts with C or G, not its name.':
+      '请填以 C 或 G 开头的频道 ID，不是频道名称。',
+  'Use the member ID, which starts with U.': '请填以 U 开头的成员 ID。',
+  'Set the token, the channel ID and the member ID before turning it on.':
+      '开启前请先设置令牌、频道 ID 和成员 ID。',
+  'Set the token and the channel ID first.': '请先设置令牌和频道 ID。',
+  'The credential store of this computer refused.': '这台电脑的密钥库拒绝保存。',
   'External Agents': '外部 Agent',
   'Agents outside this computer, such as Dot.': '这台电脑以外的 Agent，例如 Dot。',
   'Let an Agent outside this computer, such as Dot, read and change the projects you share.':
@@ -313,6 +379,38 @@ const Map<String, String> _simplifiedChineseExternalAgents = <String, String>{
 };
 
 const Map<String, String> _japaneseExternalAgents = <String, String>{
+  'Slack refused the token. Install the app again and paste the new token, or ask the workspace admin. ({code})': 'Slack がトークンを拒否しました。アプリを再インストールして新しいトークンを貼るか、ワークスペース管理者に相談してください。（{code}）',
+  'Slack cannot post to this channel. Check the channel. ({code})':
+      'このチャンネルに投稿できません。チャンネルを確認してください。（{code}）',
+  'The message limit of the workspace is used up. ({code})':
+      'ワークスペースのメッセージ上限に達しました。（{code}）',
+  'Slack refused the webhook address. Check it or make a new one. ({code})':
+      'Slack が webhook の URL を拒否しました。確認するか作り直してください。（{code}）',
+  'Slack could not be reached. ({code})': 'Slack に接続できません。（{code}）',
+  'It is not known whether the message arrived. ({code})':
+      'メッセージが届いたかどうか不明です。（{code}）',
+  'Slack refused the message. ({code})': 'Slack がメッセージを拒否しました。（{code}）',
+  'Enter a channel ID that starts with C or G, and the member ID of Dot, which starts with U.':
+      'C か G で始まるチャンネル ID と、U で始まる Dot のメンバー ID を入力してください。',
+  'Paste the user token before turning it on.': 'オンにする前にユーザートークンを貼り付けてください。',
+  'Work that already waited before you turn this on is not woken. Use Dispatch Now on its card.':
+      'オンにする前から待っていた作業は自動では呼び出されません。その作業のカードで「今すぐ依頼」を押してください。',
+  'Projects To Wake For': '呼び出し対象のプロジェクト',
+  'No project is chosen, so Slack serves no work at all.':
+      'プロジェクトが選ばれていないため、Slack はどの作業にも使われません。',
+  'Only work in these projects wakes Dot and sends notices.':
+      'これらのプロジェクトの作業だけが Dot を呼び出し、通知を送ります。',
+  'The test message was sent.': 'テストメッセージを送信しました。',
+  '{name} has not claimed its work': '{name} が作業をまだ受け取っていません',
+  'Look in the Dot chat whether it waits for your approval.':
+      'Dot との会話で、あなたの許可を待っていないか確認してください。',
+  'Use the channel ID, which starts with C or G, not its name.':
+      'チャンネル名ではなく、C か G で始まるチャンネル ID を入力してください。',
+  'Use the member ID, which starts with U.': 'U で始まるメンバー ID を入力してください。',
+  'Set the token, the channel ID and the member ID before turning it on.':
+      'オンにする前にトークン、チャンネル ID、メンバー ID を設定してください。',
+  'Set the token and the channel ID first.': '先にトークンとチャンネル ID を設定してください。',
+  'The credential store of this computer refused.': 'このコンピューターの資格情報ストアが拒否しました。',
   'External Agents': '外部エージェント',
   'Agents outside this computer, such as Dot.': 'このコンピューターの外にあるエージェント（Dot など）。',
   'Let an Agent outside this computer, such as Dot, read and change the projects you share.':

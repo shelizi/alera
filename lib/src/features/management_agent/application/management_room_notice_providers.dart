@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ui';
 
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/features/agent_status/application/agent_status_notification_activation_service.dart';
 import 'package:alera/src/features/agent_status/application/agent_status_providers.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
@@ -29,13 +31,16 @@ void managementRoomNoticeCoordinator(Ref ref) {
 
   final selections = AgentStatusNotificationActivationQueue(
     isReady: () => ref.read(workbenchControllerProvider).bootstrapped,
-    activate: (_) async {
+    activate: (payload) async {
       await window.showAndFocus();
       if (!ref.mounted) return;
       ref.read(globalAgentDashboardNavigationProvider.notifier).close();
-      ref
-          .read(managementBotTabsProvider.notifier)
-          .open(ManagementBotTab.roomId);
+      final tabs = ref.read(managementBotTabsProvider.notifier);
+      if (managementRoomNotificationWork(payload) case final work?) {
+        tabs.pageMemory.wantMessage('work:$work');
+        tabs.showRoom('');
+      }
+      tabs.open(ManagementBotTab.roomId);
     },
   );
   Future<void>? initializing;
@@ -70,7 +75,17 @@ void managementRoomNoticeCoordinator(Ref ref) {
     unawaited(
       initialize()
           .then(
-            (_) => presenter.show(composeManagementRoomNotification(notice)),
+            (_) => presenter.show(
+              composeManagementRoomNotification(
+                notice,
+                AleraLocalizations(
+                  resolveAleraLocale(
+                    ref.read(settingsControllerProvider).general.language,
+                    PlatformDispatcher.instance.locale,
+                  ),
+                ),
+              ),
+            ),
           )
           .catchError(failed),
     );

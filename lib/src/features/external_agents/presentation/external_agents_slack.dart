@@ -5,9 +5,11 @@ import 'package:alera/src/features/external_agents/application/external_agents_c
 import 'package:alera/src/features/external_agents/domain/slack_connector.dart';
 import 'package:alera/src/features/external_agents/presentation/external_agents_dialogs.dart';
 import 'package:alera/src/features/external_agents/presentation/external_agents_row.dart';
+import 'package:alera/src/features/external_agents/presentation/external_agents_words.dart';
 import 'package:flutter/material.dart';
 
-final RegExp _channelId = RegExp(r'^[CG][A-Z0-9]{5,}$');
+final RegExp _channelId = RegExp(r'^[CG][A-Z0-9]{2,31}$');
+final RegExp _memberId = RegExp(r'^[UW][A-Z0-9]{2,31}$');
 
 const Map<String, String> _noticeLabels = <String, String>{
   'claimed': 'Work Claimed',
@@ -19,6 +21,9 @@ const Map<String, String> _noticeLabels = <String, String>{
 class const ExternalSlackGroup({
   super.key,
   required final ExternalAgentsController controller,
+
+  /// The shared projects, by ID and name.
+  required final List<({String id, String name})> projects,
 }) extends StatefulWidget {
   @override
   State<ExternalSlackGroup> createState() => _ExternalSlackGroupState();
@@ -30,6 +35,7 @@ class _ExternalSlackGroupState extends State<ExternalSlackGroup> {
   late final TextEditingController _member;
   bool? _enabled;
   Set<String>? _notices;
+  Set<String>? _projects;
   String? _problem;
 
   SlackConnector get _saved =>
@@ -55,14 +61,24 @@ class _ExternalSlackGroupState extends State<ExternalSlackGroup> {
     final channel = _channel.text.trim();
     final member = _member.text.trim();
     final enabled = _enabled ?? _saved.enabled;
-    if (enabled && (!_channelId.hasMatch(channel) || member.isEmpty)) {
+    if ((channel.isNotEmpty && !_channelId.hasMatch(channel)) ||
+        (member.isNotEmpty && !_memberId.hasMatch(member)) ||
+        (enabled && (channel.isEmpty || member.isEmpty))) {
       setState(
-        () => _problem = 'Enter a channel ID that starts with C or G, and the member ID of Dot.',
+        () => _problem = 'Enter a channel ID that starts with C or G, and the member ID of Dot, which starts with U.',
       );
       return;
     }
+    if (enabled && !_saved.hasUserToken) {
+      setState(() => _problem = 'Paste the user token before turning it on.');
+      return;
+    }
+    final projects = _projects ?? _saved.projects.toSet();
+    final widens =
+        !_saved.enabled ||
+        projects.any((project) => !_saved.projects.contains(project));
     setState(() => _problem = null);
-    if (enabled && !_saved.enabled) {
+    if (enabled && widens) {
       final agreed = await confirmExternalChange(
         context,
         title: 'Turn On Slack Wake?',
@@ -80,12 +96,14 @@ class _ExternalSlackGroupState extends State<ExternalSlackGroup> {
         channelLabel: _label.text.trim(),
         dotMemberId: member,
         notices: _notices ?? _saved.notices,
+        projects: projects.toList(),
       ),
     );
     if (done && mounted) {
       setState(() {
         _enabled = null;
         _notices = null;
+        _projects = null;
       });
     }
   }
@@ -102,6 +120,7 @@ class _ExternalSlackGroupState extends State<ExternalSlackGroup> {
     final controller = widget.controller;
     final saved = _saved;
     final notices = _notices ?? saved.notices;
+    final projects = _projects ?? saved.projects.toSet();
     return AleraSettingsGroup(
       title: 'Slack Wake And Notices',
       description: 'This token can post messages as you. Alera only posts fixed messages to the channel below. To revoke it, remove the app in Slack.',
@@ -110,7 +129,20 @@ class _ExternalSlackGroupState extends State<ExternalSlackGroup> {
           title: context.tr('Wake Dot Through Slack'),
           details: <Widget>[
             if (saved.problem case final problem?)
-              ExternalNote(context.tr(problem), color: AleraTokens.error),
+              ExternalNote(
+                slackProblem(context, problem),
+                color: AleraTokens.error,
+              ),
+            if (saved.notifyProblem case final problem?)
+              ExternalNote(
+                slackProblem(context, problem),
+                color: AleraTokens.warning,
+              ),
+            ExternalNote(
+              context.tr(
+                'Work that already waited before you turn this on is not woken. Use Dispatch Now on its card.',
+              ),
+            ),
           ],
           controls: <Widget>[
             Switch(
@@ -130,6 +162,35 @@ class _ExternalSlackGroupState extends State<ExternalSlackGroup> {
               _field('label', 'Channel Name', _label),
               const SizedBox(height: AleraTokens.space8),
               _field('member', 'Member ID Of Dot', _member),
+              const SizedBox(height: AleraTokens.space12),
+              Text(context.tr('Projects To Wake For')),
+              const SizedBox(height: AleraTokens.space4),
+              ExternalNote(
+                context.tr(
+                  projects.isEmpty
+                      ? 'No project is chosen, so Slack serves no work at all.'
+                      : 'Only work in these projects wakes Dot and sends notices.',
+                ),
+                color: projects.isEmpty ? AleraTokens.warning : null,
+              ),
+              for (final project in widget.projects)
+                Row(
+                  children: <Widget>[
+                    Checkbox(
+                      key: ValueKey('external-slack-project-${project.id}'),
+                      value: projects.contains(project.id),
+                      onChanged: (value) => setState(
+                        () => _projects = <String>{
+                          for (final each in projects)
+                            if (each != project.id) each,
+                          if (value == true) project.id,
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: AleraTokens.space8),
+                    Expanded(child: Text(project.name)),
+                  ],
+                ),
               const SizedBox(height: AleraTokens.space12),
               Text(context.tr('Notices')),
               const SizedBox(height: AleraTokens.space4),
@@ -176,6 +237,15 @@ class _ExternalSlackGroupState extends State<ExternalSlackGroup> {
                   ),
                 ],
               ),
+              if (controller.testResult case final result?)
+                ExternalNote(
+                  result.isEmpty
+                      ? context.tr('The test message was sent.')
+                      : slackProblem(context, result),
+                  color: result.isEmpty
+                      ? AleraTokens.success
+                      : AleraTokens.error,
+                ),
             ],
           ),
         ),
