@@ -364,6 +364,7 @@ async fn long_report_keeps_full_text_for_paging_and_sends_summary_in_wake() {
             project: "Project".into(),
             link: None,
             full_report: Some(full),
+            risk_paths: Vec::new(),
         }],
         "",
     );

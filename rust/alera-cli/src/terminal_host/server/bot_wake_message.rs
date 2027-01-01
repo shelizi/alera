@@ -29,6 +29,8 @@ pub(super) struct Update {
     pub link: Option<String>,
     /// Saved full report (up to 64 KB) for summary extraction on report wakes.
     pub full_report: Option<StoredAssignmentReport>,
+    /// Build and script files that external work changed, as git shows them.
+    pub risk_paths: Vec<String>,
 }
 
 /// A name from outside must not look like another line of the message.
@@ -203,6 +205,16 @@ fn section(update: &Update) -> String {
             item.background.len(),
             kinds.join(", ")
         ));
+    }
+    if reports && item.is_external() {
+        text.push_str("\nAn external Agent did this work. Review the diff first and do not build (先看差異，不要建置): no build, test or script in that worktree until you have read the changes.\n");
+        if !update.risk_paths.is_empty() {
+            let files: Vec<_> = update.risk_paths.iter().map(|path| line(path)).collect();
+            text.push_str(&format!(
+                "Changed files that a build or a shell would run: {}\n",
+                files.join(", ")
+            ));
+        }
     }
     if reports {
         let full = update.full_report.as_ref();

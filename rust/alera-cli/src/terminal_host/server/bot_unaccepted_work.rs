@@ -332,6 +332,7 @@ mod tests {
             project: "Project".into(),
             link: None,
             full_report: None,
+            risk_paths: Vec::new(),
         };
         let (message, used) = compose(&[update], &text);
         assert_eq!(used, 1);

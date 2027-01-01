@@ -38,15 +38,42 @@ pub fn known_external_risks(worktree: &Path, base_commit: &str) -> (Option<Vec<S
 
 const MAX_COMMITS: usize = 50;
 pub const MAX_RISK_PATHS: usize = 20;
-const BUILD_FILES: [&str; 6] = [
+/// Run or obeyed by a build, a package manager or a Git hook tool.
+const BUILD_FILES: [&str; 24] = [
     "build.rs",
     "Cargo.toml",
     "pubspec.yaml",
     "package.json",
     "CMakeLists.txt",
     "makefile",
+    "GNUmakefile",
+    "justfile",
+    "Taskfile.yml",
+    "lefthook.yml",
+    "lefthook.yaml",
+    "lefthook-local.yml",
+    "setup.py",
+    "conftest.py",
+    "meson.build",
+    "pom.xml",
+    "Rakefile",
+    "Gemfile",
+    "binding.gyp",
+    "build.zig",
+    "melos.yaml",
+    "mise.toml",
+    "Dockerfile",
+    "docker-compose.yml",
 ];
-const SCRIPT_ENDINGS: [&str; 3] = [".sh", ".ps1", ".bat"];
+const SCRIPT_ENDINGS: [&str; 7] = [
+    ".sh",
+    ".ps1",
+    ".bat",
+    ".cmd",
+    ".mk",
+    ".gradle",
+    ".gradle.kts",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExternalCommit {
