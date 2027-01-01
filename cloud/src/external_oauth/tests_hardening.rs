@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     api_models::ProviderKind,
     oauth::{OAuthProviderRegistry, ProviderIdentity},
-    private_store::PrivateStore,
+    private::PrivateStore,
     test_support::FakeOAuthProvider,
 };
 use std::sync::Arc;
@@ -47,7 +47,7 @@ async fn a_password_reset_ends_the_grants() {
     let (access, refresh) = f.grant("write").await;
     assert!(f.call(&access, McpToolAccess::Read).await.is_ok());
     f.store
-        .reset_local_password(f.account, &[1; 16], &[2; 32])
+        .reset_local_password(f.account, &[1; 32], &[2; 32])
         .await
         .unwrap();
     assert!(f.call(&access, McpToolAccess::Read).await.is_err());

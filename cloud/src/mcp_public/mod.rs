@@ -94,7 +94,7 @@ fn denial(
         Denied::RateLimited => return reply(call::failed(errors::RATE_LIMITED)).into_response(),
         Denied::Busy => return reply(call::failed(errors::RUNTIME_BUSY)).into_response(),
         // Signing in again would not change what the computer allows.
-        Denied::AccessDenied => return reply(call::failed(errors::ACCESS_DENIED)).into_response(),
+        Denied::Forbidden => return reply(call::failed(errors::ACCESS_DENIED)).into_response(),
         Denied::Unavailable => return server.refusal(denied),
     };
     let challenge = server.challenge(denied);

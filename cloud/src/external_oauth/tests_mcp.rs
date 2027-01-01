@@ -355,8 +355,14 @@ async fn read_only_takes_and_reports_work_but_changes_no_file() {
         let (server, sent) = (e.clone(), token.clone());
         let waiting =
             tokio::spawn(async move { server.result(&sent, &call(tool, json!({}))).await });
-        let frame = link.next_frame().await.unwrap();
-        let frame: Value = serde_json::from_slice(&frame[6..]).unwrap();
+        // The call given up before may still send its cancel first.
+        let frame = loop {
+            let frame = link.next_frame().await.unwrap();
+            let frame: Value = serde_json::from_slice(&frame[6..]).unwrap();
+            if frame["type"] == "mcp.call" {
+                break frame;
+            }
+        };
         let grant = frame["grant"].as_str().unwrap();
         let claims = URL_SAFE_NO_PAD
             .decode(grant.split('.').nth(1).unwrap())

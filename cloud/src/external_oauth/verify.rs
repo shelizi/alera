@@ -81,7 +81,7 @@ pub(crate) enum Denied {
     /// The token may read but not write: 403 `insufficient_scope`.
     InsufficientScope,
     /// The computer or its policy no longer allows this: 403.
-    AccessDenied,
+    Forbidden,
     RateLimited,
     Busy,
     Unavailable,
@@ -108,7 +108,7 @@ impl ExternalOAuth {
         let (status, error) = match denied {
             Denied::Unauthenticated => (StatusCode::UNAUTHORIZED, "invalid_token"),
             Denied::InsufficientScope => (StatusCode::FORBIDDEN, "insufficient_scope"),
-            Denied::AccessDenied => (StatusCode::FORBIDDEN, "access_denied"),
+            Denied::Forbidden => (StatusCode::FORBIDDEN, "access_denied"),
             Denied::RateLimited => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
             Denied::Busy => (StatusCode::TOO_MANY_REQUESTS, "runtime_busy"),
             Denied::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable"),
@@ -159,14 +159,14 @@ impl ExternalOAuth {
             && call.can_write != 0;
         let computer_writes = call.mcp_access == "full";
         if !(computer_writes || call.mcp_access == "read") {
-            return Err(Denied::AccessDenied);
+            return Err(Denied::Forbidden);
         }
         if access == McpToolAccess::Execute {
             if !token_writes {
                 return Err(Denied::InsufficientScope);
             }
             if !computer_writes {
-                return Err(Denied::AccessDenied);
+                return Err(Denied::Forbidden);
             }
         }
         let slot = self.0.limits.take(claims.grant_id, Instant::now())?;

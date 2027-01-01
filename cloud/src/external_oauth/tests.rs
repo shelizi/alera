@@ -223,13 +223,13 @@ async fn audiences_and_revocation<S: TestStore>(f: &Fixture<S>) {
     f.store.device(f.account, "pc", McpAccess::Read).await;
     assert_eq!(
         f.call(&access, McpToolAccess::Execute).await,
-        Err(Denied::AccessDenied)
+        Err(Denied::Forbidden)
     );
     assert_eq!(f.call(&access, McpToolAccess::Read).await, Ok(false));
     f.store.device(f.account, "pc", McpAccess::Off).await;
     assert_eq!(
         f.call(&access, McpToolAccess::Read).await,
-        Err(Denied::AccessDenied)
+        Err(Denied::Forbidden)
     );
     f.store.device(f.account, "pc", McpAccess::Full).await;
 

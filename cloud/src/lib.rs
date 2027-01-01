@@ -10,8 +10,8 @@ mod external_oauth;
 pub mod fcm;
 pub mod google_credentials;
 pub mod google_oidc;
-pub mod maintenance;
 mod local_credentials;
+pub mod maintenance;
 mod mcp_public;
 #[allow(dead_code)]
 mod mcp_relay;

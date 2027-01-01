@@ -82,7 +82,8 @@ mod supervisor;
 mod supervisor_profile;
 #[path = "private_supervisor_recovery.rs"]
 mod supervisor_recovery;
-use storage::PrivateStore;
+// The tests of external applications reset a password through it.
+pub(crate) use storage::PrivateStore;
 
 const HELP: &str = "alera-cloud private init
 alera-cloud private serve
