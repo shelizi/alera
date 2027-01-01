@@ -2,10 +2,11 @@ import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
+import 'package:alera_web/src/features/workbench/application/connection_return.dart';
 import 'package:alera_web/src/features/workbench/application/host_heartbeat.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/domain/web_host_retry_policy.dart';
-import 'package:flutter/widgets.dart';
+import 'package:alera_web/src/features/workbench/infra/network_restored.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'host_connection.g.dart';
@@ -86,13 +87,15 @@ class HostConnection extends _$HostConnection {
         unawaited(client.dispose());
       },
     )..start();
-    final lifecycle = AppLifecycleListener(
-      onHide: heartbeat.pause,
-      onShow: heartbeat.wake,
+    final stopWatching = watchConnectionReturn(
+      network: networkRestored(),
+      onLeave: heartbeat.pause,
+      onReturn: heartbeat.wake,
+      onNetwork: heartbeat.networkRestored,
     );
     ref.onDispose(() {
       heartbeat.stop();
-      lifecycle.dispose();
+      stopWatching();
       stable.cancel();
       unawaited(failures.cancel());
       unawaited(client.dispose());
@@ -102,14 +105,19 @@ class HostConnection extends _$HostConnection {
 
   void _scheduleRetry(Object error) {
     final timer = Timer(hostRetryDelay(_failures++, error), ref.invalidateSelf);
-    // Someone looks at the page again, so nothing waits for the backoff, except
-    // a limit the server set.
-    final shown = error is AleraCloudException && error.retryAfter != null
+    // Someone looks at the page again or the network is back, so nothing waits
+    // for the backoff, except a limit the server set.
+    final stopWatching =
+        error is AleraCloudException && error.retryAfter != null
         ? null
-        : AppLifecycleListener(onShow: ref.invalidateSelf);
+        : watchConnectionReturn(
+            network: networkRestored(),
+            onReturn: ref.invalidateSelf,
+            onNetwork: ref.invalidateSelf,
+          );
     ref.onDispose(() {
       timer.cancel();
-      shown?.dispose();
+      stopWatching?.call();
     });
   }
 }

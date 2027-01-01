@@ -37,6 +37,12 @@ class HostHeartbeat({
     unawaited(_check(quick: true));
   }
 
+  /// The socket may belong to the network that was left. A hidden page waits
+  /// until it is seen again.
+  void networkRestored() {
+    if (!_hidden) unawaited(_check(quick: true));
+  }
+
   void stop() {
     _stopped = true;
     _timer?.cancel();

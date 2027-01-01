@@ -73,6 +73,21 @@ void main() {
     heartbeat.stop();
   });
 
+  testWidgets('the network coming back is checked at once, unless hidden', (
+    tester,
+  ) async {
+    open();
+    heartbeat.networkRestored();
+    await tester.pump();
+    expect(client.probes, 1);
+    heartbeat
+      ..pause()
+      ..networkRestored();
+    await tester.pump(HostHeartbeat.interval * 2);
+    expect(client.probes, 1);
+    heartbeat.stop();
+  });
+
   testWidgets('a hidden page asks nothing and checks when seen again', (
     tester,
   ) async {
