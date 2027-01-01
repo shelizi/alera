@@ -195,14 +195,21 @@ extension _RoomViewWork on _ManagementRoomViewState {
   /// Whoever went on to something else keeps the button instead.
   void _openAskedTerminal() {
     if (_sentHere.isEmpty || widget.openWorker == null) return;
+    // Messages joined while they waited are answered under another ID.
+    List<String> written(ManagementRoomMessage message) =>
+        switch (message.replyTo) {
+          final id? => _rooms.writtenAs(id),
+          null => const [],
+        };
     final asked = _rooms.messages.reversed
         .where(
           (message) =>
-              message.terminal != null && _sentHere.contains(message.replyTo),
+              message.terminal != null &&
+              written(message).any(_sentHere.contains),
         )
         .firstOrNull;
     if (asked == null) return;
-    _sentHere.remove(asked.replyTo);
+    _sentHere.removeAll(written(asked));
     final state = WidgetsBinding.instance.lifecycleState;
     if (_draft.text.trim().isEmpty &&
         _files.items.isEmpty &&

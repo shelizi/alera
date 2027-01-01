@@ -169,6 +169,11 @@ class ManagementRoomsController extends ChangeNotifier {
     agents: openAgents,
     ready: () => _state != null,
     starting: (outgoing) {
+      if (outgoing.joined.isNotEmpty) {
+        _joined[outgoing.id] = outgoing.joined;
+        // Written here, so its failure is told here too.
+        if (outgoing.joined.any(_posted.contains)) _posted.add(outgoing.id);
+      }
       _lost.remove(outgoing.id);
       _error = null;
       _notify();
@@ -1125,6 +1130,12 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// The newest message written on this device.
   String? lastSent;
+
+  /// The IDs that were joined into a message, by its ID.
+  final _joined = <String, List<String>>{};
+
+  /// The IDs under which the message [id] was written.
+  List<String> writtenAs(String id) => [id, ...?_joined[id]];
 
   /// Shows the message at once and sends it. False when it cannot be sent at
   /// all, so the text stays where it was written. With [startIn], a new Agent

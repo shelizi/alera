@@ -777,6 +777,9 @@ class ManagementRoomOutgoing {
   /// Those already uploaded are ready, so sending again does not repeat them.
   List<ManagementAttachment> attachments;
 
+  /// The IDs of the waiting messages that were joined into this one.
+  List<String> joined = const [];
+
   /// Why it could not be sent, or null while it is on its way.
   String? problem;
 
