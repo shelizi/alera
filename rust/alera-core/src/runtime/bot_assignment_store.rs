@@ -550,6 +550,10 @@ impl RuntimeStore {
         refuse_dispatch(&mut tx, &new.bot_id, &new.workspace_id).await?;
         record_external_assignment(&mut tx, &new).await?;
         let created = insert(&mut tx, &new, now).await?;
+        if created.is_external() {
+            let from = created.state;
+            post_assignment_event(&mut tx, &created, from, Unanswered::All, now).await?;
+        }
         tx.commit().await?;
         Ok(created)
     }

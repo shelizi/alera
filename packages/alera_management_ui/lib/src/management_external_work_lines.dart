@@ -75,9 +75,14 @@ class _ManagementExternalWorkLinesState
         state == ManagementAssignmentState.preparing ||
         state == ManagementAssignmentState.running ||
         state == ManagementAssignmentState.needsInput;
-    final until = work.claimed && state == ManagementAssignmentState.running
+    // A claim that ran out since the Host was last asked is no claim.
+    final lease = state == ManagementAssignmentState.running
         ? work.leaseExpiresAt
         : null;
+    final lapsed =
+        lease != null && !lease.isAfter((widget.now ?? DateTime.now)());
+    final claimed = work.claimed && !lapsed;
+    final until = claimed ? lease : null;
     final minutes = until == null
         ? null
         : (until.difference((widget.now ?? DateTime.now)()).inSeconds / 60)
@@ -94,7 +99,7 @@ class _ManagementExternalWorkLinesState
             if (open)
               managementText(
                 context,
-                work.claimed ? 'Claimed' : 'Waiting To Be Claimed',
+                claimed ? 'Claimed' : 'Waiting To Be Claimed',
               ),
             if (work.unreadMessages > 0)
               managementText(context, 'Unread by the Agent: {count}', {
@@ -112,12 +117,12 @@ class _ManagementExternalWorkLinesState
             ),
             style: muted,
           ),
-        if (open && !work.claimed && (wake == 'queued' || wake == 'sending'))
+        if (open && !claimed && (wake == 'queued' || wake == 'sending'))
           Text(
             managementText(context, 'Sending the wake message…'),
             style: muted,
           ),
-        if (open && !work.claimed && (wake == 'failed' || wake == 'uncertain'))
+        if (open && !claimed && (wake == 'failed' || wake == 'uncertain'))
           Text(
             managementText(
               context,
