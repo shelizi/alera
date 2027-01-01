@@ -45,7 +45,7 @@ The same redaction runs on Sentry events, because those are built from the raw t
 
 `ALERA_HOST_LOG` overrides the sidecar's level (`ALERA_HOST_LOG=debug`), following the `ALERA_HOST_*` convention of the makefile's other debug knobs.
 
-The runtime host writes an ordinary disconnect (`client disconnect cleanup completed`) only at `debug`, since short CLI calls would otherwise fill the rotating files. A failed connection, or one that left waiters or attached terminals behind, stays at `info`.
+The runtime host writes an ordinary disconnect (`client disconnect cleanup completed`) only at `debug`, since short CLI calls would otherwise fill the rotating files. A failed connection, or one that left waiters or attached terminals behind, stays at `info`, with the kind of client (`client_class`), how long it was connected (`connected_secs`) and, when a reply could not be queued, why (`refused`). A failed socket write is logged as `client write failed` with a fixed `cause`, and the Relay logs `remote relay connected` with the length of the outage and `remote relay stopped` with the close code. Lines that repeat within a short time are counted in `repeats` instead of written again.
 
 ## Slow Requests
 
