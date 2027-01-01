@@ -79,6 +79,7 @@ mod editor_context_ui;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod dock_place_smoke;
 mod effort_slider;
+mod external_work;
 mod floating;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod floating_smoke;
@@ -361,6 +362,9 @@ pub(super) struct NativeManagementPanel {
     /// The Bot this page belongs to, as far as the dock knows it.
     page_bot: Option<chat_header::PageBot>,
     rooms: rooms::NativeRooms,
+    /// The work whose sentence was just copied.
+    external_copied: Option<String>,
+    external_recount: Option<gpui::Task<()>>,
     dock_place: dock_place::DockPlace,
     chat_places: chat_place::ChatPlaces,
     /// The workers of that Bot, which the dock follows for every page.
@@ -661,6 +665,8 @@ impl NativeManagementPanel {
             model_search,
             page_bot: None,
             rooms: Default::default(),
+            external_copied: None,
+            external_recount: None,
             dock_place: Default::default(),
             chat_places: Default::default(),
             work: None,

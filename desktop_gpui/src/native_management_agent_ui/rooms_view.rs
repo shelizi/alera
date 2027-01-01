@@ -577,6 +577,9 @@ impl NativeManagementPanel {
             buttons.extend(self.peer_buttons(item, cx));
         }
         if let Some(item) = worker {
+            buttons.extend(self.dispatch_now_button(item, cx));
+        }
+        if let Some(item) = worker {
             let stopping = item.remote.as_ref().is_some_and(|remote| remote.stopping);
             if item.state.is_active() && !stopping {
                 let item = item.clone();

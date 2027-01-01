@@ -199,6 +199,7 @@ impl NativeManagementPanel {
                     .map(|note| below().child(note)),
             )
             .children(self.evidence_line(item, None).map(|line| rooms_accept::evidence(line).pl(px(20.))))
+            .children(self.external_lines(item).map(|lines| lines.pl(px(20.))))
             .child(self.worker_buttons(item, cx))
     }
 
@@ -230,6 +231,7 @@ impl NativeManagementPanel {
                     .on_click(cx.listener(move |panel, _, _, cx| panel.reply_about(&title, cx))),
             );
         }
+        row = row.children(self.dispatch_now_button(item, cx));
         if item.state.is_active() {
             let id = item.id.clone();
             row = row.child(button("Stop", enabled).on_click(cx.listener(

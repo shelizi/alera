@@ -1219,6 +1219,16 @@ impl RoomPage {
             .assignment_id
             .as_ref()
             .and_then(|id| self.workers.get(id));
+        // Only work of an external Agent has a card before it starts.
+        if event == State::Preparing {
+            if let Some(worker) = known.filter(|worker| worker.external.is_some()) {
+                let label = match worker.state {
+                    State::Preparing => "Waiting To Be Claimed",
+                    _ => "Work Given",
+                };
+                return Some((label, Some(event)));
+            }
+        }
         if event == State::Accepted {
             let label = known
                 .filter(|worker| worker.state == event)
