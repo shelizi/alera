@@ -68,9 +68,9 @@ class HostConnection extends _$HostConnection {
     void lose(Object error, StackTrace stackTrace) {
       // Or it would forget the failures while this one is still being retried.
       stable.cancel();
-      _retryPolicy.connectionLost(error);
+      final reopen = _retryPolicy.connectionLost(error);
       state = AsyncError(error, stackTrace);
-      if (_retryPolicy.shouldRetry(error)) _scheduleRetry(error);
+      if (reopen) _scheduleRetry(error);
     }
 
     late final HostHeartbeat heartbeat;

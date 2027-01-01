@@ -60,6 +60,48 @@ void main() {
     );
   });
 
+  WebHostRetryPolicy lost() => WebHostRetryPolicy()
+    ..connected()
+    ..connectionLost(const RuntimeConnectionLost());
+
+  test('a Host that closes the attempt as refused is not asked again', () {
+    expect(lost().shouldRetry(const RelayPeerRefused()), isFalse);
+  });
+
+  test(
+    'a link closed as refused is tried once, which the Host then answers',
+    () {
+      final policy = WebHostRetryPolicy()..connected();
+
+      expect(policy.connectionLost(const RelayPeerRefused()), isTrue);
+      expect(policy.shouldRetry(const RelayPeerRefused()), isFalse);
+    },
+  );
+
+  test('a refused greeting stops, a busy Host is asked again', () {
+    Object greeting(String message, {bool connected = true}) =>
+        hostGreetingFailure(StateError(message), connected: connected);
+    const refused = 'The relay mobile identity is invalid.';
+    const busy = 'The runtime host is busy. Retry the request.';
+
+    expect(lost().shouldRetry(greeting(refused)), isFalse);
+    expect(lost().shouldRetry(greeting(busy)), isTrue);
+    expect(lost().shouldRetry(greeting(refused, connected: false)), isTrue);
+  });
+
+  test('a revoked browser is not asked again', () {
+    expect(
+      lost().shouldRetry(
+        const AleraCloudException(
+          'The account session is invalid or revoked.',
+          statusCode: 401,
+          code: 'invalid_session',
+        ),
+      ),
+      isFalse,
+    );
+  });
+
   test('a relay refusal is not treated as a temporary offline Host', () {
     final policy = WebHostRetryPolicy()
       ..connected()

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/infra/device_identity_store.dart';
 import 'package:alera_web/src/features/account/infra/web_session_store.dart';
+import 'package:alera_web/src/features/workbench/domain/web_host_retry_policy.dart';
 
 /// This browser is signed in but its key has not been approved yet.
 class const BrowserApprovalRequired() implements Exception {
@@ -181,7 +182,14 @@ class WebAccountSession._(
           requestGrant: requestGrant,
         );
         try {
-          await client.authenticateRelay(cloudDeviceId: identity.deviceId);
+          try {
+            await client.authenticateRelay(cloudDeviceId: identity.deviceId);
+          } on Object catch (error, stackTrace) {
+            Error.throwWithStackTrace(
+              hostGreetingFailure(error, connected: client.isConnectionUsable),
+              stackTrace,
+            );
+          }
           attempt.check();
           return client;
         } on Object {

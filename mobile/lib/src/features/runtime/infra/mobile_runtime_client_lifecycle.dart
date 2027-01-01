@@ -7,7 +7,8 @@ extension MobileRuntimeClientLifecycle on MobileRuntimeClient {
   void _handleSocketClosed() {
     _handleSocketError(switch (_channel.closeCode) {
       4001 => const RuntimeConnectionReplaced(),
-      1007 || 1008 || 1009 || 4004 => const RelayCryptoException(
+      4004 => const RelayPeerRefused('Relay authorization was refused.'),
+      1007 || 1008 || 1009 => const RelayCryptoException(
         'Relay authorization or protocol was rejected.',
       ),
       _ => const RuntimeConnectionLost(),
