@@ -1,5 +1,7 @@
 //! Reads the process behind a loopback connection from Windows.
 
+#![cfg(windows)]
+
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem::size_of;

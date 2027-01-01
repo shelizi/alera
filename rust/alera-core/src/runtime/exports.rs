@@ -112,6 +112,7 @@ pub use super::quota_threshold_store::{
     lowest_crossed_threshold, QuotaThresholdAlert, QuotaThresholdCheck, QUOTA_THRESHOLDS,
 };
 pub use super::quota_use_up_store::NewQuotaUseUp;
+pub use super::read_tally::ReadCount;
 pub use super::remote_lead_store::{
     NewRemoteMessage, RemoteLead, RemoteMessage, RemoteOrder, RemoteWithdrawal,
 };
