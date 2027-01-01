@@ -540,6 +540,7 @@ impl Workbench {
         let Some(bridge) = &self.runtime_bridge else {
             return;
         };
+        let workspace = target.workspace_id.clone();
         let mut open = self.chat_files.reviews.iter();
         let known = open.find(|(_, review)| {
             let review = review.read(cx);
@@ -557,6 +558,10 @@ impl Workbench {
             }
         };
         self.show_chat_file_tab(id, cx);
+        // A Bot may have made this worktree after the projects were read.
+        if self.workspace_folder(&workspace).is_none() {
+            self.refresh_project_tree(cx);
+        }
     }
 
     /// Goes to the worktree itself. The tab stays.
