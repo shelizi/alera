@@ -7,8 +7,10 @@ use crate::{private_postgres_store::PrivatePostgresStore, sqlite_store::SqliteSt
 use async_trait::async_trait;
 
 const REQUEST: &str = "SELECT ticket_hash,browser_hash,csrf_hash,client_id,redirect_uri,client_state,code_challenge,write_requested,account_id,provider,provider_nonce,created_at,expires_at FROM external_oauth_requests";
-/// Requests need no sign-in, so the oldest give way instead of filling storage.
-const MAX_REQUESTS: i64 = 512;
+/// Requests need no sign-in, so the oldest give way instead of filling storage,
+/// and those nobody signed in to go first. The cap is above what admission lets
+/// all strangers start within one lifetime.
+const MAX_REQUESTS: i64 = 8192;
 
 macro_rules! flow_store {
     ($store:ty) => {
@@ -21,7 +23,7 @@ macro_rules! flow_store {
                 let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM external_oauth_requests")
                     .fetch_one(&mut *tx).await?;
                 if count >= MAX_REQUESTS {
-                    sqlx::query("DELETE FROM external_oauth_requests WHERE ticket_hash IN (SELECT ticket_hash FROM external_oauth_requests ORDER BY created_at LIMIT $1)")
+                    sqlx::query("DELETE FROM external_oauth_requests WHERE ticket_hash IN (SELECT ticket_hash FROM external_oauth_requests ORDER BY account_id IS NOT NULL, created_at LIMIT $1)")
                         .bind(count - MAX_REQUESTS + 1).execute(&mut *tx).await?;
                 }
                 sqlx::query("INSERT INTO external_oauth_requests(ticket_hash,browser_hash,csrf_hash,client_id,redirect_uri,client_state,code_challenge,write_requested,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")

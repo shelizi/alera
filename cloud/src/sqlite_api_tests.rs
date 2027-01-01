@@ -597,26 +597,26 @@ async fn private_api_auth_registration_account_and_key_reapproval() {
     assert_eq!(f.grant("invalid", "runtime").await.status(), 401);
     let rt = f.login("runtime", "runtime").await;
     let t = access(&rt);
-    let response = f.key(t, [2; 32], 1).await;
+    let computer = devices::private(2);
+    let public = devices::public(&computer);
+    let response = f.key(t, public, 1).await;
     assert_eq!(response.status(), 200);
     let identity: Value = response.json().await.unwrap();
     assert_eq!(identity["clientId"], "runtime");
-    assert_eq!(identity["publicKey"], URL_SAFE_NO_PAD.encode([2; 32]));
+    assert_eq!(identity["publicKey"], URL_SAFE_NO_PAD.encode(public));
     assert_eq!(f.grant(t, "runtime").await.status(), 200);
     f.store
         .set_policy(f.account, Role::Runtime, "runtime", true, McpAccess::Read)
         .await
         .unwrap();
     assert_eq!(f.key(t, [3; 32], 1).await.status(), 409);
-    assert_eq!(f.key(t, [2; 32], 1).await.status(), 200);
-    let grant: Value = f
-        .grant(t, "runtime")
-        .await
-        .error_for_status()
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    assert_eq!(f.key(t, public, 1).await.status(), 200);
+    assert_eq!(f.grant(t, "runtime").await.status(), 403);
+    let proof = f
+        .relay_proof((t, "runtime", &computer), "runtime", "runtime")
+        .await;
+    let (status, grant) = f.grant_with(t, "runtime", &proof).await;
+    assert_eq!(status, 200);
     assert_eq!(grant["clientKind"], "runtime");
     assert_eq!(grant["clientKeyVersion"], 1);
     assert!(grant.get("runtimePublicKey").is_none());
@@ -1254,4 +1254,16 @@ async fn private_a_disabled_host_loses_its_connections_to_other_hosts() {
 async fn private_a_phone_cannot_take_the_route_of_a_host() {
     let f = Fixture::start().await;
     peers::a_phone_cannot_take_the_route_of_a_host(f).await;
+}
+
+#[tokio::test]
+async fn private_external_computer_must_prove_its_key() {
+    let f = Fixture::start().await;
+    devices::an_external_computer_must_prove_its_key(f).await;
+}
+
+#[tokio::test]
+async fn private_older_computer_connects_without_a_proof() {
+    let f = Fixture::start().await;
+    devices::an_older_computer_connects_without_a_proof(f).await;
 }

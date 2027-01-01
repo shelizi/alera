@@ -10,6 +10,7 @@ use crate::{
     state::AppState,
 };
 
+pub(crate) mod challenges;
 pub(crate) mod devices;
 pub(crate) mod grant;
 mod postgres_grant;
@@ -64,6 +65,7 @@ pub async fn create_grant(
             repository: PostgresGrant(&state.pool),
             tokens: &state.tokens,
             base: &state.config.relay_base_url,
+            challenges: None,
         }
         .issue(&auth, request)
         .await?,

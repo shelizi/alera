@@ -81,6 +81,7 @@ pub(crate) trait PrivateBackend: Send + Sync {
     async fn devices(&self, auth: &AuthContext) -> Result<DeviceList, ApiError>;
     async fn peer_hosts(&self, auth: &AuthContext) -> Result<PeerHostsResponse, ApiError>;
     async fn device_challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError>;
+    async fn relay_challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError>;
     async fn change_device(
         &self,
         auth: &AuthContext,
@@ -142,6 +143,7 @@ pub(crate) fn router(
     external: Option<ExternalOAuth>,
 ) -> anyhow::Result<Router> {
     validate_relay_base(relay_base)?;
+    let recognized = tokens.clone();
     let state = ApiState { backend, tokens };
     let mut app = Router::new()
         .route("/health", get(health))
@@ -166,6 +168,7 @@ pub(crate) fn router(
         .route("/v1/runtime/peers", get(peer_hosts))
         .route("/v1/relay/identity", post(register_identity))
         .route("/v1/relay/grants", post(grant))
+        .route("/v1/relay/grants/challenge", post(relay_challenge))
         .route("/v1/mobile/runtimes", get(discover))
         .route("/v1/mobile/enrollments", post(create_enrollment))
         .route("/v1/mobile/enrollments/redeem", post(redeem_enrollment))
@@ -182,7 +185,7 @@ pub(crate) fn router(
     }
     Ok(app
         .route_layer(middleware::from_fn_with_state(
-            admission,
+            admission.recognize(recognized),
             private_admission::admit,
         ))
         .layer(middleware::from_fn(no_store)))
@@ -315,6 +318,14 @@ async fn grant(
     let auth = s.backend.authenticate(&headers, "relay:grant").await?;
     let ip = client_ip(&extensions);
     Ok(Json(s.backend.grant(&auth, request, ip.as_deref()).await?))
+}
+
+async fn relay_challenge(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<DeviceChallenge>, ApiError> {
+    let auth = s.backend.authenticate(&headers, "relay:grant").await?;
+    Ok(Json(s.backend.relay_challenge(&auth).await?))
 }
 
 async fn devices(

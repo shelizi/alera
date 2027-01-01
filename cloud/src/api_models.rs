@@ -320,6 +320,16 @@ pub struct RelayGrantRequest {
     /// Host gets a grant for itself only.
     #[serde(default)]
     pub role: Option<String>,
+    /// That the asking computer holds its relay key.
+    #[serde(default)]
+    pub device_proof: Option<DeviceProof>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeviceProof {
+    pub challenge_id: Uuid,
+    pub proof: String,
 }
 
 #[derive(Clone, Debug, Serialize)]

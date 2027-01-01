@@ -338,7 +338,12 @@ pub(super) async fn bound(
     }
     let mut request = request.clone();
     request.account_id = Some(account.to_owned());
-    consent_page(server, &request, client, ticket, &csrf).await
+    let mut response = consent_page(server, &request, client, ticket, &csrf).await;
+    // The sign-in proved who this is; see `private_admission`.
+    response
+        .extensions_mut()
+        .insert(crate::private_admission::Authenticated);
+    response
 }
 
 async fn consent_page(

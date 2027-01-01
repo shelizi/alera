@@ -46,6 +46,8 @@ pub(crate) struct PeerIdentity {
     pub(crate) runtime_key: String,
     pub(crate) jti: String,
     pub(crate) expires: i64,
+    /// The grant was issued against a proof of the computer's relay key.
+    pub proven: bool,
 }
 
 impl PeerIdentity {

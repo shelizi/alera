@@ -196,6 +196,7 @@ impl McpRelay {
             runtime_key: c.runtime_public_key.clone(),
             jti: c.jti.clone(),
             expires: c.exp,
+            proven: c.proven,
         })
     }
 

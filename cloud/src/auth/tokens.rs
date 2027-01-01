@@ -120,6 +120,22 @@ impl TokenService {
     }
 
     pub async fn issue_relay_grant(&self, input: RelayGrantInput<'_>) -> Result<String, ApiError> {
+        self.sign_relay_grant(input, false).await
+    }
+
+    /// For a computer that just proved it holds its relay key.
+    pub(crate) async fn issue_proven_relay_grant(
+        &self,
+        input: RelayGrantInput<'_>,
+    ) -> Result<String, ApiError> {
+        self.sign_relay_grant(input, true).await
+    }
+
+    async fn sign_relay_grant(
+        &self,
+        input: RelayGrantInput<'_>,
+        proven: bool,
+    ) -> Result<String, ApiError> {
         let now = Utc::now();
         let claims = RelayGrantClaims {
             iss: self.issuer.clone(),
@@ -136,6 +152,7 @@ impl TokenService {
             key_version: input.key_version,
             client_public_key: input.client_public_key.to_owned(),
             runtime_public_key: input.runtime_public_key.to_owned(),
+            proven,
         };
         self.sign_jwt("relay+jwt", &claims).await
     }
@@ -318,6 +335,8 @@ pub struct RelayGrantClaims {
     pub key_version: i32,
     pub client_public_key: String,
     pub runtime_public_key: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub proven: bool,
 }
 
 /// This wrapper cannot be constructed from a client's unverified claims.

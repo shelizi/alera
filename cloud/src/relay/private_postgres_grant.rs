@@ -18,7 +18,7 @@ async fn keys(
     runtime: &str,
 ) -> Result<GrantKeys, ApiError> {
     require_live(conn, auth).await?;
-    sqlx::query_as("SELECT c.public_key AS client_key,c.key_version AS client_version,r.public_key AS runtime_key,r.key_version AS runtime_version FROM relay_devices c JOIN relay_devices r ON r.account_id=c.account_id AND r.kind='runtime' AND r.id=$1 WHERE c.account_id=$2 AND c.kind=$3 AND c.id=$4 AND c.revoked_at IS NULL AND c.relay_enabled=TRUE AND c.public_key IS NOT NULL AND r.revoked_at IS NULL AND r.relay_enabled=TRUE AND r.public_key IS NOT NULL")
+    sqlx::query_as("SELECT c.public_key AS client_key,c.key_version AS client_version,r.public_key AS runtime_key,r.key_version AS runtime_version,c.mcp_access<>'off' AS proof_required FROM relay_devices c JOIN relay_devices r ON r.account_id=c.account_id AND r.kind='runtime' AND r.id=$1 WHERE c.account_id=$2 AND c.kind=$3 AND c.id=$4 AND c.revoked_at IS NULL AND c.relay_enabled=TRUE AND c.public_key IS NOT NULL AND r.revoked_at IS NULL AND r.relay_enabled=TRUE AND r.public_key IS NOT NULL")
         .bind(runtime).bind(auth.account_id.to_string()).bind(auth.client_kind.as_str()).bind(&auth.client_id)
         .fetch_optional(conn).await?.ok_or_else(unavailable)
 }

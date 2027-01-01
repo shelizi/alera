@@ -33,7 +33,7 @@ const CONTROL_PROTOCOL: &str = "alera-relay-control-v1";
 const MCP_VERSION_HEADER: &str = "alera-mcp-version";
 /// Browsers cannot set `Authorization` on a WebSocket. They offer the grant as
 /// one extra subprotocol, which is never echoed back in the response.
-const GRANT_PROTOCOL_PREFIX: &str = "alera-relay-grant.";
+pub(crate) const GRANT_PROTOCOL_PREFIX: &str = "alera-relay-grant.";
 const MAX_CONTROL_BYTES: usize = 16 * 1024;
 const POLICY_TIMEOUT: Duration = Duration::from_secs(2);
 const POLICY_INTERVAL: Duration = Duration::from_secs(5);
@@ -83,6 +83,12 @@ pub(crate) trait RuntimeAuthorizer: Send + Sync {
     /// Best-effort update of the connected device's source IP and last
     /// connection timestamp. Implementations must never log `client_ip`.
     async fn record_connection(&self, _identity: &PeerIdentity, _client_ip: Option<&str>) {}
+}
+
+/// A computer that MCP clients may reach receives their calls, so a login
+/// that only claims to be it must not take its place.
+fn unproven_computer(identity: &PeerIdentity, policy: McpAccess) -> bool {
+    identity.role == Role::Runtime && policy != McpAccess::Off && !identity.proven
 }
 
 /// What the upgrade request offered to speak.
@@ -400,7 +406,7 @@ async fn serve(
 ) {
     let negotiated = offered.control;
     match access(&state, &identity).await {
-        Ok(current) if current == policy => {}
+        Ok(current) if current == policy && !unproven_computer(&identity, policy) => {}
         Ok(_) => {
             attempt.reject(Rejection::Policy);
             return;
@@ -509,7 +515,7 @@ async fn serve(
                                     closed = guard.closed() => break closed,
                                     current = access(&state,&next) => current,
                                 };
-                                if current != Ok(policy) { break 4003; }
+                                if current != Ok(policy) || unproven_computer(&next, policy) { break 4003; }
                                 let admitted = tokio::select! {
                                     biased;
                                     closed = guard.closed() => break closed,

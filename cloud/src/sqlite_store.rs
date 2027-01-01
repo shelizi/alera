@@ -343,6 +343,7 @@ impl RuntimeAuthorizer for SqliteStore {
             key_version: identity.key_version,
             client_key: identity.public_key.clone(),
             runtime_key: identity.public_key.clone(),
+            proven: false,
             jti: String::new(),
             expires: identity.expires,
         };
