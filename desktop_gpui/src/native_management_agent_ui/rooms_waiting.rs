@@ -4,6 +4,7 @@ use super::{
     rooms_close_question::host_words, rooms_view::first_line, rooms_working::{RoomPlace, WorkPart},
     *,
 };
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use alera_gpui_desktop::{
     management_room_waiting::{can_be_dismissed, RoomWaitingBot},
     management_rooms::{RoomMessage, RoomState},
@@ -39,7 +40,31 @@ pub(super) fn spot(_: impl Into<String>) -> Option<gpui::AnyElement> {
     None
 }
 
+/// What one line of the list says, as it is copied.
+fn line_words(name: &str, words: &str, below: &str) -> String {
+    let known = [name, words].into_iter().filter(|part| !part.is_empty());
+    let first = known.collect::<Vec<_>>().join(" · ");
+    let lines = [first.as_str(), below].into_iter();
+    let lines = lines.filter(|line| !line.is_empty());
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 impl NativeManagementPanel {
+    /// A press on a line leads somewhere, so its words are not marked with the
+    /// mouse. The right button copies them all.
+    fn copy_line_menu(
+        &self,
+        words: String,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        let label = self.t("Copy");
+        move |menu, _, _| {
+            let words = words.clone();
+            menu.item(PopupMenuItem::new(label.clone()).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(words.clone()));
+            }))
+        }
+    }
+
     pub(super) fn waiting_count(&self) -> usize {
         self.rooms
             .state
@@ -235,11 +260,14 @@ impl NativeManagementPanel {
             rows.push(self.question_row(message, cx).into_any_element());
         }
         for bot in state.waiting_for_approval() {
-            rows.push(self.approval_row(bot, cx).into_any_element());
+            rows.push(self.approval_row(bot, cx));
         }
         for (index, worker) in state.waiting_workers().into_iter().enumerate() {
             let one = self.busy_worker(worker);
-            rows.push(self.working_row(index, &one, cx).into_any_element());
+            let copy = self.copy_line_menu(line_words(&one.name, &one.title, ""));
+            let id = gpui::SharedString::from(format!("room-waiting-work-{index}"));
+            let row = div().id(id).child(self.working_row(index, &one, cx));
+            rows.push(row.context_menu(copy).into_any_element());
         }
         rows
     }
@@ -301,6 +329,7 @@ impl NativeManagementPanel {
         let hint = self.t("Show in Chat");
         let (name, words) = (&message.author_name, self.asked_line(message));
         let place = self.question_place(message);
+        let copy = self.copy_line_menu(line_words(name, &words, &place));
         let to = id.clone();
         let line = self
             .waiting_line(id.clone(), name, &words, place, UiIcon::ShieldQuestion)
@@ -331,7 +360,7 @@ impl NativeManagementPanel {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .child(line)
+                    .child(div().flex_1().min_w_0().child(line.context_menu(copy)))
                     .child(
                         div()
                             .relative()
@@ -344,19 +373,16 @@ impl NativeManagementPanel {
     }
 
     /// Its own chat shows the request in full and takes the answer.
-    fn approval_row(
-        &self,
-        bot: RoomWaitingBot,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
+    fn approval_row(&self, bot: RoomWaitingBot, cx: &mut Context<Self>) -> gpui::AnyElement {
         let words = self.t(match bot.proposal {
             true => "Proposes a Change",
             false => "Asks for Approval",
         });
         let hint = self.t("Open Chat");
+        let copy = self.copy_line_menu(line_words(&bot.name, &words, &bot.title));
         let line = self.waiting_line(bot.id, &bot.name, &words, bot.title, UiIcon::ShieldQuestion);
         if bot.chat.is_empty() {
-            return line;
+            return line.context_menu(copy).into_any_element();
         }
         let place = RoomPlace::Chat(bot.chat);
         line.cursor_pointer()
@@ -368,5 +394,21 @@ impl NativeManagementPanel {
             .on_click(cx.listener(move |panel, _, _, cx| {
                 panel.open_room_place(place.clone(), cx);
             }))
+            .context_menu(copy)
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::line_words;
+
+    #[test]
+    fn a_copied_line_keeps_who_asks_what_and_where() {
+        assert_eq!(
+            line_words("Lead", "Push main?", "sample-app › main"),
+            "Lead · Push main?\nsample-app › main"
+        );
+        assert_eq!(line_words("", "Push main?", ""), "Push main?");
     }
 }
