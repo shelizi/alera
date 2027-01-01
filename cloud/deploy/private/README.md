@@ -402,6 +402,14 @@ MCP policy read or full only for a computer that external agents may reach.
 
 A device that is not approved cannot use configuration sync either. After updating an older server, approve the desktops and phones that should keep synchronizing.
 
+### Proof of the relay key
+
+A password is enough to sign in under any device ID, so a computer also proves that it holds its approved relay key. Before it asks for a relay grant, the Host requests a challenge from `POST /v1/relay/grants/challenge` and answers it. A challenge works once, lasts one minute and belongs to one login, computer and key.
+
+A computer with `read` or `full` access gets no grant, no relay connection and no approved-device access (configuration, device list, other Hosts) without that proof, so update Alera on it before you update the server. A wrong proof is always refused. A computer without that access may still leave the proof out, so that Alera 1.36 keeps connecting. Until the proof is required from every computer, someone with the password and such a computer's ID can take its relay connection away and read or publish the synchronized configuration as it. Calls of external applications never reach such a computer, and approving or removing devices already needs a key. Phones and browsers are not covered.
+
+The server remembers in memory which logins proved their key. After a restart, configuration requests of a computer with `read` or `full` access are refused until its Host has renewed its relay connection.
+
 ## Local operator console
 
 ### Optional Web Admin (RWD / PWA)
