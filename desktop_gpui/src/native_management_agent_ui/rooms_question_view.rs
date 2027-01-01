@@ -4,8 +4,11 @@ use super::rooms_close_question::{asks_to_close, close_question};
 use super::rooms_confirm::QuestionCard;
 use super::rooms_handoff::{card_title, room_card};
 use super::rooms_own_answer::{all_answered, fits, is_answered, NOT_WRITTEN};
+use super::selectable_text::{dragged, selectable};
 use super::{rooms_waiting::spot, *};
 use alera_gpui_desktop::management_rooms::{RoomMessage, RoomQuestions};
+use gpui_kit::base::TextSelection;
+use gpui_kit::component::menu::PopupMenu;
 use std::collections::BTreeSet;
 
 const NOT_ANSWERED: &str = "The answer could not be sent. The question may be closed.";
@@ -211,6 +214,8 @@ impl NativeManagementPanel {
             .chain(written.map(|text| format!("{}: {text}", self.t("Other"))))
             .collect::<Vec<_>>();
         let id = message.id.clone();
+        let part = |part: &str| format!("room-review-{part}-{id}-{at}");
+        let open = asked.open;
         let answer =
             match (labels.is_empty() || missing, asked.open) {
                 (false, open) => Some(
@@ -220,7 +225,9 @@ impl NativeManagementPanel {
                         .gap(px(6.))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .when(!open, |row| row.child(choice_mark(true, false, false)))
-                        .child(div().flex_1().min_w_0().child(labels.join(", "))),
+                        .child(div().flex_1().min_w_0().child(
+                            selectable(part("given"), labels.join(", "), []).pressable(open),
+                        )),
                 ),
                 (true, true) => Some(div().text_color(rgb(AGENT_WAITING)).child(self.t(
                     if missing {
@@ -242,13 +249,17 @@ impl NativeManagementPanel {
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child(item.question.clone()),
+                    .child(selectable(part("question"), item.question.clone(), []).pressable(open)),
             )
             .children(answer)
             .when(asked.open, |row| {
                 row.cursor_pointer()
                     .hover(|style| style.bg(rgb(ELEVATED)))
-                    .on_click(cx.listener(move |panel, _, _, cx| panel.show_question(&id, at, cx)))
+                    .on_click(cx.listener(move |panel, event, _, cx| {
+                        if !dragged(event) {
+                            panel.show_question(&id, at, cx)
+                        }
+                    }))
             })
     }
 
@@ -275,7 +286,8 @@ impl NativeManagementPanel {
             card = card.bg(done.opacity(0.06)).border_color(done.opacity(0.4));
         }
         if !asked.open {
-            card = card.child(self.question_status(asked));
+            let key = format!("room-{place}-status-{}", message.id);
+            card = card.child(self.question_status(asked, key));
         }
         // Above the question, which stays in view while this is folded.
         if let Some(details) = &asked.details {
@@ -310,14 +322,19 @@ impl NativeManagementPanel {
         // They stay in their place when it is settled.
         let settled = (confirms && !asked.open).then(|| self.confirm_answer(&parts, cx));
         if let Some(bot) = asked.bot_creation.as_ref() {
-            let value = |label, value: &str| self.tf(label, &[("value", value)]);
+            let words = |part: &str, text: String| {
+                selectable(format!("room-{place}-bot-{part}-{}", message.id), text, [])
+            };
+            let value =
+                |part: &str, label, value: &str| words(part, self.tf(label, &[("value", value)]));
             let default = self.t("Agent Default");
             let model = bot.model.as_deref().unwrap_or(&default);
             let effort = bot.effort.as_deref().unwrap_or(&default);
             card = card
                 .child(card_title().child(self.t("Bot Setup Preview")))
-                .child(value("Name: {value}", &bot.name))
+                .child(value("name", "Name: {value}", &bot.name))
                 .child(value(
+                    "purpose",
                     if bot.purpose.is_empty() {
                         "Purpose / Instructions: None."
                     } else {
@@ -326,12 +343,17 @@ impl NativeManagementPanel {
                     &bot.purpose,
                 ))
                 .child(value(
+                    "agent",
                     "Agent: {value}",
                     crate::native_agent_quota_ui::sidebar_agent_display_name(&bot.provider),
                 ))
-                .child(value("Model: {value}", model))
-                .child(value("Thinking Level: {value}", effort))
-                .child(value("Avatar: {value}", bot_avatar_name(&bot.avatar)));
+                .child(value("model", "Model: {value}", model))
+                .child(value("effort", "Thinking Level: {value}", effort))
+                .child(value(
+                    "avatar",
+                    "Avatar: {value}",
+                    bot_avatar_name(&bot.avatar),
+                ));
             if let Some(answers) = asked.answers.as_ref().and_then(|answers| answers.first()) {
                 if answers.contains(&0) {
                     card = card.child(self.t("Bot Created."));
@@ -350,19 +372,9 @@ impl NativeManagementPanel {
                 let hosts = confirms || asks_to_close(&item.question);
                 let shown = |text: &String| if hosts { self.t(text) } else { text.clone() };
                 let words = close_question(self.locale, &item.question);
-                card = card.child(match message.file_links.is_empty() {
-                    true => card_title().child(words),
-                    false => {
-                        let key = format!("room-question-words-{}-{at}", message.id);
-                        card_title().child(self.words_with_files(
-                            key,
-                            words,
-                            None,
-                            &message.file_links,
-                            cx,
-                        ))
-                    }
-                });
+                let key = format!("room-{place}-question-words-{}-{at}", message.id);
+                let words = self.words_with_files(key, words, None, &message.file_links, cx);
+                card = card.child(card_title().child(words));
                 if let Some(affects) = asked.affects.as_ref().filter(|_| confirms) {
                     let affects = self.tf("Affects: {text}", &[("text", affects)]);
                     let part = format!("{place}-affects");
@@ -420,17 +432,39 @@ impl NativeManagementPanel {
                                             .when(marked && !asked.open, |words| {
                                                 words.font_weight(gpui::FontWeight::SEMIBOLD)
                                             })
-                                            .child(shown(label)),
+                                            .child(
+                                                selectable(
+                                                    format!(
+                                                        "room-{place}-label-{id}-{at}-{option}"
+                                                    ),
+                                                    shown(label),
+                                                    [],
+                                                )
+                                                .pressable(asked.open),
+                                            ),
                                     )
                                     .when(!description.is_empty(), |text| {
-                                        text.child(muted().child(shown(description)))
+                                        text.child(
+                                            muted().child(
+                                                selectable(
+                                                    format!(
+                                                        "room-{place}-about-{id}-{at}-{option}"
+                                                    ),
+                                                    shown(description),
+                                                    [],
+                                                )
+                                                .pressable(asked.open),
+                                            ),
+                                        )
                                     }),
                             )
                             .when(asked.open, |row| {
                                 row.cursor_pointer()
                                     .hover(|style| style.bg(rgb(ELEVATED)))
-                                    .on_click(cx.listener(move |panel, _, _, cx| {
-                                        panel.choose_in_room(&id, at, option, cx)
+                                    .on_click(cx.listener(move |panel, event, _, cx| {
+                                        if !dragged(event) {
+                                            panel.choose_in_room(&id, at, option, cx)
+                                        }
                                     }))
                             }),
                     );
@@ -443,8 +477,41 @@ impl NativeManagementPanel {
             let next = (paged && !reviews).then_some(page + 1);
             card = card.child(self.question_buttons(&parts, next, page, cx));
         }
+        // A card in the chat has the menu of its message.
+        if listed {
+            // Each needs an ID of its own, or their menus are one.
+            let id = gpui::SharedString::from(format!("room-listed-card-{}", message.id));
+            return card
+                .id(id)
+                .context_menu(self.copy_marked_menu())
+                .into_any_element();
+        }
         card.into_any_element()
     }
+
+    /// Copies what is marked, on a right click.
+    fn copy_marked_menu(
+        &self,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        let label = self.t("Copy");
+        move |menu, window, cx| with_copy(menu, label.clone(), window, cx)
+    }
+}
+
+/// Offers to copy what is marked, when anything is.
+pub(super) fn with_copy(
+    menu: PopupMenu,
+    label: String,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let marked = TextSelection::selected_text(window, cx);
+    if marked.is_empty() {
+        return menu;
+    }
+    menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(marked.clone()));
+    }))
 }
 
 fn bot_avatar_name(id: &str) -> &str {

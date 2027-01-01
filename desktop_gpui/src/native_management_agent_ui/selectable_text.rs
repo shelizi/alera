@@ -42,9 +42,25 @@ pub(super) struct SelectableStyledText {
     styled: gpui::StyledText,
     links: Rc<Vec<TextLink>>,
     open: Option<OpenLink>,
+    pressable: bool,
+}
+
+/// Whether the mouse moved while it was down, which marks words and is no click.
+pub(super) fn dragged(event: &gpui::ClickEvent) -> bool {
+    let gpui::ClickEvent::Mouse(click) = event else {
+        return false;
+    };
+    let moved = click.up.position - click.down.position;
+    moved.x.abs() >= px(4.) || moved.y.abs() >= px(4.)
 }
 
 impl SelectableStyledText {
+    /// For words on something that is pressed, which keeps its pointer.
+    pub(super) fn pressable(mut self, pressable: bool) -> Self {
+        self.pressable = pressable;
+        self
+    }
+
     pub(super) fn with_links(
         mut self,
         links: Vec<TextLink>,
@@ -163,6 +179,7 @@ pub(super) fn selectable(
         text,
         links: Rc::default(),
         open: None,
+        pressable: false,
     }
 }
 
@@ -174,10 +191,7 @@ fn marked(
     line: Pixels,
 ) -> Vec<Bounds<Pixels>> {
     if start.y == end.y {
-        return vec![Bounds::from_corners(
-            start,
-            Point::new(end.x, end.y + line),
-        )];
+        return vec![Bounds::from_corners(start, Point::new(end.x, end.y + line))];
     }
     let mut parts = vec![Bounds::from_corners(
         start,
@@ -270,7 +284,9 @@ impl Element for SelectableStyledText {
     ) {
         #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
         DRAWN.with_borrow_mut(|drawn| drawn.insert(self.text.to_string(), bounds));
-        window.set_cursor_style(gpui::CursorStyle::IBeam, hitbox);
+        if !self.pressable {
+            window.set_cursor_style(gpui::CursorStyle::IBeam, hitbox);
+        }
         self.listen_for_links(pressed.clone(), hitbox, window);
         let layout = self.styled.layout().clone();
         let run = TextSelectionRun::new(self.text.clone(), layout.clone(), bounds);

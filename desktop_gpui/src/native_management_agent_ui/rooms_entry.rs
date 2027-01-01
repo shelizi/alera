@@ -9,6 +9,7 @@ use super::{
     },
     rooms_kinds::EntryKind,
     rooms_peer,
+    rooms_question_view::with_copy,
     rooms_relations::card_answer_question,
     rooms_undo::taken_back_label,
     rooms_view::{event_tint, said_start, LINK},
@@ -505,6 +506,7 @@ impl NativeManagementPanel {
         let owner = cx.entity().downgrade();
         let (pin_owner, pin_id) = (owner.clone(), id.clone());
         let take_back = self.takes_back(message).then(|| self.t("Take Back"));
+        let copy_marked = self.t("Copy");
         let kind = EntryKind::of(message);
         let mine = kind == EntryKind::Mine;
         let entry = if in_question_card {
@@ -527,7 +529,8 @@ impl NativeManagementPanel {
             .flex()
             .when(mine && !in_question_card, |row| row.justify_end())
             .child(entry)
-            .context_menu(move |menu, _, _| {
+            .context_menu(move |menu, window, cx| {
+                let menu = with_copy(menu, copy_marked.clone(), window, cx);
                 let (owner, id, text) = (owner.clone(), id.clone(), text.clone());
                 let menu = if replies {
                     let (owner, id) = (owner.clone(), id.clone());
