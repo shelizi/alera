@@ -1,0 +1,85 @@
+//! What git shows an external Agent did since its work began.
+use anyhow::Result;
+use git2::{DiffOptions, Oid, Repository, Sort, StatusOptions};
+use std::path::Path;
+
+const MAX_COMMITS: usize = 50;
+pub const MAX_RISK_PATHS: usize = 20;
+const BUILD_FILES: [&str; 6] = [
+    "build.rs",
+    "Cargo.toml",
+    "pubspec.yaml",
+    "package.json",
+    "CMakeLists.txt",
+    "makefile",
+];
+const SCRIPT_ENDINGS: [&str; 3] = [".sh", ".ps1", ".bat"];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExternalCommit {
+    pub id: String,
+    pub subject: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExternalChanges {
+    /// Newest first.
+    pub commits: Vec<ExternalCommit>,
+    pub uncommitted_files: usize,
+    /// Changed files that a build or a shell would run.
+    pub risk_paths: Vec<String>,
+}
+
+fn is_risky(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    BUILD_FILES
+        .iter()
+        .any(|file| name.eq_ignore_ascii_case(file))
+        || SCRIPT_ENDINGS
+            .iter()
+            .any(|ending| name.to_ascii_lowercase().ends_with(ending))
+}
+
+/// Reads the worktree, so it belongs on a blocking thread.
+pub fn external_changes(worktree: &Path, base_commit: &str) -> Result<ExternalChanges> {
+    let repository = Repository::open(worktree)?;
+    let base = Oid::from_str(base_commit)?;
+    let mut walk = repository.revwalk()?;
+    walk.set_sorting(Sort::TOPOLOGICAL)?;
+    walk.push_head()?;
+    walk.hide(base)?;
+    let mut commits = Vec::new();
+    for id in walk.take(MAX_COMMITS) {
+        let commit = repository.find_commit(id?)?;
+        commits.push(ExternalCommit {
+            id: commit.id().to_string(),
+            subject: commit
+                .summary()
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+                .to_owned(),
+        });
+    }
+    let mut status = StatusOptions::new();
+    status.include_untracked(true).recurse_untracked_dirs(true);
+    let uncommitted_files = repository.statuses(Some(&mut status))?.len();
+    let tree = repository.find_commit(base)?.tree()?;
+    let mut options = DiffOptions::new();
+    options.include_untracked(true).recurse_untracked_dirs(true);
+    let diff = repository.diff_tree_to_workdir_with_index(Some(&tree), Some(&mut options))?;
+    let mut risk_paths: Vec<String> = diff
+        .deltas()
+        .filter_map(|delta| delta.new_file().path().or_else(|| delta.old_file().path()))
+        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .filter(|path| is_risky(path))
+        .collect();
+    risk_paths.sort();
+    risk_paths.dedup();
+    risk_paths.truncate(MAX_RISK_PATHS);
+    Ok(ExternalChanges {
+        commits,
+        uncommitted_files,
+        risk_paths,
+    })
+}

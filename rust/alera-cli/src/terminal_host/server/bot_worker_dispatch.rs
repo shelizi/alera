@@ -10,7 +10,8 @@ use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::agent_descriptor::{agent_descriptor, AgentHookStrategy};
 use alera_core::runtime::{
     BotAssignmentEvent, BotReportFormat, NewBotAssignment, BOT_ASSIGNMENT_LIMIT, BOT_WORKTREE_BUSY,
-    BOT_WORK_PAUSED,
+    BOT_WORK_PAUSED, EXTERNAL_BUSY, EXTERNAL_NEEDS_FRESH_WORKTREE, EXTERNAL_NOT_SHARED,
+    EXTERNAL_PROFILE_PREFIX, EXTERNAL_UNAVAILABLE,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -57,6 +58,18 @@ pub(super) fn refusal(error: &anyhow::Error) -> String {
         BOT_WORKTREE_BUSY => {
             "Another worker is active in this workspace. Choose another one or wait.".into()
         }
+        EXTERNAL_UNAVAILABLE => {
+            "This external Agent cannot be given work. List the profiles again.".into()
+        }
+        EXTERNAL_NOT_SHARED => {
+            "The user has not shared this project with external Agents. Only the user can do that.".into()
+        }
+        EXTERNAL_NEEDS_FRESH_WORKTREE => {
+            "An external Agent works only in a new worktree that ran no setup. Create one with alera.create_workspace and skipSetup true, then propose the worker there.".into()
+        }
+        EXTERNAL_BUSY => {
+            "This external Agent has as much work as the user allows at the same time. Wait until one of it reports, or give this to another Agent.".into()
+        }
         _ => "The assignment could not be recorded, so no worker was started.".into(),
     }
 }
@@ -96,6 +109,14 @@ impl ServerActor {
         text: String,
         despite_low_memory: bool,
     ) -> HostResult<Value> {
+        if let Some(agent) = profile_id
+            .as_deref()
+            .and_then(|id| id.strip_prefix(EXTERNAL_PROFILE_PREFIX))
+        {
+            return self
+                .propose_external_worker(generation, workspace_id, agent, choice, title, text)
+                .await;
+        }
         let workspace = self.management_workspace_target(workspace_id).await?;
         let (profile, choice, model_note, dispatch_selection) = match profile_id {
             Some(id) => {
@@ -170,6 +191,11 @@ impl ServerActor {
                 .await
         {
             return failed("Workspace changed or is currently being mutated.");
+        }
+        if target.profile_id.starts_with(EXTERNAL_PROFILE_PREFIX) {
+            return self
+                .store_external_worker(chat, id, target, title, text)
+                .await;
         }
         let profile = dispatch_profile(&self.runtime_store, &target.profile_id)
             .await
