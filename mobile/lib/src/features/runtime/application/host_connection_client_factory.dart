@@ -45,6 +45,7 @@ class HostConnectionClientFactory({
           if (isRetryableHostFailure(relayError) ||
               isDeviceRevocation(relayError) ||
               relayError is RelayAccessDenied ||
+              relayError is AccountSignInRequired ||
               relayError is RuntimeConnectionReplaced) {
             rethrow;
           }
@@ -74,6 +75,14 @@ class HostConnectionClientFactory({
       return await connectRuntimeThroughRelay(ref, accountId, hostId);
     } on AleraCloudException catch (error) {
       final accounts = ref.read(cloudAccountsControllerProvider.notifier);
+      final signedOut = await isSignInRefused(
+        error,
+        () => accounts.sessionForRequest(
+          accountId,
+          refreshWithin: const Duration(days: 36500),
+        ),
+      );
+      if (signedOut) throw AccountSignInRequired();
       final refused = await isPhoneRefusedByRelay(
         error,
         () => accounts.discoverRuntimes(accountId),

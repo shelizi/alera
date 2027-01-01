@@ -47,3 +47,26 @@ Future<bool> isPhoneRefusedByRelay(
     return false;
   }
 }
+
+/// The account server takes neither the access nor the refresh token any more:
+/// the sign-in expired or the phone was removed, and it does not say which.
+class AccountSignInRequired implements Exception {
+  @override
+  String toString() => 'Sign in to the account again.';
+}
+
+/// An expired access token is ordinary, so only a refused refresh counts.
+Future<bool> isSignInRefused(
+  Object error,
+  Future<void> Function() refresh,
+) async {
+  if (error is! AleraCloudException || error.statusCode != 401) return false;
+  try {
+    await refresh();
+    return false;
+  } on AleraCloudException catch (refusal) {
+    return refusal.statusCode == 401;
+  } on Object {
+    return false;
+  }
+}

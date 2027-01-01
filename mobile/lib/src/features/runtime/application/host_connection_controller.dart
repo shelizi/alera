@@ -607,12 +607,17 @@ class HostConnectionController extends _$HostConnectionController {
     _retryTimer?.cancel();
     _retryTimer = null;
     _refusal = isRetryableHostFailure(error) ? null : hostFailureCause(error);
-    if (isDeviceRevocation(error) || error is RelayAccessDenied) {
+    if (isDeviceRevocation(error) ||
+        error is RelayAccessDenied ||
+        error is AccountSignInRequired) {
       final cause = hostFailureCause(error);
       if (_withdrawn != cause) {
         _withdrawn = cause;
-        // A direct pairing that only cannot be reached may still stand.
-        final keepUnsent = error is RelayAccessDenied && error.pairedDirectly;
+        // Signing in again brings the account back, and a direct pairing that
+        // only cannot be reached may still stand.
+        final keepUnsent =
+            error is AccountSignInRequired ||
+            error is RelayAccessDenied && error.pairedDirectly;
         // Not while a provider is still being built.
         unawaited(Future.microtask(() => _forgetHost(keepUnsent: keepUnsent)));
       }

@@ -30,6 +30,7 @@ const _notApproved = AleraCloudException(
   statusCode: 403,
   code: 'relay_disabled',
 );
+const _expired = AleraCloudException('expired', statusCode: 401);
 const _unavailable = AleraCloudException(
   'unavailable',
   statusCode: 404,
@@ -68,6 +69,49 @@ void main() {
       hostRetryDelay(20, denied),
       lessThanOrEqualTo(const Duration(minutes: 1)),
     );
+  });
+
+  test('only a refused refresh asks to sign in again', () async {
+    const expired = AleraCloudException('expired', statusCode: 401);
+    expect(await isSignInRefused(expired, () async => throw expired), isTrue);
+    expect(await isSignInRefused(expired, () async {}), isFalse);
+    for (final failure in <Object>[
+      TimeoutException('slow'),
+      const AleraCloudException('down', statusCode: 503),
+    ]) {
+      expect(
+        await isSignInRefused(expired, () async => throw failure),
+        isFalse,
+      );
+    }
+    expect(
+      await isSignInRefused(_unavailable, () async => fail('not a 401')),
+      isFalse,
+    );
+    expect(hostFailureCause(AccountSignInRequired()), 'sign_in_required');
+  });
+
+  test('a removed phone keeps unsent text until it signs in again', () async {
+    final fixture = await _Fixture.start(pairedDirectly: false);
+    fixture.refreshRefused = true;
+    await fixture.loseRelay(phoneRefused: false, failure: _expired);
+    await _until(() => fixture.error == 'sign_in_required');
+    await pumpEventQueue();
+    expect(fixture.draft, 'unsent');
+
+    fixture.refreshRefused = false;
+    fixture.refusal = null;
+    await fixture.container.read(_provider.notifier).reconnectNow();
+    await _until(() => fixture.connectedBy == 'relay');
+    expect(fixture.draft, 'unsent');
+  });
+
+  test('a token that can still be refreshed changes nothing', () async {
+    final fixture = await _Fixture.start(pairedDirectly: false);
+    await fixture.loseRelay(phoneRefused: false, failure: _expired);
+    await _until(() => fixture.relay.grantCalls > 2);
+    await pumpEventQueue();
+    expect(fixture.error, isNot('sign_in_required'));
   });
 
   test('a relay-only Host is cleared and returns once approved', () async {
@@ -117,6 +161,7 @@ final class _Fixture {
   final memories = MobileManagementMemories();
   Object? refusal;
   bool phoneRefused = false;
+  bool refreshRefused = false;
 
   String get draft => memories.of(_host, 'pairing').agent.roomDraft;
 
@@ -131,9 +176,12 @@ final class _Fixture {
         : null;
   }
 
-  Future<void> loseRelay({required bool phoneRefused}) async {
+  Future<void> loseRelay({
+    required bool phoneRefused,
+    AleraCloudException failure = _unavailable,
+  }) async {
     memories.of(_host, 'pairing').agent.roomDraft = 'unsent';
-    refusal = _unavailable;
+    refusal = failure;
     this.phoneRefused = phoneRefused;
     await gateway.closeSocket(0);
   }
@@ -183,6 +231,7 @@ final class _Fixture {
         ),
         cloudRelayIdentityRepositoryProvider.overrideWithValue(fixture.relay),
         aleraRelayCloudApiProvider.overrideWithValue(fixture.relay),
+        aleraCloudApiProvider.overrideWithValue(_Refresh(fixture)),
         mobileManagementMemoriesProvider.overrideWithValue(fixture.memories),
         lastOpenedLocationStoreProvider.overrideWithValue(_NoLocation()),
       ],
@@ -192,6 +241,16 @@ final class _Fixture {
     addTearDown(listener.close);
     await fixture.container.read(_provider.future);
     return fixture;
+  }
+}
+
+class _Refresh(final _Fixture fixture) extends Fake implements AleraCloudApi {
+  @override
+  Future<CloudAccountSession> refreshSession(
+    CloudAccountSession session,
+  ) async {
+    if (fixture.refreshRefused) throw _expired;
+    return session;
   }
 }
 
