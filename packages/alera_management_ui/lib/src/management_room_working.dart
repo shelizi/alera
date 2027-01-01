@@ -576,7 +576,18 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                       ),
                     if (shows(_Part.waiting))
                       for (final one in waiting)
-                        ManagementRoomWorkRow(work: one, touch: widget.touch),
+                        ManagementWaitingCopy(
+                          words: [
+                            [
+                              one.name,
+                              one.title,
+                            ].where((part) => part.isNotEmpty).join(' · '),
+                          ],
+                          child: ManagementRoomWorkRow(
+                            work: one,
+                            touch: widget.touch,
+                          ),
+                        ),
                     if (shows(_Part.working)) ...[
                       if (busy.isNotEmpty &&
                           (waits > 0 || reports.isNotEmpty) &&

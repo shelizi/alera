@@ -1,6 +1,7 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_shared/chat_card_words.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'management_close_question.dart';
 import 'management_colors.dart';
@@ -24,6 +25,41 @@ typedef ManagementRoomWaitingApproval = ({
   ManagementRoomWaitingBot bot,
   VoidCallback? open,
 });
+
+/// Copies the words of one thing that waits, from the menu of the right button.
+/// A press on the line leads somewhere, so its words are not marked with the
+/// mouse. A finger gets no menu.
+class ManagementWaitingCopy extends StatelessWidget {
+  const ManagementWaitingCopy({
+    super.key,
+    required this.words,
+    required this.child,
+  });
+  final List<String> words;
+  final Widget child;
+
+  Future<void> _menu(BuildContext context, Offset at) async {
+    final screen = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final copy = await showMenu<bool>(
+      context: context,
+      position: RelativeRect.fromRect(
+        screen.globalToLocal(at) & Size.zero,
+        Offset.zero & screen.size,
+      ),
+      items: const [PopupMenuItem(value: true, child: ManagementText('Copy'))],
+    );
+    if (copy != true) return;
+    final text = words.where((part) => part.isNotEmpty).join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
+    child: child,
+  );
+}
 
 /// The first line of what is asked, in the language of the app.
 String managementQuestionTitle(BuildContext context, ManagementRoomMessage it) {
@@ -189,8 +225,11 @@ class _Line extends StatelessWidget {
         ),
       ),
     );
-    return onTap == null
-        ? line
-        : Tooltip(message: managementText(context, hint), child: line);
+    return ManagementWaitingCopy(
+      words: [title, below],
+      child: onTap == null
+          ? line
+          : Tooltip(message: managementText(context, hint), child: line),
+    );
   }
 }

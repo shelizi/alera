@@ -1,6 +1,8 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/src/management_localizations.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'management_chat_flow_test.dart' show id;
@@ -252,6 +254,38 @@ void main() {
       await close(tester);
     });
   }
+
+  testWidgets('the right button copies what a row of the list says', (
+    tester,
+  ) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    rooms.ask('ask');
+    await open(tester);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
+    await settle(tester);
+    await tester.tapAt(
+      tester.getTopLeft(find.byKey(row)) + const Offset(60, 10),
+      buttons: kSecondaryMouseButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy'));
+    await tester.pumpAndSettle();
+    expect(copied, startsWith('Scout · Push main?'));
+    await close(tester);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      null,
+    );
+  });
 
   testWidgets('a refusal and own words are answers too', (tester) async {
     rooms.ask('ask');
