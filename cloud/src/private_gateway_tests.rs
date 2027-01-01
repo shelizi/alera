@@ -26,8 +26,16 @@ fn collect(directory: &Path, routes: &mut BTreeSet<String>) {
             continue;
         }
         let source = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
-        // Test modules at the end of a file serve fixtures of their own.
-        let source = source.split("#[cfg(test)]\nmod ").next().unwrap();
+        // Test modules with a body end a file and serve fixtures of their own.
+        // A `mod tests;` line may stand above the routes.
+        let end = source
+            .match_indices("#[cfg(test)]\nmod ")
+            .find(|(at, found)| {
+                let line = source[at + found.len()..].lines().next();
+                line.is_some_and(|line| line.ends_with('{'))
+            })
+            .map_or(source.len(), |(at, _)| at);
+        let source = &source[..end];
         for call in source.split(".route(").skip(1) {
             // A `route()` accessor, not a route of the server.
             if call.starts_with(')') {

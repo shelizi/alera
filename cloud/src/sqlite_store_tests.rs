@@ -271,8 +271,9 @@ async fn sqlite_websocket_admission_uses_live_policy_and_persistent_replay() {
         "alera-cloud".into(),
     );
     let key = URL_SAFE_NO_PAD.encode([2; 32]);
+    // MCP clients may reach this computer, so it has to have proven its key.
     let token = tokens
-        .issue_relay_grant(RelayGrantInput {
+        .issue_proven_relay_grant(RelayGrantInput {
             account_id: account,
             runtime_id: "runtime",
             client_id: "runtime",
@@ -324,7 +325,7 @@ async fn sqlite_websocket_admission_uses_live_policy_and_persistent_replay() {
     ));
     assert!(relay.test_connection_id(account, "runtime").is_none());
     let fresh = tokens
-        .issue_relay_grant(RelayGrantInput {
+        .issue_proven_relay_grant(RelayGrantInput {
             account_id: account,
             runtime_id: "runtime",
             client_id: "runtime",

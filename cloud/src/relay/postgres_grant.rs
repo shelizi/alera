@@ -39,6 +39,8 @@ async fn keys(
         client_version,
         runtime_key,
         runtime_version,
+        // The hosted server has no access by MCP clients.
+        proof_required: false,
     })
 }
 
