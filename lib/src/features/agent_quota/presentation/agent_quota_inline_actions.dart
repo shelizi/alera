@@ -20,7 +20,24 @@ class const AgentQuotaInlineActions({
     AgentQuotaForecast forecast,
   )?
   forecastHistory,
+  final Future<void> Function(
+    String hostId,
+    AgentQuotaSnapshot snapshot,
+    AgentQuotaForecast forecast,
+  )?
+  restoreForecast,
 }) {
+  /// Only the local Host takes a restore.
+  Future<void> Function(AgentQuotaForecast forecast)? restorer(
+    String hostId,
+    AgentQuotaSnapshot snapshot,
+  ) {
+    final restore = restoreForecast;
+    return restore == null || hostId != 'local'
+        ? null
+        : (forecast) => restore(hostId, snapshot, forecast);
+  }
+
   Future<AgentQuotaHistory> Function(AgentQuotaForecast forecast)?
   historyLoader(String hostId, AgentQuotaSnapshot snapshot) {
     final load = forecastHistory;

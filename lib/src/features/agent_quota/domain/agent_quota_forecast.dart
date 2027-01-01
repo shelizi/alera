@@ -11,6 +11,10 @@ class const AgentQuotaForecast({
 
   /// The limit of the account that ends first.
   final bool soonest = false,
+
+  /// How far off the estimates of this limit were. Null with an earlier Host
+  /// and for a limit without fixed periods.
+  final AgentQuotaAccuracy? accuracy,
   final DateTime? runsOutAt,
   final Duration? earlyBy,
   final double? leftAtResetPercent,
@@ -31,6 +35,12 @@ class const AgentQuotaForecast({
       periodLabel: json['periodLabel'] as String? ?? '',
       short: json['short'] == true,
       soonest: json['soonest'] == true,
+      accuracy: switch (json['accuracy']) {
+        final Map value => AgentQuotaAccuracy.fromJson(
+          Map<String, Object?>.from(value),
+        ),
+        _ => null,
+      },
       runsOutAt: runsOutAt is int
           ? DateTime.fromMillisecondsSinceEpoch(runsOutAt, isUtc: true)
           : null,
@@ -53,6 +63,33 @@ class const AgentQuotaForecast({
   bool get isWarning =>
       conclusion == AgentQuotaConclusion.runsOut ||
       conclusion == AgentQuotaConclusion.usedUp;
+}
+
+class const AgentQuotaAccuracy({
+  final int samples = 0,
+
+  /// Absent while there is too little record.
+  final double? errorPercent,
+
+  /// Whether other settings than the built-in ones are in use.
+  final bool adjusted = false,
+
+  /// `adjusted`, `reverted` or `restored`, and when.
+  final String? change,
+  final DateTime? changedAt,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final changedAt = json['changedAt'];
+    return AgentQuotaAccuracy(
+      samples: json['samples'] as int? ?? 0,
+      errorPercent: _number(json['errorPercent']),
+      adjusted: json['adjusted'] == true,
+      change: json['change'] as String?,
+      changedAt: changedAt is int
+          ? DateTime.fromMillisecondsSinceEpoch(changedAt, isUtc: true)
+          : null,
+    );
+  }
 }
 
 class const AgentQuotaWork({

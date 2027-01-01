@@ -63,6 +63,30 @@ void main() {
     expect(find.text('At this pace it is about to run out'), findsOneWidget);
   });
 
+  testWidgets('says how far off estimates were and restores the defaults', (
+    tester,
+  ) async {
+    final restored = <String>[];
+    await _pump(tester, <String, Object?>{
+      'conclusion': 'enough',
+      'periodLabel': 'Weekly',
+      'accuracy': <String, Object?>{
+        'samples': 12,
+        'errorPercent': 6.2,
+        'adjusted': true,
+      },
+    }, onRestore: (forecast) async => restored.add(forecast.periodLabel));
+    await tester.tap(find.text('Enough at this pace'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Recent 12 estimates were off by 6% on average'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Restore Defaults'));
+    expect(restored, <String>['Weekly']);
+  });
+
   testWidgets('shows nothing for an earlier Host', (tester) async {
     await _pump(tester, null);
     expect(tester.getSize(find.byType(AgentQuotaForecastSection)).height, 0);
@@ -107,6 +131,7 @@ Future<void> _pump(
   Map<String, Object?>? forecast, {
   double width = 360,
   List<Object?>? shortForecasts,
+  Future<void> Function(AgentQuotaForecast forecast)? onRestore,
   Future<AgentQuotaHistory> Function(AgentQuotaForecast forecast)? loadHistory,
 }) {
   return tester.pumpWidget(
@@ -124,6 +149,7 @@ Future<void> _pump(
             child: AgentQuotaForecastSection(
               key: UniqueKey(),
               loadHistory: loadHistory,
+              onRestore: onRestore,
               snapshot: AgentQuotaSnapshot.fromJson(<String, Object?>{
                 'provider': 'codex',
                 'accountId': 'default',

@@ -18,6 +18,9 @@ class const AgentQuotaForecastSection({
 
   /// How long ago the quota was read, for places that do not say it already.
   final String? updatedAt,
+
+  /// Puts the built-in estimate settings back. Null where that is not offered.
+  final Future<void> Function(AgentQuotaForecast forecast)? onRestore,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -39,6 +42,7 @@ class const AgentQuotaForecastSection({
             loadHistory: loadHistory,
             updatedAt: updatedAt,
             readAt: snapshot.updatedAt,
+            onRestore: onRestore,
           ),
       ],
     );
@@ -57,6 +61,7 @@ class const _ForecastLine({
   final Future<AgentQuotaHistory> Function(AgentQuotaForecast forecast)?
   loadHistory,
   final String? updatedAt,
+  final Future<void> Function(AgentQuotaForecast forecast)? onRestore,
 }) extends StatefulWidget {
   @override
   State<_ForecastLine> createState() => _ForecastLineState();
@@ -135,6 +140,15 @@ class _ForecastLineState extends State<_ForecastLine> {
             for (final line in quotaForecastDetails(context, forecast))
               Text(line, style: small),
             if (updatedAt != null) Text(updatedAt, style: faint),
+            if (widget.onRestore case final restore?
+                when forecast.accuracy?.adjusted ?? false)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => restore(forecast),
+                  child: Text(context.tr('Restore Defaults')),
+                ),
+              ),
             if (_history case final history?)
               FutureBuilder<AgentQuotaHistory>(
                 future: history,
@@ -237,6 +251,35 @@ List<String> quotaForecastDetails(
     for (final work in forecast.usualWork) ..._workLines(context, work),
     if (forecast.workSamplesNeeded)
       context.tr('Not enough finished work to tell what one piece takes'),
+    if (forecast.accuracy case final accuracy?)
+      ..._accuracyLines(context, accuracy),
+  ];
+}
+
+List<String> _accuracyLines(BuildContext context, AgentQuotaAccuracy accuracy) {
+  final error = accuracy.errorPercent;
+  final changedAt = accuracy.changedAt;
+  final change = switch (accuracy.change) {
+    'adjusted' => 'Estimates were adjusted on {date}',
+    'reverted' => 'Estimates went back to the defaults on {date}',
+    'restored' => 'Defaults were restored on {date}',
+    _ => null,
+  };
+  return <String>[
+    if (error == null)
+      context.tr('Still gathering records')
+    else
+      context.trTemplate(
+        'Recent {count} estimates were off by {percent}% on average',
+        <String, String>{
+          'count': '${accuracy.samples}',
+          'percent': '${error.round()}',
+        },
+      ),
+    if (change != null && changedAt != null)
+      context.trTemplate(change, <String, String>{
+        'date': quotaForecastDate(changedAt),
+      }),
   ];
 }
 

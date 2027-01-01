@@ -41,6 +41,12 @@ const Map<String, String> _traditionalChineseQuotas = <String, String>{
   'No history yet': '還沒有紀錄',
   'Runs Out First': '最先用完',
   'At this pace it is about to run out': '照目前速度，即將用完',
+  'Still gathering records': '還在累積紀錄',
+  'Recent {count} estimates were off by {percent}% on average':
+      '最近 {count} 次推估平均差 {percent}%',
+  'Estimates were adjusted on {date}': '{date} 調整過推估',
+  'Estimates went back to the defaults on {date}': '{date} 推估已改回預設',
+  'Defaults were restored on {date}': '{date} 已還原成預設',
 };
 
 const Map<String, String> _simplifiedChineseQuotas = <String, String>{
@@ -84,6 +90,12 @@ const Map<String, String> _simplifiedChineseQuotas = <String, String>{
   'No history yet': '还没有记录',
   'Runs Out First': '最先用完',
   'At this pace it is about to run out': '按目前速度，即将用完',
+  'Still gathering records': '还在积累记录',
+  'Recent {count} estimates were off by {percent}% on average':
+      '最近 {count} 次推估平均差 {percent}%',
+  'Estimates were adjusted on {date}': '{date} 调整过推估',
+  'Estimates went back to the defaults on {date}': '{date} 推估已改回默认',
+  'Defaults were restored on {date}': '{date} 已还原为默认',
 };
 
 const Map<String, String> _japaneseQuotas = <String, String>{
@@ -130,4 +142,10 @@ const Map<String, String> _japaneseQuotas = <String, String>{
   'No history yet': '履歴はまだありません',
   'Runs Out First': '最初に使い切り',
   'At this pace it is about to run out': '現在のペースではまもなく使い切ります',
+  'Still gathering records': '記録を蓄積しています',
+  'Recent {count} estimates were off by {percent}% on average':
+      '直近 {count} 回の推定は平均 {percent}% ずれていました',
+  'Estimates were adjusted on {date}': '{date} に推定を調整しました',
+  'Estimates went back to the defaults on {date}': '{date} に推定が既定値に戻りました',
+  'Defaults were restored on {date}': '{date} に既定値へ戻しました',
 };

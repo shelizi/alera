@@ -175,6 +175,7 @@ class const _AgentQuotaHoverSection({
             key: ValueKey<String>('quota-forecast:${snapshot.key}'),
             snapshot: snapshot,
             loadHistory: actions.historyLoader(hostId, snapshot),
+            onRestore: actions.restorer(hostId, snapshot),
           ),
           // Actual extra-usage charges above are distinct from the value of
           // subscription tokens at public API prices. Resolve costs lazily

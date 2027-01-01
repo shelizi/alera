@@ -101,6 +101,21 @@ class AgentQuotaService(
     );
   }
 
+  /// Puts the built-in estimate settings of the local Host back.
+  Future<void> restoreForecast({
+    required AgentQuotaSnapshot snapshot,
+    required AgentQuotaForecast forecast,
+  }) async {
+    await _runtimeClient?.runtimeRequest(
+      'agentQuota.restoreForecast',
+      <String, Object?>{
+        'provider': snapshot.provider.name,
+        'periodLabel': forecast.periodLabel,
+      },
+      const Duration(seconds: 10),
+    );
+  }
+
   Future<Map<String, Object?>> _requestQuota({
     required String hostId,
     required SshTarget? target,

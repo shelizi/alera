@@ -76,6 +76,21 @@ class const AgentQuotaStatusBar({super.key, final Widget? trailing})
       forecastHistory: (hostId, snapshot, forecast) => ref
           .read(agentQuotaServiceProvider)
           .fetchHistory(hostId: hostId, snapshot: snapshot, forecast: forecast),
+      restoreForecast: (hostId, snapshot, forecast) async {
+        try {
+          await ref
+              .read(agentQuotaServiceProvider)
+              .restoreForecast(snapshot: snapshot, forecast: forecast);
+          ref.invalidate(agentQuotaStateProvider);
+        } on Object catch (error) {
+          if (!context.mounted) return;
+          AleraToast.show(
+            context,
+            message: error.toString(),
+            tone: AleraToastTone.error,
+          );
+        }
+      },
     );
 
     if (state != null) {
