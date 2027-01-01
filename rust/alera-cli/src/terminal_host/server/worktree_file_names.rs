@@ -28,6 +28,10 @@ struct Worktree {
     /// Also files that Git does not know yet, which takes longer.
     all: bool,
     again: Option<Instant>,
+    /// Grows while looking again finds nothing new. A page is read every few
+    /// seconds and may name files of many worktrees, and each walk opens
+    /// every folder of one.
+    pause: Duration,
     waits: bool,
 }
 
@@ -173,7 +177,7 @@ impl FileNames {
         };
         let begun = Instant::now();
         let found = places_of(root, &wanted, all);
-        let again = Instant::now() + (begun.elapsed() * 100).clamp(AGAIN, LATEST);
+        let slow = (begun.elapsed() * 100).clamp(AGAIN, LATEST);
         let mut state = self.lock();
         let Some(tree) = state.worktrees.get_mut(root) else {
             return false;
@@ -185,7 +189,12 @@ impl FileNames {
                 *known = Some(places);
             }
         }
-        tree.again = Some(again);
+        tree.pause = if changed {
+            AGAIN
+        } else {
+            (tree.pause * 2).clamp(AGAIN, LATEST)
+        };
+        tree.again = Some(Instant::now() + slow.max(tree.pause));
         changed
     }
 
