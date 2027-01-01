@@ -238,43 +238,6 @@ impl ServerActor {
         Ok(next)
     }
 
-    /// Puts the waiting quota reminders into a message that goes to the same
-    /// chat now. Returns the ones it took, already claimed. Without them the
-    /// message still goes out.
-    pub(super) async fn add_quota_alerts(
-        &self,
-        text: &mut String,
-        bot: &str,
-        chats: &[&str],
-        now: DateTime<Utc>,
-        items: &mut Vec<Value>,
-    ) -> Vec<String> {
-        let store = &self.runtime_store;
-        let mut alerts = match store.queued_quota_threshold_alerts().await {
-            Ok(alerts) => alerts,
-            Err(error) => {
-                tracing::warn!("quota alerts were not added to the Bot wake: {error}");
-                return Vec::new();
-            }
-        };
-        alerts.retain(|alert| alert.bot_id == bot && chats.contains(&alert.chat_id.as_str()));
-        let ids: Vec<String> = alerts.iter().map(|alert| alert.id.clone()).collect();
-        if ids.is_empty() {
-            return ids;
-        }
-        if let Err(error) = store.claim_quota_threshold_alerts(&ids, now).await {
-            tracing::warn!("quota alerts were not added to the Bot wake: {error}");
-            return Vec::new();
-        }
-        text.push_str("\n\nQuota changes for your next dispatch plans:");
-        for alert in &alerts {
-            text.push('\n');
-            text.push_str(&alert.body);
-            items.extend(super::wake_summary::quota_items(&alert.body));
-        }
-        ids
-    }
-
     async fn follow_quota_row(
         &self,
         agent: &str,

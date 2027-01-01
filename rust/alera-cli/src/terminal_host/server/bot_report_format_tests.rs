@@ -65,6 +65,7 @@ async fn report_format_defaults_to_outline_validates_and_checks_mobile_access() 
 #[test]
 fn worker_prompt_with_switches_between_outline_and_full_per_language() {
     let task = "Fix CI";
+    let advice = "Combine independent small lookups in one call, read enough context at once, and save long output to a file before reading only the relevant parts.";
     for lang in [
         "traditionalChinese",
         "simplifiedChinese",
@@ -75,10 +76,12 @@ fn worker_prompt_with_switches_between_outline_and_full_per_language() {
         assert!(outline.starts_with(task));
         assert!(outline.contains("you are that Agent: do the work yourself"));
         assert!(outline.contains(outline_instruction(lang)));
+        assert_eq!(outline.matches(advice).count(), 1);
         assert!(!outline.contains("ALERA_SUMMARY"));
     }
     let full = worker_prompt_with(task, BotReportFormat::Full, "traditionalChinese");
     assert!(full.contains("ALERA_SUMMARY"));
+    assert_eq!(full.matches(advice).count(), 1);
     assert!(!full.contains(outline_instruction("traditionalChinese")));
 }
 

@@ -17,7 +17,7 @@ use crate::management_room_mcp::message_link;
 use crate::terminal_host::session::NOT_TYPED;
 use alera_core::runtime::{
     group_chat_title, BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer,
-    RoomAnswerPostOptions, RoomChat, RoomDelivery, RoomMessage, RoomTargetKind,
+    RoomAnswerPostOptions, RoomAuthor, RoomChat, RoomDelivery, RoomMessage, RoomTargetKind,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -774,13 +774,26 @@ impl ServerActor {
         if let Some(prepared) = &agent_changes {
             super::agent_changes_note::append(&mut text, prepared);
         }
+        let files = for_a_bot(self.files_of(&message.id).await?);
         if !store.send_room_message_to(&message.id, chat).await? {
             return Ok(());
         }
-        let files = for_a_bot(self.files_of(&message.id).await?);
+        let quiet = if !command && message.author == RoomAuthor::User {
+            self.append_quiet_wakes(&mut text, chat, Some(reader), Utc::now())
+                .await
+        } else {
+            None
+        };
         let sent =
             self.management_agent
                 .tell_from_room(generation, text, files, command, &message.id);
+        if let Some(claim) = quiet {
+            if let Err(error) = self.finish_wake_batch(claim, sent.is_ok()).await {
+                tracing::warn!(
+                    "Quiet notices in the group-chat message could not be settled: {error}"
+                );
+            }
+        }
         let problem = sent.as_ref().err().map(|error| {
             self.management_agent
                 .takes_none(chat)
