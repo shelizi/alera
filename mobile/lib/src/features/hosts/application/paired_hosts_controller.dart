@@ -1,9 +1,12 @@
 import 'package:alera_mobile/src/app/lifecycle/app_lifecycle_controller.dart';
 import 'package:alera_mobile/src/app/navigation/last_opened_location_coordinator.dart';
 import 'package:alera_mobile/src/features/hosts/application/host_providers.dart';
+import 'package:alera_mobile/src/features/hosts/application/revoked_host_cleanup.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
+import 'package:alera_mobile/src/features/hosts/infra/relay_host_memory.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_accounts_controller.dart';
+import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
 import 'package:logging/logging.dart';
 import 'package:flutter/widgets.dart';
@@ -102,6 +105,8 @@ class AvailableHosts extends _$AvailableHosts {
     }
     final api = ref.watch(aleraRelayCloudApiProvider);
     final accounts = ref.read(cloudAccountsControllerProvider.notifier);
+    final known = ref.read(relayHostMemoryProvider);
+    final refused = <String, Set<String>>{};
     final discoveries = await Future.wait(
       accountIds.split('\n').map((accountId) async {
         try {
@@ -120,6 +125,9 @@ class AvailableHosts extends _$AvailableHosts {
               )
               .toList();
           if (ref.mounted) _remoteHosts[accountId] = hosts;
+          await known.keep(accountId, {
+            for (final host in hosts) host.runtimeId,
+          });
           return hosts;
         } on Object catch (error, stackTrace) {
           logger.warning(
@@ -128,6 +136,10 @@ class AvailableHosts extends _$AvailableHosts {
             stackTrace,
           );
           _discoveryFailed = true;
+          // Only this phone's own approval is refused this way.
+          if (error is AleraCloudException && error.code == 'relay_disabled') {
+            refused[accountId] = await known.of(accountId);
+          }
           // A temporary discovery outage does not revoke a known host or its connection.
           return (_remoteHosts[accountId] ?? <PairedHostProfile>[])
               .map((host) => host.withDiscovery(stale: true))
@@ -146,6 +158,31 @@ class AvailableHosts extends _$AvailableHosts {
                   at: remote.discoveredAt,
                 );
     }
+    await _forgetRefused(refused, byRuntime, known);
     return byRuntime.values.toList(growable: false);
+  }
+
+  /// A Host with a direct pairing keeps its account, so that a failing direct
+  /// path reaches the relay and hears that this phone has no access. What was
+  /// kept for a Host reached only over the relay goes, if it is not on screen
+  /// from before: then its connection says so and clears it.
+  Future<void> _forgetRefused(
+    Map<String, Set<String>> refused,
+    Map<String, PairedHostProfile> byRuntime,
+    RelayHostMemory known,
+  ) async {
+    for (final MapEntry(key: accountId, value: runtimeIds) in refused.entries) {
+      for (final runtimeId in runtimeIds.toList()) {
+        if (!ref.mounted) return;
+        final host = byRuntime[runtimeId];
+        if (host == null) {
+          await RevokedHostCleanup.of(ref).run(runtimeId);
+          runtimeIds.remove(runtimeId);
+        } else if (!host.isRemote) {
+          byRuntime[runtimeId] = host.withCloudAccount(accountId);
+        }
+      }
+      await known.keep(accountId, runtimeIds);
+    }
   }
 }

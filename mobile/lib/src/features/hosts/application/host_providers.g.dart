@@ -49,3 +49,45 @@ final class HostRepositoryProvider
 }
 
 String _$hostRepositoryHash() => r'198cd7231d2651803315fbb7a80bb7cf15a840f4';
+
+@ProviderFor(relayHostMemory)
+final relayHostMemoryProvider = RelayHostMemoryProvider._();
+
+final class RelayHostMemoryProvider
+    extends
+        $FunctionalProvider<RelayHostMemory, RelayHostMemory, RelayHostMemory>
+    with $Provider<RelayHostMemory> {
+  RelayHostMemoryProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'relayHostMemoryProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$relayHostMemoryHash();
+
+  @$internal
+  @override
+  $ProviderElement<RelayHostMemory> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  RelayHostMemory create(Ref ref) {
+    return relayHostMemory(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(RelayHostMemory value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<RelayHostMemory>(value),
+    );
+  }
+}
+
+String _$relayHostMemoryHash() => r'8b74dcb94c2749e26c5fdc762160896fbd8a2d41';

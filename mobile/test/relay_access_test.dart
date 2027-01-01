@@ -10,12 +10,16 @@ import 'package:alera_mobile/src/features/hosts/application/host_providers.dart'
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
+import 'package:alera_mobile/src/features/management_agent/infra/mobile_management_places.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_health.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_revocation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'support/direct_runtime_gateway.dart';
 import 'support/memory_cloud_account_repository.dart';
@@ -40,6 +44,10 @@ const _unavailable = AleraCloudException(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+  });
 
   test('only discovery says that the phone itself is refused', () async {
     for (final error in [_notApproved, _unavailable]) {
@@ -144,6 +152,41 @@ void main() {
     expect(fixture.draft, 'unsent');
   });
 
+  test(
+    'a Host lost while the app was closed is cleared at the start',
+    () async {
+      final fixture = await _Fixture.start(pairedDirectly: false);
+      await fixture.container.read(availableHostsProvider.future);
+      await pumpEventQueue();
+      await fixture.keepWaiting();
+
+      fixture.refusal = _unavailable;
+      fixture.phoneRefused = true;
+      fixture.restart();
+      final hosts = await fixture.container.read(availableHostsProvider.future);
+      await pumpEventQueue();
+
+      expect(hosts, isEmpty);
+      expect(await fixture.waiting(), isNull);
+    },
+  );
+
+  test('a paired Host still says that the relay refuses this phone', () async {
+    final fixture = await _Fixture.start(pairedDirectly: true);
+    // The direct path answers at first, so the relay is only discovered.
+    await fixture.container.read(availableHostsProvider.future);
+    await pumpEventQueue();
+    await fixture.keepWaiting();
+
+    fixture.refusal = _unavailable;
+    fixture.phoneRefused = true;
+    fixture.restart();
+    await _until(() => fixture.error == 'relay_not_approved');
+    await pumpEventQueue();
+
+    expect(await fixture.waiting(), 'unsent');
+  });
+
   test('a computer that left the relay clears nothing', () async {
     final fixture = await _Fixture.start(pairedDirectly: false);
     await fixture.loseRelay(phoneRefused: false);
@@ -155,11 +198,15 @@ void main() {
 }
 
 final class _Fixture {
-  late final ProviderContainer container;
+  late ProviderContainer container;
+  late final MemoryHostRepository repository;
+  static const _waitingKey = 'alera.mobile.managementWaiting.$_host.agent';
   late final RelayRuntimeGateway gateway;
   late final RelayCloudFixture relay;
   late final int directPort;
-  final memories = MobileManagementMemories();
+  final memories = MobileManagementMemories(
+    waitingOf: MobileManagementPlaces.waiting,
+  );
   Object? refusal;
   bool phoneRefused = false;
   bool refreshRefused = false;
@@ -187,6 +234,11 @@ final class _Fixture {
     await gateway.closeSocket(0);
   }
 
+  Future<void> keepWaiting() =>
+      SharedPreferencesAsync().setString(_waitingKey, 'unsent');
+
+  Future<String?> waiting() => SharedPreferencesAsync().getString(_waitingKey);
+
   static Future<_Fixture> start({required bool pairedDirectly}) async {
     final fixture = _Fixture();
     final gateway = await RelayRuntimeGateway.start();
@@ -198,7 +250,7 @@ final class _Fixture {
       discoveryFailure: () => fixture.phoneRefused ? _notApproved : null,
     );
     fixture.directPort = await unusedLoopbackPort();
-    final repository = MemoryHostRepository();
+    final repository = fixture.repository = MemoryHostRepository();
     if (pairedDirectly) {
       await repository.savePairedHost(
         PairedHostProfile(
@@ -212,7 +264,20 @@ final class _Fixture {
         'token',
       );
     }
-    fixture.container = ProviderContainer(
+    fixture._open();
+    await fixture.container.read(_provider.future);
+    return fixture;
+  }
+
+  /// As after the app was closed: nothing is kept but what is on the disk.
+  void restart() {
+    container.dispose();
+    _open();
+  }
+
+  void _open() {
+    final fixture = this;
+    container = ProviderContainer(
       overrides: [
         hostRepositoryProvider.overrideWithValue(repository),
         cloudAccountRepositoryProvider.overrideWithValue(
@@ -237,14 +302,11 @@ final class _Fixture {
         lastOpenedLocationStoreProvider.overrideWithValue(_NoLocation()),
       ],
     );
-    addTearDown(fixture.container.dispose);
+    addTearDown(container.dispose);
     // The Host list watches it for as long as the app runs, and with it what
     // was last discovered.
-    fixture.container.listen(availableHostsProvider, (_, _) {});
-    final listener = fixture.container.listen(_provider, (_, _) {});
-    addTearDown(listener.close);
-    await fixture.container.read(_provider.future);
-    return fixture;
+    container.listen(availableHostsProvider, (_, _) {});
+    container.listen(_provider, (_, _) {});
   }
 }
 
