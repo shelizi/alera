@@ -206,7 +206,9 @@ class FakeTerminalClient
   int probeCount = 0;
 
   @override
-  Future<void> probeConnection() async {
+  Future<void> probeConnection([
+    Duration timeout = const Duration(seconds: 4),
+  ]) async {
     probeCount += 1;
     calls.add('probeConnection');
     await probeCompletion;

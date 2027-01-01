@@ -2,6 +2,7 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/hosts/presentation/host_picker_page.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
