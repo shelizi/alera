@@ -332,6 +332,21 @@ const workbenchStrings = <String, List<String>>{
   'Pull Requests': ['Pull Requests', 'Pull Requests', 'Pull Request'],
   'queued': ['已排入佇列', '已排队', '待機中'],
   'Quick Open': ['快速開啟', '快速打开', 'クイックオープン'],
+  'Open a workspace to search its files.': [
+    '請先開啟工作區，才能搜尋其中的檔案。',
+    '请先打开工作区，才能搜索其中的文件。',
+    'ファイルを検索するには、ワークスペースを開いてください。',
+  ],
+  'Waiting for the Host to connect.': [
+    '正在等待 Host 連線。',
+    '正在等待 Host 连接。',
+    'Host の接続を待っています。',
+  ],
+  'Update the paired Alera runtime to browse workspace files.': [
+    '請更新配對的 Alera runtime，才能瀏覽工作區檔案。',
+    '请更新配对的 Alera runtime，才能浏览工作区文件。',
+    'ワークスペースのファイルを参照するには、ペアリングした Alera runtime を更新してください。',
+  ],
   'Recent': ['最近使用', '最近使用', '最近使用'],
   'Recently Deleted': ['最近刪除', '最近删除', '最近削除した項目'],
   'Reconnect': ['重新連線', '重新连接', '再接続'],
