@@ -133,6 +133,10 @@ Keep E2E tests deterministic:
 - Avoid network access.
 - Avoid native file pickers; paste paths directly into dialogs.
 
+## Isolated Desktop Tests
+
+Every hand or screen test of a desktop build on Windows starts through `tool/testing/start_isolated_desktop.ps1`. See `docs/isolated-desktop-testing.md`.
+
 ## Windows Desktop Reopening
 
 The runner's native regression tests use real Windows processes and windows without loading Flutter or user data. Run them from a shell with CMake and the Visual Studio C++ toolchain available:
