@@ -1,8 +1,11 @@
 //! Bounded, per-operation admission for the single-instance private API.
 //! Only an explicitly trusted loopback proxy may supply a client IP.
-//! Keep source buckets bounded; do not evict a live source to admit another.
-use crate::error::ApiError;
+//! Callers without proof are limited mainly by source address. Verified
+//! tokens, and sources that recently proved who they are, have budgets that
+//! anonymous traffic cannot use up.
+use crate::private_admission_ledger::{verified_subject, Bucket, Ledger, Refusal};
 use crate::private_listener::PrivatePeer;
+use crate::{auth::TokenService, error::ApiError};
 use axum::{
     body::{to_bytes, Body},
     extract::{ConnectInfo, MatchedPath, Request, State},
@@ -11,7 +14,6 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use std::{
-    collections::HashMap,
     net::{IpAddr, Ipv6Addr},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -40,7 +42,8 @@ pub(crate) enum Lane {
 }
 
 impl Lane {
-    const ALL: [Self; LANES] = [
+    pub(crate) const COUNT: usize = 17;
+    pub(crate) const ALL: [Self; Self::COUNT] = [
         Self::Public,
         Self::Start,
         Self::Exchange,
@@ -60,9 +63,10 @@ impl Lane {
         Self::Mcp,
     ];
 
-    // Burst, requests per minute, simultaneous HTTP handlers. Separate lanes
-    // keep a slow OAuth exchange from occupying refresh/revoke/relay slots.
-    fn limits(self) -> (u32, u32, usize) {
+    // Burst, requests per minute, simultaneous HTTP handlers of one caller.
+    // Separate lanes keep a slow OAuth exchange from occupying
+    // refresh/revoke/relay slots.
+    pub(crate) fn limits(self) -> (u32, u32, usize) {
         match self {
             Self::Public => (64, 600, 4),
             Self::Start => (16, 120, 2),
@@ -85,9 +89,16 @@ impl Lane {
         }
     }
 
+    // What all callers of one class may use together. It protects the process,
+    // so it is far above what one caller gets.
+    fn ceiling(self) -> (u32, u32, usize) {
+        let (burst, rate, slots) = self.limits();
+        (burst * 10, rate * 10, slots * 4)
+    }
+
     // Burst and requests per minute of one source address: half the lane,
     // except for token exchange, which is fixed at ten a minute.
-    fn source_limits(self) -> (u32, u32) {
+    pub(crate) fn source_limits(self) -> (u32, u32) {
         if self == Self::OauthToken {
             return (10, 10);
         }
@@ -125,43 +136,10 @@ impl Lane {
     }
 }
 
-struct Bucket {
-    remaining: f64,
-    burst: f64,
-    per_second: f64,
-    updated: Instant,
-}
-impl Bucket {
-    fn new(burst: u32, per_minute: u32, now: Instant) -> Self {
-        assert!(burst > 0 && per_minute > 0);
-        Self {
-            remaining: f64::from(burst),
-            burst: f64::from(burst),
-            per_second: f64::from(per_minute) / 60.0,
-            updated: now,
-        }
-    }
-    fn take(&mut self, now: Instant) -> Result<(), u64> {
-        self.remaining = (self.remaining
-            + now.saturating_duration_since(self.updated).as_secs_f64() * self.per_second)
-            .min(self.burst);
-        self.updated = self.updated.max(now);
-        if self.remaining >= 1.0 {
-            self.remaining -= 1.0;
-            Ok(())
-        } else {
-            Err(((1.0 - self.remaining) / self.per_second).ceil().max(1.0) as u64)
-        }
-    }
-}
-
 struct Budget {
     bucket: Mutex<Bucket>,
     slots: Semaphore,
 }
-const LANES: usize = 17;
-const SOURCE_CAP: usize = 1024;
-const SOURCE_IDLE: Duration = Duration::from_secs(300);
 const BODY_LIMIT: usize = 64 * 1024;
 const MCP_BODY_LIMIT: usize = 256 * 1024;
 pub(crate) const CONFIGURATION_BODY_LIMIT: usize =
@@ -172,11 +150,6 @@ const PROXY_IP: &str = "x-alera-client-ip";
 /// and never logged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ClientIp(pub(crate) Option<IpAddr>);
-
-struct Source {
-    buckets: [Bucket; LANES],
-    last_seen: Instant,
-}
 
 fn normalize_ip(ip: IpAddr) -> IpAddr {
     match ip {
@@ -234,79 +207,87 @@ fn client_source(
     Ok(exact_client_ip(peer, headers, trust_proxy, lane)?.map(source_key))
 }
 
-struct Sources {
-    entries: HashMap<IpAddr, Source>,
-    cap: usize,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Class {
+    Anonymous,
+    Trusted,
 }
 
-impl Sources {
-    fn take(&mut self, ip: IpAddr, lane: Lane, now: Instant) -> Result<(), u64> {
-        if !self.entries.contains_key(&ip) && self.entries.len() >= self.cap {
-            self.entries
-                .retain(|_, source| now.saturating_duration_since(source.last_seen) < SOURCE_IDLE);
-            if self.entries.len() >= self.cap {
-                return Err(60);
-            }
-        }
-        let source = self.entries.entry(ip).or_insert_with(|| Source {
-            buckets: Lane::ALL.map(|lane| {
-                let (burst, rate) = lane.source_limits();
-                Bucket::new(burst, rate, now)
-            }),
-            last_seen: now,
-        });
-        source.last_seen = source.last_seen.max(now);
-        source.buckets[lane as usize].take(now)
-    }
-}
+/// Set by a handler that verified a credential the middleware cannot see, such
+/// as the password of the consent page.
+#[derive(Clone, Copy)]
+pub(crate) struct Authenticated;
+
+type Budgets = [Arc<Budget>; Lane::COUNT];
 
 #[derive(Clone)]
 pub(crate) struct PrivateAdmission {
-    budgets: Arc<[Budget; LANES]>,
-    sources: Arc<Mutex<Sources>>,
+    anonymous: Arc<Budgets>,
+    trusted: Arc<Budgets>,
+    ledger: Arc<Mutex<Ledger>>,
+    tokens: Option<TokenService>,
     trust_proxy: bool,
     body_timeout: Duration,
 }
 
+fn budgets(limits: impl Fn(Lane) -> (u32, u32, usize)) -> Budgets {
+    let now = Instant::now();
+    Lane::ALL.map(|lane| {
+        let (burst, rate, slots) = limits(lane);
+        Arc::new(Budget {
+            bucket: Mutex::new(Bucket::new(burst, rate, now)),
+            slots: Semaphore::new(slots),
+        })
+    })
+}
+
 impl PrivateAdmission {
     pub(crate) fn new() -> Self {
-        Self::with_limits(Lane::limits)
+        Self::with_budgets(budgets(Lane::ceiling), budgets(Lane::ceiling))
     }
-    fn with_limits(limits: impl Fn(Lane) -> (u32, u32, usize)) -> Self {
-        let now = Instant::now();
+    fn with_budgets(anonymous: Budgets, trusted: Budgets) -> Self {
         Self {
-            budgets: Arc::new(Lane::ALL.map(|lane| {
-                let (burst, rate, slots) = limits(lane);
-                Budget {
-                    bucket: Mutex::new(Bucket::new(burst, rate, now)),
-                    slots: Semaphore::new(slots),
-                }
-            })),
-            sources: Arc::new(Mutex::new(Sources {
-                entries: HashMap::new(),
-                cap: SOURCE_CAP,
-            })),
+            anonymous: Arc::new(anonymous),
+            trusted: Arc::new(trusted),
+            ledger: Arc::new(Mutex::new(Ledger::new())),
+            tokens: None,
             trust_proxy: false,
             body_timeout: Duration::from_secs(8),
         }
     }
+    #[cfg(test)]
     fn budget(&self, lane: Lane) -> &Budget {
-        &self.budgets[lane as usize]
+        self.budget_of(Class::Anonymous, lane)
+    }
+    fn budget_of(&self, class: Class, lane: Lane) -> &Budget {
+        match class {
+            Class::Anonymous => &self.anonymous[lane as usize],
+            Class::Trusted => &self.trusted[lane as usize],
+        }
     }
     pub(crate) fn trust_local_proxy(mut self, enabled: bool) -> Self {
         self.trust_proxy = enabled;
         self
     }
+    /// Without this no request counts as one of a verified caller by token.
+    pub(crate) fn recognize(mut self, tokens: TokenService) -> Self {
+        self.tokens = Some(tokens);
+        self
+    }
 
+    /// One lane with a single budget that everybody shares.
     #[cfg(test)]
     pub(crate) fn fixture(lane: Lane, burst: u32, rate: u32, slots: usize) -> Self {
-        Self::with_limits(|current| {
+        let anonymous = budgets(|current| {
             if current == lane {
                 (burst, rate, slots)
             } else {
-                current.limits()
+                current.ceiling()
             }
-        })
+        });
+        let mut trusted = budgets(Lane::ceiling);
+        trusted[lane as usize] = anonymous[lane as usize].clone();
+        Self::with_budgets(anonymous, trusted)
     }
 }
 
@@ -354,7 +335,6 @@ pub(crate) async fn admit(
             .map(MatchedPath::as_str)
             .unwrap_or(request.uri().path()),
     );
-    let budget = state.budget(lane);
     let client_ip = match exact_client_ip(
         request
             .extensions()
@@ -375,15 +355,34 @@ pub(crate) async fn admit(
     };
     let source = client_ip.map(source_key);
     request.extensions_mut().insert(ClientIp(client_ip));
-    let Ok(_slot) = budget.slots.try_acquire() else {
-        return busy(lane);
-    };
-    if let Some(source) = source {
-        let decision = match state.sources.lock() {
-            Ok(mut sources) => sources.take(source, lane, Instant::now()),
-            Err(_) => return busy(lane),
+    let subject = state
+        .tokens
+        .as_ref()
+        .and_then(|tokens| verified_subject(tokens, lane, request.headers()));
+    // The caller's own limit first, so that a refused request never counts
+    // against the budget others share.
+    let now = Instant::now();
+    let decision = {
+        let Ok(mut ledger) = state.ledger.lock() else {
+            return busy(lane);
         };
-        if let Err(retry) = decision {
+        match (subject, source) {
+            (Some(subject), _) => ledger
+                .subject(subject, lane, now)
+                .map(|slot| (Class::Trusted, Some(slot))),
+            (None, Some(source)) if ledger.is_known(source, now) => ledger
+                .known_source(source, lane, now)
+                .map(|slot| (Class::Trusted, Some(slot))),
+            (None, Some(source)) => ledger
+                .anonymous_source(source, lane, now)
+                .map(|slot| (Class::Anonymous, Some(slot))),
+            (None, None) => Ok((Class::Anonymous, None)),
+        }
+    };
+    let (class, _own_slot) = match decision {
+        Ok(found) => found,
+        Err(Refusal::Busy) => return busy(lane),
+        Err(Refusal::Rate(retry)) => {
             return reject(
                 lane,
                 ApiError::too_many(
@@ -393,7 +392,11 @@ pub(crate) async fn admit(
                 retry,
             );
         }
-    }
+    };
+    let budget = state.budget_of(class, lane);
+    let Ok(_slot) = budget.slots.try_acquire() else {
+        return busy(lane);
+    };
     let decision = match budget.bucket.lock() {
         Ok(mut bucket) => bucket.take(Instant::now()),
         Err(_) => return busy(lane),
@@ -436,16 +439,42 @@ pub(crate) async fn admit(
                 .into_response()
             }
         };
-        return next
-            .run(Request::from_parts(parts, Body::from(bytes)))
-            .await;
+        request = Request::from_parts(parts, Body::from(bytes));
     }
-    next.run(request).await
+    let response = next.run(request).await;
+    if let Some(source) = source {
+        if proves_identity(lane, subject.is_some(), &response) {
+            if let Ok(mut ledger) = state.ledger.lock() {
+                ledger.remember(source, Instant::now());
+            }
+        }
+    }
+    response
+}
+
+/// A success that only somebody with a valid credential gets.
+fn proves_identity(lane: Lane, verified_token: bool, response: &Response) -> bool {
+    if response.extensions().get::<Authenticated>().is_some() {
+        return true;
+    }
+    if verified_token {
+        return response.status().as_u16() < 400;
+    }
+    matches!(
+        lane,
+        Lane::LocalLogin
+            | Lane::Exchange
+            | Lane::Refresh
+            | Lane::Redeem
+            | Lane::Grant
+            | Lane::OauthToken
+    ) && response.status().is_success()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::private_admission_ledger::Usage;
     fn ip(value: &str) -> IpAddr {
         value.parse().unwrap()
     }
@@ -500,32 +529,36 @@ mod tests {
     #[test]
     fn private_source_limits_are_independent_and_do_not_evict_live_entries() {
         let t = Instant::now();
-        let mut state = Sources {
-            entries: HashMap::new(),
-            cap: 2,
-        };
+        let mut state: Usage<IpAddr> = Usage::new(2, |lane| {
+            let (burst, rate) = lane.source_limits();
+            (burst, rate, lane.limits().2)
+        });
         let one = ip("192.0.2.1");
         let two = ip("192.0.2.2");
         let three = ip("192.0.2.3");
         for _ in 0..8 {
-            assert_eq!(state.take(one, Lane::Start, t), Ok(()));
+            assert_eq!(state.take(one, Lane::Start, t).map(drop), Ok(()));
         }
         assert!(state.take(one, Lane::Start, t).is_err());
-        assert_eq!(state.take(one, Lane::Refresh, t), Ok(()));
-        assert_eq!(state.take(two, Lane::Start, t), Ok(()));
+        assert_eq!(state.take(one, Lane::Refresh, t).map(drop), Ok(()));
+        assert_eq!(state.take(two, Lane::Start, t).map(drop), Ok(()));
         assert!(state.take(three, Lane::Start, t).is_err());
-        assert_eq!(state.entries.len(), 2);
+        assert_eq!(state.len(), 2);
         assert!(state.take(one, Lane::Start, t).is_err());
         assert_eq!(
-            state.take(one, Lane::Start, t + Duration::from_secs(299)),
+            state
+                .take(one, Lane::Start, t + Duration::from_secs(299))
+                .map(drop),
             Ok(())
         );
         assert_eq!(
-            state.take(three, Lane::Start, t + Duration::from_secs(301)),
+            state
+                .take(three, Lane::Start, t + Duration::from_secs(301))
+                .map(drop),
             Ok(())
         );
-        assert!(state.entries.contains_key(&one));
-        assert!(!state.entries.contains_key(&two));
+        assert!(state.contains(&one));
+        assert!(!state.contains(&two));
     }
 
     #[tokio::test]

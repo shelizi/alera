@@ -142,6 +142,7 @@ pub(crate) fn router(
     external: Option<ExternalOAuth>,
 ) -> anyhow::Result<Router> {
     validate_relay_base(relay_base)?;
+    let recognized = tokens.clone();
     let state = ApiState { backend, tokens };
     let mut app = Router::new()
         .route("/health", get(health))
@@ -182,7 +183,7 @@ pub(crate) fn router(
     }
     Ok(app
         .route_layer(middleware::from_fn_with_state(
-            admission,
+            admission.recognize(recognized),
             private_admission::admit,
         ))
         .layer(middleware::from_fn(no_store)))

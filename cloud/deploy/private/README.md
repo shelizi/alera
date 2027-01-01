@@ -1490,9 +1490,15 @@ load-balance independent in-memory relay registries.
 
 The single-instance Rust API uses fixed, process-local token buckets and
 immediate concurrency admission before JSON extraction, OAuth, signature
-checks or SQLite work. These are shared per operation, not per source IP;
-forwarding headers, runtime IDs and query strings do not create new budgets.
-The fixed defaults are deliberately sized for personal/small-team use:
+checks or SQLite work. Forwarding headers, runtime IDs and query strings do not
+create new budgets. The one thing read before admission is the signature of a
+bearer token, which needs no database. Callers are counted in two classes that
+never use up each other's budget:
+
+- Without proof, a request is limited by its source address: half the burst and refill of the table below, and the in-flight number of the table. All strangers together are also bounded, by ten times the burst and refill and four times the in-flight number.
+- With a valid account, relay or external access token, a request is limited by its account (or external grant) with the numbers of the table. A source that showed a valid credential within the last 24 hours keeps its own source limit but draws on the same shared budget as tokens, so a flood from strangers does not stop its refresh or sign-in. This memory is lost on restart.
+
+One IPv6 /48 can hold at most 64 of the 4096 source entries. The fixed defaults are deliberately sized for personal/small-team use:
 
 | Operation | Burst | Refill per minute | In-flight HTTP |
 | --- | ---: | ---: | ---: |
@@ -1611,7 +1617,8 @@ source and header trust boundary from both permitted and denied clients.
 
 These limits are not a public Internet DDoS defense or a per-account
 storage quota. Reverse-proxy TCP handshakes/TLS, the OS backlog and
-shared source/global budgets can still be exhausted. Use trusted VPN
+the budget all strangers share can still be exhausted from many addresses, and
+every limit by source is void when a proxy in front makes all clients look alike. Use trusted VPN
 or source firewall/allowlist controls. Do not expose unrestricted
 public access based on these safeguards alone.
 

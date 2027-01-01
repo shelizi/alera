@@ -33,7 +33,7 @@ const CONTROL_PROTOCOL: &str = "alera-relay-control-v1";
 const MCP_VERSION_HEADER: &str = "alera-mcp-version";
 /// Browsers cannot set `Authorization` on a WebSocket. They offer the grant as
 /// one extra subprotocol, which is never echoed back in the response.
-const GRANT_PROTOCOL_PREFIX: &str = "alera-relay-grant.";
+pub(crate) const GRANT_PROTOCOL_PREFIX: &str = "alera-relay-grant.";
 const MAX_CONTROL_BYTES: usize = 16 * 1024;
 const POLICY_TIMEOUT: Duration = Duration::from_secs(2);
 const POLICY_INTERVAL: Duration = Duration::from_secs(5);
