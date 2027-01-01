@@ -13,6 +13,24 @@ String quotaForecastDate(DateTime at) {
   return '${local.month}/${local.day} ${two(local.hour)}:${two(local.minute)}';
 }
 
+String quotaForecastTime(DateTime at) {
+  final local = at.toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${two(local.hour)}:${two(local.minute)}';
+}
+
+/// The line of one limit, named where the account has more than one.
+String quotaForecastLine(
+  QuotaTranslate translate,
+  QuotaForecast forecast, {
+  required bool named,
+}) {
+  var text = quotaForecastConclusion(translate, forecast);
+  if (named) text = '${translate(forecast.periodLabel)}: $text';
+  if (forecast.soonest) text = '${translate('Runs Out First')} · $text';
+  return text;
+}
+
 String quotaForecastConclusion(
   QuotaTranslate translate,
   QuotaForecast forecast,
@@ -25,13 +43,13 @@ String quotaForecastConclusion(
       translate(
         'At this pace it runs out around {date}, {span} before the reset',
         <String, Object?>{
-          'date': quotaForecastDate(runsOutAt),
-          'span': _span(translate, earlyBy),
+          'date': _when(forecast, runsOutAt),
+          'span': _span(translate, earlyBy, short: forecast.short),
         },
       ),
     QuotaConclusion.runsOut when runsOutAt != null => translate(
       'At this pace it runs out around {date}',
-      <String, Object?>{'date': quotaForecastDate(runsOutAt)},
+      <String, Object?>{'date': _when(forecast, runsOutAt)},
     ),
     QuotaConclusion.enough when left != null => translate(
       'Enough until the reset, with about {percent}% left',
@@ -102,11 +120,14 @@ List<String> _workLines(QuotaTranslate translate, QuotaWork work) {
   ];
 }
 
-String _span(QuotaTranslate translate, Duration span) {
+String _when(QuotaForecast forecast, DateTime at) =>
+    forecast.short ? quotaForecastTime(at) : quotaForecastDate(at);
+
+String _span(QuotaTranslate translate, Duration span, {required bool short}) {
   final minutes = span.inMinutes;
   final (one, many, count) = minutes >= 48 * 60
       ? ('1 day', '{count} days', (minutes / (24 * 60)).round())
-      : minutes >= 60
+      : minutes >= (short ? 120 : 60)
       ? ('1 hour', '{count} hours', (minutes / 60).round())
       : ('1 minute', '{count} minutes', minutes < 1 ? 1 : minutes);
   return translate(count == 1 ? one : many, <String, Object?>{

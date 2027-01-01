@@ -6521,6 +6521,7 @@ const mobileStrings = <String, List<String>>{
   'Run review': ['執行審查', '执行审查', 'レビューを実行'],
   'Runner': ['執行工具', '运行工具', 'ランナー'],
   'Runs': ['執行紀錄', '运行记录', '実行履歴'],
+  'Runs Out First': ['最先用完', '最先用完', '最初に使い切り'],
   'Runtime': ['Runtime', 'Runtime', 'Runtime'],
   'Runtime ID': ['Runtime ID', 'Runtime ID', 'Runtime ID'],
   'Runtime mismatch': ['Runtime 不符', 'Runtime 不匹配', 'Runtime が一致しません'],

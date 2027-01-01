@@ -5,8 +5,8 @@ import 'package:alera_mobile/src/features/quotas/presentation/quota_forecast_cha
 import 'package:alera_mobile/src/features/quotas/presentation/quota_forecast_words.dart';
 import 'package:flutter/material.dart';
 
-/// The forecast below one quota: a line, and its details once it is opened.
-/// A quota without a forecast, as from an earlier Host, shows nothing.
+/// The forecasts of one account: a line for each limit, and its details once
+/// it is opened. Nothing for a quota without them, as from an earlier Host.
 class const QuotaForecastSection({
   super.key,
   required final QuotaSnapshot snapshot,
@@ -15,12 +15,47 @@ class const QuotaForecastSection({
   /// Read only when the details are opened.
   required final Future<QuotaHistory> Function(QuotaForecast forecast)
   loadHistory,
-}) extends StatefulWidget {
+}) extends StatelessWidget {
   @override
-  State<QuotaForecastSection> createState() => _QuotaForecastSectionState();
+  Widget build(BuildContext context) {
+    final forecasts = <QuotaForecast>[
+      ...snapshot.shortForecasts,
+      ?snapshot.forecast,
+    ];
+    if (snapshot.status != 'ok' || forecasts.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: .stretch,
+      children: <Widget>[
+        for (final forecast in forecasts)
+          _ForecastLine(
+            key: ValueKey<String>(forecast.periodLabel),
+            forecast: forecast,
+            named: forecasts.length > 1 || forecast.short,
+            translate: translate,
+            loadHistory: loadHistory,
+          ),
+      ],
+    );
+  }
 }
 
-class _QuotaForecastSectionState extends State<QuotaForecastSection> {
+class const _ForecastLine({
+  super.key,
+  required final QuotaForecast forecast,
+
+  /// Whether the line says which limit it is about.
+  required final bool named,
+  required final QuotaTranslate translate,
+  required final Future<QuotaHistory> Function(QuotaForecast forecast)
+  loadHistory,
+}) extends StatefulWidget {
+  @override
+  State<_ForecastLine> createState() => _ForecastLineState();
+}
+
+class _ForecastLineState extends State<_ForecastLine> {
   var _open = false;
   Future<QuotaHistory>? _history;
 
@@ -33,10 +68,7 @@ class _QuotaForecastSectionState extends State<QuotaForecastSection> {
 
   @override
   Widget build(BuildContext context) {
-    final forecast = widget.snapshot.forecast;
-    if (forecast == null || widget.snapshot.status != 'ok') {
-      return const SizedBox.shrink();
-    }
+    final forecast = widget.forecast;
     final translate = widget.translate;
     final small = Theme.of(context).textTheme.bodySmall
         ?.copyWith(color: AleraTokens.foregroundMuted);
@@ -57,7 +89,11 @@ class _QuotaForecastSectionState extends State<QuotaForecastSection> {
                 children: <Widget>[
                   Expanded(
                     child: Text(
-                      quotaForecastConclusion(translate, forecast),
+                      quotaForecastLine(
+                        translate,
+                        forecast,
+                        named: widget.named,
+                      ),
                       style: forecast.isWarning
                           ? small?.copyWith(color: AleraTokens.warning)
                           : small,

@@ -34,6 +34,7 @@ class const QuotaSnapshot({
   final String? dataQuality,
   final List<QuotaAmount> amounts = const <QuotaAmount>[],
   final QuotaForecast? forecast,
+  final List<QuotaForecast> shortForecasts = const <QuotaForecast>[],
 }) {
   factory fromJson(Map<String, Object?> json) {
     return QuotaSnapshot(
@@ -69,6 +70,10 @@ class const QuotaSnapshot({
         final Map value => QuotaForecast.fromJson(asJsonMap(value)),
         _ => null,
       },
+      shortForecasts: <QuotaForecast>[
+        for (final item in json.objectList('shortForecasts'))
+          if (item is Map) QuotaForecast.fromJson(asJsonMap(item)),
+      ],
     );
   }
 }
