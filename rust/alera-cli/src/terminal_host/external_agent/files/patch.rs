@@ -93,7 +93,11 @@ pub(super) fn apply_patch(
     distinct(&arguments.changes)?;
     // The whole batch is looked at together, and before anything is written.
     let guard = WriteGuard::new(&view.repo, view.path());
-    let paths = arguments.changes.iter().map(Change::path).collect::<Vec<_>>();
+    let paths = arguments
+        .changes
+        .iter()
+        .map(Change::path)
+        .collect::<Vec<_>>();
     for path in &paths {
         path_rules::segments(path)?;
         guard.check(path, &paths)?;

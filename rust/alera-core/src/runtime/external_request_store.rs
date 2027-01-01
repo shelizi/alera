@@ -11,7 +11,10 @@ const AUDIT_DAYS: i64 = 90;
 /// kept apart, so that many calls of one kind never push out another.
 const AUDIT_BUCKETS: [(&str, i64); 3] = [
     ("code = 'ok' AND tool IN ('apply_patch','commit')", 50_000),
-    ("code = 'ok' AND tool NOT IN ('apply_patch','commit')", 8_000),
+    (
+        "code = 'ok' AND tool NOT IN ('apply_patch','commit')",
+        8_000,
+    ),
     ("code <> 'ok'", 2_000),
 ];
 /// A failure like one of this long ago is counted on its row.

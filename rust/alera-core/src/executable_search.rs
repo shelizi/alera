@@ -5,7 +5,7 @@
 //! and of the package managers of the user are searched, and `cmd.exe` is told
 //! to skip the current directory too, for the names that scripts use.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// `cmd.exe` and `CreateProcess` skip the current directory while this is set.
 pub const NO_CURRENT_DIRECTORY: &str = "NoDefaultCurrentDirectoryInExePath";
@@ -50,6 +50,7 @@ pub fn system_command_shell() -> String {
 }
 
 /// Commands that `cmd.exe` runs itself, so no file is looked for.
+#[cfg(windows)]
 const BUILT_IN: &[&str] = &[
     "assoc", "break", "call", "cd", "chdir", "cls", "color", "copy", "date", "del", "dir", "echo",
     "endlocal", "erase", "exit", "for", "ftype", "goto", "if", "md", "mkdir", "mklink", "move",
@@ -58,11 +59,13 @@ const BUILT_IN: &[&str] = &[
 ];
 
 /// The folders of `path` that mean the same from every current directory.
+#[cfg(any(windows, test))]
 fn trusted_folders(path: &std::ffi::OsStr) -> impl Iterator<Item = PathBuf> + '_ {
     std::env::split_paths(path).filter(|folder| folder.is_absolute())
 }
 
 /// The first file of `name` in the absolute `folders`.
+#[cfg(any(windows, test))]
 fn found_in(
     folders: impl IntoIterator<Item = PathBuf>,
     name: &str,
@@ -85,6 +88,7 @@ fn found_in(
 /// that does not exist, so that no shell goes looking for it.
 #[cfg(windows)]
 pub fn resolve_windows_executable(executable: &str, environment_path: Option<&str>) -> String {
+    use std::path::Path;
     if executable.contains(['/', '\\']) {
         return executable.to_string();
     }
@@ -135,6 +139,7 @@ pub fn resolve_windows_executable(executable: &str, environment_path: Option<&st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn only_absolute_folders_of_path_are_searched() {
