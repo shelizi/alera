@@ -12,6 +12,7 @@ import 'package:alera/src/features/projects/infra/runtime_project_management_cli
 import 'package:alera/src/features/workbench/application/workspace_folder_opener.dart';
 import 'package:alera/src/shared/infra/git/git_providers.dart';
 import 'package:alera/src/shared/infra/process/process_providers.dart';
+import 'package:alera/src/shared/infra/process/process_runner.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_state_migration.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -20,7 +21,7 @@ part 'project_providers.g.dart';
 
 @Riverpod(keepAlive: true)
 WorkspaceFolderOpener workspaceFolderOpener(Ref ref) {
-  return WorkspaceFolderOpener(processRunner: ref.watch(processRunnerProvider));
+  return WorkspaceFolderOpener(processRunner: UserProcessRunner(ref.watch(processRunnerProvider)));
 }
 
 @Riverpod(keepAlive: true)

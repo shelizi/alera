@@ -12,6 +12,8 @@ pub mod lifecycle_reconciliation;
 pub use alera_core::managed_agent_launch;
 pub mod managed_agent_mcp_injection;
 pub mod managed_launch_shell_rendering;
+#[cfg(windows)]
+pub mod typed_agent_command;
 pub mod message_delivery;
 pub mod message_formatter;
 pub mod message_waiters;

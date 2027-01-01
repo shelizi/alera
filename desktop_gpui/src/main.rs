@@ -1289,7 +1289,7 @@ fn trace_native_startup(started: Instant, stage: &'static str) {
 
 fn main() {
     // Before any child, and while there is only this thread.
-    alera_core::executable_search::protect_this_process();
+    alera_core::executable_search::forget_inherited_protection();
     #[cfg(windows)]
     if let Some(code) = alera_native_preview::dispatch_worker(std::env::args_os().skip(1)) {
         std::process::exit(code);

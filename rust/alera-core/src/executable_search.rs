@@ -5,22 +5,57 @@
 //! and of the package managers of the user are searched, and `cmd.exe` is told
 //! to skip the current directory too, for the names that scripts use.
 
+#[cfg(any(windows, test))]
+use std::path::Path;
 use std::path::PathBuf;
 
 /// `cmd.exe` and `CreateProcess` skip the current directory while this is set.
+/// Only the background commands of Alera get it: a batch file of a project that
+/// calls another one of its folder needs the current directory.
 pub const NO_CURRENT_DIRECTORY: &str = "NoDefaultCurrentDirectoryInExePath";
+/// Set beside it when the variable was not there before, so that a process of
+/// Alera knows that it is not a setting of the user.
+pub const ADDED_BY_ALERA: &str = "ALERA_ADDED_NO_CURRENT_DIRECTORY";
 
-/// Every child inherits it. Call it first in `main`, before there are threads.
-pub fn protect_this_process() {
-    if cfg!(windows) {
-        std::env::set_var(NO_CURRENT_DIRECTORY, "1");
+/// In the environment a caller passes for a command: it is one of the user.
+/// Never reaches the child.
+pub const USER_COMMAND: &str = "ALERA_USER_COMMAND";
+
+/// For a command that Alera runs on its own. Also after `env_clear`.
+pub fn protect_command(command: &mut std::process::Command) {
+    if !cfg!(windows) {
+        return;
+    }
+    match std::env::var_os(NO_CURRENT_DIRECTORY) {
+        Some(value) => {
+            command.env(NO_CURRENT_DIRECTORY, value);
+        }
+        None => {
+            command.env(NO_CURRENT_DIRECTORY, "1");
+            command.env(ADDED_BY_ALERA, "1");
+        }
     }
 }
 
-/// For a child whose environment was cleared or replaced.
-pub fn protect_command(command: &mut std::process::Command) {
-    if cfg!(windows) {
-        command.env(NO_CURRENT_DIRECTORY, "1");
+/// For what the user, an Agent or a script of the project runs: takes back what
+/// [`protect_command`] added, and keeps a value the user has.
+pub fn for_user_command(command: &mut std::process::Command) {
+    if !cfg!(windows) {
+        return;
+    }
+    match std::env::var_os(NO_CURRENT_DIRECTORY) {
+        Some(value) => command.env(NO_CURRENT_DIRECTORY, value),
+        None => command.env_remove(NO_CURRENT_DIRECTORY),
+    };
+    command.env_remove(ADDED_BY_ALERA);
+}
+
+/// A process of Alera that another one started in the background drops what
+/// was added for it. Call it first in `main`, before there are threads.
+pub fn forget_inherited_protection() {
+    if cfg!(windows) && std::env::var_os(ADDED_BY_ALERA).is_some() {
+        std::env::remove_var(NO_CURRENT_DIRECTORY);
+        std::env::remove_var(ADDED_BY_ALERA);
     }
 }
 
@@ -64,6 +99,20 @@ fn trusted_folders(path: &std::ffi::OsStr) -> impl Iterator<Item = PathBuf> + '_
     std::env::split_paths(path).filter(|folder| folder.is_absolute())
 }
 
+/// What may follow `name`. A name with a dot is tried as it is first, and then
+/// like any other, because the dot of `python3.11` starts no extension. A name
+/// without one is never taken as it is: npm puts a shell script without an
+/// extension beside its `.cmd`.
+#[cfg(any(windows, test))]
+fn extensions_for(name: &str, pathext: &str) -> Vec<String> {
+    let as_written = Path::new(name).extension().map(|_| String::new());
+    let listed = pathext
+        .split(';')
+        .filter(|extension| !extension.is_empty())
+        .map(str::to_string);
+    as_written.into_iter().chain(listed).collect()
+}
+
 /// The first file of `name` in the absolute `folders`.
 #[cfg(any(windows, test))]
 fn found_in(
@@ -88,7 +137,6 @@ fn found_in(
 /// that does not exist, so that no shell goes looking for it.
 #[cfg(windows)]
 pub fn resolve_windows_executable(executable: &str, environment_path: Option<&str>) -> String {
-    use std::path::Path;
     if executable.contains(['/', '\\']) {
         return executable.to_string();
     }
@@ -99,16 +147,8 @@ pub fn resolve_windows_executable(executable: &str, environment_path: Option<&st
     if BUILT_IN.contains(&lower.as_str()) {
         return executable.to_string();
     }
-    let extensions = if Path::new(executable).extension().is_some() {
-        vec![String::new()]
-    } else {
-        std::env::var("PATHEXT")
-            .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string())
-            .split(';')
-            .filter(|extension| !extension.is_empty())
-            .map(str::to_string)
-            .collect()
-    };
+    let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
+    let extensions = extensions_for(executable, &pathext);
     let path = environment_path
         .map(std::ffi::OsString::from)
         .or_else(|| std::env::var_os("PATH"))
@@ -139,7 +179,6 @@ pub fn resolve_windows_executable(executable: &str, environment_path: Option<&st
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     #[test]
     fn only_absolute_folders_of_path_are_searched() {
@@ -180,5 +219,36 @@ mod tests {
         );
         assert_eq!(resolve_windows_executable("echo", None), "echo");
         assert!(Path::new(&resolve_windows_executable("cmd.exe", None)).is_absolute());
+    }
+
+    #[test]
+    fn a_dotted_name_is_also_completed() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("python3.11.exe"), "").unwrap();
+        let extensions = extensions_for("python3.11", ".EXE;.CMD");
+        assert_eq!(extensions, ["", ".EXE", ".CMD"]);
+        let found = found_in([folder.path().to_path_buf()], "python3.11", &extensions).unwrap();
+        assert!(found
+            .to_string_lossy()
+            .to_lowercase()
+            .ends_with("python3.11.exe"));
+        assert_eq!(extensions_for("claude", ".CMD"), [".CMD"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_batch_file_of_the_user_still_calls_its_neighbour() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("first.bat"), "@call second.bat\r\n").unwrap();
+        std::fs::write(folder.path().join("second.bat"), "@exit /b 7\r\n").unwrap();
+        let mut command = crate::child_process::windowless_command(system_command_shell());
+        command
+            .args(["/d", "/c", "call first.bat"])
+            .current_dir(folder.path());
+        assert!(command
+            .get_envs()
+            .any(|(key, value)| key == NO_CURRENT_DIRECTORY && value.is_some()));
+        for_user_command(&mut command);
+        assert_eq!(command.status().unwrap().code(), Some(7));
     }
 }

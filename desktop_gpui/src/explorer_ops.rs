@@ -98,6 +98,8 @@ impl ExplorerFiles {
         let mut command = {
             let mut command = alera_core::child_process::windowless_command("explorer.exe");
             command.arg(format!("/select,{}", target.display()));
+            // What the user opens from there inherits its environment.
+            alera_core::executable_search::for_user_command(&mut command);
             command
         };
         #[cfg(target_os = "macos")]

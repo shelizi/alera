@@ -31,6 +31,9 @@ pub fn windowless_command(program: impl AsRef<OsStr>) -> Command {
 
         command.creation_flags(CREATE_NO_WINDOW);
     }
+    // A background command never runs a program of its folder by name. What
+    // the user runs takes this back with `executable_search::for_user_command`.
+    crate::executable_search::protect_command(&mut command);
     command
 }
 
@@ -42,6 +45,7 @@ pub fn windowless_async_command(program: impl AsRef<OsStr>) -> tokio::process::C
     let mut command = tokio::process::Command::new(program);
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
+    crate::executable_search::protect_command(command.as_std_mut());
     command
 }
 

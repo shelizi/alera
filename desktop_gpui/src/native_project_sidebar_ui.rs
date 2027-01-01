@@ -949,7 +949,9 @@ impl Workbench {
         } else {
             "xdg-open"
         };
-        match alera_core::child_process::windowless_command(program).arg(root).spawn() {
+        let mut command = alera_core::child_process::windowless_command(program);
+        alera_core::executable_search::for_user_command(&mut command);
+        match command.arg(root).spawn() {
             Ok(_) => self.model.set_status("Opened project folder"),
             Err(error) => self
                 .model

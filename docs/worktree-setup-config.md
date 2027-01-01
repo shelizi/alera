@@ -96,3 +96,11 @@ GitHub native pull request stack mutations require the official `github/gh-stack
 GitLab review pagination requires `glab` 1.80.0 or newer.
 
 If a copy or setup action fails after the Git worktree is created, Alera keeps and opens the workspace. When the setup ran inline, a setup warning is surfaced so the user can fix the workspace in place; when it ran in the Setup terminal, the terminal itself is the report. An invalid `alera.toml` or `.worktreeinclude` is surfaced as a warning either way. The UI and `alera workspace add` both execute this setup through the runtime host.
+
+## Finding programs on Windows
+
+Setup commands run as they would in your own `cmd` window: a batch file can call another one of its folder by name.
+
+Alera's own background commands (`git`, `gh`, quota lookups, AI Assist, detection, language servers) never run a program of the project folder that they asked for by name. For that they set `NoDefaultCurrentDirectoryInExePath`, which terminals, Agents, setup and precheck commands, editors and your own commands do not get. A value you set yourself is kept. Git hooks and language server builds start from a background command, so a script in them has to write `.\` before a program of its folder.
+
+An Agent command that Alera types into `cmd` uses the full path of the program, so a `claude.cmd` of the project does not answer to `claude`.

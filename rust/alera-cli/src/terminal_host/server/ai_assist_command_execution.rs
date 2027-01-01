@@ -36,6 +36,10 @@ pub(super) async fn run_command_capture(
     timeout_seconds: u64,
     cancel_rx: oneshot::Receiver<()>,
 ) -> HostResult<AiAssistCommandOutput> {
+    let of_the_user = plan
+        .environment
+        .remove(alera_core::executable_search::USER_COMMAND)
+        .is_some();
     super::ai_assist_open_code::adapt_detected_generation(&mut plan).await;
     let path = plan.environment.get("PATH").map(String::as_str);
     let mut command = windowless_async_shell_command(
@@ -74,6 +78,9 @@ pub(super) async fn run_command_capture(
         "ALERA_RUNTIME_DIR",
     ] {
         command.env_remove(key);
+    }
+    if of_the_user {
+        alera_core::executable_search::for_user_command(command.as_std_mut());
     }
     let mut child = command.spawn().map_err(|_| {
         HostError::state(format!(

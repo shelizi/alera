@@ -84,7 +84,9 @@ async fn run_local_precheck(precheck: &AutomationPrecheck, cwd: &str) -> Result<
     } else {
         ("/bin/sh", vec!["-c".to_string(), precheck.command.clone()])
     };
-    let mut child = windowless_async_command(program)
+    let mut command = windowless_async_command(program);
+    alera_core::executable_search::for_user_command(command.as_std_mut());
+    let mut child = command
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())

@@ -45,6 +45,8 @@ pub fn run_codex_terminal_launcher(arguments: &[String]) -> i32 {
         command
     };
     command.env("PATH", path);
+    // The Agent of a terminal, not a background command.
+    alera_core::executable_search::for_user_command(&mut command);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

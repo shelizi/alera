@@ -48,6 +48,7 @@ import 'package:alera/src/features/workbench/infra/terminal_host/terminal_host_c
 import 'package:alera/src/features/workbench/infra/terminal_shell_startup_preparer.dart';
 import 'package:alera/src/shared/infra/git/git_providers.dart';
 import 'package:alera/src/shared/infra/process/process_providers.dart';
+import 'package:alera/src/shared/infra/process/process_runner.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_state_migration.dart';
 import 'package:alera/src/shared/infra/storage/storage_providers.dart';
@@ -278,7 +279,9 @@ AleraCliTerminalShimService aleraCliTerminalShimService(Ref ref) {
 
 @Riverpod(keepAlive: true)
 WorktreeSetupRunner worktreeSetupRunner(Ref ref) {
-  return WorktreeSetupService(processRunner: ref.watch(processRunnerProvider));
+  return WorktreeSetupService(
+    processRunner: UserProcessRunner(ref.watch(processRunnerProvider)),
+  );
 }
 
 @Riverpod(keepAlive: true)

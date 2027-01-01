@@ -34,9 +34,13 @@ static bool IsDetachedChildInvocation(const std::vector<std::string>& args) {
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
   TraceClassicStartup("native.main.enter");
-  // A command of a project folder must not run because only its name was
-  // asked for. Every child process inherits this.
-  ::SetEnvironmentVariableW(L"NoDefaultCurrentDirectoryInExePath", L"1");
+  // Restarted by one of Alera's background commands: what was added for that
+  // command is no setting of the user, and terminals must not inherit it.
+  if (::GetEnvironmentVariableW(L"ALERA_ADDED_NO_CURRENT_DIRECTORY", nullptr,
+                                0) != 0) {
+    ::SetEnvironmentVariableW(L"NoDefaultCurrentDirectoryInExePath", nullptr);
+    ::SetEnvironmentVariableW(L"ALERA_ADDED_NO_CURRENT_DIRECTORY", nullptr);
+  }
   // Detached tab children have a one-time loopback capability and must not
   // activate (or replace) the primary Alera window.
   std::vector<std::string> command_line_arguments = GetCommandLineArguments();

@@ -62,6 +62,8 @@ impl ProgramLaunch {
     pub(crate) async fn command(&self) -> tokio::process::Command {
         let mut command =
             alera_core::child_process::windowless_async_command(&self.executable);
+        // An Agent runs the builds of the project, as in a terminal.
+        alera_core::executable_search::for_user_command(command.as_std_mut());
         command
             .args(&self.arguments)
             .current_dir(&self.cwd)

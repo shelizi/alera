@@ -574,7 +574,11 @@ fn plan_custom_command(template: &str, prompt: &str) -> HostResult<AiAssistComma
         arguments: values[1..].to_vec(),
         stdin_payload: (!uses_placeholder).then(|| prompt.to_string()),
         label: values[0].clone(),
-        environment: HashMap::new(),
+        // The user's own command, which may run batch files of the project.
+        environment: HashMap::from([(
+            alera_core::executable_search::USER_COMMAND.to_string(),
+            "1".to_string(),
+        )]),
         temporary_directory: None,
     })
 }
