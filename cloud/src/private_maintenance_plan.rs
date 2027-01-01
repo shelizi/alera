@@ -30,6 +30,7 @@ impl Connection {
             Self::Postgres(url) => {
                 // Bind database locator, user and connection options, not the
                 // password. URL validation rejects embedded query passwords.
+                #[allow(clippy::expect_used)] // `Connection` only holds validated URLs.
                 let mut url = url::Url::parse(url).expect("validated postgres URL");
                 let _ = url.set_password(None);
                 url.to_string()

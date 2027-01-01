@@ -343,6 +343,7 @@ async fn run_job(
     id: Uuid,
     activate: bool,
 ) -> anyhow::Result<()> {
+    #[allow(clippy::disallowed_methods)] // The supervisor starts its own binary.
     let mut command = Command::new(std::env::current_exe()?);
     command.arg("private");
     if activate {

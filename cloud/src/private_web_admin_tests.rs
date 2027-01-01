@@ -366,6 +366,7 @@ async fn fixture() -> (tempfile::TempDir, SqliteStore, Uuid, Router) {
     (dir, store, account, app)
 }
 
+#[allow(clippy::too_many_arguments)] // One value per part of the request under test.
 async fn request(
     app: &Router,
     method: Method,

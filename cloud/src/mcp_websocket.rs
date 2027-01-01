@@ -387,6 +387,7 @@ async fn close(socket: &mut WebSocket, code: u16) {
     .await;
 }
 
+#[allow(clippy::too_many_arguments)] // One value per part of an accepted connection.
 async fn serve(
     mut socket: WebSocket,
     state: RelayState,

@@ -72,6 +72,7 @@ pub(crate) struct DeviceRecord {
     pub public_key: Option<Vec<u8>>,
     pub relay_enabled: bool,
     pub created_at: i64,
+    #[allow(dead_code)] // Both engines select it with the row; nothing reads it yet.
     pub updated_at: i64,
     pub last_connected_at: Option<i64>,
     pub last_ip: Option<String>,

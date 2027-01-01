@@ -226,9 +226,9 @@ async fn sqlite_source(path: &Path) -> anyhow::Result<SqliteConnection> {
         .create_if_missing(false)
         .foreign_keys(true)
         .busy_timeout(Duration::from_secs(5));
-    Ok(SqliteConnection::connect_with(&options)
+    SqliteConnection::connect_with(&options)
         .await
-        .context("open source SQLite read-only")?)
+        .context("open source SQLite read-only")
 }
 // A live preflight is not the offline migration dry-run: the latter inserts
 // rows into a destination transaction and rolls back. These queries never
@@ -331,7 +331,7 @@ pub(super) async fn sqlite_to_postgres(
 ) -> anyhow::Result<MigrationReport> {
     let mut conn = sqlite_source(path).await?;
     let mut read = conn.begin().await?;
-    crate::private_sqlite_migrations::select(&mut *read, true).await?;
+    crate::private_sqlite_migrations::select(&mut read, true).await?;
     let mut write = destination.write().await?;
     check_schema!(&mut *write, "./private_postgres_migrations");
     require_empty!(&mut *write);
@@ -375,7 +375,7 @@ pub(super) async fn postgres_to_sqlite(
         .busy_timeout(Duration::from_secs(5));
     let mut conn = SqliteConnection::connect_with(&options).await?;
     let mut write = conn.begin_with("BEGIN IMMEDIATE").await?;
-    crate::private_sqlite_migrations::select(&mut *write, true).await?;
+    crate::private_sqlite_migrations::select(&mut write, true).await?;
     require_empty!(&mut *write);
     let discarded = discarded_counts!(&mut *read);
     let mut rows = BTreeMap::new();

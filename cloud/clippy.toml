@@ -1,3 +1,6 @@
+# Tests state their expectations with `unwrap` and `expect`; shipped code may not.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
 disallowed-methods = [
     { path = "std::process::Command::new", reason = "the cloud service must not spawn local processes" },
 ]
