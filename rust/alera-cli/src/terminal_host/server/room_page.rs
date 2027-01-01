@@ -7,7 +7,7 @@ use crate::terminal_host::host_error::HostResult;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::runtime::{
     comparable_source_path, without_question_details, BotAssignment, BotAssignmentState,
-    RemoteRoomWork, RoomMessage, RoomTargetKind, WorkspaceTabRecord,
+    RemoteRoomWork, RoomAuthor, RoomMessage, RoomTargetKind, WorkspaceTabRecord,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -188,6 +188,16 @@ impl ServerActor {
             .collect();
         let earlier = store.earlier_work_titles(&of_work).await.map_err(stored)?;
         let limits = store.bot_wake_notices().await.map_err(stored)?;
+        // The apps make no links of addresses that an outside Agent wrote.
+        let of_workers: Vec<&str> = messages
+            .iter()
+            .filter(|message| message.author == RoomAuthor::Worker)
+            .filter_map(|message| message.assignment_id.as_deref())
+            .collect();
+        let outside = store
+            .bot_assignments_named(&of_workers)
+            .await
+            .map_err(stored)?;
         let quote_of = |id: &str| {
             let quoted = quoted.get(id)?;
             let work = quoted.assignment_id.as_deref();
@@ -290,6 +300,15 @@ impl ServerActor {
                         add_references(&key, &message.id, &mut link["files"]);
                     }
                 }
+            }
+            let from_outside = message.author == RoomAuthor::Worker
+                && message
+                    .assignment_id
+                    .as_deref()
+                    .and_then(|work| outside.get(work))
+                    .is_some_and(|work| work.is_external());
+            if from_outside {
+                value["externalAgent"] = json!(true);
             }
             if let Some(cited) = citations.get(&message.id) {
                 value["citations"] = json!(cited);

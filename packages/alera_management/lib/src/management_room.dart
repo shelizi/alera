@@ -427,6 +427,7 @@ class ManagementRoomMessage {
     this.takenBack,
     this.hostOutbound,
     this.wakes,
+    this.externalAgent = false,
     this.terminal,
     this.shows,
     this.handoff,
@@ -500,6 +501,7 @@ class ManagementRoomMessage {
             ),
         ],
         delivery: _delivery(json['delivery']),
+        externalAgent: json['externalAgent'] == true,
         wakes: switch (json['wakes']) {
           {'used': final int used, 'limit': final int limit} => (
             used: used,
@@ -670,6 +672,9 @@ class ManagementRoomMessage {
 
   /// The automatic turns of its Bot are nearly or all used up for today.
   final ({int used, int limit})? wakes;
+
+  /// An outside Agent wrote these words, so addresses in them stay text.
+  final bool externalAgent;
 
   /// Whether the user asked its reader to ignore it.
   final ManagementRoomTakeBack? takenBack;

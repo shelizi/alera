@@ -444,11 +444,10 @@ async fn advance_leaving(
             item.reported_at = Some(now);
             item.turn_sequence += 1;
             save_report(connection, id, item.turn_sequence, &report, now).await?;
+            // Not one of the failures that pause the lead: an outside Agent
+            // saying so must not be able to stop its work.
             if failed {
                 item.last_error = item.report.as_deref().map(short);
-                if item.bot_id != USER_ASSIGNMENTS {
-                    count_failure(connection, &item.bot_id).await?;
-                }
             }
         }
         // Each question is news of its own, also without a report between.

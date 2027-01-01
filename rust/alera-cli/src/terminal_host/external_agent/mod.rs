@@ -100,6 +100,7 @@ pub(super) enum ErrorCode {
     CommandRefused,
     CommandBusy,
     NoSuchCommand,
+    WorkLimitReached,
     Internal,
 }
 
@@ -135,6 +136,7 @@ impl ErrorCode {
             Self::CommandRefused,
             Self::CommandBusy,
             Self::NoSuchCommand,
+            Self::WorkLimitReached,
             Self::Internal,
         ]
         .into_iter()
@@ -218,6 +220,10 @@ impl ErrorCode {
                 "Too many commands are running, or cargo already runs. Wait or stop one.",
             ),
             Self::NoSuchCommand => ("no_such_command", "There is no such command of this work."),
+            Self::WorkLimitReached => (
+                "work_limit_reached",
+                "This work has asked or reported as often as it may. Leave it to the user.",
+            ),
             Self::Internal => ("internal", "The call failed."),
         }
     }

@@ -13,15 +13,24 @@ class ManagementWebLinks extends InheritedWidget {
     required super.child,
   });
 
-  /// Gets the address and where on the screen it was chosen.
-  final void Function(String address, Offset at) onOpen;
+  /// Gets the address and where on the screen it was chosen. Null keeps the
+  /// addresses inside [child] text, whatever is offered around it.
+  final void Function(String address, Offset at)? onOpen;
+
+  /// [child] without links to web pages when [outside] wrote it.
+  static Widget unlinked(bool outside, Widget child) =>
+      outside ? ManagementWebLinks(onOpen: null, child: child) : child;
 
   static bool offeredTo(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<ManagementWebLinks>() != null;
+      context
+          .dependOnInheritedWidgetOfExactType<ManagementWebLinks>()
+          ?.onOpen !=
+      null;
 
   static void open(BuildContext context, String address, Offset at) => context
       .getInheritedWidgetOfExactType<ManagementWebLinks>()
-      ?.onOpen(address, at);
+      ?.onOpen
+      ?.call(address, at);
 
   /// Offers in a dialog what [from] offers, because a dialog is not below it.
   static Widget Function(Widget child) carriedFrom(BuildContext from) {

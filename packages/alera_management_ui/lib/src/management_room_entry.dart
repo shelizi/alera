@@ -26,6 +26,7 @@ import 'management_room_status_heading.dart';
 import 'management_room_working.dart';
 import 'management_selection.dart';
 import 'management_transcript_line.dart';
+import 'management_web_links.dart';
 import 'management_work_heading.dart';
 
 /// What a person can do with an entry. Anything left out is hidden.
@@ -1159,20 +1160,23 @@ class ManagementRoomEntry extends StatelessWidget {
 
   Widget _markdown(BuildContext context) => Padding(
     padding: const EdgeInsets.only(left: 20, top: 2),
-    child: ManagementMarkdown(
-      source: switch (message.wakes) {
-        (:final used, :final limit) => managementText(
-          context,
-          used < limit
-              ? '{name} has used {used} of {limit} automatic turns for today. When they are used up, reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat.'
-              : '{name} has used all {limit} automatic turns for today. New reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat.',
-          {'name': message.authorName, 'used': used, 'limit': limit},
-        ),
-        null => managementHostWords(context, message.text),
-      },
-      citations: message.citations,
-      files: message.fileLinks,
-      mouseOnly: touch,
+    child: ManagementWebLinks.unlinked(
+      message.externalAgent,
+      ManagementMarkdown(
+        source: switch (message.wakes) {
+          (:final used, :final limit) => managementText(
+            context,
+            used < limit
+                ? '{name} has used {used} of {limit} automatic turns for today. When they are used up, reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat.'
+                : '{name} has used all {limit} automatic turns for today. New reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat.',
+            {'name': message.authorName, 'used': used, 'limit': limit},
+          ),
+          null => managementHostWords(context, message.text),
+        },
+        citations: message.citations,
+        files: message.fileLinks,
+        mouseOnly: touch,
+      ),
     ),
   );
 }

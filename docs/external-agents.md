@@ -29,6 +29,10 @@ Nothing is open until each of these is done:
 - A commit runs no hook. It is refused when the repository requires signing, is busy, or is not on the branch of the work.
 - An Agent has one work at a time by default, at most four, and one when its connector does not use subagents. Calls are limited for each Agent and recorded in an audit without file contents.
 
+## Limits On What It Can Send
+
+One piece of work asks at most 10 questions and reports at most 10 times, and only its newest 40 progress notes are kept. A report that it failed does not count towards the failures that pause the lead. In the group chat, addresses in its messages stay text in every app. File names it chose reach the lead only as quoted lines.
+
 ## Commands
 
 Off by default, and a permission of its own. Turn it on in the desktop app under External Agents, both for the Agent (**Run Commands**) and for the project (**Run Commands**). Both need **Read And Write**, and so does the consent at the server. Turn either back to **No Commands** to end it, which also stops what runs.
