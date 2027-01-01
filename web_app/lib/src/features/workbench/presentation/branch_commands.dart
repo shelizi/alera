@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/anchored_card.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
@@ -57,6 +58,10 @@ class const BranchCommands({
   /// Runs one change and shows what went wrong with it.
   required final Future<void> Function(Future<String?> Function() change) run,
   required final ValueChanged<MobileLocalBranch> onOpen,
+
+  /// The branch list the menu belongs to. It stays open while the menu is, and
+  /// closes with every choice but the one about favorites.
+  required final AnchoredCardController card,
 }) {
   WorkspaceMerge get _merge =>
       .new(client: actions.client, workspaceId: actions.workspaceId);
@@ -160,86 +165,95 @@ class const BranchCommands({
       IconData icon,
       Future<void> Function() action, {
       bool enabled = true,
+      bool keepsList = false,
     }) => .new(
       label: label,
       icon: icon,
-      onSelected: enabled ? () => unawaited(action()) : null,
+      onSelected: enabled
+          ? () {
+              if (!keepsList) card.hide();
+              unawaited(action());
+            }
+          : null,
     );
     unawaited(
-      showContextMenu(context, position, [
-        entry(
-          elsewhere ? 'Open Its Workspace' : 'Switch to Branch',
-          elsewhere ? LucideIcons.layers : LucideIcons.gitBranch,
-          () async => onOpen(branch),
-          enabled: !current,
-        ),
-        if (!branch.remote) ...[
+      card.holdOpen(
+        showContextMenu(context, position, [
           entry(
-            'New Branch From Here',
-            LucideIcons.gitBranchPlus,
-            () => create(branch),
-            enabled: change,
+            elsewhere ? 'Open Its Workspace' : 'Switch to Branch',
+            elsewhere ? LucideIcons.layers : LucideIcons.gitBranch,
+            () async => onOpen(branch),
+            enabled: !current,
           ),
+          if (!branch.remote) ...[
+            entry(
+              'New Branch From Here',
+              LucideIcons.gitBranchPlus,
+              () => create(branch),
+              enabled: change,
+            ),
+            MenuEntry.divider,
+            entry(
+              'Pull Branch',
+              LucideIcons.arrowDown,
+              () => _change(() => actions.transfer(catalog, branch, .pull)),
+              enabled: remote && branch.upstream != null,
+            ),
+            entry(
+              'Push Branch',
+              LucideIcons.arrowUp,
+              () => _change(() => actions.transfer(catalog, branch, .push)),
+              enabled: remote && catalog.find(branch.name) != null,
+            ),
+          ],
           MenuEntry.divider,
           entry(
-            'Pull Branch',
-            LucideIcons.arrowDown,
-            () => _change(() => actions.transfer(catalog, branch, .pull)),
-            enabled: remote && branch.upstream != null,
+            'Copy Branch Name',
+            LucideIcons.copy,
+            () => Clipboard.setData(.new(text: branch.name)),
           ),
-          entry(
-            'Push Branch',
-            LucideIcons.arrowUp,
-            () => _change(() => actions.transfer(catalog, branch, .push)),
-            enabled: remote && catalog.find(branch.name) != null,
-          ),
-        ],
-        MenuEntry.divider,
-        entry(
-          'Copy Branch Name',
-          LucideIcons.copy,
-          () => Clipboard.setData(.new(text: branch.name)),
-        ),
-        if (favorites != null)
-          entry(
-            starred ? 'Remove From Favorites' : 'Add to Favorites',
-            starred ? LucideIcons.starOff : LucideIcons.star,
-            () async => _favorite(branch, favorite: !starred),
-          ),
-        if (!branch.remote)
-          entry(
-            'Rename Branch',
-            LucideIcons.pencil,
-            () => _rename(branch),
-            enabled: change && !current && !branch.protected,
-          ),
-        if (!current && actions.client.supportsWorkspaceGitIntegrate) ...[
-          MenuEntry.divider,
-          entry(
-            'Merge Into Current Branch',
-            LucideIcons.gitMerge,
-            () => _integrate(branch, rebase: false),
-            enabled: change,
-          ),
-          entry(
-            'Rebase Current Branch Onto This',
-            LucideIcons.gitPullRequestArrow,
-            () => _integrate(branch, rebase: true),
-            enabled: change,
-          ),
-        ],
-        if (!branch.remote) ...[
-          MenuEntry.divider,
-          entry(
-            current || branch.protected || branch.merged
-                ? 'Delete Branch'
-                : 'Delete Branch (Not Merged)',
-            LucideIcons.trash2,
-            () => _delete(branch),
-            enabled: catalog.permits(.delete, branch),
-          ),
-        ],
-      ]),
+          if (favorites != null)
+            entry(
+              starred ? 'Remove From Favorites' : 'Add to Favorites',
+              starred ? LucideIcons.starOff : LucideIcons.star,
+              () async => _favorite(branch, favorite: !starred),
+              keepsList: true,
+            ),
+          if (!branch.remote)
+            entry(
+              'Rename Branch',
+              LucideIcons.pencil,
+              () => _rename(branch),
+              enabled: change && !current && !branch.protected,
+            ),
+          if (!current && actions.client.supportsWorkspaceGitIntegrate) ...[
+            MenuEntry.divider,
+            entry(
+              'Merge Into Current Branch',
+              LucideIcons.gitMerge,
+              () => _integrate(branch, rebase: false),
+              enabled: change,
+            ),
+            entry(
+              'Rebase Current Branch Onto This',
+              LucideIcons.gitPullRequestArrow,
+              () => _integrate(branch, rebase: true),
+              enabled: change,
+            ),
+          ],
+          if (!branch.remote) ...[
+            MenuEntry.divider,
+            entry(
+              current || branch.protected || branch.merged
+                  ? 'Delete Branch'
+                  : 'Delete Branch (Not Merged)',
+              LucideIcons.trash2,
+              () => _delete(branch),
+              enabled: catalog.permits(.delete, branch),
+            ),
+          ],
+        ]),
+      ),
     );
   }
 }
