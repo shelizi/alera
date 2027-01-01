@@ -126,7 +126,7 @@ The Kimi, MiniMax, and Z.ai variable names can be changed per host in settings. 
 
 ## How Long A Quota Lasts
 
-The desktop apps, the phone and the web client show one line below the quota of each Agent: when it is used up at the present pace, how much is left at the reset, or that there is not enough data yet. Opening it shows how far ahead of an even pace the week is, the five-hour periods until the reset, how much of each to use, what usual work costs, how much more fits now, and a chart of what was left over the week. Every figure is marked as an estimate.
+The quota lists of the desktop apps and the web client, and the quota page of the phone, show one line below the quota of each Agent (the summary on the phone's Home does not): when it is used up at the present pace, how much is left at the reset, or that there is not enough data yet. Opening it shows how far ahead of an even pace the week is, the five-hour periods until the reset, how much of each to use, what usual work costs, how much more fits now, and a chart of what was left over the week. Every figure is marked as an estimate.
 
 The Host counts all of it from the readings it already has; an app never counts and nothing asks a provider for this. Each row of a quota reply may carry `forecast`, and `agentQuota.history` (`provider`, `accountId`, `periodLabel`) returns at most 120 points of that limit. Both are optional: with an earlier Host the apps show nothing new. The remaining-quota rows of an SSH Host that the desktop reads through `alera runtime-proxy` have no forecast.
 
