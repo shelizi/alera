@@ -1183,6 +1183,7 @@ const managementStrings = <String, List<String>>{
       ],
   'Image': ['圖片', '图片', '画像'],
   'In Progress': ['進行中', '进行中', '進行中'],
+  'In progress': ['進行中', '进行中', '進行中'],
   'In the Chat': ['已納入', '已纳入', '参加中'],
   'Incomplete or changed review. Cancel this permission.': [
     '審核資料不完整或已變更，請取消此權限請求。',
@@ -1619,6 +1620,9 @@ const managementStrings = <String, List<String>>{
     '没有连接这台电脑。',
     'そのコンピューターは接続されていません。',
   ],
+  'No update for {count}d': ['{count} 天沒更新', '{count} 天没更新', '{count}日間更新なし'],
+  'No update for {count}h': ['{count} 小時沒更新', '{count} 小时没更新', '{count}時間更新なし'],
+  'No update for {count}m': ['{count} 分鐘沒更新', '{count} 分钟没更新', '{count}分間更新なし'],
   'Nobody': ['無', '无', 'なし'],
   'Nobody over there took this work over.': [
     '另一台電腦上沒有人接手這項工作。',
@@ -2026,6 +2030,7 @@ const managementStrings = <String, List<String>>{
     '{count} 件のファイルを読み取り中',
   ],
   'Ready': ['就緒', '就绪', '準備完了'],
+  'Ready to start': ['可以開始', '可以开始', '開始できます'],
   'Ready: {title}': ['已就緒：{title}', '已就绪：{title}', '準備完了：{title}'],
   'Receipt exceeds display limit.': [
     '回執超過顯示上限。',
@@ -4168,6 +4173,7 @@ const managementStrings = <String, List<String>>{
   'Waiting for confirmation...': ['正在等待確認結果...', '正在等待确认结果...', '確認結果を待機中...'],
   'Waiting for the Current Request': ['等待目前的要求', '等待当前的请求', '現在の依頼を待っています'],
   'Waiting for the Lead to Check': ['等組長檢查', '等组长检查', 'リーダーの確認待ち'],
+  'Waiting for you': ['等你回覆', '等你回复', 'あなたの返事待ち'],
   'Waiting for your answer in the chat': [
     '正在聊天中等你回覆',
     '正在聊天中等你回复',

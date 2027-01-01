@@ -334,6 +334,11 @@
     "空闲",
     "待機中"
   ],
+  "In progress": [
+    "進行中",
+    "进行中",
+    "進行中"
+  ],
   "In the Chat": [
     "已納入",
     "已纳入",
@@ -433,6 +438,21 @@
     "找不到符合的專案。",
     "没有匹配的项目。",
     "一致するプロジェクトがありません。"
+  ],
+  "No update for {count}d": [
+    "{count} 天沒更新",
+    "{count} 天没更新",
+    "{count}日間更新なし"
+  ],
+  "No update for {count}h": [
+    "{count} 小時沒更新",
+    "{count} 小时没更新",
+    "{count}時間更新なし"
+  ],
+  "No update for {count}m": [
+    "{count} 分鐘沒更新",
+    "{count} 分钟没更新",
+    "{count}分間更新なし"
   ],
   "Not Finished": [
     "未完成",
@@ -603,6 +623,11 @@
     "第 {number} 題",
     "第 {number} 题",
     "質問 {number}"
+  ],
+  "Ready to start": [
+    "可以開始",
+    "可以开始",
+    "開始できます"
   ],
   "Ready: {title}": [
     "已就緒：{title}",
@@ -1148,6 +1173,11 @@
     "查看回報",
     "查看汇报",
     "報告を表示"
+  ],
+  "Waiting for you": [
+    "等你回覆",
+    "等你回复",
+    "あなたの返事待ち"
   ],
   "Waiting for: {title}": [
     "等待中：{title}",

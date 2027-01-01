@@ -35,6 +35,9 @@ pub struct LeadTodo {
     pub wait_for_assignment_id: Option<String>,
     pub wait_title: Option<String>,
     pub wait_state: Option<String>,
+    /// As the Host tells it, and None from an older one.
+    pub standing: Option<String>,
+    pub updated_at: Option<String>,
 }
 
 impl LeadTodo {
@@ -60,6 +63,8 @@ impl LeadTodo {
             wait_for_assignment_id: known(value, "waitForAssignmentId"),
             wait_title: known(value, "waitTitle"),
             wait_state: known(value, "waitState"),
+            standing: known(value, "standing"),
+            updated_at: known(value, "updatedAt"),
         })
     }
 
@@ -69,6 +74,16 @@ impl LeadTodo {
             "completed" => "completed",
             _ => "pending",
         }
+    }
+
+    /// Minutes since it was last changed.
+    pub fn idle_minutes(&self, now: chrono::DateTime<chrono::Utc>) -> Option<i64> {
+        let updated = chrono::DateTime::parse_from_rfc3339(self.updated_at.as_deref()?).ok()?;
+        Some(
+            (now - updated.with_timezone(&chrono::Utc))
+                .num_minutes()
+                .max(0),
+        )
     }
 
     pub fn is_waiting(&self) -> bool {
