@@ -387,6 +387,20 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         onError: (Object _) {},
       );
     }
+    _followRooms();
+    unawaited(_sendWaitingAnswers());
+    _draft
+      ..addListener(_rememberDraft)
+      ..addListener(_suggest);
+    _draftFocus.addListener(_prepareAgent);
+    if (widget.navigationTarget != null || widget.takesKeyboard) {
+      _focusComposer();
+    }
+    unawaited(_refresh());
+  }
+
+  /// Follows the group chat and shares what waits with [_memory].
+  void _followRooms() {
     if (widget.platform.roomChanges case final changes? when _listed) {
       _rooms =
           ManagementRoomsController(
@@ -408,15 +422,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         )
         ..hold(offline: !widget.connected, forbidden: !_mayWrite);
     }
-    unawaited(_sendWaitingAnswers());
-    _draft
-      ..addListener(_rememberDraft)
-      ..addListener(_suggest);
-    _draftFocus.addListener(_prepareAgent);
-    if (widget.navigationTarget != null || widget.takesKeyboard) {
-      _focusComposer();
-    }
-    unawaited(_refresh());
   }
 
   static bool _shows(AppLifecycleState? state) =>
@@ -456,6 +461,17 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       ..client = widget.client
       ..memory = widget.memory;
     _settingsController.client = widget.client;
+    // Another memory may belong to another Host. What waits in the old one
+    // must never leave through the new client.
+    if (!identical(oldWidget.memory.roomOutgoing, widget.memory.roomOutgoing)) {
+      if (_rooms case final old?) {
+        old.removeListener(_roomsChanged);
+        _rooms = null;
+        // The view below lets go of it while this is built.
+        WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+        _followRooms();
+      }
+    }
     _rooms?.client = widget.client;
     _rooms?.hold(offline: !widget.connected, forbidden: !_mayWrite);
     _peeking?.hold(offline: !widget.connected, forbidden: !_mayWrite);
