@@ -65,9 +65,11 @@ jobs:
         run: "cargo test --manifest-path rust/Cargo.toml -p alera-core --features language-navigation --locked language_navigation::"
 
   windows-native:
-    name: Native Windows GPUI compile
+    name: Native Windows GPUI compile and tests
     runs-on: windows-latest
     timeout-minutes: 65
+    env:
+      ALERA_TEST_ISOLATED_HOST: '1'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -77,8 +79,23 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.98.0'
-      - name: Type-check UI and model
-        run: cargo check --manifest-path desktop_gpui/Cargo.toml --all-targets --locked
+      - name: Use a temporary folder with one spelling
+        # The default one is a short name on Windows (RUNNER~1), so paths below
+        # it do not match their full spelling.
+        shell: bash
+        run: |
+          for name in TEMP TMP TMPDIR; do
+            echo "$name=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          done
+      # The headless jobs build without `native-ui`, which leaves out the tests
+      # of the app binary, some of the library and most integration tests. This
+      # compiles every target of the default features, so no separate check.
+      - name: Compile and test UI, model and integration targets
+        run: cargo test --manifest-path desktop_gpui/Cargo.toml --locked --no-fail-fast
+      # Window tests, benchmarks and tests that need an installed tool stay
+      # ignored. Their names and reasons go into the run summary.
+      - name: List the tests that stay ignored
+        run: python desktop_gpui/tool/list_ignored_tests.py
       - name: Compile native GPUI executable
         run: cargo build --manifest-path desktop_gpui/Cargo.toml --locked
       - name: Assert binary exists
@@ -123,3 +140,12 @@ jobs:
         run: |
           $env:ALERA_GPUI_TEST_CLI = (Resolve-Path 'rust/target/debug/alera.exe').Path
           cargo test --manifest-path desktop_gpui/Cargo.toml --no-default-features --test live_runtime_host --locked -- --ignored --nocapture
+      # These need a Host but no window.
+      - name: Run the other isolated Host tests
+        shell: pwsh
+        run: |
+          $env:ALERA_GPUI_TEST_CLI = (Resolve-Path 'rust/target/debug/alera.exe').Path
+          $env:ALERA_GPUI_TEST_CLI_PATH = $env:ALERA_GPUI_TEST_CLI
+          cargo test --manifest-path desktop_gpui/Cargo.toml --no-default-features --locked --no-fail-fast --test s03_shared_host_settings --test terminal_bootstrap_host --test native_mcp_settings_host -- --ignored --nocapture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --manifest-path desktop_gpui/Cargo.toml --no-default-features --locked --lib managed_selection_native_bridge_roundtrip_via_disposable_host -- --ignored --nocapture
