@@ -137,7 +137,8 @@ impl ServerActor {
         if super::room_requests::is_room_request(request_type) {
             let method = request_type.trim_start_matches("managementAgent.");
             let (payload, have) = super::room_updates::take_have(method, payload);
-            let answer = self.handle_room_request(request_type, &payload).await?;
+            // Boxed, like the other large arms here: the frames add up.
+            let answer = Box::pin(self.handle_room_request(request_type, &payload)).await?;
             return Ok(self.rooms.updates.since(have, answer));
         }
         if super::management_bot_requests::is_bot_request(request_type) {

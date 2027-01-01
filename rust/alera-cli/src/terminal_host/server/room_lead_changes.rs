@@ -31,9 +31,9 @@ impl ServerActor {
     }
 
     /// Announces what differs from the last look.
-    pub(super) async fn show_lead_changes(&mut self) {
+    pub(super) async fn show_lead_changes(&mut self) -> bool {
         let Ok(look) = self.lead_look().await else {
-            return;
+            return false;
         };
         if self.rooms.lead.shown.as_ref() != Some(&look) {
             self.rooms.lead.shown = Some(look);
@@ -41,7 +41,9 @@ impl ServerActor {
                 tracing::warn!("the Agent of the lead was not compared: {error}");
             }
             self.notice_room(None);
+            return true;
         }
+        false
     }
 
     /// Another way to change a chat, which may be the one of the lead.

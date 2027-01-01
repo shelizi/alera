@@ -486,7 +486,9 @@ impl ServerActor {
                 self.notice_lead().await;
                 Ok(json!({"saved":true}))
             }
-            "managementAgent.ensureRoomLead" => self.ensure_room_lead(parse(payload)?).await,
+            "managementAgent.ensureRoomLead" => {
+                Box::pin(self.ensure_room_lead(parse(payload)?)).await
+            }
             "managementAgent.saveRoomLead" => self.save_room_lead(parse(payload)?).await,
             "managementAgent.roomLeadOptions" => self.room_lead_options(parse(payload)?).await,
             "managementAgent.setRoomLeadOption" => self.set_room_lead_option(parse(payload)?).await,

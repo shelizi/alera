@@ -151,11 +151,12 @@ async fn a_direct_lead_message_keeps_the_users_original_text() {
     let mut fixture = waking().await;
     queue_quiet_report_reminder(&fixture, Utc::now()).await;
     let generation = fixture.generation.clone();
+    let chat = fixture.chat.clone();
     let user_text = "現在進度如何？";
     call(
         &mut fixture,
         "prompt",
-        json!({"generation": generation, "text": user_text}),
+        json!({"managementSessionId": chat, "generation": generation, "text": user_text}),
     )
     .await
     .unwrap();

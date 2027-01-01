@@ -181,7 +181,7 @@ void main() {
     await tester.tap(find.text('審查留言'));
     await tester.pumpAndSettle();
     expect(find.text('Looks good'), findsOneWidget);
-    expect(find.text('全部'), findsOneWidget);
+    expect(find.text('所有留言'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

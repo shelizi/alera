@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 /// `roomMessageUserIdx` holds exactly these messages.
 pub(super) const LAST_USER_MESSAGE: &str =
-    "SELECT MAX(createdAt) FROM roomMessages WHERE author='user' AND targetKind IS NOT NULL";
+    "SELECT MAX(createdAt) FROM roomMessages INDEXED BY roomMessageUserIdx WHERE author='user' AND targetKind IS NOT NULL";
 pub(super) const SETTINGS_KEY: &str = "bots.keepWarm";
 
 pub(super) const KEEP_WARM_TABLE: &str = "CREATE TABLE IF NOT EXISTS keepWarmChecks (

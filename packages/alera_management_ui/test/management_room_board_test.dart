@@ -499,6 +499,9 @@ void main() {
   ) async {
     final rooms = Board(agentTypes: const {'asks': 'claude', 'works': 'codex'});
     await _enter(tester, rooms, width: 390, phone: true);
+    // A phone reaches the board from the open list.
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
+    await settle(tester);
     await tester.tap(_open);
     await settle(tester);
 
@@ -516,6 +519,18 @@ void main() {
     );
     await settle(tester);
     expect(_in(menu, 'claude'), findsOneWidget);
+    // The list stays open for more choices. A press outside closes it.
+    await tester.tapAt(const Offset(2, 2));
+    await settle(tester);
+    // A phone shows little of the board at once.
+    await tester.scrollUntilVisible(
+      card('asks'),
+      40,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('management-room-board-sections')),
+        matching: find.byType(Scrollable),
+      ),
+    );
     expect(card('asks'), findsOneWidget);
     expect(card('works'), findsNothing);
     await close(tester);

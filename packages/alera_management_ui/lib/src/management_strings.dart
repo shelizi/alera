@@ -3733,6 +3733,11 @@ const managementStrings = <String, List<String>>{
     '这段对话已在另一个标签页打开。',
     'この会話はすでに別のタブで開かれています。',
   ],
+  'This conversation was compacted {count} times.': [
+    '這個對話已壓縮 {count} 次。',
+    '这个对话已压缩 {count} 次。',
+    'この会話は {count} 回圧縮されました。',
+  ],
   'This diagram could not be drawn.': [
     '無法繪製這張圖。',
     '无法绘制这张图。',
@@ -3742,11 +3747,6 @@ const managementStrings = <String, List<String>>{
     '這張圖太大，無法繪製。',
     '这张图太大，无法绘制。',
     'この図は大きすぎて描画できません。',
-  ],
-  'This conversation was compacted {count} times.': [
-    '這個對話已壓縮 {count} 次。',
-    '这个对话已压缩 {count} 次。',
-    'この会話は {count} 回圧縮されました。',
   ],
   'This file can run as a program, so it is not opened here. It can be found on the computer of this chat.':
       [

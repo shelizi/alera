@@ -226,13 +226,14 @@ impl ServerActor {
     }
 
     /// Looks whether to renew, and comes back in a while.
-    pub(super) async fn look_for_fresh_chat(&mut self) {
-        if let Err(error) = self.fresh_chat_tick().await {
+    /// `told` when the apps were just told to read the chat again.
+    pub(super) async fn look_for_fresh_chat(&mut self, told: bool) {
+        if let Err(error) = self.fresh_chat_tick(told).await {
             tracing::warn!("the lead's new conversation could not be looked after: {error}");
         }
     }
 
-    async fn fresh_chat_tick(&mut self) -> Result<()> {
+    async fn fresh_chat_tick(&mut self, told: bool) -> Result<()> {
         let timer = &self.rooms.fresh.timer;
         if timer.as_ref().is_none_or(|timer| timer.is_finished()) {
             let inbox = self.inbox.clone();
@@ -266,7 +267,7 @@ impl ServerActor {
         // The card and the reasons on it are read again when they change.
         let view = self.fresh_chat_view().await?;
         let before = self.rooms.fresh.keep_view(view.clone());
-        if before.is_some_and(|before| before != view) {
+        if !told && before.is_some_and(|before| before != view) {
             self.notice_room(None);
             self.rooms.fresh.keep_view(view);
         }

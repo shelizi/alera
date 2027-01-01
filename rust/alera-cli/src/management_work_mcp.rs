@@ -931,6 +931,9 @@ mod tests {
             "alera.list_todos",
             "alera.upsert_todo",
             "alera.delete_todo",
+            "alera.list_rules",
+            "alera.set_rule",
+            "alera.retire_rule",
         ];
         for tool in crate::management_mcp::catalog()["tools"]
             .as_array()

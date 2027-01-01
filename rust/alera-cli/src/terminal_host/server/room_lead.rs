@@ -209,15 +209,15 @@ impl ServerActor {
             }
             return Ok(json!({"lead":null,"missing":self.rooms.lead.missing}));
         };
-        let lead = self
-            .save_room_lead(SaveLead {
-                name: request.name,
-                instructions: request.instructions,
-                provider,
-                asks_first: false,
-                model: None,
-            })
-            .await?;
+        // Boxed: a debug build overflows a 2 MiB stack without it.
+        let save = self.save_room_lead(SaveLead {
+            name: request.name,
+            instructions: request.instructions,
+            provider,
+            asks_first: false,
+            model: None,
+        });
+        let lead = Box::pin(save).await?;
         Ok(json!({"lead":lead}))
     }
 

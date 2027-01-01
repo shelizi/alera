@@ -121,7 +121,7 @@ impl ServerActor {
         if self.disposed || !self.rooms.enabled {
             return;
         }
-        self.show_lead_changes().await;
+        let told = self.show_lead_changes().await;
         if !self.lead_is_wanted() {
             return self.management_agent.keep_online(None);
         }
@@ -130,7 +130,7 @@ impl ServerActor {
             self.rooms.lead.failed(Instant::now());
             self.look_at_lead_in(wait_after(self.rooms.lead.failures));
         }
-        self.look_for_fresh_chat().await;
+        self.look_for_fresh_chat(told).await;
     }
 
     async fn look_at_lead(&mut self) -> Result<()> {

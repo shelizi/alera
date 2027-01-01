@@ -59,6 +59,16 @@
     "同意",
     "同意する"
   ],
+  "All": [
+    "全部",
+    "全部",
+    "すべて"
+  ],
+  "All Agents": [
+    "所有 Agent",
+    "所有 Agent",
+    "すべての Agent"
+  ],
   "All Projects": [
     "所有專案",
     "所有项目",
@@ -1238,6 +1248,11 @@
     "結果未知",
     "结果未知",
     "結果不明"
+  ],
+  "{count} Agent Types": [
+    "{count} 種 Agent",
+    "{count} 种 Agent",
+    "Agent {count} 種類"
   ],
   "{count} are waiting": [
     "{count} 個在等待",

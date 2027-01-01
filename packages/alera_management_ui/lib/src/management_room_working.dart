@@ -317,7 +317,16 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               textStyle: theme.textTheme.labelMedium,
             ),
-            onPressed: widget.openBoard,
+            // The board of a phone needs the room of the open list.
+            onPressed: compact
+                ? () {
+                    setState(() {
+                      _open = false;
+                      _only = null;
+                    });
+                    widget.openBoard!();
+                  }
+                : widget.openBoard,
             child: const ManagementText('Board'),
           );
     void show(_Part kind, bool selected) => setState(() {

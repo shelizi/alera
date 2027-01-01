@@ -124,9 +124,12 @@ async fn the_next_host_judges_a_left_merge_from_git() {
         .unwrap();
     let (inbox, mut commands) = unbounded_channel();
     fixture.actor.inbox = inbox;
+    // A look asked for so far went to the inbox that was replaced.
+    fixture.actor.bot_wakes.tick.began();
 
     fixture.actor.settle_merge_runs().await;
     woken(&mut commands).await;
+    fixture.actor.bot_wakes.tick.began();
     let store = fixture.actor.runtime_store.clone();
     let told = store.queued_bot_reminders().await.unwrap();
     assert_eq!(told[0].title, "feat/one: not merged");
