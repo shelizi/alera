@@ -165,6 +165,9 @@ async fn run(
             report(&inbox, generation, "blocked", Some(cause), None, &health);
             return;
         }
+        if error.is::<failure::RelayClosed>() {
+            delay = backoff.next_slow_delay();
+        }
         if let Some(retry) = retry_after {
             delay = delay.max(retry);
         }
@@ -341,7 +344,7 @@ async fn connect_and_serve(
                         continue;
                     }
                     Some(Ok(Message::Close(Some(frame)))) if u16::from(frame.code) == 4001 => return Err(failure::RelayReplaced.into()),
-                    Some(Ok(Message::Close(Some(frame)))) if matches!(u16::from(frame.code), 1007..=1009) => return Err(RelayRejected.into()),
+                    Some(Ok(Message::Close(Some(frame)))) if matches!(u16::from(frame.code), 1007..=1009) => return Err(failure::RelayClosed(frame.code.into()).into()),
                     Some(Ok(Message::Close(_))) | None => anyhow::bail!("relay websocket closed"),
                     Some(Ok(_)) => continue,
                     Some(Err(error)) => return Err(error.into()),
