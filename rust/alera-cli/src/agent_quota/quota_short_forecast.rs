@@ -1,9 +1,6 @@
 // The limits of five hours and of a day. Their conclusion is the `pace` the
 // lead reads, which goes by recent use and not by an average of hours.
 
-/// A few minutes of readings swing too much to tell a person a time.
-const MIN_SCREEN_SPAN_MS: i64 = 15 * 60_000;
-
 /// How long one round of a limit is, from its label.
 fn period_length(label: &str) -> Option<i64> {
     let lower = label.to_ascii_lowercase();
@@ -38,7 +35,10 @@ fn short_conclusion(
         return json!({ "conclusion": "usedUp" });
     }
     let unknown = json!({ "conclusion": "unknown" });
-    let Some(rate) = rate.filter(|rate| rate.span_ms >= MIN_SCREEN_SPAN_MS) else {
+    // A few minutes of readings swing too much to tell a person a time.
+    let Some(rate) =
+        rate.filter(|rate| rate.span_ms >= rate.min_span_ms.unwrap_or(MIN_SCREEN_SPAN_MS))
+    else {
         return unknown;
     };
     let Some(runs_out_at) = pace["runsOutAt"]

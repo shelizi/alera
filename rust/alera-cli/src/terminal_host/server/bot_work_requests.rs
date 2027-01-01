@@ -540,6 +540,7 @@ impl ServerActor {
         }
         self.settle_merge_runs().await;
         self.load_quota_history(Utc::now()).await;
+        self.start_quota_calibration_if_due();
         self.bot_wakes.enabled = true;
         self.handle_bot_wake_tick(Utc::now()).await;
     }

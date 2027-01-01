@@ -140,6 +140,10 @@ fn snapshot_forecasts(
         if let Some(reset) = resets_at {
             forecast["resetsAt"] = json!(reset);
         }
+        // Only a limit with fixed periods can be compared with what came.
+        if resets_at.is_some() && period_kind(label).is_some() {
+            forecast["accuracy"] = history.calibration.accuracy(agent, label);
+        }
         // The plan is about the week of the whole Agent.
         if !unsure && is_weekly_period(period) {
             for key in [

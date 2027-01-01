@@ -1359,6 +1359,10 @@ impl ServerActor {
             "workbenchViewPrefs.update" => {
                 self.update_workbench_view_prefs(client_id, payload).await
             }
+            "agentQuota.restoreForecast" => {
+                self.require_authenticated_local_request(client_id, request_type)?;
+                self.restore_quota_forecast(payload).await
+            }
             "agentQuota.history" => {
                 self.require_auth(client_id)?;
                 self.quota_history(payload)

@@ -487,6 +487,7 @@ fn mobile_allowlist_includes_workspace_mutations() {
     assert!(mobile_request_allowed("mobile.runtimeSettings.update"));
     assert!(mobile_request_allowed("agentQuota.snapshot"));
     assert!(mobile_request_allowed("agentQuota.history"));
+    assert!(!mobile_request_allowed("agentQuota.restoreForecast"));
     assert!(mobile_request_allowed("agentUsage.snapshot"));
     assert!(mobile_request_allowed("agentQuota.fetchClaudeTui"));
     assert!(mobile_request_allowed("agentQuota.consumeCodexResetCredit"));

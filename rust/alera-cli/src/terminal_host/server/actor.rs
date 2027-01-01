@@ -557,6 +557,9 @@ impl ServerActor {
                 upload_id.as_deref(),
                 result,
             ),
+            ServerCommand::QuotaCalibrated { generation, rows } => {
+                self.finish_quota_calibration(generation, rows).await
+            }
             ServerCommand::AgentQuotaFinished {
                 client_id,
                 request_id,

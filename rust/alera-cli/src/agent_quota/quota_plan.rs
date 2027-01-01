@@ -41,7 +41,9 @@ fn projection_rate(
     weekly: bool,
     rate: Option<BurnRate>,
 ) -> Option<(f64, &'static str)> {
-    if let Some(rate) = rate.filter(|rate| rate.span_ms >= MIN_PROJECTION_MS) {
+    if let Some(rate) =
+        rate.filter(|rate| rate.span_ms >= rate.min_span_ms.unwrap_or(MIN_PROJECTION_MS))
+    {
         return Some((rate.per_ms, "recentPace"));
     }
     // Without readings of its own the week still tells its average.
@@ -177,6 +179,10 @@ fn attach_plan(
     } else {
         plan["usualWork"] = json!(work);
     }
+    let accuracy = history.calibration.accuracy(agent, &week_label);
+    if let Some(error) = accuracy.get("errorPercent") {
+        plan["recentError"] = json!({ "percent": error, "estimates": accuracy["samples"] });
+    }
     row["plan"] = plan;
 }
 
@@ -238,6 +244,7 @@ mod quota_plan_tests {
         let short = BurnRate {
             per_ms: 1.0,
             span_ms: HOUR_MS,
+            min_span_ms: None,
         };
         let plan = week_plan(NOW, week, None, exchange(None), Some(short)).unwrap();
         assert!(plan.get("leftAtResetPercent").is_none());
@@ -257,6 +264,7 @@ mod quota_plan_tests {
         let rate = BurnRate {
             per_ms: 40.0 / DAY_MS as f64,
             span_ms: DAY_MS,
+            min_span_ms: None,
         };
         let plan = week_plan(NOW, period(50.0, DAY_MS), None, exchange(None), Some(rate)).unwrap();
         assert_eq!(plan["leftAtResetBasis"], "recentPace");

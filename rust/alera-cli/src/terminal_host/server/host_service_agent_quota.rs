@@ -418,6 +418,7 @@ impl ServerActor {
                     .map(|(_, _, cached)| merge_quota_snapshots(cached, fresh.clone()))
                     .unwrap_or_else(|| fresh.clone());
                 self.note_quota_pace(&fresh);
+                self.start_quota_calibration_if_due();
                 self.agent_quota_cache =
                     Some((Instant::now(), environment_signature, merged.clone()));
                 self.schedule_quota_threshold_check();

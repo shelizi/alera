@@ -161,3 +161,11 @@ A Claude account with no usable OAuth credentials reports which of these it hit,
 - MiniMax and Z.ai call their plan usage endpoints with credentials read from the target host environment.
 
 Reference projects remain implementation references only and are not runtime dependencies.
+
+## How The Estimates Learn
+
+The Host compares its estimates with what came, by replaying the stored readings: at a quarter, half and three quarters of each finished period it estimates again from only what had been read by then. It does this per Agent and per kind of period (five-hour, daily, weekly), in the background, and calls no model and no provider. A period does not count when it has not ended, when nothing was used, when the provider reset it early or gave quota back, when readings are missing for more than a quarter of it, or when its last tenth was not read.
+
+The comparison runs at most once a day, and once a week other settings are tried. Only two things can change, each from a fixed list: how fast a reading loses weight (the length of the period divided by 14, 7, 3 or 1, or the built-in value) and the shortest stretch of readings an estimate needs (five-hour: 15, 30 or 60 minutes; daily: 15, 60 or 180 minutes; weekly: 6, 12 or 24 hours). A change needs 20 finished five-hour periods, 14 days or 4 weeks, is picked on the older 70 percent and has to be better on the newer ones by at least one point of percent and a tenth of the error, without giving noticeably fewer estimates or telling the time of running out worse. Without that the built-in settings are used. The apps and `alera.list_agent_quotas` estimate with the same settings.
+
+Quota details say how far off the last 12 estimates of what is left were on average, and when the settings last changed. The desktop apps can restore the built-in settings (`agentQuota.restoreForecast`, local only); a later run may adjust them again. The runs are kept in `quotaCalibrations`, where rows are only added.

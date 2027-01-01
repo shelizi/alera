@@ -11,6 +11,10 @@ impl ServerActor {
             Ok(readings) => self.agent_quota_pace.load(readings),
             Err(error) => tracing::warn!("earlier quota readings were not loaded: {error}"),
         }
+        match self.runtime_store.latest_quota_calibrations().await {
+            Ok(rows) => self.agent_quota_pace.calibration.apply(rows),
+            Err(error) => tracing::warn!("quota estimate settings were not loaded: {error}"),
+        }
         match self.runtime_store.measured_work_since(since).await {
             Ok(work) => self.agent_quota_pace.add_measured_work(work),
             Err(error) => tracing::warn!("the use of earlier work was not loaded: {error}"),
