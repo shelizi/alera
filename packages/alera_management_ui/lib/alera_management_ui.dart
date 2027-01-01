@@ -463,6 +463,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         oldWidget.active != widget.active) {
       _fresh = false;
       _syncWarning = null;
+      // Read again now; it is said again if that fails.
+      if (widget.connected && _refreshFailed) _error = null;
       _selectionEpoch++;
       // The Host may have closed an idle Agent in the meantime.
       _preparedId = null;
@@ -685,7 +687,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               if (_busy &&
                   (_sessionId == null || _memory.outgoing(_sessionId!) == null))
                 const LinearProgressIndicator(minHeight: 2),
-              if (_error != null)
+              // The notice above already says that the Host is out of reach.
+              if (_error != null && (widget.connected || !_refreshFailed))
                 Padding(
                   padding: const EdgeInsets.all(6),
                   child: Text(

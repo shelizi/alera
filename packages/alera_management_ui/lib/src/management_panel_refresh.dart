@@ -67,8 +67,7 @@ extension _PanelRefresh on _ManagementAgentPanelState {
       }
       final id = _sessionId;
       if (id == null) {
-        final failed =
-            _error?.startsWith('Could not refresh Management Agent') == true;
+        final failed = _refreshFailed;
         if (failed || _syncWarning != null) {
           setState(() {
             _syncWarning = null;
