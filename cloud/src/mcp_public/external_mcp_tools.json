@@ -1,0 +1,605 @@
+[
+  {
+    "name": "work_list",
+    "title": "List Work",
+    "description": "List the unfinished work assigned to you.",
+    "access": "read",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "maxArgumentBytes": 1024
+  },
+  {
+    "name": "work_claim",
+    "title": "Claim Work",
+    "description": "Take one piece of work, or take it again after an answer, feedback or an expired lease. Returns the task, its messages and a new claimId.",
+    "access": "execute",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "work": {
+          "type": "integer",
+          "description": "The number of the work.",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "work"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "maxArgumentBytes": 1024
+  },
+  {
+    "name": "work_progress",
+    "title": "Report Progress",
+    "description": "Record a progress note and renew the lease.",
+    "access": "execute",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "claimId": {
+          "type": "string",
+          "description": "The claimId returned by work_claim.",
+          "pattern": "^clm_[A-Za-z0-9_-]{43}$"
+        },
+        "requestId": {
+          "type": "string",
+          "description": "An ID you choose. Send the same one again to retry the same call.",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "note": {
+          "type": "string",
+          "description": "What was done so far.",
+          "maxLength": 1000,
+          "minLength": 1
+        }
+      },
+      "required": [
+        "claimId",
+        "requestId",
+        "note"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "maxArgumentBytes": 8192
+  },
+  {
+    "name": "work_ask",
+    "title": "Ask A Question",
+    "description": "Ask a question and stop work until it is answered.",
+    "access": "execute",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "claimId": {
+          "type": "string",
+          "description": "The claimId returned by work_claim.",
+          "pattern": "^clm_[A-Za-z0-9_-]{43}$"
+        },
+        "requestId": {
+          "type": "string",
+          "description": "An ID you choose. Send the same one again to retry the same call.",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "question": {
+          "type": "string",
+          "description": "The question.",
+          "maxLength": 2000,
+          "minLength": 1
+        },
+        "details": {
+          "type": "string",
+          "description": "What is needed to decide. At most 4096 bytes.",
+          "maxLength": 4096,
+          "minLength": 1
+        },
+        "choices": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "description": "One choice.",
+            "maxLength": 200,
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "claimId",
+        "requestId",
+        "question"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "maxArgumentBytes": 32768
+  },
+  {
+    "name": "work_report",
+    "title": "Report Work",
+    "description": "Report the work as done or failed. The claimId ends with it.",
+    "access": "execute",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "claimId": {
+          "type": "string",
+          "description": "The claimId returned by work_claim.",
+          "pattern": "^clm_[A-Za-z0-9_-]{43}$"
+        },
+        "requestId": {
+          "type": "string",
+          "description": "An ID you choose. Send the same one again to retry the same call.",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "done",
+            "failed"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "description": "What was done. At most 3000 bytes.",
+          "maxLength": 3000,
+          "minLength": 1
+        },
+        "checks": {
+          "type": "string",
+          "description": "The checks you say you made.",
+          "maxLength": 800
+        }
+      },
+      "required": [
+        "claimId",
+        "requestId",
+        "outcome",
+        "summary"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "maxArgumentBytes": 16384
+  },
+  {
+    "name": "list_files",
+    "title": "List Files",
+    "description": "List files of the worktree of your work.",
+    "access": "read",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "claimId": {
+          "type": "string",
+          "description": "The claimId returned by work_claim.",
+          "pattern": "^clm_[A-Za-z0-9_-]{43}$"
+        },
+        "path": {
+          "type": "string",
+          "description": "Folder to list. The root when left out.",
+          "maxLength": 1024,
+          "minLength": 1
+        },
+        "depth": {
+          "type": "integer",
+          "description": "How many levels.",
+          "minimum": 1,
+          "maximum": 3,
+          "default": 1
+        },
+        "cursor": {
+          "type": "string",
+          "description": "The nextCursor of the previous page.",
+          "maxLength": 512,
+          "minLength": 1
+        }
+      },
+      "required": [
+        "claimId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "maxArgumentBytes": 8192
+  },
+  {
+    "name": "read_file",
+    "title": "Read File",
+    "description": "Read lines of one text file of the worktree.",
+    "access": "read",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "claimId": {
+          "type": "string",
+          "description": "The claimId returned by work_claim.",
+          "pattern": "^clm_[A-Za-z0-9_-]{43}$"
+        },
+        "path": {
+          "type": "string",
+          "description": "Path relative to the worktree root, with forward slashes.",
+          "maxLength": 1024,
+          "minLength": 1
+        },
+        "offset": {
+          "type": "integer",
+          "description": "First line, counted from 1.",
+          "minimum": 1,
+          "default": 1
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Number of lines.",
+          "minimum": 1,
+          "maximum": 2000,
+          "default": 500
+        }
+      },
+      "required": [
+        "claimId",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "maxArgumentBytes": 8192
+  },
+  {
+    "name": "search_text",
+    "title": "Search Text",
+    "description": "Search the text files of the worktree.",
+    "access": "read",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "claimId": {
+          "type": "string",
+          "description": "The claimId returned by work_claim.",
+          "pattern": "^clm_[A-Za-z0-9_-]{43}$"
+        },
+        "query": {
+          "type": "string",
+          "description": "Text or regular expression.",
+          "maxLength": 256,
+          "minLength": 1
+        },
+        "regex": {
+          "type": "boolean",
+          "default": false
+        },
+        "path": {
+          "type": "string",
+          "description": "Folder to search in.",
+          "maxLength": 1024,
+          "minLength": 1
+        },
+        "glob": {
+          "type": "string",
+          "description": "File name pattern.",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "maxResults": {
+          "type": "integer",
+          "description": "Most matches.",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 50
+        }
+      },
+      "required": [
+        "claimId",
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "maxArgumentBytes": 8192
+  },
+  {
+    "name": "apply_patch",
+    "title": "Change Files",
+    "description": "Create, change or delete files of the worktree. Nothing is written when one change is refused.",
+    "access": "execute",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "claimId": {
+          "type": "string",
+          "description": "The claimId returned by work_claim.",
+          "pattern": "^clm_[A-Za-z0-9_-]{43}$"
+        },
+        "requestId": {
+          "type": "string",
+          "description": "An ID you choose. Send the same one again to retry the same call.",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "changes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "description": "All are checked first. Each path may appear once.",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "create"
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "Path relative to the worktree root, with forward slashes.",
+                    "maxLength": 1024,
+                    "minLength": 1
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "The whole content of the file.",
+                    "maxLength": 262144
+                  }
+                },
+                "required": [
+                  "op",
+                  "path",
+                  "content"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "update"
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "Path relative to the worktree root, with forward slashes.",
+                    "maxLength": 1024,
+                    "minLength": 1
+                  },
+                  "expectedSha256": {
+                    "type": "string",
+                    "description": "SHA-256 of the whole file as read_file returned it.",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "The whole content of the file.",
+                    "maxLength": 262144
+                  }
+                },
+                "required": [
+                  "op",
+                  "path",
+                  "expectedSha256",
+                  "content"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "update"
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "Path relative to the worktree root, with forward slashes.",
+                    "maxLength": 1024,
+                    "minLength": 1
+                  },
+                  "expectedSha256": {
+                    "type": "string",
+                    "description": "SHA-256 of the whole file as read_file returned it.",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "edits": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "oldText": {
+                          "type": "string",
+                          "description": "Text that occurs exactly once when this edit is applied.",
+                          "maxLength": 262144,
+                          "minLength": 1
+                        },
+                        "newText": {
+                          "type": "string",
+                          "description": "The replacement.",
+                          "maxLength": 262144
+                        }
+                      },
+                      "required": [
+                        "oldText",
+                        "newText"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "op",
+                  "path",
+                  "expectedSha256",
+                  "edits"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "Path relative to the worktree root, with forward slashes.",
+                    "maxLength": 1024,
+                    "minLength": 1
+                  },
+                  "expectedSha256": {
+                    "type": "string",
+                    "description": "SHA-256 of the whole file as read_file returned it.",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                },
+                "required": [
+                  "op",
+                  "path",
+                  "expectedSha256"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "claimId",
+        "requestId",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "maxArgumentBytes": 196608
+  },
+  {
+    "name": "diff",
+    "title": "Show Changes",
+    "description": "Show what changed since the work was assigned.",
+    "access": "read",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "claimId": {
+          "type": "string",
+          "description": "The claimId returned by work_claim.",
+          "pattern": "^clm_[A-Za-z0-9_-]{43}$"
+        },
+        "path": {
+          "type": "string",
+          "description": "Only this file or folder.",
+          "maxLength": 1024,
+          "minLength": 1
+        },
+        "cursor": {
+          "type": "string",
+          "description": "The nextCursor of the previous page.",
+          "maxLength": 512,
+          "minLength": 1
+        }
+      },
+      "required": [
+        "claimId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "maxArgumentBytes": 8192
+  },
+  {
+    "name": "commit",
+    "title": "Commit Changes",
+    "description": "Make a local commit of changes of the worktree. Nothing is pushed.",
+    "access": "execute",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "claimId": {
+          "type": "string",
+          "description": "The claimId returned by work_claim.",
+          "pattern": "^clm_[A-Za-z0-9_-]{43}$"
+        },
+        "requestId": {
+          "type": "string",
+          "description": "An ID you choose. Send the same one again to retry the same call.",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        },
+        "message": {
+          "type": "string",
+          "description": "The commit message.",
+          "maxLength": 2000,
+          "minLength": 1
+        },
+        "paths": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "description": "All visible changes when left out.",
+          "items": {
+            "type": "string",
+            "description": "Path relative to the worktree root, with forward slashes.",
+            "maxLength": 1024,
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "claimId",
+        "requestId",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "maxArgumentBytes": 196608
+  }
+]

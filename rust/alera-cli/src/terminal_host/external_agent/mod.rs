@@ -1,0 +1,256 @@
+//! The tools an external Agent uses through Remote MCP. Everything is off
+//! until the user of this computer opens it, and the Host checks every call.
+
+// The parts are filled in one by one. Remove this when dispatch is wired.
+#![allow(dead_code)]
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, LazyLock, Mutex, Weak};
+
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+
+use super::remote_mcp_policy::ToolAccess;
+
+mod dispatch;
+mod files;
+mod work;
+
+/// Shared with the cloud, which lists the same tools.
+const TOOLS_JSON: &str =
+    include_str!("../../../../../cloud/src/mcp_public/external_mcp_tools.json");
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct ToolSpec {
+    pub(super) name: String,
+    pub(super) title: String,
+    pub(super) description: String,
+    pub(super) access: ToolAccess,
+    pub(super) input_schema: Value,
+    pub(super) annotations: Value,
+    pub(super) max_argument_bytes: usize,
+}
+
+static TOOLS: LazyLock<Vec<ToolSpec>> =
+    LazyLock::new(|| serde_json::from_str(TOOLS_JSON).expect("the tool file is valid"));
+
+pub(super) fn tools() -> &'static [ToolSpec] {
+    &TOOLS
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ExternalAccess {
+    Read,
+    Write,
+}
+
+/// Who calls, decided by the Host from its own records.
+#[derive(Clone, Debug)]
+pub(super) struct CallContext {
+    pub(super) agent_id: String,
+    pub(super) grant_id: String,
+    /// The strictest of the grant and the Agent.
+    pub(super) access: ExternalAccess,
+    pub(super) now: DateTime<Utc>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ErrorCode {
+    RuntimeOffline,
+    RuntimeBusy,
+    RateLimited,
+    Timeout,
+    HostOutdated,
+    ExternalDisabled,
+    AccessDenied,
+    AgentUnconfirmed,
+    WriteDisabled,
+    ProjectNotShared,
+    InvalidArguments,
+    NoSuchWork,
+    ClaimInvalid,
+    LeaseExpired,
+    WaitingForAnswer,
+    WorkClosed,
+    PathDenied,
+    NotFound,
+    NotText,
+    TooLarge,
+    StaleFile,
+    IdempotencyConflict,
+    InProgress,
+    OutcomeUnknown,
+    NothingToCommit,
+    RepoBusy,
+    SigningRequired,
+    Internal,
+}
+
+impl ErrorCode {
+    pub(super) fn as_str(self) -> &'static str {
+        self.describe().0
+    }
+
+    pub(super) fn retryable(self) -> bool {
+        matches!(
+            self,
+            Self::RuntimeOffline
+                | Self::RuntimeBusy
+                | Self::RateLimited
+                | Self::Timeout
+                | Self::AgentUnconfirmed
+                | Self::InProgress
+        )
+    }
+
+    /// Fixed sentences, so nothing of this computer leaves in an error.
+    pub(super) fn message(self) -> &'static str {
+        self.describe().1
+    }
+
+    fn describe(self) -> (&'static str, &'static str) {
+        match self {
+            Self::RuntimeOffline => ("runtime_offline", "The computer is offline."),
+            Self::RuntimeBusy => ("runtime_busy", "The computer is busy. Try again."),
+            Self::RateLimited => ("rate_limited", "Too many calls. Try again later."),
+            Self::Timeout => (
+                "timeout",
+                "The call timed out. Send a change again with the same requestId.",
+            ),
+            Self::HostOutdated => ("host_outdated", "The computer needs a newer Alera."),
+            Self::ExternalDisabled => ("external_disabled", "External Agents are turned off."),
+            Self::AccessDenied => ("access_denied", "Access is not allowed."),
+            Self::AgentUnconfirmed => (
+                "agent_unconfirmed",
+                "This connection is waiting to be confirmed on the computer.",
+            ),
+            Self::WriteDisabled => ("write_disabled", "Changes are not allowed."),
+            Self::ProjectNotShared => ("project_not_shared", "This project is not shared."),
+            Self::InvalidArguments => ("invalid_arguments", "The arguments are not valid."),
+            Self::NoSuchWork => ("no_such_work", "There is no such work for you."),
+            Self::ClaimInvalid => ("claim_invalid", "The claimId is no longer valid."),
+            Self::LeaseExpired => ("lease_expired", "The lease expired. Claim the work again."),
+            Self::WaitingForAnswer => ("waiting_for_answer", "The question is not answered yet."),
+            Self::WorkClosed => ("work_closed", "This work is closed."),
+            Self::PathDenied => ("path_denied", "This path is not allowed."),
+            Self::NotFound => ("not_found", "The file was not found."),
+            Self::NotText => ("not_text", "The file is not UTF-8 text."),
+            Self::TooLarge => ("too_large", "The content is too large."),
+            Self::StaleFile => ("stale_file", "The file changed. Read it again."),
+            Self::IdempotencyConflict => (
+                "idempotency_conflict",
+                "This requestId was used with other arguments.",
+            ),
+            Self::InProgress => ("in_progress", "This request is still running."),
+            Self::OutcomeUnknown => (
+                "outcome_unknown",
+                "The outcome is unknown. Check with diff or work_list.",
+            ),
+            Self::NothingToCommit => ("nothing_to_commit", "There is nothing to commit."),
+            Self::RepoBusy => ("repo_busy", "The repository is not ready for a commit."),
+            Self::SigningRequired => ("signing_required", "This repository requires signing."),
+            Self::Internal => ("internal", "The call failed."),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct ExternalError {
+    pub(super) code: ErrorCode,
+    /// Paths already written when a change failed half way.
+    pub(super) applied: Vec<String>,
+}
+
+impl ExternalError {
+    /// The `structuredContent` of a tool result with `isError`.
+    pub(super) fn to_json(&self) -> Value {
+        let mut error = json!({
+            "code": self.code.as_str(),
+            "message": self.code.message(),
+            "retryable": self.code.retryable(),
+        });
+        if !self.applied.is_empty() {
+            error["applied"] = json!(self.applied);
+        }
+        json!({ "error": error })
+    }
+}
+
+impl From<ErrorCode> for ExternalError {
+    fn from(code: ErrorCode) -> Self {
+        Self {
+            code,
+            applied: Vec::new(),
+        }
+    }
+}
+
+pub(super) type ExternalFuture<'a, T> =
+    Pin<Box<dyn Future<Output = Result<T, ExternalError>> + Send + 'a>>;
+
+/// One group of tools. The arguments already passed the schema of the tool.
+pub(super) trait ExternalToolHandler: Send + Sync {
+    /// The names of [`tools`] this handler answers.
+    fn tools(&self) -> &'static [&'static str];
+
+    fn call<'a>(
+        &'a self,
+        context: &'a CallContext,
+        tool: &'a str,
+        arguments: &'a Map<String, Value>,
+    ) -> ExternalFuture<'a, Value>;
+}
+
+/// What a valid claim gives access to.
+#[derive(Clone, Debug)]
+pub(super) struct Claim {
+    pub(super) assignment_id: String,
+    pub(super) worktree: PathBuf,
+    pub(super) base_commit: String,
+    pub(super) branch: String,
+    /// The project of the work allows changes.
+    pub(super) writable: bool,
+}
+
+pub(super) trait ClaimCheck: Send + Sync {
+    fn claim<'a>(&'a self, claim_id: &'a str) -> ExternalFuture<'a, Claim>;
+}
+
+static WORKTREE_LOCKS: LazyLock<Mutex<HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>> =
+    LazyLock::new(Default::default);
+
+/// One writer per worktree. A change checks the claim again while it holds
+/// this, and revoking, stopping and expiring take it before they change state.
+pub(super) fn worktree_lock(worktree: &Path) -> Arc<tokio::sync::Mutex<()>> {
+    let mut locks = WORKTREE_LOCKS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    locks.retain(|_, lock| lock.strong_count() > 0);
+    if let Some(lock) = locks.get(worktree).and_then(Weak::upgrade) {
+        return lock;
+    }
+    let lock = Arc::new(tokio::sync::Mutex::new(()));
+    locks.insert(worktree.to_path_buf(), Arc::downgrade(&lock));
+    lock
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tool_file_matches_its_hints() {
+        assert_eq!(tools().len(), 11);
+        for tool in tools() {
+            let read_only = tool.access == ToolAccess::Read;
+            assert_eq!(tool.annotations["readOnlyHint"], read_only, "{}", tool.name);
+            assert_eq!(tool.input_schema["additionalProperties"], false);
+            assert!(tool.max_argument_bytes <= 192 * 1024, "{}", tool.name);
+        }
+    }
+}
