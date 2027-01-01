@@ -294,6 +294,7 @@ pub async fn create_managed_workspace(
             .ok_or_else(|| anyhow!("Workspace disappeared after linking: {}", workspace.id))?;
     }
     if request.skip_setup {
+        record_unprepared_worktree(store, &workspace).await;
         return Ok(WorkspaceCreationResult {
             workspace,
             setup_report: alera_core::runtime::WorktreeSetupReport::empty(),
@@ -320,6 +321,22 @@ pub async fn create_managed_workspace(
         setup_report,
         deferred_setup_command: None,
     })
+}
+
+/// Nothing ran and nothing was copied here, so an external Agent may work in
+/// it.
+async fn record_unprepared_worktree(store: &RuntimeStore, workspace: &Workspace) {
+    let recorded: Result<()> = async {
+        let repository = git2::Repository::open(&workspace.path)?;
+        let head = repository.head()?.peel_to_commit()?.id().to_string();
+        store
+            .record_external_worktree(&workspace.instance_id, &head, Utc::now())
+            .await
+    }
+    .await;
+    if let Err(error) = recorded {
+        tracing::warn!("a worktree without setup was not recorded: {error:#}");
+    }
 }
 
 async fn verify_reviewed_existing_branch(

@@ -239,7 +239,13 @@ impl BotWake {
     pub fn is_current(&self, assignment: &BotAssignment) -> bool {
         if matches!(self.cause, BotWakeCause::Stalled | BotWakeCause::Shared) {
             // Whether it still holds is only seen in the live Terminals.
-            return assignment.state == BotAssignmentState::Running;
+            // External work is also silent while nobody claims it.
+            return assignment.state == BotAssignmentState::Running
+                || (assignment.is_external()
+                    && matches!(
+                        assignment.state,
+                        BotAssignmentState::Preparing | BotAssignmentState::NeedsInput
+                    ));
         }
         // An answer or undelivered notice stays relevant, whatever became of
         // the work since.

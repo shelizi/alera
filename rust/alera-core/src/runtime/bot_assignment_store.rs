@@ -10,6 +10,7 @@ use super::{
     bot_requirement_store::add_requirement,
     bot_wake_store::{enqueue, enqueue_interrupted, from_column, to_column, BotWakeCause},
     bot_worker_limit_store::worker_limit,
+    external_work_store::record_external_assignment,
     management_bot_store::bots_in,
     peer_control_store::begin_control,
     remote_lead_store::active_remote_work,
@@ -396,8 +397,12 @@ async fn advance_leaving(
     let start = matches!(
         event,
         BotAssignmentEvent::Started { .. } | BotAssignmentEvent::Begun
-    );
-    if !item.state.may_become(next)
+    ) || (matches!(event, BotAssignmentEvent::ExternalClaimed)
+        && item.state == State::Preparing);
+    // Only an external Agent says itself that its work failed.
+    let gave_up = matches!(event, BotAssignmentEvent::ExternalReported { failed: true, .. })
+        && item.state == State::Running;
+    if !(item.state.may_become(next) || gave_up)
         || (next == State::Running && start != (item.state == State::Preparing))
     {
         bail!(
@@ -430,6 +435,22 @@ async fn advance_leaving(
                 save_report(connection, id, item.turn_sequence, raw_report, now).await?;
             }
         }
+        BotAssignmentEvent::ExternalReported { report, failed } => {
+            let (text, truncated) = excerpt(&report);
+            item.report = Some(text).filter(|text| !text.is_empty());
+            item.report_truncated = truncated;
+            item.reported_at = Some(now);
+            item.turn_sequence += 1;
+            save_report(connection, id, item.turn_sequence, &report, now).await?;
+            if failed {
+                item.last_error = item.report.as_deref().map(short);
+                if item.bot_id != USER_ASSIGNMENTS {
+                    count_failure(connection, &item.bot_id).await?;
+                }
+            }
+        }
+        // Each question is news of its own, also without a report between.
+        BotAssignmentEvent::ExternalAsked => item.turn_sequence += 1,
         BotAssignmentEvent::Accepted { by, evidence } => {
             let evidence = evidence.trim();
             if evidence.is_empty() || evidence.chars().count() > MAX_EVIDENCE_CHARS {
@@ -443,6 +464,7 @@ async fn advance_leaving(
         }
         BotAssignmentEvent::Failed { error }
         | BotAssignmentEvent::Lost { error }
+        | BotAssignmentEvent::ExternalAbandoned { error }
         | BotAssignmentEvent::Uncertain { error } => {
             item.last_error = Some(short(&error));
             if item.bot_id != USER_ASSIGNMENTS {
@@ -452,6 +474,8 @@ async fn advance_leaving(
         BotAssignmentEvent::NeedsInput
         | BotAssignmentEvent::Begun
         | BotAssignmentEvent::Resumed
+        | BotAssignmentEvent::ExternalClaimed
+        | BotAssignmentEvent::ExternalAnswered
         | BotAssignmentEvent::Stopped => {}
     }
     let untold = item.untold;
@@ -522,6 +546,7 @@ impl RuntimeStore {
             bail!("Bot not found");
         }
         refuse_dispatch(&mut tx, &new.bot_id, &new.workspace_id).await?;
+        record_external_assignment(&mut tx, &new).await?;
         let created = insert(&mut tx, &new, now).await?;
         tx.commit().await?;
         Ok(created)

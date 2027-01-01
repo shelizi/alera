@@ -136,6 +136,7 @@ mod dispatch_context_install;
 mod dispatch_context_install_tests;
 mod dispatch_profiles;
 mod exports;
+mod bot_external_work;
 mod external_attach_requests;
 mod file_handle_place;
 mod first_agent_message;
