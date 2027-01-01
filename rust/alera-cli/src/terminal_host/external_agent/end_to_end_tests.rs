@@ -151,6 +151,8 @@ async fn waiting(store: &RuntimeStore, repo: &std::path::Path) {
 struct Cloud {
     key: SigningKey,
     link: McpLink,
+    grant: &'static str,
+    can_write: bool,
 }
 
 impl Cloud {
@@ -170,7 +172,12 @@ impl Cloud {
             "runtime".into(),
             verifier,
         );
-        Self { key, link }
+        Self {
+            key,
+            link,
+            grant: GRANT,
+            can_write: true,
+        }
     }
 
     fn signed(&self, id: &str, tool: &str, access: &str, digest: &str) -> String {
@@ -183,8 +190,9 @@ impl Cloud {
             serde_json::to_vec(&json!({
                 "iss":"https://fixture.test","sub":"account","aud":"alera-runtime-mcp",
                 "iat":now,"nbf":now-5,"exp":now+120,"jti":id,"accountId":"account",
-                "runtimeId":"runtime","grantId":GRANT,"clientId":"client",
-                "clientName":"Fixture","tool":tool,"access":access,"argsSha256":digest
+                "runtimeId":"runtime","grantId":self.grant,"clientId":"client",
+                "clientName":"Fixture","tool":tool,"access":access,
+                "canWrite":self.can_write,"argsSha256":digest
             }))
             .unwrap(),
         );
@@ -281,7 +289,7 @@ async fn work_goes_from_the_relay_to_the_notice_and_ends_with_the_grant() {
     let listed = cloud.ok("work_list", "read", json!({})).await;
     let number = listed["work"][0]["work"].as_i64().unwrap();
     let claimed = cloud
-        .ok("work_claim", "execute", json!({ "work": number }))
+        .ok("work_claim", "read", json!({ "work": number }))
         .await;
     let claim = claimed["claimId"].as_str().unwrap().to_owned();
 
@@ -316,7 +324,7 @@ async fn work_goes_from_the_relay_to_the_notice_and_ends_with_the_grant() {
     assert_eq!(committed["files"], 1);
     let report = json!({ "claimId": claim, "requestId": "request-report",
         "outcome": "done", "summary": "Changed the file." });
-    let reported = cloud.ok("work_report", "execute", report.clone()).await;
+    let reported = cloud.ok("work_report", "read", report.clone()).await;
     assert_eq!(reported["state"], "reported");
     assert_eq!(reported["commits"][0]["id"], committed["commit"]);
 
@@ -347,17 +355,150 @@ async fn work_goes_from_the_relay_to_the_notice_and_ends_with_the_grant() {
 
     // A new Host answers the repeated report from what was stored.
     let mut cloud = Cloud::new(dispatcher(inbox), dir.path(), key, verifier);
-    let again = cloud.ok("work_report", "execute", report.clone()).await;
+    let again = cloud.ok("work_report", "read", report.clone()).await;
     assert_eq!(again, reported);
 
     let revoked = cloud
         .send(json!({"type":"mcp.revoke","grantId":GRANT}))
         .await;
     assert_eq!(revoked, json!({"type":"mcp.revoked","grantId":GRANT}));
-    let refused = cloud.call("work_report", "execute", report).await;
+    let refused = cloud.call("work_report", "read", report).await;
     assert_eq!(refused["error"]["code"], "access_denied");
     store.disable_external_access().await.unwrap();
     let off = cloud.call("work_list", "read", json!({})).await;
     assert_eq!(off["error"]["code"], "external_disabled");
+    server.abort();
+}
+
+/// A started Host with the work waiting and a cloud that signs for `GRANT`.
+async fn connected() -> (
+    tempfile::TempDir,
+    tempfile::TempDir,
+    RuntimeStore,
+    Cloud,
+    tokio::task::JoinHandle<()>,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+    waiting(&store, repo.path()).await;
+    let key = SigningKey::from_bytes(&[43; 32]);
+    let (verifier, server) = fixture_keys(&key).await;
+    let (inbox, _commands) = unbounded_channel();
+    let dispatcher = Arc::new(ExternalDispatcher::new(
+        store.clone(),
+        inbox,
+        dir.path().to_owned(),
+    ));
+    let cloud = Cloud::new(dispatcher, dir.path(), key, verifier);
+    (dir, repo, store, cloud, server)
+}
+
+#[tokio::test]
+async fn a_new_read_only_connection_waits_then_reports_but_changes_nothing() {
+    let (_dir, repo, store, mut cloud, server) = connected().await;
+    cloud.grant = "e2e-reader";
+    cloud.can_write = false;
+
+    let unconfirmed = cloud.call("work_list", "read", json!({})).await;
+    assert_eq!(unconfirmed["error"]["code"], "agent_unconfirmed");
+    let grants = store.external_grants(Utc::now()).await.unwrap();
+    let pending = grants.iter().find(|grant| grant.grant_id == "e2e-reader");
+    // What was consented, not what the first tool needed.
+    assert!(!pending.unwrap().can_write);
+    // The user of this computer may allow the Agent more than this consent.
+    let known = ExternalAgentChoice::Existing(AGENT.into());
+    store
+        .confirm_external_grant("e2e-reader", known, true, Utc::now())
+        .await
+        .unwrap();
+
+    let listed = cloud.ok("work_list", "read", json!({})).await;
+    let number = listed["work"][0]["work"].as_i64().unwrap();
+    let claimed = cloud
+        .ok("work_claim", "read", json!({ "work": number }))
+        .await;
+    assert_eq!(claimed["writable"], false);
+    assert!(claimed["rules"].as_str().unwrap().contains("read only"));
+    let claim = claimed["claimId"].as_str().unwrap().to_owned();
+    let refused = cloud
+        .call(
+            "apply_patch",
+            "execute",
+            json!({ "claimId": claim, "requestId": "request-patch", "changes": [
+                { "op": "create", "path": "b.txt", "content": "new\n" }
+            ]}),
+        )
+        .await;
+    assert_eq!(refused["error"]["code"], "write_disabled", "{refused}");
+    assert!(!repo.path().join("b.txt").exists());
+    let reported = cloud
+        .ok(
+            "work_report",
+            "read",
+            json!({ "claimId": claim, "requestId": "request-report",
+                "outcome": "done", "summary": "Read the file." }),
+        )
+        .await;
+    assert_eq!(reported["state"], "reported");
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_revocation_waits_for_the_writes_and_stops_one_not_yet_made() {
+    let (_dir, repo, _store, mut cloud, server) = connected().await;
+    let listed = cloud.ok("work_list", "read", json!({})).await;
+    let number = listed["work"][0]["work"].as_i64().unwrap();
+    let claimed = cloud
+        .ok("work_claim", "read", json!({ "work": number }))
+        .await;
+    assert_eq!(claimed["writable"], true);
+    let claim = claimed["claimId"].as_str().unwrap().to_owned();
+
+    // Stands for a change that is being written.
+    let worktree = dunce::canonicalize(repo.path()).unwrap();
+    let writing = super::super::worktree_lock(&worktree).lock_owned().await;
+    let id = uuid::Uuid::new_v4().to_string();
+    let arguments = json!({ "claimId": claim, "requestId": "request-patch", "changes": [
+        { "op": "create", "path": "b.txt", "content": "new\n" }
+    ]})
+    .to_string();
+    let grant = cloud.signed(
+        &id,
+        "apply_patch",
+        "execute",
+        &sha256_hex(arguments.as_bytes()),
+    );
+    let patch = serde_json::to_vec(
+        &json!({"type":"mcp.call","v":2,"id":id,"grant":grant,"tool":"apply_patch",
+        "argumentsJson":arguments,"timeoutMs":30000}),
+    )
+    .unwrap();
+    assert!(cloud.link.handle_frame(&patch).unwrap().is_none());
+    let short = Duration::from_millis(500);
+    assert!(tokio::time::timeout(short, cloud.link.next_result())
+        .await
+        .is_err());
+    let revoke = serde_json::to_vec(&json!({"type":"mcp.revoke","grantId":GRANT})).unwrap();
+    assert!(cloud.link.handle_frame(&revoke).unwrap().is_none());
+    assert!(tokio::time::timeout(short, cloud.link.next_result())
+        .await
+        .is_err());
+
+    drop(writing);
+    let mut replies = Vec::new();
+    for _ in 0..2 {
+        let frame = tokio::time::timeout(Duration::from_secs(20), cloud.link.next_result())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let (_, payload) = relay_wire::unwrap(&frame).unwrap();
+        replies.push(serde_json::from_slice::<Value>(payload).unwrap());
+    }
+    assert!(replies.iter().any(|reply| reply["type"] == "mcp.revoked"));
+    let patched = replies.iter().find(|reply| reply["id"] == id.as_str());
+    assert_eq!(patched.unwrap()["error"]["code"], "access_denied");
+    assert!(!repo.path().join("b.txt").exists());
     server.abort();
 }

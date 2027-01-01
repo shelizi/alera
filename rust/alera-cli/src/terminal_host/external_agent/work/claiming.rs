@@ -5,12 +5,13 @@ use serde_json::{json, Map, Value};
 
 use super::{
     caller, claim_hash, internal, new_claim_id, refused, text, timestamp, worktree_lock,
-    CallContext, ErrorCode, ExternalError, WorkTools,
+    CallContext, ErrorCode, ExternalAccess, ExternalError, WorkTools,
 };
 
 const MAX_LISTED: usize = 20;
 const RENEW_EVERY_SECONDS: u32 = 600;
 const RULES: &str = "Work only on this one piece of work, and only through these tools. Do not push and do not merge. Change files with apply_patch and commit them with commit. Send work_progress while you work: your claimId lasts 30 minutes and every successful call with it renews it; call work_claim again if it expires. Ask with work_ask only when you cannot go on without an answer. Finish with work_report, saying what you did, what you checked and what is left.";
+const READ_ONLY_RULES: &str = "Work only on this one piece of work, and only through these tools. This connection is read only: do not change or commit files, apply_patch and commit are refused. Read, check and report only. Do not push and do not merge. Send work_progress while you work: your claimId lasts 30 minutes and every successful call with it renews it; call work_claim again if it expires. Ask with work_ask only when you cannot go on without an answer. Finish with work_report, saying what you found, what you checked and what is left.";
 
 /// The speaker as the Agent is told.
 fn shown(message: &ExternalMessage) -> Value {
@@ -123,11 +124,17 @@ impl WorkTools {
             .map(|requirement| json!({"id":requirement.id,"text":requirement.text}))
             .collect();
         let lease = claimed.work.lease_expires_at.unwrap_or(context.now);
+        let project = self.store.external_project(&item.project_id).await;
+        let writable = context.access == ExternalAccess::Write
+            && project
+                .map_err(internal)?
+                .is_some_and(|project| project.allow_write);
+        let rules = if writable { RULES } else { READ_ONLY_RULES };
         Ok(json!({"claimId":claim_id,"leaseExpiresAt":timestamp(lease),
             "renewEverySeconds":RENEW_EVERY_SECONDS,"work":claimed.work.number,
             "title":item.title,"task":item.task,"requirements":requirements,
             "messages":shown_messages(&claimed.messages),"branch":claimed.work.branch,
-            "rules":RULES}))
+            "writable":writable,"rules":rules}))
     }
 
     /// None when the work is not this Agent's or has no worktree; the claim

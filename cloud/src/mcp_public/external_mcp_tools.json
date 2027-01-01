@@ -21,7 +21,7 @@
     "name": "work_claim",
     "title": "Claim Work",
     "description": "Take one piece of work, or take it again after an answer, feedback or an expired lease. Returns the task, its messages and a new claimId.",
-    "access": "execute",
+    "access": "read",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -47,7 +47,7 @@
     "name": "work_progress",
     "title": "Report Progress",
     "description": "Record a progress note and renew the lease.",
-    "access": "execute",
+    "access": "read",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -86,7 +86,7 @@
     "name": "work_ask",
     "title": "Ask A Question",
     "description": "Ask a question and stop work until it is answered.",
-    "access": "execute",
+    "access": "read",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -142,7 +142,7 @@
     "name": "work_report",
     "title": "Report Work",
     "description": "Report the work as done or failed. The claimId ends with it.",
-    "access": "execute",
+    "access": "read",
     "inputSchema": {
       "type": "object",
       "properties": {

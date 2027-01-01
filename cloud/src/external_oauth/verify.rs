@@ -70,7 +70,6 @@ pub(crate) struct ExternalCall {
     pub(crate) client_id: String,
     pub(crate) client_name: String,
     /// Both the token and the computer allow writing.
-    #[allow(dead_code)] // The endpoint decides from the tool's own access.
     pub(crate) can_write: bool,
     _slot: OwnedSemaphorePermit,
 }

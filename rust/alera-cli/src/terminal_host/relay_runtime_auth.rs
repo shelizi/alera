@@ -253,6 +253,8 @@ pub(super) struct CallGrantClaims {
     pub(super) client_name: String,
     pub(super) tool: String,
     pub(super) access: super::remote_mcp_policy::ToolAccess,
+    /// Whether the user allowed this connection to change files.
+    pub(super) can_write: bool,
     /// SHA-256 of `argumentsJson`, which version 2 calls must carry.
     #[serde(default)]
     pub(super) args_sha256: Option<String>,

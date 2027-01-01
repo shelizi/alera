@@ -278,8 +278,11 @@ pub(super) fn worktree_lock(worktree: &Path) -> Arc<tokio::sync::Mutex<()>> {
     lock
 }
 
-/// Waits until every change that had begun is done. What was refused before
-/// this call stays refused, because each change checks again under its lock.
+const DRAIN_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Waits until every change that had begun is done, for a limited time. What
+/// was refused before this call stays refused, because each change checks
+/// again under its lock.
 pub(super) async fn drain_worktree_locks() {
     let locks: Vec<_> = {
         let locks = WORKTREE_LOCKS
@@ -287,8 +290,13 @@ pub(super) async fn drain_worktree_locks() {
             .unwrap_or_else(|error| error.into_inner());
         locks.values().filter_map(Weak::upgrade).collect()
     };
-    for lock in locks {
-        drop(lock.lock().await);
+    let done = async {
+        for lock in locks {
+            drop(lock.lock().await);
+        }
+    };
+    if tokio::time::timeout(DRAIN_WAIT, done).await.is_err() {
+        tracing::warn!("a change of an external agent still runs after the wait for it");
     }
 }
 
@@ -299,9 +307,22 @@ mod tests {
     #[test]
     fn the_tool_file_matches_its_hints() {
         assert_eq!(tools().len(), 11);
+        // Reading access may also take and answer work, which changes state.
+        let writing = ["apply_patch", "commit"];
+        let changing = [
+            "work_claim",
+            "work_progress",
+            "work_ask",
+            "work_report",
+            "apply_patch",
+            "commit",
+        ];
         for tool in tools() {
-            let read_only = tool.access == ToolAccess::Read;
-            assert_eq!(tool.annotations["readOnlyHint"], read_only, "{}", tool.name);
+            let name = tool.name.as_str();
+            let needs_write = tool.access == ToolAccess::Execute;
+            assert_eq!(needs_write, writing.contains(&name), "{name}");
+            let read_only = !changing.contains(&name);
+            assert_eq!(tool.annotations["readOnlyHint"], read_only, "{name}");
             assert_eq!(tool.input_schema["additionalProperties"], false);
             assert!(tool.max_argument_bytes <= 192 * 1024, "{}", tool.name);
         }

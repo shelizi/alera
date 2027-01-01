@@ -17,6 +17,7 @@ async fn signed(tokens: &TokenService, account: Uuid, arguments: &str) -> String
             client_name: "Fixture",
             tool: "read_file",
             access: McpToolAccess::Read,
+            can_write: false,
             args_sha256: &hex::encode(Sha256::digest(arguments.as_bytes())),
         })
         .await

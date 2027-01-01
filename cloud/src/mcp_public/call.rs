@@ -63,6 +63,7 @@ async fn forward(
             client_name: &caller.client_name,
             tool: &tool.name,
             access: tool.access,
+            can_write: caller.can_write,
             args_sha256: &hex::encode(Sha256::digest(arguments.as_bytes())),
         })
         .await

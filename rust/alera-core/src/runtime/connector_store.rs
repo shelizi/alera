@@ -182,7 +182,7 @@ impl RuntimeStore {
 
     /// The secrets have their own writer. Saving clears why it was turned off.
     pub async fn save_connector(&self, saved: &Connector, now: DateTime<Utc>) -> Result<()> {
-        sqlx::query("INSERT INTO connectors(id,kind,name,enabled,projects,config,createdAt) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, enabled=excluded.enabled, projects=excluded.projects, config=excluded.config, problem=NULL")
+        sqlx::query("INSERT INTO connectors(id,kind,name,enabled,projects,config,createdAt) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, enabled=excluded.enabled, projects=excluded.projects, config=excluded.config, problem=NULL, notifyProblem=NULL")
             .bind(&saved.id)
             .bind(&saved.kind)
             .bind(&saved.name)
@@ -373,7 +373,8 @@ impl RuntimeStore {
             .transpose()
     }
 
-    /// Off when an enabled connector says so.
+    /// Off when any connector says so, on or not: it is about what the Agent
+    /// may do, not about what is delivered.
     pub async fn external_uses_subagents(&self) -> Result<bool> {
         let mut connection = self.pool().acquire().await?;
         uses_subagents(&mut connection).await
@@ -381,10 +382,9 @@ impl RuntimeStore {
 }
 
 pub(super) async fn uses_subagents(connection: &mut SqliteConnection) -> Result<bool> {
-    let configs: Vec<String> =
-        sqlx::query_scalar("SELECT config FROM connectors WHERE enabled = 1")
-            .fetch_all(connection)
-            .await?;
+    let configs: Vec<String> = sqlx::query_scalar("SELECT config FROM connectors")
+        .fetch_all(connection)
+        .await?;
     for config in configs {
         let config: SlackConfig =
             serde_json::from_str(&config).context("the settings of a connector are damaged")?;

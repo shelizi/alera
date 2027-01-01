@@ -60,5 +60,14 @@ async fn removing_the_token_turns_a_connector_off() {
     assert!(store.connector("slack").await.unwrap().unwrap().enabled);
     store.set_connector_token_ref("slack", None).await.unwrap();
     assert!(!store.connector("slack").await.unwrap().unwrap().enabled);
-    assert!(store.external_uses_subagents().await.unwrap());
+    // A connector that is off still says how the Agent works.
+    assert!(!store.external_uses_subagents().await.unwrap());
+
+    store
+        .stop_connector_notices("slack", "secret_unavailable")
+        .await
+        .unwrap();
+    store.save_connector(&saved, Utc::now()).await.unwrap();
+    let connector = store.connector("slack").await.unwrap().unwrap();
+    assert_eq!(connector.notify_problem, None);
 }

@@ -28,6 +28,8 @@ pub struct McpCallGrantInput<'a> {
     pub client_name: &'a str,
     pub tool: &'a str,
     pub access: McpToolAccess,
+    /// Whether the user and the computer allow this connection to change files.
+    pub can_write: bool,
     /// Lowercase hex SHA-256 of the argument bytes the computer receives.
     pub args_sha256: &'a str,
 }
@@ -49,6 +51,7 @@ struct McpCallGrantClaims<'a> {
     client_name: &'a str,
     tool: &'a str,
     access: McpToolAccess,
+    can_write: bool,
     args_sha256: &'a str,
 }
 
@@ -93,6 +96,7 @@ impl TokenService {
             client_name: input.client_name,
             tool: input.tool,
             access: input.access,
+            can_write: input.can_write,
             args_sha256: input.args_sha256,
         };
         self.sign_jwt("mcp-call+jwt", &claims).await
@@ -124,6 +128,9 @@ pub(crate) struct VerifiedMcpCall {
     client_name: String,
     tool: String,
     access: McpToolAccess,
+    /// Read by the computer; a grant without it is not one of ours.
+    #[allow(dead_code)]
+    can_write: bool,
     args_sha256: String,
 }
 impl VerifiedMcpCall {
@@ -214,6 +221,7 @@ mod tests {
             client_name: "Test Client",
             tool: "workspace_list",
             access: McpToolAccess::Read,
+            can_write: false,
             args_sha256: "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
         }
     }
@@ -244,6 +252,7 @@ mod tests {
         assert_eq!(claims["runtimeId"], "runtime-1");
         assert_eq!(claims["tool"], "workspace_list");
         assert_eq!(claims["access"], "read");
+        assert_eq!(claims["canWrite"], false);
         assert_eq!(
             claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap(),
             120

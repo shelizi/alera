@@ -345,3 +345,29 @@ async fn what_the_computer_does_not_allow_is_a_tool_result() {
     let list = request("tools/list", json!({}));
     assert_eq!(e.send(&token, &[], &list).await.status(), 403);
 }
+
+#[tokio::test]
+async fn read_only_takes_and_reports_work_but_changes_no_file() {
+    let e = Arc::new(Endpoint::start().await);
+    let (token, _) = e.fixture.grant("read").await;
+    let mut link = e.computer(true).await;
+    for tool in ["work_claim", "work_report"] {
+        let (server, sent) = (e.clone(), token.clone());
+        let waiting =
+            tokio::spawn(async move { server.result(&sent, &call(tool, json!({}))).await });
+        let frame = link.next_frame().await.unwrap();
+        let frame: Value = serde_json::from_slice(&frame[6..]).unwrap();
+        let grant = frame["grant"].as_str().unwrap();
+        let claims = URL_SAFE_NO_PAD
+            .decode(grant.split('.').nth(1).unwrap())
+            .unwrap();
+        let claims: Value = serde_json::from_slice(&claims).unwrap();
+        assert_eq!(claims["access"], "read", "{tool}");
+        assert_eq!(claims["canWrite"], false, "{tool}");
+        waiting.abort();
+    }
+    for tool in ["apply_patch", "commit"] {
+        let response = e.send(&token, &[], &call(tool, json!({}))).await;
+        assert_eq!(response.status(), 403, "{tool}");
+    }
+}

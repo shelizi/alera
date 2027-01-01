@@ -57,6 +57,7 @@ async fn call(
             client_name: "Fixture",
             tool: "list_projects",
             access,
+            can_write: false,
             args_sha256: EMPTY_ARGUMENTS_SHA256,
         })
         .await

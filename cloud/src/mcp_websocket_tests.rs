@@ -182,6 +182,7 @@ impl Fixture {
                 client_name: "Fixture",
                 tool: "list_projects",
                 access: McpToolAccess::Read,
+                can_write: false,
                 args_sha256: &hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b"{}")),
             })
             .await

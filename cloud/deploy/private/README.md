@@ -247,7 +247,7 @@ Lets an external application such as ChatGPT be authorized to reach one of your 
 
 1. Set `ALERA_EXTERNAL_OAUTH=enabled` in `.env.private` and start the service again. The public origin must be HTTPS.
 2. Register the application with the exact redirect URI it shows. The secret is printed once: `alera-cloud private oauth-client-add "ChatGPT" "https://chatgpt.com/connector_platform_oauth_redirect"`. Web Admin has the same under its external applications page. Update a Web Admin gateway to the new `Caddyfile.admin`.
-3. Give the computer `read` or `full` access (`device-policy`). Consent cannot raise it, and gives writing only when the application asked for it.
+3. Give the computer `read` or `full` access (`device-policy`). Consent cannot raise it, and gives writing only when the application asked for it. With `read`, or a read only consent, the application still sees the task and the files of shared projects, takes work and reports to the lead; only changing and committing files needs `full` and a consent that writes.
 4. Enter the client ID and secret in the application, with `https://<host>/mcp` as the server URL. Its authorization server is discovered from there.
 
 An existing reverse proxy in front of Alera (Option A) must pass `/mcp` bodies up to 256 KiB and wait at least 45 seconds for its answer. Rebuild the proxy image of the standalone gateway, and update a Web Admin gateway, because the route and its limits are in the Caddy files.

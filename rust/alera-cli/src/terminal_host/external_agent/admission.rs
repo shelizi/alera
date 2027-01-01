@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 use super::super::relay_runtime_auth::{CallGrantClaims, GrantKeysUnavailable, GrantVerifier};
 use super::super::remote_mcp_policy::{
-    admit_verified_call, AdmissionError, CallIdentity, McpAccess, ToolAccess,
+    admit_verified_call, AdmissionError, CallIdentity, McpAccess,
 };
 use super::{
     tools, CallContext, Claim, ClaimCheck, ErrorCode, ExternalAccess, ExternalError,
@@ -102,7 +102,7 @@ pub(super) async fn admit(
         .see_external_grant(
             &claims.grant_id,
             &claims.client_name,
-            spec.access == ToolAccess::Execute,
+            claims.can_write,
             chrono::Utc::now(),
         )
         .await
@@ -163,12 +163,13 @@ pub(super) fn take_rate(agent_id: &str, now: Instant) -> bool {
     true
 }
 
-/// The access is the stricter one of the Agent and of the signed call.
-pub(super) fn context(agent: &ExternalAgent, grant_id: &str, call: ToolAccess) -> CallContext {
+/// The access is the stricter one of the Agent and of what the user allowed
+/// this connection.
+pub(super) fn context(agent: &ExternalAgent, grant_id: &str, consented: bool) -> CallContext {
     CallContext {
         agent_id: agent.agent_id.clone(),
         grant_id: grant_id.to_owned(),
-        access: if agent.can_write && call == ToolAccess::Execute {
+        access: if agent.can_write && consented {
             ExternalAccess::Write
         } else {
             ExternalAccess::Read

@@ -294,7 +294,7 @@ impl RuntimeStore {
         &self,
         grant_id: &str,
         client_name: &str,
-        wants_write: bool,
+        consented_write: bool,
         now: DateTime<Utc>,
     ) -> Result<ExternalStanding> {
         let mut transaction = self.begin_write().await?;
@@ -316,7 +316,7 @@ impl RuntimeStore {
                     sqlx::query("INSERT INTO externalGrants(grantId,clientName,access,state,firstSeenAt,lastSeenAt) VALUES(?,?,?,'pending',?,?)")
                         .bind(grant_id)
                         .bind(client_name)
-                        .bind(access_name(wants_write))
+                        .bind(access_name(consented_write))
                         .bind(format_timestamp(now))
                         .bind(format_timestamp(now))
                         .execute(&mut *transaction)
@@ -329,7 +329,7 @@ impl RuntimeStore {
                     "UPDATE externalGrants SET lastSeenAt = ?, access = ? WHERE grantId = ?",
                 )
                 .bind(format_timestamp(now))
-                .bind(access_name(known.can_write || wants_write))
+                .bind(access_name(consented_write))
                 .bind(grant_id)
                 .execute(&mut *transaction)
                 .await?;

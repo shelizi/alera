@@ -11,7 +11,6 @@ use serde_json::{json, Map, Value};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::super::relay_runtime_auth::GrantVerifier;
-use super::super::remote_mcp_policy::ToolAccess;
 use super::super::server::ServerCommand;
 use super::admission::{self, internal, profile_of, sha256_hex, GuardedClaims, IncomingCall};
 use super::{
@@ -131,7 +130,7 @@ impl ExternalDispatcher {
                 return Err(error);
             }
         };
-        let context = admission::context(&admitted.agent, &claims.grant_id, claims.access);
+        let context = admission::context(&admitted.agent, &claims.grant_id, claims.can_write);
         self.execute(context, call.tool, admitted.arguments).await
     }
 
@@ -143,7 +142,7 @@ impl ExternalDispatcher {
     ) -> Result<Value, ExternalError> {
         let changes = tools()
             .iter()
-            .any(|spec| spec.name == tool && spec.access == ToolAccess::Execute);
+            .any(|spec| spec.name == tool && spec.annotations["readOnlyHint"] == false);
         let run = async move {
             let mut assignment = None;
             let result = self.run(&context, &tool, &arguments, &mut assignment).await;

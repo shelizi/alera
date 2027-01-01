@@ -172,13 +172,13 @@ pub(super) fn consent(view: Consent<'_>) -> Response {
         }
         // Only what was asked for can be given.
         let choices = if view.write_requested {
-            "<label><input type=\"radio\" name=\"access\" value=\"read\"> Read only</label><label><input type=\"radio\" name=\"access\" value=\"write\" checked> Read and write</label>"
+            "<label><input type=\"radio\" name=\"access\" value=\"read\"> Read only: no file changes</label><label><input type=\"radio\" name=\"access\" value=\"write\" checked> Read and write: also change and commit files</label>"
         } else {
-            "<label><input type=\"radio\" name=\"access\" value=\"read\" checked> Read only</label>"
+            "<label><input type=\"radio\" name=\"access\" value=\"read\" checked> Read only: no file changes</label>"
         };
         body.push_str("</select></label>");
         body.push_str(choices);
-        body.push_str("<p class=\"note\">Alera on that computer still decides which projects it may touch.</p><button name=\"action\" value=\"approve\">Allow</button>");
+        body.push_str("<p class=\"note\">Also with read only, the application sees the whole task and the files of the shared projects, can take the work and can report back to the lead. It cannot change files.</p><p class=\"note\">Alera on that computer still decides which projects it may touch.</p><button name=\"action\" value=\"approve\">Allow</button>");
     }
     body.push_str("<button name=\"action\" value=\"deny\" formnovalidate>Deny</button></form>");
     if !view.grants.is_empty() {
@@ -192,7 +192,7 @@ pub(super) fn consent(view: Consent<'_>) -> Response {
             let access = if grant.can_write != 0 {
                 "read and write"
             } else {
-                "read only"
+                "read only (sees tasks and project files and reports to the lead, no file changes)"
             };
             let date = |at: i64| {
                 chrono::DateTime::from_timestamp(at, 0)

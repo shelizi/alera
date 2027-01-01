@@ -32,7 +32,7 @@ pub(in crate::terminal_host) fn signed_call(
             "iss":"https://fixture.test","sub":"fixture-account","aud":"alera-runtime-mcp",
             "iat":now,"nbf":now-5,"exp":now+120,"jti":id,"accountId":"fixture-account",
             "runtimeId":runtime,"grantId":"fixture-grant","clientId":"fixture-client",
-            "clientName":"Fixture","tool":tool,"access":access
+            "clientName":"Fixture","tool":tool,"access":access,"canWrite":false
         }))
         .unwrap(),
     );

@@ -164,7 +164,7 @@ async fn dispatcher(
     let dispatcher = Arc::new(ExternalDispatcher::with_parts(
         store, inbox, handlers, claims,
     ));
-    let context = admission::context(&agent, "grant", ToolAccess::Execute);
+    let context = admission::context(&agent, "grant", true);
     (dir, dispatcher, handler, context)
 }
 
@@ -221,7 +221,7 @@ fn signed(
             "iss":"https://fixture.test","sub":account,"aud":"alera-runtime-mcp",
             "iat":now,"nbf":now-5,"exp":now+120,"jti":call_id,"accountId":account,
             "runtimeId":runtime,"grantId":grant_id,"clientId":"client",
-            "clientName":"Fixture","tool":"work_list","access":"read","argsSha256":digest
+            "clientName":"Fixture","tool":"work_list","access":"read","canWrite":true,"argsSha256":digest
         }))
         .unwrap(),
     );
@@ -271,11 +271,11 @@ async fn the_access_of_a_call_is_the_stricter_of_the_agent_and_the_grant() {
         .await
         .unwrap()
         .unwrap();
-    let narrowed = admission::context(&agent, "grant", ToolAccess::Execute);
+    let narrowed = admission::context(&agent, "grant", true);
     assert_eq!(narrowed.access, ExternalAccess::Read);
     agent.can_write = true;
-    let read_call = admission::context(&agent, "grant", ToolAccess::Read);
-    assert_eq!(read_call.access, ExternalAccess::Read);
+    let read_only = admission::context(&agent, "grant", false);
+    assert_eq!(read_only.access, ExternalAccess::Read);
     // A context made before the Agent was narrowed writes nothing either.
     assert_eq!(context.access, ExternalAccess::Write);
     let refused = dispatcher

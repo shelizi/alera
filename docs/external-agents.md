@@ -15,7 +15,8 @@ Nothing is open until each of these is done:
 ## Permissions
 
 - The narrowest of the consent, the Agent and the project always applies.
-- Taking, answering and reporting work count as writing, so a read only consent can list work but cannot take it.
+- Read only means: see the task and the files of the project, take the work, record progress, ask and report to the lead. Only changing files and committing need writing.
+- The Host is told what was consented with each call, shows it on a waiting connection and never goes beyond it.
 - Only the desktop app of that computer can open or widen access. A phone or web client can read it and turn it off. Another computer of the account has no access to it at all.
 - The lead proposes work only for a worktree created with `skipSetup`, so no setup script or copied file is in it, and you approve it like any other worker.
 - A project whose version control holds keys or credentials cannot be shared. Hidden files, files Git ignores, key and credential files, links and your own deny patterns are neither read nor written.
