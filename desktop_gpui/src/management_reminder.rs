@@ -141,7 +141,7 @@ fn own_lines(text: &str) -> Vec<&str> {
 }
 
 fn status_kind(status: &str) -> Option<&'static str> {
-    const STARTS: [(&str, &str); 18] = [
+    const STARTS: [(&str, &str); 21] = [
         ("working continuously for", "longRunning"),
         ("reported, and the user asks", "check"),
         ("reported ", "unaccepted"),
