@@ -23,6 +23,7 @@ dispatchExternalNow	external.dispatchNow	15000	assignmentId	-
 ensureRoomLead	managementAgent.ensureRoomLead	15000	name,instructions,recheck	-
 events	managementAgent.events	15000	managementSessionId,generation,afterCursor,limit	managementSessionId,generation
 executionPlans	orchestration.nativeExecutionPlans	15000	workspace,includeStages,includeReview	workspace
+externalCommands	external.commands	15000	assignmentId	-
 fetchRemoteResult	managementAgent.fetchRemoteResult	60000	assignmentId,resultId,start	-
 flushHistory	managementAgent.flushHistory	15000	managementSessionId	managementSessionId
 followRoomAgent	managementAgent.followRoomAgent	15000	workspaceId,tabId	-
@@ -90,6 +91,7 @@ startRoomWorker	managementAgent.startRoomWorker	60000	messageId,projectId,worksp
 startSession	managementAgent.startSession	15000	managementSessionId	managementSessionId
 stop	managementAgent.stop	15000	managementSessionId,generation	managementSessionId,generation
 stopAssignment	managementAgent.stopAssignment	15000	assignmentId,confirmed	-
+stopExternalCommand	external.stopCommand	15000	commandId	-
 stopRoomAnswer	managementAgent.stopRoomAnswer	15000	botId	-
 switchAgent	managementAgent.switchAgent	15000	managementSessionId,expectedRevision,provider	managementSessionId
 takeBackRemoteWork	managementAgent.takeBackRemoteWork	15000	assignmentId	-

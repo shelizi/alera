@@ -3,6 +3,19 @@ part of 'alera_localizations.dart';
 /// External Agents, such as Dot. The wake sentences stay in Chinese because the
 /// Host sends them as they are.
 const Map<String, String> _traditionalChineseExternalAgents = <String, String>{
+  'Running commands stays off until you also allow it for this Agent and for a project.':
+      '要另外對這個 Agent 和專案開啟，才能執行指令。',
+  'No Commands': '不執行指令',
+  'Run Commands': '可執行指令',
+  'Let It Run Commands?': '讓它執行指令？',
+  'Allow Commands': '允許執行指令',
+  'Allow Commands In This Project?': '允許在這個專案執行指令？',
+  '"{name}" will be able to run any program on this computer, in the projects that allow commands.':
+      '「{name}」可以在允許指令的專案裡，執行這台電腦上的任何程式。',
+  'External Agents that may run commands will be able to run them for work in "{name}".':
+      '被允許執行指令的外部 Agent，可以為「{name}」的工作執行指令。',
+  'A command runs as you: it can read, change and delete anything you can, also outside the project, and use the network. Alera cannot confine it.':
+      '指令以你的身分執行：你能讀、改、刪的東西它都能，專案以外的也是，也能連網。Alera 無法把它關在專案裡。',
   'Save your changes before turning it on.': '請先儲存變更，再開啟。',
   'Save the channel ID and the member ID, and paste the user token, before turning it on.':
       '開啟前請先儲存頻道 ID 和成員 ID，並貼上使用者權杖。',
@@ -203,6 +216,19 @@ const Map<String, String> _traditionalChineseExternalAgents = <String, String>{
 };
 
 const Map<String, String> _simplifiedChineseExternalAgents = <String, String>{
+  'Running commands stays off until you also allow it for this Agent and for a project.':
+      '要另外对这个 Agent 和项目开启，才能执行指令。',
+  'No Commands': '不执行指令',
+  'Run Commands': '可执行指令',
+  'Let It Run Commands?': '让它执行指令？',
+  'Allow Commands': '允许执行指令',
+  'Allow Commands In This Project?': '允许在这个项目执行指令？',
+  '"{name}" will be able to run any program on this computer, in the projects that allow commands.':
+      '“{name}”可以在允许指令的项目里，运行这台电脑上的任何程序。',
+  'External Agents that may run commands will be able to run them for work in "{name}".':
+      '被允许执行指令的外部 Agent，可以为“{name}”的工作执行指令。',
+  'A command runs as you: it can read, change and delete anything you can, also outside the project, and use the network. Alera cannot confine it.':
+      '指令以你的身份运行：你能读、改、删的东西它都能，项目以外的也是，也能联网。Alera 无法把它限制在项目里。',
   'Save your changes before turning it on.': '请先保存更改，再开启。',
   'Save the channel ID and the member ID, and paste the user token, before turning it on.':
       '开启前请先保存频道 ID 和成员 ID，并贴上用户令牌。',
@@ -403,6 +429,18 @@ const Map<String, String> _simplifiedChineseExternalAgents = <String, String>{
 };
 
 const Map<String, String> _japaneseExternalAgents = <String, String>{
+  'Running commands stays off until you also allow it for this Agent and for a project.':
+      'コマンドは、この Agent とプロジェクトで別途許可するまで実行できません。',
+  'No Commands': 'コマンドなし',
+  'Run Commands': 'コマンド実行可',
+  'Let It Run Commands?': 'コマンドの実行を許可しますか？',
+  'Allow Commands': 'コマンドを許可',
+  'Allow Commands In This Project?': 'このプロジェクトでコマンドを許可しますか？',
+  '"{name}" will be able to run any program on this computer, in the projects that allow commands.':
+      '「{name}」は、コマンドを許可したプロジェクトで、このコンピューター上のどのプログラムでも実行できるようになります。',
+  'External Agents that may run commands will be able to run them for work in "{name}".':
+      'コマンドを許可された外部 Agent は、「{name}」の作業でコマンドを実行できるようになります。',
+  'A command runs as you: it can read, change and delete anything you can, also outside the project, and use the network. Alera cannot confine it.': 'コマンドはあなたの権限で実行されます。プロジェクトの外も含め、あなたが読み書き・削除できるものはすべて扱え、ネットワークも使えます。Alera はそれを閉じ込められません。',
   'Save your changes before turning it on.': 'オンにする前に変更を保存してください。',
   'Save the channel ID and the member ID, and paste the user token, before turning it on.':
       'オンにする前にチャンネル ID とメンバー ID を保存し、ユーザートークンを貼り付けてください。',

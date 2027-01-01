@@ -172,13 +172,13 @@ pub(super) fn consent(view: Consent<'_>) -> Response {
         }
         // Only what was asked for can be given.
         let choices = if view.write_requested {
-            "<label><input type=\"radio\" name=\"access\" value=\"read\" checked> Read only: no file changes</label><label><input type=\"radio\" name=\"access\" value=\"write\"> Read and write: also change and commit files</label>"
+            "<label><input type=\"radio\" name=\"access\" value=\"read\" checked> Read only: no file changes</label><label><input type=\"radio\" name=\"access\" value=\"write\"> Read and write: also change and commit files. If commands are also turned on in Alera on that computer, it can run programs there</label>"
         } else {
             "<label><input type=\"radio\" name=\"access\" value=\"read\" checked> Read only: no file changes</label>"
         };
         body.push_str("</select></label>");
         body.push_str(choices);
-        body.push_str("<p class=\"note\">Also with read only, the application sees the whole task and the files of the shared projects, can take the work and can report back to the lead. It cannot change files.</p><p class=\"note\">Alera on that computer still decides which projects it may touch.</p><button name=\"action\" value=\"approve\">Allow</button>");
+        body.push_str("<p class=\"note\">Also with read only, the application sees the whole task and the files of the shared projects, can take the work and can report back to the lead. It cannot change files.</p><p class=\"note\">Commands need read and write and a separate switch in Alera, off by default. A command runs as you on that computer: it can read and change anything you can, not only the shared project.</p><p class=\"note\">Alera on that computer still decides which projects it may touch.</p><button name=\"action\" value=\"approve\">Allow</button>");
     }
     body.push_str("<button name=\"action\" value=\"deny\" formnovalidate>Deny</button></form>");
     if !view.grants.is_empty() {
@@ -190,7 +190,7 @@ pub(super) fn consent(view: Consent<'_>) -> Response {
                 .find(|computer| computer.id == grant.runtime_id)
                 .map_or(grant.runtime_id.as_str(), |computer| computer.name.as_str());
             let access = if grant.can_write != 0 {
-                "read and write"
+                "read and write (and commands, where that computer allows them)"
             } else {
                 "read only (sees tasks and project files and reports to the lead, no file changes)"
             };

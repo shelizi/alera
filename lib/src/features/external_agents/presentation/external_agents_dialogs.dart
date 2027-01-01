@@ -9,6 +9,9 @@ import 'package:flutter/material.dart';
 const String externalPasswordWarning =
     'Passwords written in the code will be seen too.';
 
+const String externalCommandWarning =
+    'A command runs as you: it can read, change and delete anything you can, also outside the project, and use the network. Alera cannot confine it.';
+
 /// [message] is already translated.
 Future<bool> confirmExternalChange(
   BuildContext context, {
@@ -169,6 +172,12 @@ class _GrantDialogState extends State<_GrantDialog> {
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: AleraTokens.warning,
                   ),
+                ),
+                Text(
+                  context.tr(
+                    'Running commands stays off until you also allow it for this Agent and for a project.',
+                  ),
+                  style: muted,
                 ),
               ],
               const SizedBox(height: AleraTokens.space20),

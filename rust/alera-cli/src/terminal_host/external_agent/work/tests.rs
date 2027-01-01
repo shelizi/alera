@@ -116,6 +116,7 @@ async fn fixture() -> Fixture {
     let shared = ExternalProject {
         project_id: "project".into(),
         allow_write: true,
+        allow_commands: false,
     };
     store
         .set_external_access(0, true, &[shared], &[], start())
@@ -290,3 +291,5 @@ async fn limits_are_counted_in_bytes() {
     );
     assert!(long.len() <= 4096);
 }
+
+mod command_tools;

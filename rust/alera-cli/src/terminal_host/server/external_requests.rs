@@ -13,7 +13,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::terminal_host::external_agent::drain_worktree_locks;
+use crate::terminal_host::external_agent::{drain_worktree_locks, stop_command};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::{event, ok_response};
 
@@ -29,6 +29,8 @@ pub(super) fn is_external_request(request_type: &str) -> bool {
         request_type,
         "external.access"
             | "external.audit"
+            | "external.commands"
+            | "external.stopCommand"
             | "external.confirmGrant"
             | "external.revokeAgent"
             | "external.revokeGrant"
@@ -51,6 +53,9 @@ struct SetAccess {
 struct SharedProject {
     project_id: String,
     allow_write: bool,
+    /// Absent from an older app, which then turns it off.
+    #[serde(default)]
+    allow_commands: bool,
 }
 
 #[derive(Deserialize)]
@@ -82,6 +87,19 @@ struct UpdateAgent {
     access: Option<Access>,
     display_name: Option<String>,
     max_concurrent: Option<u32>,
+    allow_commands: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WorkName {
+    assignment_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CommandName {
+    command_id: String,
 }
 
 #[derive(Deserialize)]
@@ -177,6 +195,27 @@ impl ServerActor {
                 );
                 return Ok(());
             }
+            "external.commands" => {
+                let work: WorkName = read(payload)?;
+                let items = store
+                    .external_commands(&work.assignment_id, 50)
+                    .await
+                    .map_err(stored)?;
+                self.client_write(
+                    client_id,
+                    ok_response(request_id, json!({ "items": items })),
+                );
+                return Ok(());
+            }
+            // Ending a group waits, which the Host's loop never does.
+            "external.stopCommand" => {
+                let command: CommandName = read(payload)?;
+                self.answer_external(client_id, request_id, async move {
+                    let stopped = stop_command(&command.command_id).await;
+                    Ok(json!({ "stopped": stopped }))
+                });
+                return Ok(());
+            }
             "external.confirmGrant" => {
                 let confirm: ConfirmGrant = read(payload)?;
                 let choice = match (confirm.agent_id, confirm.display_name) {
@@ -234,6 +273,12 @@ impl ServerActor {
                     .await
                     .map_err(stored)?
                     .ok_or_else(|| HostError::state("There is no such external Agent."))?;
+                if let Some(allow) = update.allow_commands {
+                    store
+                        .set_external_agent_commands(&update.agent_id, allow)
+                        .await
+                        .map_err(stored)?;
+                }
             }
             _ => return Err(HostError::format("Unknown external access request.")),
         }
@@ -382,6 +427,7 @@ async fn apply_set_access(store: &RuntimeStore, request: SetAccess) -> HostResul
         projects.push(ExternalProject {
             project_id: wanted.project_id,
             allow_write: wanted.allow_write,
+            allow_commands: wanted.allow_commands,
         });
     }
     // The revision refuses this when the projects changed since they were read.
@@ -468,6 +514,7 @@ async fn access_view(
                 "displayName": agent.display_name,
                 "access": if agent.can_write { "write" } else { "read" },
                 "maxConcurrent": agent.max_concurrent,
+                "allowCommands": agent.allow_commands,
                 "lastSeenAt": grant.map(|grant| grant.last_seen_at),
                 "revoked": agent.revoked,
                 "grant": grant.map(|grant| json!({
@@ -482,6 +529,7 @@ async fn access_view(
         let mut row = json!({
             "projectId": project.project_id,
             "allowWrite": project.allow_write,
+            "allowCommands": project.allow_commands,
         });
         if let Some(scan) = local {
             // A project that is gone is still listed, so it can be removed.

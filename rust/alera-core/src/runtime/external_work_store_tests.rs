@@ -23,6 +23,7 @@ async fn open(store: &RuntimeStore) {
     let project = ExternalProject {
         project_id: "project".into(),
         allow_write: true,
+        allow_commands: false,
     };
     let revision = store.external_settings().await.unwrap().revision;
     store

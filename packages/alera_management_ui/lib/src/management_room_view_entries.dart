@@ -256,6 +256,25 @@ extension _RoomViewEntries on _ManagementRoomViewState {
                   state == ManagementAssignmentState.reported)
           ? () => _rooms.client.dispatchExternalNow(worker.id)
           : null,
+      commands: _commandsOf(worker, control && newest),
+    );
+  }
+
+  /// Read and stopped on this computer only.
+  ManagementCommandSource? _commandsOf(
+    ManagementAssignment? worker,
+    bool shown,
+  ) {
+    final work = worker?.external;
+    if (!shown || _rooms.client.isRemote || worker == null || work == null) {
+      return null;
+    }
+    if (work.commands == 0) return null;
+    return (
+      count: work.commands,
+      running: work.runningCommands,
+      load: () => _rooms.client.externalCommands(worker.id),
+      stop: _rooms.client.stopExternalCommand,
     );
   }
 

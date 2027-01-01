@@ -2,6 +2,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_editor_context_card.dart';
+import 'management_external_commands.dart';
 import 'management_external_work_lines.dart';
 import 'management_assignment_card.dart';
 import 'management_attachments.dart';
@@ -79,6 +80,9 @@ typedef ManagementRoomEntryActions = ({
 
   /// The sentence that sends an external Agent to its work.
   Future<String> Function()? dispatchNow,
+
+  /// The commands an external Agent ran for its work.
+  ManagementCommandSource? commands,
 });
 
 String? _deliveryLabel(ManagementRoomDelivery? state) => switch (state) {
@@ -818,6 +822,11 @@ class ManagementRoomEntry extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(left: 20, top: 4),
               child: ManagementExternalWorkLines(worker!),
+            ),
+          if (actions.commands case final commands?)
+            Padding(
+              padding: const EdgeInsets.only(left: 20),
+              child: ManagementExternalCommands(commands),
             ),
           // Its files on their way, on the message they were added to.
           if (_further)

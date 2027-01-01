@@ -308,6 +308,11 @@ impl NativeManagementPanel {
                 .and_then(|worker| self.external_lines(worker))
                 .map(|lines| lines.pl(px(20.))),
         );
+        entry = entry.children(
+            owner
+                .and_then(|worker| self.external_commands_view(worker, cx))
+                .map(|commands| commands.pl(px(20.))),
+        );
         let away = message
             .while_away
             .then(|| local_time(message.remote_at.as_deref()));

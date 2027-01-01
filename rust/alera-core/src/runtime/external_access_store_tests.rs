@@ -25,6 +25,7 @@ async fn everything_is_off_and_a_revision_guards_changes() {
     let project = ExternalProject {
         project_id: "p".into(),
         allow_write: false,
+        allow_commands: false,
     };
     let now = Utc::now();
     assert!(store

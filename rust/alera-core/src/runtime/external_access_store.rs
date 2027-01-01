@@ -81,6 +81,8 @@ pub struct ExternalSettings {
 pub struct ExternalProject {
     pub project_id: String,
     pub allow_write: bool,
+    /// Only together with writing.
+    pub allow_commands: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,6 +90,7 @@ pub struct ExternalAgent {
     pub agent_id: String,
     pub display_name: String,
     pub can_write: bool,
+    pub allow_commands: bool,
     pub max_concurrent: u32,
     pub revoked: bool,
 }
@@ -136,6 +139,7 @@ fn agent(row: &SqliteRow) -> ExternalAgent {
         agent_id: row.get("agentId"),
         display_name: row.get("displayName"),
         can_write: row.get::<String, _>("access") == "write",
+        allow_commands: row.get::<i64, _>("allowCommands") != 0,
         max_concurrent: u32::try_from(row.get::<i64, _>("maxConcurrent"))
             .unwrap_or(1)
             .clamp(1, MAX_EXTERNAL_AGENT_CONCURRENT),
@@ -180,6 +184,12 @@ impl RuntimeStore {
             .await?;
         self.ensure_column("externalAudit", "lastAt", "TEXT")
             .await?;
+        // Running commands is a permission of its own, off until chosen.
+        for table in ["externalProjects", "externalAgents"] {
+            self.ensure_column(table, "allowCommands", "INTEGER NOT NULL DEFAULT 0")
+                .await?;
+        }
+        self.migrate_external_commands().await?;
         Ok(())
     }
 
@@ -225,9 +235,10 @@ impl RuntimeStore {
             .execute(&mut *transaction)
             .await?;
         for project in projects {
-            sqlx::query("INSERT INTO externalProjects(projectId,allowWrite,addedAt) VALUES(?,?,?)")
+            sqlx::query("INSERT INTO externalProjects(projectId,allowWrite,allowCommands,addedAt) VALUES(?,?,?,?)")
                 .bind(&project.project_id)
                 .bind(i64::from(project.allow_write))
+                .bind(i64::from(project.allow_write && project.allow_commands))
                 .bind(format_timestamp(now))
                 .execute(&mut *transaction)
                 .await?;
@@ -257,19 +268,23 @@ impl RuntimeStore {
             .map(|row| ExternalProject {
                 project_id: row.get("projectId"),
                 allow_write: row.get::<i64, _>("allowWrite") != 0,
+                allow_commands: row.get::<i64, _>("allowCommands") != 0,
             })
             .collect())
     }
 
     /// None when the project is not shared.
     pub async fn external_project(&self, project_id: &str) -> Result<Option<ExternalProject>> {
-        let row = sqlx::query("SELECT allowWrite FROM externalProjects WHERE projectId = ?")
-            .bind(project_id)
-            .fetch_optional(self.pool())
-            .await?;
+        let row = sqlx::query(
+            "SELECT allowWrite,allowCommands FROM externalProjects WHERE projectId = ?",
+        )
+        .bind(project_id)
+        .fetch_optional(self.pool())
+        .await?;
         Ok(row.map(|row| ExternalProject {
             project_id: project_id.to_owned(),
             allow_write: row.get::<i64, _>(0) != 0,
+            allow_commands: row.get::<i64, _>(1) != 0,
         }))
     }
 
@@ -449,6 +464,15 @@ impl RuntimeStore {
             .execute(&mut *transaction)
             .await?;
         transaction.commit().await?;
+        Ok(())
+    }
+
+    pub async fn set_external_agent_commands(&self, agent_id: &str, allow: bool) -> Result<()> {
+        sqlx::query("UPDATE externalAgents SET allowCommands = ? WHERE agentId = ?")
+            .bind(i64::from(allow))
+            .bind(agent_id)
+            .execute(self.pool())
+            .await?;
         Ok(())
     }
 

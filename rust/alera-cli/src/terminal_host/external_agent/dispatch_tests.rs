@@ -143,6 +143,7 @@ async fn dispatcher(
     let project = ExternalProject {
         project_id: "project".into(),
         allow_write: true,
+        allow_commands: false,
     };
     store
         .set_external_access(0, true, &[project], &[], now)

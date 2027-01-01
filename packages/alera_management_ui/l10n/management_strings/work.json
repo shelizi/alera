@@ -149,6 +149,11 @@
     "收起",
     "折りたたむ"
   ],
+  "Commands: {count}": [
+    "指令：{count}",
+    "指令：{count}",
+    "コマンド：{count}"
+  ],
   "Compact": [
     "縮小",
     "缩小",
@@ -183,6 +188,11 @@
     "無法複製",
     "无法复制",
     "コピーできませんでした"
+  ],
+  "Could not read the commands.": [
+    "讀不到指令紀錄。",
+    "读不到指令记录。",
+    "コマンドの記録を読み込めませんでした。"
   ],
   "Create": [
     "建立",
@@ -234,6 +244,16 @@
     "编辑助手 - {name}",
     "エディターアシスタント - {name}"
   ],
+  "Ended When Alera Restarted": [
+    "Alera 重啟時結束",
+    "Alera 重启时结束",
+    "Alera の再起動で終了"
+  ],
+  "Exit code {code}": [
+    "結束碼 {code}",
+    "退出码 {code}",
+    "終了コード {code}"
+  ],
   "Expand": [
     "展開",
     "展开",
@@ -284,10 +304,20 @@
     "查找",
     "検索"
   ],
+  "Finished": [
+    "已結束",
+    "已结束",
+    "終了"
+  ],
   "Fit to Window": [
     "符合視窗大小",
     "适应窗口大小",
     "ウィンドウに合わせる"
+  ],
+  "Folder: {folder}": [
+    "資料夾：{folder}",
+    "文件夹：{folder}",
+    "フォルダー：{folder}"
   ],
   "From {name}": [
     "來自 {name}",
@@ -514,6 +544,11 @@
     "上一个结果",
     "前の一致"
   ],
+  "Ran Out of Time": [
+    "超過時間上限",
+    "超过时间上限",
+    "制限時間を超過"
+  ],
   "Ready": [
     "就緒",
     "就绪",
@@ -693,6 +728,11 @@
     "已停止",
     "已停止",
     "停止済み"
+  ],
+  "Stopped Because Access Ended": [
+    "權限結束，已停止",
+    "权限结束，已停止",
+    "権限がなくなったため停止"
   ],
   "Taken back if there is no activity for {minutes} min.": [
     "{minutes} 分鐘內沒動靜會收回。",
@@ -1173,6 +1213,11 @@
     "還有 {count} 個檔案沒有列出。",
     "还有 {count} 个文件未列出。",
     "ほかに {count} 個のファイルがあります。"
+  ],
+  "{count} running": [
+    "{count} 個執行中",
+    "{count} 个运行中",
+    "実行中 {count} 件"
   ],
   "{name} is not connected. Try again when it is.": [
     "{name} 未連線。連上後再試一次。",

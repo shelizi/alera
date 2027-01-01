@@ -103,6 +103,7 @@ async fn waiting(store: &RuntimeStore, repo: &std::path::Path) {
     let shared = ExternalProject {
         project_id: "project".into(),
         allow_write: true,
+        allow_commands: false,
     };
     store
         .set_external_access(0, true, &[shared], &[], now)

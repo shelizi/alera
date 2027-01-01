@@ -85,6 +85,16 @@ fn note_change(bot: &str) {
         .insert(bot.to_owned());
 }
 
+impl RuntimeStore {
+    /// The cards show the commands, so the apps are told to read again.
+    pub(super) async fn note_external_command(&self, assignment_id: &str) -> Result<()> {
+        if let Some(item) = self.bot_assignment(assignment_id).await? {
+            note_change(&item.bot_id);
+        }
+        Ok(())
+    }
+}
+
 pub fn take_external_work_changes() -> Vec<String> {
     let mut changed = CHANGED.lock().unwrap_or_else(|error| error.into_inner());
     std::mem::take(&mut *changed).into_iter().collect()

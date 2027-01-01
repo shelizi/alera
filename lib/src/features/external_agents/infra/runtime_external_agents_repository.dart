@@ -35,6 +35,7 @@ class RuntimeExternalAgentsRepository(final RuntimeHostClient _client) {
         <String, Object?>{
           'projectId': project.projectId,
           'allowWrite': project.allowWrite,
+          'allowCommands': project.allowCommands,
         },
     ],
     'denyGlobs': denyGlobs,
@@ -68,11 +69,13 @@ class RuntimeExternalAgentsRepository(final RuntimeHostClient _client) {
   Future<void> updateAgent(
     String agentId, {
     bool? canWrite,
+    bool? allowCommands,
     int? maxConcurrent,
   }) => _client.runtimeRequest('external.updateAgent', <String, Object?>{
     'agentId': agentId,
     if (canWrite != null) 'access': canWrite ? 'write' : 'read',
     'maxConcurrent': ?maxConcurrent,
+    'allowCommands': ?allowCommands,
   }, _slow);
 
   Future<List<ExternalAuditRecord>> audit({

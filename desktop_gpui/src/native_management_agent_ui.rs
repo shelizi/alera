@@ -365,6 +365,8 @@ pub(super) struct NativeManagementPanel {
     rooms: rooms::NativeRooms,
     /// The work whose sentence was just copied.
     external_copied: Option<String>,
+    /// The work whose commands are open, and what was read of them.
+    external_commands: Option<(String, Vec<alera_gpui_desktop::management_external_work::ExternalCommand>)>,
     external_recount: Option<gpui::Task<()>>,
     dock_place: dock_place::DockPlace,
     chat_places: chat_place::ChatPlaces,
@@ -667,6 +669,7 @@ impl NativeManagementPanel {
             page_bot: None,
             rooms: Default::default(),
             external_copied: None,
+            external_commands: None,
             external_recount: None,
             dock_place: Default::default(),
             chat_places: Default::default(),

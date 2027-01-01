@@ -17,11 +17,13 @@ use serde_json::{json, Map, Value};
 use super::remote_mcp_policy::ToolAccess;
 
 mod admission;
+mod commands;
 mod dispatch;
 mod files;
 mod work;
 
 pub(super) use admission::IncomingCall;
+pub(super) use commands::{from_running_command, stop_command};
 pub(super) use dispatch::ExternalDispatcher;
 
 /// Shared with the cloud, which lists the same tools.
@@ -94,6 +96,10 @@ pub(super) enum ErrorCode {
     NothingToCommit,
     RepoBusy,
     SigningRequired,
+    CommandsDisabled,
+    CommandRefused,
+    CommandBusy,
+    NoSuchCommand,
     Internal,
 }
 
@@ -125,6 +131,10 @@ impl ErrorCode {
             Self::NothingToCommit,
             Self::RepoBusy,
             Self::SigningRequired,
+            Self::CommandsDisabled,
+            Self::CommandRefused,
+            Self::CommandBusy,
+            Self::NoSuchCommand,
             Self::Internal,
         ]
         .into_iter()
@@ -140,6 +150,7 @@ impl ErrorCode {
                 | Self::Timeout
                 | Self::AgentUnconfirmed
                 | Self::InProgress
+                | Self::CommandBusy
         )
     }
 
@@ -194,6 +205,19 @@ impl ErrorCode {
             Self::NothingToCommit => ("nothing_to_commit", "There is nothing to commit."),
             Self::RepoBusy => ("repo_busy", "The repository is not ready for a commit."),
             Self::SigningRequired => ("signing_required", "This repository requires signing."),
+            Self::CommandsDisabled => (
+                "commands_disabled",
+                "Running commands is not allowed for this work.",
+            ),
+            Self::CommandRefused => (
+                "command_refused",
+                "This command is not run here. Pushing, publishing, deploying, remote access, driving Alera and deleting outside the worktree are left to the user.",
+            ),
+            Self::CommandBusy => (
+                "command_busy",
+                "Too many commands are running, or cargo already runs. Wait or stop one.",
+            ),
+            Self::NoSuchCommand => ("no_such_command", "There is no such command of this work."),
             Self::Internal => ("internal", "The call failed."),
         }
     }
@@ -313,9 +337,15 @@ mod tests {
 
     #[test]
     fn the_tool_file_matches_its_hints() {
-        assert_eq!(tools().len(), 11);
+        assert_eq!(tools().len(), 14);
         // Reading access may also take and answer work, which changes state.
-        let writing = ["apply_patch", "commit"];
+        let writing = [
+            "apply_patch",
+            "commit",
+            "run_command",
+            "read_command",
+            "stop_command",
+        ];
         let changing = [
             "work_claim",
             "work_progress",
@@ -323,6 +353,8 @@ mod tests {
             "work_report",
             "apply_patch",
             "commit",
+            "run_command",
+            "stop_command",
         ];
         for tool in tools() {
             let name = tool.name.as_str();

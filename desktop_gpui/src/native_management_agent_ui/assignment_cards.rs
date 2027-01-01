@@ -200,6 +200,10 @@ impl NativeManagementPanel {
             )
             .children(self.evidence_line(item, None).map(|line| rooms_accept::evidence(line).pl(px(20.))))
             .children(self.external_lines(item).map(|lines| lines.pl(px(20.))))
+            .children(
+                self.external_commands_view(item, cx)
+                    .map(|commands| commands.pl(px(20.))),
+            )
             .child(self.worker_buttons(item, cx))
     }
 

@@ -111,6 +111,26 @@ class const ExternalConnectedGroup({
     await controller.updateAgent(agent.agentId, canWrite: canWrite);
   }
 
+  Future<void> _commands(
+    BuildContext context,
+    ExternalAgentRecord agent,
+    bool allow,
+  ) async {
+    if (allow == agent.allowCommands) return;
+    if (allow) {
+      final agreed = await confirmExternalChange(
+        context,
+        title: 'Let It Run Commands?',
+        message:
+            '${context.trTemplate('"{name}" will be able to run any program on this computer, in the projects that allow commands.', <String, String>{'name': agent.displayName})} ${context.tr(externalCommandWarning)}',
+        confirmLabel: 'Allow Commands',
+        destructive: true,
+      );
+      if (!agreed) return;
+    }
+    await controller.updateAgent(agent.agentId, allowCommands: allow);
+  }
+
   Future<void> _concurrent(
     BuildContext context,
     ExternalAgentRecord agent,
@@ -201,6 +221,27 @@ class const ExternalConnectedGroup({
                         onChanged: (value) => _access(context, agent, value),
                       ),
                     ),
+                    if (agent.canWrite)
+                      SizedBox(
+                        width: 170,
+                        child: AleraDropdownField<bool>(
+                          key: ValueKey('external-commands-${agent.agentId}'),
+                          value: agent.allowCommands,
+                          enabled: !controller.busy,
+                          entries: const <AleraDropdownFieldEntry<bool>>[
+                            AleraDropdownFieldEntry<bool>(
+                              value: false,
+                              label: 'No Commands',
+                            ),
+                            AleraDropdownFieldEntry<bool>(
+                              value: true,
+                              label: 'Run Commands',
+                            ),
+                          ],
+                          onChanged: (value) =>
+                              _commands(context, agent, value),
+                        ),
+                      ),
                     SizedBox(
                       width: 150,
                       child: AleraDropdownField<int>(
@@ -287,7 +328,32 @@ class const ExternalProjectsGroup({
     await controller.setProject(
       id,
       allowWrite: to == _Sharing.none ? null : to == _Sharing.write,
+      // Kept while writing stays, and never given by changing the sharing.
+      allowCommands: controller.access?.project(id)?.allowCommands ?? false,
     );
+  }
+
+  Future<void> _commands(
+    BuildContext context,
+    String id,
+    String name,
+    bool allow,
+  ) async {
+    if (allow) {
+      final what = context.trTemplate(
+        'External Agents that may run commands will be able to run them for work in "{name}".',
+        <String, String>{'name': name},
+      );
+      final agreed = await confirmExternalChange(
+        context,
+        title: 'Allow Commands In This Project?',
+        message: '$what ${context.tr(externalCommandWarning)}',
+        confirmLabel: 'Allow Commands',
+        destructive: true,
+      );
+      if (!agreed) return;
+    }
+    await controller.setProject(id, allowWrite: true, allowCommands: allow);
   }
 
   @override
@@ -335,6 +401,30 @@ class const ExternalProjectsGroup({
           ),
       ],
       controls: <Widget>[
+        if (sharing == _Sharing.write)
+          SizedBox(
+            width: 170,
+            child: AleraDropdownField<bool>(
+              key: ValueKey('external-project-commands-${project.id}'),
+              value: shared!.allowCommands,
+              enabled: !controller.busy,
+              entries: const <AleraDropdownFieldEntry<bool>>[
+                AleraDropdownFieldEntry<bool>(
+                  value: false,
+                  label: 'No Commands',
+                ),
+                AleraDropdownFieldEntry<bool>(
+                  value: true,
+                  label: 'Run Commands',
+                ),
+              ],
+              onChanged: (value) {
+                if (value != shared.allowCommands) {
+                  _commands(context, project.id, project.name, value);
+                }
+              },
+            ),
+          ),
         SizedBox(
           width: 170,
           child: AleraDropdownField<_Sharing>(
