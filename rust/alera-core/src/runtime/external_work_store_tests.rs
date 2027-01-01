@@ -1,7 +1,9 @@
 use super::super::bot_assignment_store_tests::{id, new, start, store};
 use super::super::bot_wake_store::BotWakeCause;
 use super::super::connector_store::{Connector, SlackConfig};
-use super::claims::{trim_history, ExternalCaller, MAX_EXTERNAL_QUESTIONS};
+use super::claims::{
+    trim_history, ExternalCaller, MAX_EXTERNAL_QUESTIONS, MAX_EXTERNAL_REPORTS,
+};
 use super::*;
 use crate::runtime::{
     BotAssignmentEvent, BotAssignmentState as State, ExternalAgentChoice, ExternalProject,

@@ -1,7 +1,7 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/widgets.dart';
 
-import 'management_strings.dart';
+import 'management_localizations.dart';
 
 /// Where an open todo stands and how long it was not changed, in one line.
 String? managementTodoNote(
