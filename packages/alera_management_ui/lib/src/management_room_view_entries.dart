@@ -248,7 +248,8 @@ extension _RoomViewEntries on _ManagementRoomViewState {
           control &&
               newest &&
               !_rooms.client.isRemote &&
-              worker?.external != null &&
+              worker != null &&
+              worker.external != null &&
               (state == ManagementAssignmentState.preparing ||
                   state == ManagementAssignmentState.running ||
                   state == ManagementAssignmentState.needsInput ||

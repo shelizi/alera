@@ -1,4 +1,4 @@
-import 'management_cache.dart';
+import 'management_session_cache.dart';
 
 /// How the Host's call to wake an external Agent went.
 typedef ManagementExternalWake = ({String state, String? problem});
