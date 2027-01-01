@@ -170,6 +170,15 @@ impl ServerActor {
             | ServerCommand::RelayClientConnected { .. }
             | ServerCommand::RelayClientLine { .. }) => self.handle_relay_command(command).await,
             ServerCommand::ExternalAccessChanged => self.external_changed().await,
+            ServerCommand::ConnectorsChanged => {
+                self.broadcast_authenticated_local(event("connectorsChanged", json!({})))
+            }
+            ServerCommand::ExternalWakeUnclaimed {
+                assignment_id,
+                attempt,
+            } => {
+                self.announce_unclaimed_wake(&assignment_id, attempt).await
+            }
             ServerCommand::ExternalReply {
                 client_id,
                 request_id,

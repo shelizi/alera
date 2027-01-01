@@ -12,6 +12,7 @@ mod client_budget;
 pub mod control_file;
 pub mod demand_driven_ticker;
 pub mod diagnostics;
+pub(crate) mod connectors;
 mod external_agent;
 pub mod frame_codec;
 pub(crate) mod history_repository;

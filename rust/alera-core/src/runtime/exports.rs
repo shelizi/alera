@@ -184,3 +184,6 @@ pub use super::external_work_store::{
 };
 
 // connector_store
+pub use super::connector_store::{
+    Connector, ConnectorSend, ConnectorSendKey, SlackConfig, SlackNotify,
+};
