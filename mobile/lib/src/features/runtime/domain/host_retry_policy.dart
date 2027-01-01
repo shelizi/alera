@@ -34,6 +34,7 @@ bool isRetryableHostFailure(Object error) {
 
 String hostFailureCause(Object error) {
   if (isDeviceRevocation(error)) return 'device_revoked';
+  if (error is RelayAccessDenied) return 'relay_not_approved';
   if (error is RuntimeConnectionReplaced) return 'connection_replaced';
   if (error is RelayCryptoException) return 'cryptographic_failure';
   if (error is AleraCloudException) {

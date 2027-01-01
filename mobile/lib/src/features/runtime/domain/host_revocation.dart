@@ -13,3 +13,37 @@ bool isDeviceRevocation(Object error) => switch (error) {
   AleraCloudException(:final code) => code == 'mobile_device_revoked',
   _ => false,
 };
+
+/// The account server does not let this phone use the relay: it was never
+/// approved, or no longer is. Approving it again brings the Host back.
+class RelayAccessDenied({
+  /// The phone also has a direct pairing with this Host, which may still stand.
+  required final bool pairedDirectly,
+}) implements Exception {
+  @override
+  String toString() => 'This phone has no relay access to the host.';
+}
+
+const _relayDisabled = 'relay_disabled';
+
+/// A grant refusal does not say whose side it is: a self-hosted server answers
+/// `runtime_unavailable` for an unapproved phone and for a Host that is off,
+/// and `relay_disabled` also when a key changed while the grant was made. Only
+/// discovery refuses because of the calling phone alone.
+Future<bool> isPhoneRefusedByRelay(
+  Object error,
+  Future<void> Function() discover,
+) async {
+  if (error is! AleraCloudException ||
+      (error.code != _relayDisabled && error.code != 'runtime_unavailable')) {
+    return false;
+  }
+  try {
+    await discover();
+    return false;
+  } on AleraCloudException catch (refusal) {
+    return refusal.code == _relayDisabled;
+  } on Object {
+    return false;
+  }
+}

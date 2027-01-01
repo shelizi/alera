@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
+import 'package:alera_mobile/src/features/accounts/application/cloud_accounts_controller.dart';
+import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 import 'package:alera_mobile/src/features/hosts/application/host_providers.dart';
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
@@ -38,10 +40,11 @@ class HostConnectionClientFactory({
           Error.throwWithStackTrace(error, stackTrace);
         }
         try {
-          return await connectRuntimeThroughRelay(ref, accountId, hostId);
+          return await _openThroughRelay(accountId, pairedDirectly: true);
         } on Object catch (relayError, relayStackTrace) {
           if (isRetryableHostFailure(relayError) ||
               isDeviceRevocation(relayError) ||
+              relayError is RelayAccessDenied ||
               relayError is RuntimeConnectionReplaced) {
             rethrow;
           }
@@ -60,7 +63,24 @@ class HostConnectionClientFactory({
     if (accountId == null) {
       throw StateError('Host is not paired or available remotely.');
     }
-    return connectRuntimeThroughRelay(ref, accountId, hostId);
+    return _openThroughRelay(accountId, pairedDirectly: false);
+  }
+
+  Future<MobileRuntimeClient> _openThroughRelay(
+    String accountId, {
+    required bool pairedDirectly,
+  }) async {
+    try {
+      return await connectRuntimeThroughRelay(ref, accountId, hostId);
+    } on AleraCloudException catch (error) {
+      final accounts = ref.read(cloudAccountsControllerProvider.notifier);
+      final refused = await isPhoneRefusedByRelay(
+        error,
+        () => accounts.discoverRuntimes(accountId),
+      );
+      if (!refused) rethrow;
+      throw RelayAccessDenied(pairedDirectly: pairedDirectly);
+    }
   }
 
   Future<String?> _findRemoteAccountId() async {

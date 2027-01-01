@@ -63,6 +63,15 @@ void main() {
       ).run('a');
       expect(done, [if (closes) 'list', 'chats a', 'caches a', 'location a']);
     }
+    final done = <String>[];
+    await RevokedHostCleanup(
+      openHostId: () => 'a',
+      returnToHostList: () => done.add('list'),
+      forgetChats: (id) => done.add('chats $id'),
+      forgetCaches: (id) => done.add('caches $id'),
+      forgetLocation: (id) async => done.add('location $id'),
+    ).run('a', keepUnsent: true);
+    expect(done, ['list', 'caches a', 'location a']);
   });
 
   test(

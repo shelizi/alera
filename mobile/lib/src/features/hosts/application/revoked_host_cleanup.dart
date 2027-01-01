@@ -7,8 +7,9 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_list_visi
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-/// Takes off the screen and the phone what came from a Host that revoked this
-/// device. Unsent text and waiting messages go too, as in the browser client.
+/// Takes off the screen and the phone what came from a Host this device may no
+/// longer see. Unsent text and waiting messages go too, as in the browser
+/// client, unless the caller cannot tell that the access is really gone.
 class RevokedHostCleanup({
   required final String? Function() openHostId,
   required final void Function() returnToHostList,
@@ -33,10 +34,10 @@ class RevokedHostCleanup({
         ref.read(lastOpenedLocationCoordinatorProvider).clearIfHost(hostId),
   );
 
-  Future<void> run(String hostId) async {
+  Future<void> run(String hostId, {bool keepUnsent = false}) async {
     // Screens of another Host stay where they are.
     if (openHostId() == hostId) returnToHostList();
-    forgetChats(hostId);
+    if (!keepUnsent) forgetChats(hostId);
     forgetCaches(hostId);
     await forgetLocation(hostId);
   }

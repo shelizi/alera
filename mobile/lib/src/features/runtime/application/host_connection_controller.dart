@@ -89,8 +89,8 @@ class HostConnectionController extends _$HostConnectionController {
   /// reason does not disappear every time.
   String? _refusal;
 
-  /// Cleared by a connection that works, so one revocation cleans up once.
-  bool _revoked = false;
+  /// Why this Host was cleared from the phone, until a connection works again.
+  String? _withdrawn;
   HostConnectionHealth _lastHealth = const HostConnectionHealth();
   Stopwatch? _healthyFor;
   Timer? _probeTimer;
@@ -124,13 +124,15 @@ class HostConnectionController extends _$HostConnectionController {
       if (change != null) _handleNetworkPathChange(change);
     });
     ref.listen(hostConnectionHealthControllerProvider(hostId), (_, _) {});
-    // Pairing again is the way back after a revocation, and must not wait.
+    // Pairing again is a way back after losing access, and must not wait.
     ref.listen(pairedHostsControllerProvider, (previous, next) {
       final before = previous?.value
           ?.where((host) => host.id == hostId)
           .firstOrNull;
       final after = next.value?.where((host) => host.id == hostId).firstOrNull;
-      if (_revoked && after != null && after.pairedAt != before?.pairedAt) {
+      if (_withdrawn != null &&
+          after != null &&
+          after.pairedAt != before?.pairedAt) {
         unawaited(reconnectNow());
       }
     }, onError: (Object _, StackTrace _) {});
@@ -303,7 +305,7 @@ class HostConnectionController extends _$HostConnectionController {
     }
     _client = client;
     _refusal = null;
-    _revoked = false;
+    _withdrawn = null;
     _pathSuspect = false;
     _recovery.connected();
     _health(
@@ -605,10 +607,15 @@ class HostConnectionController extends _$HostConnectionController {
     _retryTimer?.cancel();
     _retryTimer = null;
     _refusal = isRetryableHostFailure(error) ? null : hostFailureCause(error);
-    if (isDeviceRevocation(error) && !_revoked) {
-      _revoked = true;
-      // Not while a provider is still being built.
-      unawaited(Future.microtask(_forgetRevokedHost));
+    if (isDeviceRevocation(error) || error is RelayAccessDenied) {
+      final cause = hostFailureCause(error);
+      if (_withdrawn != cause) {
+        _withdrawn = cause;
+        // A direct pairing that only cannot be reached may still stand.
+        final keepUnsent = error is RelayAccessDenied && error.pairedDirectly;
+        // Not while a provider is still being built.
+        unawaited(Future.microtask(() => _forgetHost(keepUnsent: keepUnsent)));
+      }
     }
     if (error is RuntimeConnectionReplaced) {
       _health(HostConnectionHealth(phase: 'blocked', error: _refusal));
@@ -617,17 +624,13 @@ class HostConnectionController extends _$HostConnectionController {
     _armRetryTimer();
   }
 
-  Future<void> _forgetRevokedHost() async {
+  Future<void> _forgetHost({required bool keepUnsent}) async {
     if (_disposed) return;
     _snapshotRetention = null;
     try {
-      await RevokedHostCleanup.of(ref).run(hostId);
+      await RevokedHostCleanup.of(ref).run(hostId, keepUnsent: keepUnsent);
     } on Object catch (error, stackTrace) {
-      _logger.warning(
-        'could not clear the revoked host $hostId',
-        error,
-        stackTrace,
-      );
+      _logger.warning('could not clear host $hostId', error, stackTrace);
     }
   }
 
