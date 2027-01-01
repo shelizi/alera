@@ -85,7 +85,6 @@ pub(crate) trait RuntimeAuthorizer: Send + Sync {
     async fn record_connection(&self, _identity: &PeerIdentity, _client_ip: Option<&str>) {}
 }
 
-/// What the upgrade request offered to speak.
 /// A computer that MCP clients may reach receives their calls, so a login
 /// that only claims to be it must not take its place.
 fn unproven_computer(identity: &PeerIdentity, policy: McpAccess) -> bool {

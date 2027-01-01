@@ -29,7 +29,14 @@ fn answer(
     let server = URL_SAFE_NO_PAD.decode(&challenge.public_key).unwrap();
     let id = challenge.challenge_id.to_string();
     let account = auth.account_id.to_string();
-    let fields = [&id, &account, "pc", RELAY_GRANT_PURPOSE, "pc", "runtime"];
+    let fields = [
+        id.as_str(),
+        account.as_str(),
+        "pc",
+        RELAY_GRANT_PURPOSE,
+        "pc",
+        "runtime",
+    ];
     DeviceProof {
         challenge_id: challenge.challenge_id,
         proof: test_proof(signer, &server, &fields).unwrap(),
