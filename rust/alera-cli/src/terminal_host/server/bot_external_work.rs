@@ -66,10 +66,12 @@ fn first_after<'a>(
         .find(|message| message.kind == kind)
 }
 
+/// An assignment and the end of a lease of it.
+type Lapse = (String, DateTime<Utc>);
+
 /// Whether the lease of this claim ran out and this was not seen before.
 fn first_to_see_lapse(work: &ExternalWork, now: DateTime<Utc>) -> bool {
-    static SEEN: LazyLock<Mutex<HashSet<(String, DateTime<Utc>)>>> =
-        LazyLock::new(Default::default);
+    static SEEN: LazyLock<Mutex<HashSet<Lapse>>> = LazyLock::new(Default::default);
     let Some(until) = work.lease_expires_at.filter(|until| *until <= now) else {
         return false;
     };

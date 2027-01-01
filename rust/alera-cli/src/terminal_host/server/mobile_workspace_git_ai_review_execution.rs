@@ -316,7 +316,6 @@ fn executable(
     plan: &AiAssistCommandPlan,
     root: &Path,
     environment: &BTreeMap<String, String>,
-    cwd: &Path,
 ) -> HostResult<PathBuf> {
     let path = environment
         .get("PATH")
@@ -330,7 +329,6 @@ fn executable(
     #[cfg(not(windows))]
     let resolved = {
         use std::os::unix::fs::PermissionsExt;
-        let _ = cwd;
         std::env::split_paths(path.unwrap_or_default())
             .filter(|dir| dir.is_absolute())
             .map(|dir| dir.join(&plan.binary))
@@ -564,7 +562,7 @@ pub(super) async fn generate(
         return Err(canceled());
     }
     let plan = restricted_plan(model, kind, prompt, directory.path(), &environment)?;
-    let executable = executable(&plan, root, &environment, directory.path())?;
+    let executable = executable(&plan, root, &environment)?;
     if model.agent == "codex" {
         environment.retain(|key, _| codex_environment_key(key));
     }

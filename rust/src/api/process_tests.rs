@@ -60,7 +60,7 @@ fn windows_shell_wraps_the_line_for_cmd() {
     assert_eq!(
         invocation,
         ShellInvocation::Windows {
-            program: "cmd.exe".to_string(),
+            program: alera_core::executable_search::system_command_shell(),
             raw_arguments: r#"/d /s /c ""gh" "pr" "list"""#.to_string(),
         }
     );
@@ -119,7 +119,7 @@ fn windows_run_preserves_script_paths_and_shell_metacharacters() {
 
 #[cfg(windows)]
 #[test]
-fn windows_run_prefers_a_working_directory_command_over_path() {
+fn windows_run_never_prefers_a_working_directory_command_over_path() {
     let directory = tempfile::tempdir().expect("tempdir");
     let working_directory = directory.path().join("working directory");
     let path_directory = directory.path().join("path directory");
@@ -147,10 +147,11 @@ fn windows_run_prefers_a_working_directory_command_over_path() {
         Some(working_directory.to_string_lossy().into_owned()),
         Some(environment),
     )
-    .expect("working-directory command runs");
+    .expect("PATH command runs");
 
     assert_eq!(result.exit_code, 0, "stderr: {}", result.stderr);
-    assert_eq!(result.stdout.trim(), "working-directory");
+    // A project folder must not decide what a name stands for.
+    assert_eq!(result.stdout.trim(), "path");
 }
 
 #[test]
