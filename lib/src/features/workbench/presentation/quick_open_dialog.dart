@@ -708,6 +708,7 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
                 const SizedBox(width: AleraTokens.space12),
                 Expanded(
                   child: Column(
+                    mainAxisSize: .min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
