@@ -39,3 +39,25 @@ async fn a_read_only_request_cannot_be_approved_for_writing() {
         assert_eq!(response.status(), status, "{access}");
     }
 }
+
+#[tokio::test]
+async fn a_write_request_still_starts_with_read_only_selected() {
+    let (_dir, store) = sqlite().await;
+    let f = Fixture::new(store, true).await;
+    let _lock = LOGIN_FIXTURE_LOCK.lock().await;
+    let (cookie, ticket, csrf) = f
+        .start_request_with(&[("scope", Some("alera.read alera.write"))])
+        .await;
+    let login = [
+        ("request", ticket.as_str()),
+        ("csrf", csrf.as_str()),
+        ("action", "login"),
+        ("login", LOGIN),
+        ("password", PASSWORD),
+    ];
+    let page = f.form(&cookie, Some(&f.base), &login).await;
+    assert_eq!(page.status(), 200);
+    let page = page.text().await.unwrap();
+    assert!(page.contains("value=\"read\" checked"));
+    assert!(page.contains("value=\"write\">"));
+}

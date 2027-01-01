@@ -172,7 +172,7 @@ pub(super) fn consent(view: Consent<'_>) -> Response {
         }
         // Only what was asked for can be given.
         let choices = if view.write_requested {
-            "<label><input type=\"radio\" name=\"access\" value=\"read\"> Read only: no file changes</label><label><input type=\"radio\" name=\"access\" value=\"write\" checked> Read and write: also change and commit files</label>"
+            "<label><input type=\"radio\" name=\"access\" value=\"read\" checked> Read only: no file changes</label><label><input type=\"radio\" name=\"access\" value=\"write\"> Read and write: also change and commit files</label>"
         } else {
             "<label><input type=\"radio\" name=\"access\" value=\"read\" checked> Read only: no file changes</label>"
         };
