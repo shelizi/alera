@@ -270,7 +270,9 @@ async fn a_choice_counts_for_one_worker_and_stays_with_its_tab() {
         first.contains("read-only") && first.contains("Fix CI"),
         "{first}"
     );
-    assert!(!first.contains("small"), "{first}");
+    // The text of the task says "small" too, so only what comes before it.
+    let (options, _) = first.split_once("\"--\"").unwrap();
+    assert!(!options.contains("small"), "{first}");
     let profile = store.find_agent_profile("mine").await.unwrap().unwrap();
     assert_eq!(profile.managed_config.unwrap()["model"], "small");
     assert_eq!(profile.revision, 0);
