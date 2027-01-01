@@ -55,6 +55,7 @@ class ManagementRemoteHosts {
             supportsAttachments: host.supportsAttachments,
             supportsModelChoice: host.supportsModelChoice,
             projects: host.projects,
+            moreProjects: host.moreProjects,
             profiles: host.profiles,
           );
   }

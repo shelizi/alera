@@ -266,6 +266,20 @@ impl NativeManagementPanel {
                     join: None,
                 });
             }
+            if host.more_projects {
+                found.push(rooms_recipient::RoomOffer {
+                    target: RoomTarget {
+                        bot: false,
+                        id: format!("peer:{}:", host.runtime_id),
+                        name: host.name.clone(),
+                    },
+                    detail: self.t("It has more than 500 projects. The rest are not listed and cannot be chosen here."),
+                    starts: false,
+                    project: true,
+                    insert: None,
+                    join: None,
+                });
+            }
         }
         found
     }

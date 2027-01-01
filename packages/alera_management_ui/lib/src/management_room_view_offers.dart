@@ -114,6 +114,12 @@ extension _RoomViewOffers on _ManagementRoomViewState {
             remote: ManagementRemoteDraft.of(host, project),
             closed: host.problem,
           ),
+      if (host.moreProjects)
+        _Offer(
+          target: (bot: false, id: host.room(''), name: host.name),
+          project: true,
+          closed: 'It has more than 500 projects. The rest are not listed and cannot be chosen here.',
+        ),
     ],
   ];
 

@@ -535,6 +535,7 @@ impl ServerActor {
                 "supportsModelChoice":target.features.iter()
                     .any(|feature| feature == PEER_MODEL_CHOICE_FEATURE),
                 "projects":catalog.get("projects").cloned().unwrap_or(json!([])),
+                "moreProjects":catalog["moreProjects"] == true,
                 "profiles":catalog.get("profiles").cloned().unwrap_or(json!([]))})
         });
         Ok(json!({"hosts":hosts.collect::<Vec<_>>()}))

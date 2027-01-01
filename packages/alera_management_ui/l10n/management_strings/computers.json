@@ -179,6 +179,11 @@
     "没有送达另一台电脑。",
     "相手のコンピューターに届きませんでした。"
   ],
+  "It has more than 500 projects. The rest are not listed and cannot be chosen here.": [
+    "它的專案超過 500 個，其餘未列出，也無法在這裡選擇。",
+    "它的项目超过 500 个，其余未列出，也无法在这里选择。",
+    "プロジェクトが 500 件を超えています。残りは表示されず、ここでは選べません。"
+  ],
   "It is not known whether it arrived.": [
     "不確定是否已送達。",
     "不确定是否已送达。",
