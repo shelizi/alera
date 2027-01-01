@@ -199,6 +199,24 @@ void main() {
     expect(find.text('Update available'), findsNothing);
   });
 
+  testWidgets('large text keeps Download on one line', (tester) async {
+    tester.view
+      ..physicalSize = const Size(360, 640)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pump(tester, release: _release, copied: <String>[]);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    // Two lines would be at least twice the text size as high.
+    expect(
+      tester.getSize(find.text('Download')).height,
+      lessThan(14 * 1.6 * 2),
+    );
+  });
+
   testWidgets('stays silent when the app is current', (tester) async {
     final copied = <String>[];
     final opened = <Uri>[];
