@@ -12,6 +12,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_agent_typ
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_agent_icon.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_chat_files.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_offline.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_review.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
@@ -245,7 +246,13 @@ class _MobileManagementAgentSheetState
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ),
-              Expanded(child: MobileManagementUnavailable(scope: scope)),
+              Expanded(
+                child: MobileManagementOffline(
+                  host: widget.host,
+                  memory: widget.memory,
+                  scope: scope,
+                ),
+              ),
             ],
           ),
   );

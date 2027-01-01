@@ -13,7 +13,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Host implements RuntimeHostClient {
-  _Host({this.enabled = true, this.connector});
+  _Host({this.enabled = true, this.connector, this.granted = true});
+
+  /// Whether the Agent still has its grant.
+  final bool granted;
 
   bool enabled;
   Map<String, Object?>? connector;
@@ -60,7 +63,9 @@ class _Host implements RuntimeHostClient {
               'displayName': 'Dot',
               'access': 'write',
               'maxConcurrent': 1,
-              'grant': {'grantId': 'g1', 'clientName': 'ChatGPT'},
+              'grant': granted
+                  ? {'grantId': 'g1', 'clientName': 'ChatGPT'}
+                  : null,
             },
           ],
           'pendingGrants': [
@@ -178,7 +183,7 @@ void main() {
     final host = _Host(enabled: false);
     await _pump(tester, host);
     expect(find.text('Shared Projects'), findsNothing);
-    expect(find.text('Connected Agents'), findsNothing);
+    expect(find.text('Added Agents'), findsNothing);
 
     await _press(tester, find.byKey(const ValueKey('external-agents-enabled')));
     expect(host.sent, isNot(contains('external.setAccess')));
@@ -186,6 +191,18 @@ void main() {
     expect(host.last('external.setAccess')['enabled'], isTrue);
     expect(host.last('external.setAccess')['expectedRevision'], 3);
     expect(find.text('Shared Projects'), findsOneWidget);
+  });
+
+  testWidgets('an Agent whose grant ended is not shown as connected', (
+    tester,
+  ) async {
+    await _pump(tester, _Host(granted: false));
+    expect(find.text('Added Agents'), findsOneWidget);
+    expect(
+      find.text('Not connected. Connect it again from the other service.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Last connected'), findsNothing);
   });
 
   testWidgets('says why a project is blocked and asks before writing', (

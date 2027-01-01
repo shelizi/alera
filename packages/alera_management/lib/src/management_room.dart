@@ -793,6 +793,31 @@ class ManagementRoomOutgoing {
   /// The user may no longer write there, so it does not leave.
   bool forbidden = false;
 
+  /// The same message with other words, for one that never left the device.
+  ManagementRoomOutgoing withText(String text) =>
+      ManagementRoomOutgoing(
+          id: id,
+          text: text,
+          projectId: projectId,
+          workspaceId: workspaceId,
+          target: target,
+          alsoTo: alsoTo,
+          replyTo: replyTo,
+          quote: quote,
+          startIn: startIn,
+          remote: remote,
+          choice: choice,
+          join: join,
+          attachments: attachments,
+          sentAt: sentAt,
+        )
+        ..joined = joined
+        ..problem = problem
+        ..waiting = waiting
+        ..unconfirmed = unconfirmed
+        ..forbidden = forbidden
+        ..offline = offline;
+
   /// Whether it is only words and files for someone who is there.
   bool get isPlain => startIn == null && remote == null && join == null;
 

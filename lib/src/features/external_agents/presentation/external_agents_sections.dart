@@ -149,7 +149,8 @@ class const ExternalConnectedGroup({
   Widget build(BuildContext context) {
     final agents = controller.access?.agents ?? const [];
     return AleraSettingsGroup(
-      title: 'Connected Agents',
+      // Not "Connected": one whose grant ended stays listed to be reconnected.
+      title: 'Added Agents',
       children: <Widget>[
         if (agents.isEmpty)
           ExternalRow(title: context.tr('No external Agent is connected.')),
@@ -157,13 +158,20 @@ class const ExternalConnectedGroup({
           ExternalRow(
             title: agent.displayName,
             details: <Widget>[
-              ExternalNote(
-                context.trTemplate('Last connected: {time}', <String, String>{
-                  'time': externalTime(context, agent.lastSeenAt),
-                }),
-              ),
+              // The Host keeps no time once a grant ended.
+              if (agent.grantId != null || agent.lastSeenAt != null)
+                ExternalNote(
+                  context.trTemplate('Last connected: {time}', <String, String>{
+                    'time': externalTime(context, agent.lastSeenAt),
+                  }),
+                ),
               if (!agent.revoked && agent.grantId == null)
-                ExternalNote(context.tr('Not connected right now.')),
+                ExternalNote(
+                  context.tr(
+                    'Not connected. Connect it again from the other service.',
+                  ),
+                  color: AleraTokens.warning,
+                ),
               if (!agent.revoked && !useSubagents)
                 ExternalNote(
                   context.tr(

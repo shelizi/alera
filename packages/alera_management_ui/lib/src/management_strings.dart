@@ -358,6 +358,11 @@ const managementStrings = <String, List<String>>{
         '纳入的 Agent 做完、提问或停止时，会回报到聊天室。之后重新打开同一个对话，仍然保持纳入。',
         '追加したエージェントは、完了・質問・停止したときにチャットへ報告します。同じ会話を再開しても追加されたままです。',
       ],
+  'An answer to a question waits to be sent.': [
+    '有一則問題的回答正在等待送出。',
+    '有一条问题的回答正在等待发送。',
+    '質問への回答が送信を待っています。',
+  ],
   'An empty file cannot be sent.': ['無法傳送空檔案。', '无法发送空文件。', '空のファイルは送信できません。'],
   'An external Agent does this work and cannot be written to from here. Ask the lead of the group chat to pass it on.':
       [
@@ -944,6 +949,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Edit': ['編輯', '编辑', '編集'],
   'Edit Bot': ['編輯 Bot', '编辑 Bot', 'Bot を編集'],
+  'Edit Message': ['編輯訊息', '编辑消息', 'メッセージを編集'],
   'Edit Queued Message': ['編輯排隊訊息', '编辑排队消息', '待機中のメッセージを編集'],
   'Edit and Send Again': ['編輯並重新傳送', '编辑并重新发送', '編集して再送信'],
   'Editing {count} file': [
@@ -1415,6 +1421,11 @@ const managementStrings = <String, List<String>>{
     '对应原生轮次已中断。',
     '対応するターンは中断されました。',
   ],
+  'May already have reached the computer.': [
+    '可能已經送到電腦。',
+    '可能已经送到电脑。',
+    'コンピューターに届いている可能性があります。',
+  ],
   'Message': ['訊息', '消息', 'メッセージ'],
   'Message not found.': ['找不到這則訊息。', '找不到这条消息。', 'このメッセージが見つかりません。'],
   'Message {agent}…': ['傳訊息給 {agent}…', '发消息给 {agent}…', '{agent} にメッセージ…'],
@@ -1725,6 +1736,16 @@ const managementStrings = <String, List<String>>{
     '離線，開新 Agent 要等恢復連線',
     '离线，启动新 Agent 要等恢复连接',
     'オフラインです。Agent の開始は再接続後に行えます',
+  ],
+  'Offline. The chat shows again once the computer is reachable.': [
+    '離線中。連得上電腦後會再顯示聊天。',
+    '离线中。能连上电脑后会再次显示聊天。',
+    'オフラインです。コンピューターに接続できるとチャットが再び表示されます。',
+  ],
+  'Offline. These messages wait until the computer is reachable.': [
+    '離線中。這些訊息會等到連得上電腦時送出。',
+    '离线中。这些消息会等到能连上电脑时发送。',
+    'オフラインです。これらのメッセージはコンピューターに接続できるまで待機します。',
   ],
   'Offline. You can send after reconnecting.': [
     '離線，恢復連線後可以送出',
@@ -3828,6 +3849,11 @@ const managementStrings = <String, List<String>>{
     '可能包含其他 Agent 或使用者的修改。',
     '可能包含其他 Agent 或用户的修改。',
     '他の Agent やユーザーによる変更が含まれる場合があります。',
+  ],
+  'This message already left.': [
+    '這則訊息已經送出。',
+    '这条消息已经发送。',
+    'このメッセージはすでに送信されました。',
   ],
   'This message no longer exists. It was deleted or is too old to be kept.': [
     '這則訊息已不存在，可能已刪除，或因太舊而清除。',

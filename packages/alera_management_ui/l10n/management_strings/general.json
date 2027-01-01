@@ -34,6 +34,11 @@
     "Host 版本较旧，只能在电脑上关闭 Agent。",
     "Host が古いため、Agent はパソコンでのみ閉じられます。"
   ],
+  "An answer to a question waits to be sent.": [
+    "有一則問題的回答正在等待送出。",
+    "有一条问题的回答正在等待发送。",
+    "質問への回答が送信を待っています。"
+  ],
   "Answer short questions yourself. Do only quick work yourself and give everything long, also long tests, to an Agent. For work on a project, make a short plan, hand each part to an Agent that suits it and check what comes back. Use any suitable Agent that is already open. Otherwise start a new one, Claude if none is named. When you pass a message on, quote the user's words and add a short summary: what to do, what is decided and what the Agent needs to know.": [
     "簡單的問題自己回答，只有簡單、很快能完成的事才自己做。專案的工作先列出簡短計畫，把每一部分派給合適的 Agent，並檢查交回來的結果。長時間的任務（包括長時間測試）都交給 Agent。已經開啟合適的 Agent 就派給它，不限哪一種；沒有合適的才另開新的，沒有特別指名時使用 Claude。轉達訊息時附上使用者原話，再加一段簡短彙總：要做什麼、已做的決定、Agent 需要知道的現況。",
     "简单的问题自己回答，只有简单、很快能完成的事才自己做。项目的工作先列出简短计划，把每一部分派给合适的 Agent，并检查交回来的结果。长时间的任务（包括长时间测试）都交给 Agent。已经打开合适的 Agent 就派给它，不限哪一种；没有合适的才另开新的，没有特别指名时使用 Claude。转达消息时附上用户原话，再加一段简短汇总：要做什么、已做的决定、Agent 需要知道的现状。",
@@ -139,6 +144,11 @@
     "已断开 · 仅显示缓存历史",
     "切断中 · キャッシュ履歴のみ"
   ],
+  "Edit Message": [
+    "編輯訊息",
+    "编辑消息",
+    "メッセージを編集"
+  ],
   "Enable paired mobile management access in the desktop Management Agent settings.": [
     "請於桌面管理代理設定啟用已配對手機的管理權限。",
     "请在桌面管理代理设置启用已配对手机的管理权限。",
@@ -194,6 +204,11 @@
     "无法验证管理访问权限。",
     "管理アクセスを確認できません。"
   ],
+  "May already have reached the computer.": [
+    "可能已經送到電腦。",
+    "可能已经送到电脑。",
+    "コンピューターに届いている可能性があります。"
+  ],
   "Message {agent}…": [
     "傳訊息給 {agent}…",
     "发消息给 {agent}…",
@@ -223,6 +238,16 @@
     "離線，開新 Agent 要等恢復連線",
     "离线，启动新 Agent 要等恢复连接",
     "オフラインです。Agent の開始は再接続後に行えます"
+  ],
+  "Offline. The chat shows again once the computer is reachable.": [
+    "離線中。連得上電腦後會再顯示聊天。",
+    "离线中。能连上电脑后会再次显示聊天。",
+    "オフラインです。コンピューターに接続できるとチャットが再び表示されます。"
+  ],
+  "Offline. These messages wait until the computer is reachable.": [
+    "離線中。這些訊息會等到連得上電腦時送出。",
+    "离线中。这些消息会等到能连上电脑时发送。",
+    "オフラインです。これらのメッセージはコンピューターに接続できるまで待機します。"
   ],
   "Offline. You can send after reconnecting.": [
     "離線，恢復連線後可以送出",
@@ -348,6 +373,11 @@
     "這個 Agent 工作中不能收訊息，這一輪結束後就會送出。",
     "这个 Agent 工作中不能接收消息，这一轮结束后就会发送。",
     "このエージェントは作業中にメッセージを受け取れません。ターンの終了後に送信されます。"
+  ],
+  "This message already left.": [
+    "這則訊息已經送出。",
+    "这条消息已经发送。",
+    "このメッセージはすでに送信されました。"
   ],
   "Too many archived editor assistant conversations.": [
     "封存的編輯助手對話太多。",

@@ -253,7 +253,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     const externalAgentGroups = <SettingsGroupSpec>[
       SettingsGroupSpec(id: 'external', title: 'External Agents'),
       SettingsGroupSpec(id: 'pending', title: 'Waiting For Confirmation'),
-      SettingsGroupSpec(id: 'agents', title: 'Connected Agents'),
+      SettingsGroupSpec(id: 'agents', title: 'Added Agents'),
       SettingsGroupSpec(id: 'projects', title: 'Shared Projects'),
       SettingsGroupSpec(id: 'advanced', title: 'Advanced'),
       SettingsGroupSpec(id: 'texts', title: 'Text For Dot'),

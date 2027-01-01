@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/management_agent/domain/mobile_managem
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_type_filter_provider.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_connection.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_offline.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_worker_route.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:flutter/material.dart';
@@ -155,7 +156,11 @@ class _MobileManagementPageState extends ConsumerState<MobileManagementPage> {
                               ],
                             ),
                             Expanded(
-                              child: MobileManagementUnavailable(scope: scope),
+                              child: MobileManagementOffline(
+                                host: host,
+                                memory: memory,
+                                scope: scope,
+                              ),
                             ),
                           ],
                         );

@@ -134,23 +134,26 @@ class const _MobileUpdateDialog({required final String version})
               ),
             ),
             const SizedBox(height: AleraTokens.space8),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: TextButton(
+            // One above the other where large text leaves no room beside.
+            SizedBox(
+              width: .infinity,
+              child: OverflowBar(
+                alignment: .spaceBetween,
+                spacing: AleraTokens.space8,
+                overflowSpacing: AleraTokens.space8,
+                overflowAlignment: .end,
+                children: <Widget>[
+                  TextButton(
                     onPressed: () => Navigator.of(context).pop(),
                     child: const MobileText('Later'),
                   ),
-                ),
-                const SizedBox(width: AleraTokens.space8),
-                Expanded(
-                  child: FilledButton(
+                  FilledButton(
                     onPressed: () =>
                         Navigator.of(context).pop(_MobileUpdateAction.download),
                     child: const MobileText('Download'),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
