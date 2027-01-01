@@ -49,6 +49,7 @@ fn expired_worker_identity_is_replaceable_but_a_live_worker_is_not() {
         shell_pid: this.pid,
         shell_creation_filetime: None,
         answers_startup_query: false,
+        codex_wrapper: None,
         port: 1234,
         token: uuid::Uuid::new_v4().to_string(),
     };
@@ -83,6 +84,7 @@ fn an_exited_worker_that_is_not_reaped_may_be_replaced() {
         shell_pid: sealed.pid,
         shell_creation_filetime: None,
         answers_startup_query: false,
+        codex_wrapper: None,
         port: 1234,
         token: uuid::Uuid::new_v4().to_string(),
     };
@@ -113,6 +115,7 @@ fn initial_worker_attachment_requires_authenticated_host_confirmation() {
         shell_pid: 1234,
         shell_creation_filetime: None,
         answers_startup_query: false,
+        codex_wrapper: None,
         port: 1234,
         token: uuid::Uuid::new_v4().to_string(),
     };
@@ -187,6 +190,7 @@ fn recovery_server_reconnects_replays_and_removes_idle_listener() {
         64 * 1024,
         Arc::new(Mutex::new(None)),
         Arc::new(Mutex::new(None)),
+        String::new(),
     )
     .unwrap();
     let manifest = manifest_path(sandbox.path(), "session");
@@ -330,6 +334,7 @@ fn output_after_reconnect(
         64 * 1024,
         Arc::new(Mutex::new(None)),
         Arc::new(Mutex::new(None)),
+        String::new(),
     )
     .unwrap();
     let manifest = manifest_path(sandbox.path(), "session");
@@ -459,6 +464,7 @@ fn finishing_worker_delivers_late_output_and_closes_without_a_reset() {
         64 * 1024,
         Arc::new(Mutex::new(None)),
         Arc::new(Mutex::new(None)),
+        String::new(),
     )
     .unwrap();
     let record = read_record(&manifest_path(sandbox.path(), "session"))
@@ -508,6 +514,7 @@ fn finishing_worker_does_not_wait_for_an_idle_background_process() {
         64 * 1024,
         Arc::new(Mutex::new(None)),
         Arc::new(Mutex::new(None)),
+        String::new(),
     )
     .unwrap();
     let started = Instant::now();

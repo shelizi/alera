@@ -43,6 +43,13 @@ mod recovery;
 /// How much of the saved output `try_recover_worker` can make use of.
 pub(super) const MAX_HISTORY_BYTES: usize = recovery::MAX_HISTORY_BYTES;
 
+/// See [recovery::codex_wrappers_in_use].
+pub(crate) fn codex_wrappers_in_use(
+    runtime_dir: &Path,
+) -> Option<std::collections::HashSet<String>> {
+    recovery::codex_wrappers_in_use(runtime_dir)
+}
+
 pub(crate) const WORKER_ARGUMENT: &str = "__alera-terminal-pty-worker";
 const WORKER_ENABLED_ENV: &str = "ALERA_TERMINAL_WORKER_PROCESS";
 const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
@@ -740,6 +747,12 @@ fn run_inner() -> anyhow::Result<i32> {
     let request: LaunchRequest = serde_json::from_slice(&payload)?;
     let launch = TerminalHostLaunch::from_json(&request.launch)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let codex_wrapper = launch
+        .environment
+        .get("ALERA_CODEX_WRAPPER_PATH")
+        .and_then(|path| Path::new(path).file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let spawned = spawn_pty(
         launch,
         request.session_id.clone(),
@@ -778,6 +791,7 @@ fn run_inner() -> anyhow::Result<i32> {
         request.max_backlog_bytes,
         Arc::clone(&writer),
         Arc::clone(&master),
+        codex_wrapper,
     )?;
     let relay = recovery.output();
     // Answered here, before any byte is counted, so that this Worker and every

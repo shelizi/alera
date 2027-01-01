@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-#[cfg(windows)]
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 
@@ -48,21 +47,27 @@ pub(super) fn prepare_codex_terminal_wrapper(
     Ok(())
 }
 
-#[cfg(windows)]
-fn native_wrapper_directory(runtime_dir: &Path) -> anyhow::Result<std::path::PathBuf> {
-    let executable = std::env::current_exe()?;
+pub(super) fn wrapper_fingerprint(executable: &Path) -> anyhow::Result<String> {
     let metadata = executable.metadata()?;
     let mut fingerprint = std::collections::hash_map::DefaultHasher::new();
     executable.hash(&mut fingerprint);
     metadata.len().hash(&mut fingerprint);
     metadata.modified()?.hash(&mut fingerprint);
+    Ok(format!("{:016x}", fingerprint.finish()))
+}
+
+#[cfg(windows)]
+fn native_wrapper_directory(runtime_dir: &Path) -> anyhow::Result<std::path::PathBuf> {
+    let executable = std::env::current_exe()?;
     // Keep each sidecar build separate so a restart never overwrites a
     // launcher still executing for an older terminal.
     let directory = runtime_dir
         .join("agent-command-wrappers/codex")
-        .join(format!("{:016x}", fingerprint.finish()));
+        .join(wrapper_fingerprint(&executable)?);
     std::fs::create_dir_all(&directory)?;
     let wrapper = directory.join("codex.exe");
+    // A copy, not a hard link: a running codex.exe under a second name of
+    // the Host could keep an installer from replacing it.
     if !wrapper.is_file() {
         let staging = directory.join(format!("{}.tmp", uuid::Uuid::new_v4()));
         if let Err(error) = std::fs::copy(&executable, &staging) {

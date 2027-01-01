@@ -80,6 +80,8 @@ pub async fn run_terminal_host_server(
         runtime_store.clone(),
         runtime_dir.join("agent-history-snapshots"),
     );
+    let wrappers_of = runtime_dir.clone();
+    tokio::task::spawn_blocking(move || crate::agent_status::clean_codex_wrappers(&wrappers_of));
     // Best effort: an unnormalized root still works for most callers, while a
     // host that refuses to start takes every terminal down with it.
     if let Err(error) = runtime_store.normalize_verbatim_root_paths().await {

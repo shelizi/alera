@@ -22,6 +22,8 @@ final class GitWorktreeMetadataWatcher {
     WorkbenchBackgroundTaskPool? refreshPool,
     WorkbenchBackgroundTaskPool? metadataProbePool,
     Duration pollInterval = const Duration(seconds: 60),
+    int healthyPollTicks = 5,
+    int? pollPhase,
     GitMetadataWatchFactory? watchDirectory,
     Future<String?> Function(String)? resolveCommonDir,
     Future<bool> Function(String)? directoryExists,
@@ -33,6 +35,10 @@ final class GitWorktreeMetadataWatcher {
        _metadataProbePool =
            metadataProbePool ?? WorkbenchBackgroundTaskPool(maxConcurrent: 1),
        _pollInterval = pollInterval,
+       _healthyPollTicks = healthyPollTicks,
+       // Watchers start together, so each begins at another tick. Their
+       // refreshes then do not all run in the same minute.
+       _quietTicks = (pollPhase ?? _nextPollPhase++) % healthyPollTicks,
        _watchDirectory = watchDirectory ?? _defaultGitMetadataWatch,
        _resolveCommonDir = resolveCommonDir ?? resolveGitCommonDir,
        _directoryExists = directoryExists ?? _defaultDirectoryExists;
@@ -46,6 +52,10 @@ final class GitWorktreeMetadataWatcher {
   final Object _refreshOwner = Object();
   final Object _metadataProbeOwner = Object();
   final Duration _pollInterval;
+  final int _healthyPollTicks;
+  int _quietTicks;
+  bool _worktreesPresent = false;
+  static int _nextPollPhase = 0;
   final GitMetadataWatchFactory _watchDirectory;
   final Future<String?> Function(String) _resolveCommonDir;
   final Future<bool> Function(String) _directoryExists;
@@ -74,13 +84,30 @@ final class GitWorktreeMetadataWatcher {
     _started = true;
     final initialProbe = _queueMetadataProbe();
     if (_pollInterval.inMicroseconds > 0) {
-      _pollTimer = Timer.periodic(_pollInterval, (_) {
-        unawaited(_queueMetadataProbe());
-        // A slow filesystem probe must not delay the authoritative poll.
-        _scheduleRefresh();
-      });
+      _pollTimer = Timer.periodic(_pollInterval, (_) => _poll());
     }
     return initialProbe;
+  }
+
+  /// Looks again at once, such as when the app returns to the foreground.
+  void recheck() {
+    if (!_started || _disposed) return;
+    unawaited(_queueMetadataProbe());
+    _scheduleRefresh();
+  }
+
+  /// Every tick looks whether the watches are still there, which is cheap.
+  /// While they are, the refresh itself is only a fallback and runs rarely.
+  void _poll() {
+    final watching =
+        _commonGitDirSub != null &&
+        (_worktreesSub != null || !_worktreesPresent);
+    unawaited(_queueMetadataProbe());
+    _quietTicks += 1;
+    if (watching && _quietTicks < _healthyPollTicks) return;
+    _quietTicks = 0;
+    // A slow filesystem probe must not delay the authoritative poll.
+    _scheduleRefresh();
   }
 
   /// Defers watcher-driven refreshes while Alera itself mutates worktrees.
@@ -244,6 +271,7 @@ final class GitWorktreeMetadataWatcher {
     if (_disposed) {
       return;
     }
+    _worktreesPresent = exists;
     if (!exists) {
       _resetWorktreesWatch();
       return;
@@ -270,8 +298,17 @@ final class GitWorktreeMetadataWatcher {
 
   void _handleCommonGitDirEvent(String eventPath) {
     final worktreesPath = _worktreesPath;
-    if (_disposed ||
-        worktreesPath == null ||
+    if (_disposed) return;
+    // The branch of the main worktree. Git replaces HEAD through HEAD.lock,
+    // and a move is reported under its source name.
+    final name = p.basename(eventPath);
+    if (_commonGitDir != null &&
+        (name == 'HEAD' || name == 'HEAD.lock') &&
+        p.equals(p.dirname(_absoluteNormalized(eventPath)), _commonGitDir!)) {
+      _scheduleRefresh();
+      return;
+    }
+    if (worktreesPath == null ||
         !_isWithinOrEqual(worktreesPath, eventPath) ||
         _isWorktreeIndexEvent(worktreesPath, eventPath)) {
       return;

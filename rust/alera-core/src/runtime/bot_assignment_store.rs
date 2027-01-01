@@ -2,6 +2,7 @@
 //! place that changes a state, so a state and the wake it causes always commit
 //! together and finished work can never be left without a notice.
 use super::{
+    assignment_read_cache::AssignmentList,
     bot_assignment_models::*,
     bot_assignment_report_store::{delete_orphan_reports, delete_reports_for_bot, save_report},
     bot_followed_store::FOLLOWED_AGENT,
@@ -681,13 +682,18 @@ impl RuntimeStore {
 
     /// Newest first.
     pub async fn bot_assignments(&self, bot: &str) -> Result<Vec<BotAssignment>> {
-        sqlx::query("SELECT * FROM botAssignments WHERE botId=? ORDER BY createdAt DESC,id DESC")
+        self.kept_assignments(AssignmentList::OfBot(bot.to_owned()), async {
+            sqlx::query(
+                "SELECT * FROM botAssignments WHERE botId=? ORDER BY createdAt DESC,id DESC",
+            )
             .bind(bot)
             .fetch_all(self.pool())
             .await?
             .iter()
             .map(assignment)
             .collect()
+        })
+        .await
     }
 
     pub async fn bot_dispatch_state(&self, bot: &str) -> Result<BotDispatchState> {
@@ -713,26 +719,32 @@ impl RuntimeStore {
 
     /// Work of every Bot whose Terminal may still be there.
     pub async fn open_bot_assignments(&self) -> Result<Vec<BotAssignment>> {
-        sqlx::query("SELECT * FROM botAssignments WHERE state IN ('preparing','running','needsInput','reported','stopped')")
-            .fetch_all(self.pool())
-            .await?
-            .iter()
-            .map(assignment)
-            .collect()
+        self.kept_assignments(AssignmentList::Open, async {
+            sqlx::query("SELECT * FROM botAssignments WHERE state IN ('preparing','running','needsInput','reported','stopped')")
+                .fetch_all(self.pool())
+                .await?
+                .iter()
+                .map(assignment)
+                .collect()
+        })
+        .await
     }
 
     /// Every assignment that names a terminal, including ones that already
     /// ended. The newest row for a session is the one that decides whether
     /// that Agent is idle; an older accepted row must not hide a later run.
     pub async fn terminal_bot_assignments(&self) -> Result<Vec<BotAssignment>> {
-        sqlx::query(
-            "SELECT * FROM botAssignments WHERE sessionId IS NOT NULL ORDER BY updatedAt DESC,rowid DESC",
-        )
-        .fetch_all(self.pool())
-        .await?
-        .iter()
-        .map(assignment)
-        .collect()
+        self.kept_assignments(AssignmentList::WithTerminal, async {
+            sqlx::query(
+                "SELECT * FROM botAssignments WHERE sessionId IS NOT NULL ORDER BY updatedAt DESC,rowid DESC",
+            )
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(assignment)
+            .collect()
+        })
+        .await
     }
 
     /// The newest changes first, of a project or of everything.

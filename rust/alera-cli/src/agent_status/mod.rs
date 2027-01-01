@@ -1,5 +1,6 @@
 mod codex_terminal_launcher;
 mod codex_terminal_wrapper;
+mod codex_wrapper_cleanup;
 mod fx_herdr_receiver;
 mod hook_receiver;
 mod hook_relay;
@@ -14,6 +15,7 @@ mod background_work;
 mod normalize;
 
 pub use codex_terminal_launcher::{codex_terminal_wrapper_arguments, run_codex_terminal_launcher};
+pub use codex_wrapper_cleanup::clean_codex_wrappers;
 pub use fx_herdr_receiver::start_fx_herdr_receiver;
 pub use hook_receiver::{start_hook_receiver, AgentHookEvent};
 pub use hook_relay::run_hook_relay;

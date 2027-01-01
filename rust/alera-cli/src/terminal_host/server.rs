@@ -355,6 +355,7 @@ mod ssh_bootstrap_jobs;
 mod ssh_bootstrap_plan_requests;
 mod ssh_target_requests;
 mod step_times;
+mod store_read_log;
 mod tab_compatibility;
 mod tab_compatibility_tests;
 mod tab_layout_contract_tests;
