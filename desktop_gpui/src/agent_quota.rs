@@ -85,6 +85,9 @@ pub struct QuotaSnapshot {
     /// Absent with an earlier Host.
     #[serde(default)]
     pub forecast: Option<crate::agent_quota_forecast::QuotaForecast>,
+    /// The five-hour and daily limits.
+    #[serde(default)]
+    pub short_forecasts: Vec<crate::agent_quota_forecast::QuotaForecast>,
 }
 
 fn default_account() -> String {

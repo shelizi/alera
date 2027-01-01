@@ -145,3 +145,8 @@ _version: 2
   zh-TW: "還沒有紀錄"
   zh-CN: "还没有记录"
   ja: "履歴はまだありません"
+"Runs Out First":
+  en: "Runs Out First"
+  zh-TW: "最先用完"
+  zh-CN: "最先用完"
+  ja: "最初に使い切り"

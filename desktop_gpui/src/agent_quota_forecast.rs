@@ -10,6 +10,10 @@ const HOUR_MS: i64 = 3_600_000;
 pub struct QuotaForecast {
     pub conclusion: String,
     pub period_label: String,
+    /// A limit of five hours or a day, told with times of day.
+    pub short: bool,
+    /// The limit of the account that ends first.
+    pub soonest: bool,
     pub resets_at: Option<i64>,
     pub runs_out_at: Option<i64>,
     pub early_by_ms: Option<i64>,
@@ -76,6 +80,16 @@ pub fn forecast_date(at: i64) -> String {
         .unwrap_or_default()
 }
 
+fn forecast_time(at: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(at)
+        .map(|date| {
+            date.with_timezone(&chrono::Local)
+                .format("%H:%M")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
 fn filled(locale: UiLocale, source: &str, values: &[(&str, String)]) -> String {
     values
         .iter()
@@ -84,11 +98,13 @@ fn filled(locale: UiLocale, source: &str, values: &[(&str, String)]) -> String {
         })
 }
 
-fn span_text(locale: UiLocale, millis: i64) -> String {
+fn span_text(locale: UiLocale, millis: i64, short: bool) -> String {
     let rounded = |unit: i64| (millis + unit / 2) / unit;
+    // Rounding to hours would say too little about a limit of five.
+    let hours_from = if short { 2 * HOUR_MS } else { HOUR_MS };
     let (one, many, count) = if millis >= 48 * HOUR_MS {
         ("1 day", "{count} days", rounded(24 * HOUR_MS))
-    } else if millis >= HOUR_MS {
+    } else if millis >= hours_from {
         ("1 hour", "{count} hours", rounded(HOUR_MS))
     } else {
         ("1 minute", "{count} minutes", rounded(60_000).max(1))
@@ -107,6 +123,26 @@ impl QuotaForecast {
         matches!(self.conclusion.as_str(), "runsOut" | "usedUp")
     }
 
+    fn when(&self, at: i64) -> String {
+        if self.short {
+            forecast_time(at)
+        } else {
+            forecast_date(at)
+        }
+    }
+
+    /// The line of this limit, named where the account has more than one.
+    pub fn line_text(&self, locale: UiLocale, named: bool) -> String {
+        let mut text = self.conclusion_text(locale);
+        if named || self.short {
+            text = format!("{}: {text}", tr(locale, &self.period_label));
+        }
+        if self.soonest {
+            text = format!("{} · {text}", tr(locale, "Runs Out First"));
+        }
+        text
+    }
+
     /// The one line below the quota.
     pub fn conclusion_text(&self, locale: UiLocale) -> String {
         match (
@@ -119,14 +155,14 @@ impl QuotaForecast {
                 locale,
                 "At this pace it runs out around {date}, {span} before the reset",
                 &[
-                    ("date", forecast_date(at)),
-                    ("span", span_text(locale, early)),
+                    ("date", self.when(at)),
+                    ("span", span_text(locale, early, self.short)),
                 ],
             ),
             ("runsOut", Some(at), None, _) => filled(
                 locale,
                 "At this pace it runs out around {date}",
-                &[("date", forecast_date(at))],
+                &[("date", self.when(at))],
             ),
             ("enough", _, _, Some(left)) => filled(
                 locale,
@@ -252,6 +288,22 @@ mod tests {
             "Not enough data to estimate yet"
         );
         assert!(unknown.detail_lines(UiLocale::English).is_empty());
+    }
+
+    #[test]
+    fn a_five_hour_limit_is_told_by_the_time_of_day() {
+        let early = forecast(serde_json::json!({
+            "conclusion": "runsOut",
+            "periodLabel": "5 Hour",
+            "short": true,
+            "soonest": true,
+            "runsOutAt": 1_800_000_000_000_i64,
+            "earlyByMs": 90 * 60_000,
+        }));
+        let text = early.line_text(UiLocale::English, false);
+        assert!(text.starts_with("Runs Out First · 5 Hour: "));
+        assert!(text.ends_with("90 minutes before the reset"));
+        assert!(!text.contains('/'));
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! The forecast below each quota: one line, and its details with a chart of
-//! what was left over the week when opened.
+//! The forecast below each quota: a line for each limit, and once opened its
+//! details with a chart of what was left of it.
 use super::*;
 use crate::native_status_bar::StatusBar;
 use alera_gpui_desktop::agent_quota::QuotaSnapshot;
@@ -151,12 +151,53 @@ impl StatusBar {
         updated_at: Option<String>,
         owner: gpui::WeakEntity<Self>,
     ) -> Option<gpui::AnyElement> {
-        let forecast: &QuotaForecast = snapshot.forecast.as_ref()?;
         if snapshot.status != "ok" {
             return None;
         }
+        let forecasts: Vec<&QuotaForecast> = snapshot
+            .short_forecasts
+            .iter()
+            .chain(snapshot.forecast.as_ref())
+            .collect();
+        if forecasts.is_empty() {
+            return None;
+        }
+        let named = forecasts.len() > 1;
+        let lines = forecasts
+            .into_iter()
+            .enumerate()
+            .map(|(position, forecast)| {
+                self.quota_forecast_line(
+                    format!("native-quota-forecast:{index}:{position}"),
+                    snapshot,
+                    forecast,
+                    named,
+                    updated_at.clone(),
+                    owner.clone(),
+                )
+            });
+        Some(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .children(lines)
+                .into_any_element(),
+        )
+    }
+
+    fn quota_forecast_line(
+        &self,
+        id: String,
+        snapshot: &QuotaSnapshot,
+        forecast: &QuotaForecast,
+        named: bool,
+        updated_at: Option<String>,
+        owner: gpui::WeakEntity<Self>,
+    ) -> gpui::AnyElement {
         let locale = self.inputs.locale;
-        let key = snapshot.key();
+        let key = format!("{}:{}", snapshot.key(), forecast.period_label);
         let open = self.quota_forecast.open.as_ref() == Some(&key);
         let color = if forecast.is_warning() {
             AGENT_WAITING
@@ -169,10 +210,10 @@ impl StatusBar {
             forecast.period_label.clone(),
         );
         let conclusion = div()
-            .id(("native-quota-forecast", index))
+            .id(gpui::SharedString::from(id))
             .w_full()
             .cursor_pointer()
-            .child(line(color, forecast.conclusion_text(locale)))
+            .child(line(color, forecast.line_text(locale, named)))
             .on_click(move |_, _, cx| {
                 let _ = owner.update(cx, |view, cx| {
                     view.toggle_quota_forecast(
@@ -185,39 +226,37 @@ impl StatusBar {
                 });
             });
         let history = self.quota_forecast.history.as_ref();
-        Some(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(4.0))
-                .child(conclusion)
-                .when(open, |section| {
-                    section
-                        .child(line(
-                            FAINT,
-                            format!(
-                                "{} · {}",
-                                tr(locale, "Estimate"),
-                                tr(locale, &forecast.period_label)
-                            ),
-                        ))
-                        .children(
-                            forecast
-                                .detail_lines(locale)
-                                .into_iter()
-                                .map(|text| line(TEXT, text)),
-                        )
-                        .children(updated_at.map(|text| line(FAINT, text)))
-                        .child(match history {
-                            None => line(FAINT, tr(locale, "Reading history…")).into_any_element(),
-                            Some(history) if history.points.is_empty() => {
-                                line(FAINT, tr(locale, "No history yet")).into_any_element()
-                            }
-                            Some(history) => chart(locale, history),
-                        })
-                })
-                .into_any_element(),
-        )
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(conclusion)
+            .when(open, |section| {
+                section
+                    .child(line(
+                        FAINT,
+                        format!(
+                            "{} · {}",
+                            tr(locale, "Estimate"),
+                            tr(locale, &forecast.period_label)
+                        ),
+                    ))
+                    .children(
+                        forecast
+                            .detail_lines(locale)
+                            .into_iter()
+                            .map(|text| line(TEXT, text)),
+                    )
+                    .children(updated_at.map(|text| line(FAINT, text)))
+                    .child(match history {
+                        None => line(FAINT, tr(locale, "Reading history…")).into_any_element(),
+                        Some(history) if history.points.is_empty() => {
+                            line(FAINT, tr(locale, "No history yet")).into_any_element()
+                        }
+                        Some(history) => chart(locale, history),
+                    })
+            })
+            .into_any_element()
     }
 }

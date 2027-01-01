@@ -436,6 +436,7 @@ mod quota_ui_tests {
             data_quality: None,
             updated_at: Some(1_000),
             forecast: None,
+            short_forecasts: Vec::new(),
         };
         assert_eq!(
             quota_updated_at_label(UiLocale::English, &snapshot, 31_000).as_deref(),
@@ -652,6 +653,7 @@ mod quota_ui_tests {
             data_quality: None,
             updated_at: None,
             forecast: None,
+            short_forecasts: Vec::new(),
         };
         assert_eq!(quota_lowest_remaining_percent(&snapshot), Some(60.0));
         let fill = quota_badge_fill(AGENT_DONE);
