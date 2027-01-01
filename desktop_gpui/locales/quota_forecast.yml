@@ -150,3 +150,8 @@ _version: 2
   zh-TW: "最先用完"
   zh-CN: "最先用完"
   ja: "最初に使い切り"
+"At this pace it is about to run out":
+  en: "At this pace it is about to run out"
+  zh-TW: "照目前速度，即將用完"
+  zh-CN: "按目前速度，即将用完"
+  ja: "現在のペースではまもなく使い切ります"

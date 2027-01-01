@@ -40,6 +40,7 @@ const Map<String, String> _traditionalChineseQuotas = <String, String>{
   'Reading history…': '正在讀取紀錄…',
   'No history yet': '還沒有紀錄',
   'Runs Out First': '最先用完',
+  'At this pace it is about to run out': '照目前速度，即將用完',
 };
 
 const Map<String, String> _simplifiedChineseQuotas = <String, String>{
@@ -82,6 +83,7 @@ const Map<String, String> _simplifiedChineseQuotas = <String, String>{
   'Reading history…': '正在读取记录…',
   'No history yet': '还没有记录',
   'Runs Out First': '最先用完',
+  'At this pace it is about to run out': '按目前速度，即将用完',
 };
 
 const Map<String, String> _japaneseQuotas = <String, String>{
@@ -127,4 +129,5 @@ const Map<String, String> _japaneseQuotas = <String, String>{
   'Reading history…': '履歴を読み込んでいます…',
   'No history yet': '履歴はまだありません',
   'Runs Out First': '最初に使い切り',
+  'At this pace it is about to run out': '現在のペースではまもなく使い切ります',
 };

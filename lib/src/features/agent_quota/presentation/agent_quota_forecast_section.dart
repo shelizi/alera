@@ -1,5 +1,6 @@
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
+import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/features/agent_quota/domain/agent_quota.dart';
 import 'package:alera/src/features/agent_quota/domain/agent_quota_forecast.dart';
 import 'package:alera/src/features/agent_quota/presentation/agent_quota_forecast_chart.dart';
@@ -37,6 +38,7 @@ class const AgentQuotaForecastSection({
             named: forecasts.length > 1 || forecast.short,
             loadHistory: loadHistory,
             updatedAt: updatedAt,
+            readAt: snapshot.updatedAt,
           ),
       ],
     );
@@ -49,6 +51,9 @@ class const _ForecastLine({
 
   /// Whether the line says which limit it is about.
   required final bool named,
+
+  /// When the quota was read. A newer reading has more history.
+  required final DateTime readAt,
   final Future<AgentQuotaHistory> Function(AgentQuotaForecast forecast)?
   loadHistory,
   final String? updatedAt,
@@ -60,6 +65,15 @@ class const _ForecastLine({
 class _ForecastLineState extends State<_ForecastLine> {
   var _open = false;
   Future<AgentQuotaHistory>? _history;
+
+  @override
+  void didUpdateWidget(_ForecastLine oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The chart already shown stays until the new one is read.
+    if (_open && oldWidget.readAt != widget.readAt) {
+      _history = widget.loadHistory?.call(widget.forecast);
+    }
+  }
 
   void _toggle() {
     setState(() {
@@ -88,11 +102,26 @@ class _ForecastLineState extends State<_ForecastLine> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _toggle,
-                child: Text(
-                  quotaForecastLine(context, forecast, named: widget.named),
-                  style: forecast.isWarning
-                      ? small?.copyWith(color: AleraTokens.warning)
-                      : small,
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        quotaForecastLine(
+                          context,
+                          forecast,
+                          named: widget.named,
+                        ),
+                        style: forecast.isWarning
+                            ? small?.copyWith(color: AleraTokens.warning)
+                            : small,
+                      ),
+                    ),
+                    Icon(
+                      _open ? AleraIcons.chevronUp : AleraIcons.chevronDown,
+                      size: 12,
+                      color: AleraTokens.foregroundFaint,
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -150,6 +179,11 @@ String quotaForecastConclusion(
   final runsOutAt = forecast.runsOutAt;
   final earlyBy = forecast.earlyBy;
   final left = forecast.leftAtResetPercent;
+  // A time that has passed says nothing any more.
+  if (forecast.conclusion == AgentQuotaConclusion.runsOut &&
+      (runsOutAt == null || !runsOutAt.isAfter(DateTime.now()))) {
+    return context.tr('At this pace it is about to run out');
+  }
   return switch (forecast.conclusion) {
     AgentQuotaConclusion.runsOut when runsOutAt != null && earlyBy != null =>
       context.trTemplate(

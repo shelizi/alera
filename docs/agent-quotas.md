@@ -132,7 +132,7 @@ The Host counts all of it from the readings it already has; an app never counts 
 
 The long forecast (`forecast`) is about the week of the whole Agent, else the fullest week of a model group, else a longer limit of the whole Agent. It uses the same rate as `leftAtResetPercent` of `alera.list_agent_quotas` (the recent pace once it covers six hours, before that the average of the week), so it can differ from the shorter-term `pace` of that tool. A limit without a fixed reset, such as a rolling one of Antigravity, is drawn without the line of even use.
 
-Each five-hour and daily limit has a line of its own (`shortForecasts`). It goes by the `pace` of `alera.list_agent_quotas`, which is recent use, so it needs only a few readings; times are written as a time of day, and its chart is of the present window. A rolling five-hour limit says that it runs out only when the net pace would empty it within five hours, and that there is not enough data until use and replenishment have both been seen. Where an account has several limits, the one that ends first is marked (`soonest`).
+Each five-hour and daily limit has a line of its own (`shortForecasts`). It goes by the `pace` of `alera.list_agent_quotas`, which is recent use, but the apps say nothing until the readings cover 15 minutes; a time that has passed is not shown; times are written as a time of day, and its chart is of the present window. A rolling five-hour limit says that it runs out only when the net pace would empty it within five hours, and that there is not enough data until use and replenishment have both been seen. Where an account has several limits, the one that ends first is marked (`soonest`).
 
 ## Where The Host Reads Variables From
 

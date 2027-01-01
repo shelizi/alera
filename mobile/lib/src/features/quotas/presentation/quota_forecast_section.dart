@@ -35,6 +35,7 @@ class const QuotaForecastSection({
             named: forecasts.length > 1 || forecast.short,
             translate: translate,
             loadHistory: loadHistory,
+            readAt: snapshot.updatedAt,
           ),
       ],
     );
@@ -47,6 +48,9 @@ class const _ForecastLine({
 
   /// Whether the line says which limit it is about.
   required final bool named,
+
+  /// When the quota was read. A newer reading has more history.
+  required final DateTime readAt,
   required final QuotaTranslate translate,
   required final Future<QuotaHistory> Function(QuotaForecast forecast)
   loadHistory,
@@ -58,6 +62,15 @@ class const _ForecastLine({
 class _ForecastLineState extends State<_ForecastLine> {
   var _open = false;
   Future<QuotaHistory>? _history;
+
+  @override
+  void didUpdateWidget(_ForecastLine oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The chart already shown stays until the new one is read.
+    if (_open && oldWidget.readAt != widget.readAt) {
+      _history = widget.loadHistory(widget.forecast);
+    }
+  }
 
   void _toggle(QuotaForecast forecast) {
     setState(() {

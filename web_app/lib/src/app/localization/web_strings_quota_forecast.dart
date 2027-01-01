@@ -79,4 +79,9 @@ const quotaForecastStrings = <String, List<String>>{
   'Reading history…': ['正在讀取紀錄…', '正在读取记录…', '履歴を読み込んでいます…'],
   'No history yet': ['還沒有紀錄', '还没有记录', '履歴はまだありません'],
   'Runs Out First': ['最先用完', '最先用完', '最初に使い切り'],
+  'At this pace it is about to run out': [
+    '照目前速度，即將用完',
+    '按目前速度，即将用完',
+    '現在のペースではまもなく使い切ります',
+  ],
 };

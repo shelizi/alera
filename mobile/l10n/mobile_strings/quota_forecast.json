@@ -14,6 +14,11 @@
     "1 分钟",
     "1 分"
   ],
+  "At this pace it is about to run out": [
+    "照目前速度，即將用完",
+    "按目前速度，即将用完",
+    "現在のペースではまもなく使い切ります"
+  ],
   "At this pace it runs out around {date}": [
     "照目前速度，約 {date} 用完",
     "按目前速度，约 {date} 用完",

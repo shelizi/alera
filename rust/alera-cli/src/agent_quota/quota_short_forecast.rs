@@ -1,6 +1,9 @@
 // The limits of five hours and of a day. Their conclusion is the `pace` the
 // lead reads, which goes by recent use and not by an average of hours.
 
+/// A few minutes of readings swing too much to tell a person a time.
+const MIN_SCREEN_SPAN_MS: i64 = 15 * 60_000;
+
 /// How long one round of a limit is, from its label.
 fn period_length(label: &str) -> Option<i64> {
     let lower = label.to_ascii_lowercase();
@@ -35,6 +38,9 @@ fn short_conclusion(
         return json!({ "conclusion": "usedUp" });
     }
     let unknown = json!({ "conclusion": "unknown" });
+    let Some(rate) = rate.filter(|rate| rate.span_ms >= MIN_SCREEN_SPAN_MS) else {
+        return unknown;
+    };
     let Some(runs_out_at) = pace["runsOutAt"]
         .as_i64()
         .filter(|_| pace["status"] == "estimated")
@@ -48,9 +54,6 @@ fn short_conclusion(
             "earlyByMs": reset - runs_out_at,
         }),
         Some(reset) => {
-            let Some(rate) = rate else {
-                return unknown;
-            };
             let left = 100.0 - used - rate.per_ms * (reset - read_at) as f64;
             json!({
                 "conclusion": "enough",
@@ -139,6 +142,27 @@ mod quota_short_forecast_tests {
             "unknown"
         );
         assert!(alone["snapshots"][0].get("forecast").is_none());
+    }
+
+    #[test]
+    fn ten_minutes_of_readings_tell_no_time() {
+        let mut history = QuotaPaceHistory::default();
+        history.record_payload(&payload("codex", NOW - 10 * 60_000, session(20.0)));
+        let mut reply = payload("codex", NOW, session(40.0));
+        attach_quota_forecasts(&mut reply, &history, NOW);
+        let forecast = &reply["snapshots"][0]["shortForecasts"][0];
+        assert_eq!(forecast["conclusion"], "unknown");
+        // The lead still reads its pace.
+        let view = project_dispatch_quotas(
+            &payload("codex", NOW, session(40.0)),
+            &["codex".to_string()],
+            QuotaReading::Current { from_cache: false },
+            &history,
+        );
+        assert_eq!(
+            view["agents"][0]["periods"][0]["pace"]["status"],
+            "estimated"
+        );
     }
 
     #[test]

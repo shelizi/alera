@@ -6,11 +6,14 @@ import 'package:alera_mobile/src/features/quotas/presentation/quota_forecast_sec
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// A time still to come, so that it is shown.
+final int _soon = DateTime.now().millisecondsSinceEpoch + 3600000;
+
 void main() {
   testWidgets('says each of the conclusions', (tester) async {
     await _pump(tester, <String, Object?>{
       'conclusion': 'runsOut',
-      'runsOutAt': 1_800_000_000_000,
+      'runsOutAt': _soon,
       'earlyByMs': const Duration(days: 3).inMilliseconds,
     });
     expect(find.textContaining('3 days before the reset'), findsOneWidget);
@@ -40,7 +43,7 @@ void main() {
           'periodLabel': '5 Hour',
           'short': true,
           'soonest': true,
-          'runsOutAt': 1_800_000_000_000,
+          'runsOutAt': _soon,
           'earlyByMs': const Duration(minutes: 40).inMilliseconds,
         },
       ],
@@ -48,6 +51,14 @@ void main() {
     expect(find.textContaining('Runs Out First · 5 Hour: '), findsOneWidget);
     expect(find.textContaining('40 minutes before the reset'), findsOneWidget);
     expect(find.text('Weekly: Enough at this pace'), findsOneWidget);
+  });
+
+  testWidgets('does not show a time that has passed', (tester) async {
+    await _pump(tester, <String, Object?>{
+      'conclusion': 'runsOut',
+      'runsOutAt': 1,
+    });
+    expect(find.text('At this pace it is about to run out'), findsOneWidget);
   });
 
   testWidgets('shows nothing for an earlier Host', (tester) async {
@@ -62,7 +73,7 @@ void main() {
     await _pump(tester, <String, Object?>{
       'conclusion': 'runsOut',
       'periodLabel': 'Claude Opus weekly',
-      'runsOutAt': 1_800_000_000_000,
+      'runsOutAt': _soon,
       'earlyByMs': const Duration(days: 3).inMilliseconds,
       'usualWork': <Object?>[
         <String, Object?>{

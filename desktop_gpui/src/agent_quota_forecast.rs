@@ -145,6 +145,11 @@ impl QuotaForecast {
 
     /// The one line below the quota.
     pub fn conclusion_text(&self, locale: UiLocale) -> String {
+        // A time that has passed says nothing any more.
+        let now = chrono::Utc::now().timestamp_millis();
+        if self.conclusion == "runsOut" && self.runs_out_at.is_none_or(|at| at <= now) {
+            return tr(locale, "At this pace it is about to run out");
+        }
         match (
             self.conclusion.as_str(),
             self.runs_out_at,
@@ -255,6 +260,10 @@ impl QuotaForecast {
 mod tests {
     use super::*;
 
+    fn soon() -> i64 {
+        chrono::Utc::now().timestamp_millis() + HOUR_MS
+    }
+
     fn forecast(value: serde_json::Value) -> QuotaForecast {
         serde_json::from_value(value).unwrap()
     }
@@ -263,7 +272,7 @@ mod tests {
     fn each_conclusion_has_its_own_line() {
         let early = forecast(serde_json::json!({
             "conclusion": "runsOut",
-            "runsOutAt": 1_800_000_000_000_i64,
+            "runsOutAt": soon(),
             "earlyByMs": 72 * HOUR_MS,
         }));
         assert!(early.is_warning());
@@ -297,13 +306,22 @@ mod tests {
             "periodLabel": "5 Hour",
             "short": true,
             "soonest": true,
-            "runsOutAt": 1_800_000_000_000_i64,
+            "runsOutAt": soon(),
             "earlyByMs": 90 * 60_000,
         }));
         let text = early.line_text(UiLocale::English, false);
         assert!(text.starts_with("Runs Out First · 5 Hour: "));
         assert!(text.ends_with("90 minutes before the reset"));
         assert!(!text.contains('/'));
+    }
+
+    #[test]
+    fn a_time_that_has_passed_is_not_shown() {
+        let past = forecast(serde_json::json!({"conclusion": "runsOut", "runsOutAt": 1}));
+        assert_eq!(
+            past.conclusion_text(UiLocale::English),
+            "At this pace it is about to run out"
+        );
     }
 
     #[test]

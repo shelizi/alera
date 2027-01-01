@@ -1260,6 +1260,7 @@ impl StatusBar {
                             view.quota_enabled_order = Some(order);
                         }
                         view.quota_error = None;
+                        view.read_quota_forecast_history(cx);
                     }
                     Err(error) => {
                         // A failed single-account refresh must never stale

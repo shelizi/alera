@@ -38,6 +38,11 @@ String quotaForecastConclusion(
   final runsOutAt = forecast.runsOutAt;
   final earlyBy = forecast.earlyBy;
   final left = forecast.leftAtResetPercent;
+  // A time that has passed says nothing any more.
+  if (forecast.conclusion == QuotaConclusion.runsOut &&
+      (runsOutAt == null || !runsOutAt.isAfter(DateTime.now()))) {
+    return translate('At this pace it is about to run out');
+  }
   return switch (forecast.conclusion) {
     QuotaConclusion.runsOut when runsOutAt != null && earlyBy != null =>
       translate(

@@ -478,6 +478,11 @@ const mobileStrings = <String, List<String>>{
   'Assigned': ['派工', '派工', '割り当て'],
   'Assistant': ['助理', '助手', 'アシスタント'],
   'At least {value}': ['至少 {value}', '至少 {value}', '{value} 以上'],
+  'At this pace it is about to run out': [
+    '照目前速度，即將用完',
+    '按目前速度，即将用完',
+    '現在のペースではまもなく使い切ります',
+  ],
   'At this pace it runs out around {date}': [
     '照目前速度，約 {date} 用完',
     '按目前速度，约 {date} 用完',

@@ -14,6 +14,8 @@ const CHART_HEIGHT: f32 = 64.0;
 #[derive(Default)]
 pub(super) struct QuotaForecastState {
     open: Option<String>,
+    /// What the open history is read with, to read it again.
+    asked: Option<(String, String, String)>,
     /// `None` while it is read.
     history: Option<QuotaHistory>,
     request: u64,
@@ -121,6 +123,20 @@ impl StatusBar {
             return;
         }
         state.open = Some(key);
+        state.asked = Some((provider, account, period));
+        self.read_quota_forecast_history(cx);
+    }
+
+    /// Reads the history of the open line, also after new quota readings.
+    pub(super) fn read_quota_forecast_history(&mut self, cx: &mut Context<Self>) {
+        let state = &mut self.quota_forecast;
+        if state.open.is_none() {
+            return;
+        }
+        let Some((provider, account, period)) = state.asked.clone() else {
+            return;
+        };
+        state.request = state.request.wrapping_add(1);
         let request = state.request;
         let bridge = self.runtime_bridge(cx);
         cx.notify();
@@ -213,7 +229,19 @@ impl StatusBar {
             .id(gpui::SharedString::from(id))
             .w_full()
             .cursor_pointer()
-            .child(line(color, forecast.line_text(locale, named)))
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .child(line(color, forecast.line_text(locale, named)).flex_1())
+            .child(icon(
+                if open {
+                    UiIcon::ChevronUp
+                } else {
+                    UiIcon::ChevronDown
+                },
+                12.0,
+                FAINT,
+            ))
             .on_click(move |_, _, cx| {
                 let _ = owner.update(cx, |view, cx| {
                     view.toggle_quota_forecast(
