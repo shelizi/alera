@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_he
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logging/logging.dart';
 
 import 'support/controlled_app_lifecycle.dart';
 import 'support/direct_runtime_gateway.dart';
@@ -79,6 +80,29 @@ void main() {
     expect(gateway.sockets, hasLength(1));
     expect(container.read(provider).requireValue, same(original));
     expect(original.isConnectionUsable, isTrue);
+  });
+
+  test('A missed reply is logged without address or identity', () async {
+    final lines = <String>[];
+    final records = Logger.root.onRecord.listen(
+      (record) => lines.add(record.message),
+    );
+    addTearDown(records.cancel);
+    var probes = 0;
+    final gateway = await DirectRuntimeGateway.start(
+      response: (request, _) {
+        if (request['type'] != 'mobile.status.get') return <String, Object?>{};
+        return ++probes == 1 ? null : <String, Object?>{};
+      },
+    );
+    final container = await _container(gateway);
+    await container.read(hostConnectionControllerProvider(_host).future);
+    await _until(() => probes >= 2);
+    expect(
+      lines.singleWhere((line) => line.startsWith('heartbeat unanswered')),
+      'heartbeat unanswered: attempt=1 waited=4s received=false '
+      'transport=direct repeats=0',
+    );
   });
 
   test('A single missed reply is confirmed on the existing socket', () async {
