@@ -2621,11 +2621,21 @@ impl Workbench {
             return;
         };
         let branch = input.read(cx).query().trim().to_owned();
+        let use_existing = self.worktree_create_from_existing;
+        let branch = if use_existing {
+            let Some(chosen) = self.source_branches.chosen_existing(cx) else {
+                self.worktree_error = Some("Branch name is required".into());
+                cx.notify();
+                return;
+            };
+            chosen
+        } else {
+            branch
+        };
         let root = self
             .worktree_create_root
             .clone()
             .unwrap_or_else(|| self.model.root().to_path_buf());
-        let use_existing = self.worktree_create_from_existing;
         let source = if use_existing {
             WorkspaceBranch::Existing
         } else {

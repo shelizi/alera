@@ -5767,11 +5767,16 @@ _version: 2
   zh-CN: "Git Graph 刷新时丢失了已保留的历史记录"
   ja: "Git Graph の更新中に保持していた履歴が失われました"
 # native_source_branch_ui.rs and managed workspace creation
-"Search source branches":
-  en: "Search source branches"
-  zh-TW: "搜尋來源分支"
-  zh-CN: "搜索来源分支"
-  ja: "ソースブランチを検索"
+"Search branches":
+  en: "Search branches"
+  zh-TW: "搜尋分支"
+  zh-CN: "搜索分支"
+  ja: "ブランチを検索"
+"Every local branch already has a workspace.":
+  en: "Every local branch already has a workspace."
+  zh-TW: "每個本機分支都已有工作區。"
+  zh-CN: "每个本地分支都已有工作区。"
+  ja: "すべてのローカルブランチにワークスペースがあります。"
 "Loading source branches":
   en: "Loading source branches"
   zh-TW: "正在載入來源分支"
