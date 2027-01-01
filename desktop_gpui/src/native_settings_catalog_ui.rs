@@ -1107,6 +1107,9 @@ impl Workbench {
         if section == "peerAccess" {
             return Some(self.render_peer_access_row(row.title, cx));
         }
+        if section == "externalAgents" {
+            return Some(self.render_external_agents_page(cx));
+        }
         if section == "aiAssist"
             && matches!(
                 row.title,
@@ -1243,6 +1246,9 @@ impl Workbench {
                 } else {
                     self.render_claude_quotas(cx)
                 });
+            }
+            Some(SettingsOperationalAction::ManageExternalAgents) => {
+                return Some(self.render_external_agents_page(cx));
             }
             Some(SettingsOperationalAction::ManageRemoteHosts) => {
                 return Some(self.render_remote_hosts(cx));
@@ -1445,8 +1451,8 @@ impl Workbench {
                         .unwrap_or_else(|| render_unavailable_row(row, locale))
                     })
                     .collect::<Vec<_>>();
-                let content = if selected.id == "keyboard" {
-                    // This page draws one panel per shortcut group itself.
+                let content = if matches!(selected.id, "keyboard" | "externalAgents") {
+                    // These pages draw their own panels.
                     div().flex().flex_col().gap_4().children(rows)
                 } else {
                     let description = if group.description.is_empty() {

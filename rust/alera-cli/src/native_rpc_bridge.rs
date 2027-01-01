@@ -18,6 +18,8 @@ use std::time::Duration;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, Mutex, Semaphore};
 
+mod external_agent_methods;
+
 const MAX_RESPONSE: usize = 2 * 1024 * 1024;
 const MAX_IN_FLIGHT_REQUESTS: usize = 64;
 const MAX_WORKSPACE_SCRATCH_BYTES: usize = 256 * 1024;
@@ -409,7 +411,8 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "peerAccess.revoke" | "peerAccess.forgetSource" => &["runtimeId", "activeWork"],
         "terminalModel.get" | "terminalModel.cancel" => &["workspaceId", "tabId", "sessionId"],
         "terminalModel.switch" => &["workspaceId", "tabId", "sessionId", "model", "effort"],
-        _ => return Err(anyhow!("Unsupported RPC method")),
+        _ => external_agent_methods::allowed_fields(method)
+            .ok_or_else(|| anyhow!("Unsupported RPC method"))?,
     };
     if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
         return Err(anyhow!("Unexpected RPC payload field"));
@@ -735,7 +738,7 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 }
             }
         }
-        _ => {}
+        _ => external_agent_methods::validate(method, payload)?,
     }
     Ok((id, method, payload))
 }
@@ -801,7 +804,7 @@ fn translate_method(method: &str) -> &'static str {
         "terminalModel.get" => "terminalModel.get",
         "terminalModel.switch" => "terminalModel.switch",
         "terminalModel.cancel" => "terminalModel.cancel",
-        _ => unreachable!("validated allowlist"),
+        _ => external_agent_methods::method_name(method).expect("validated allowlist"),
     }
 }
 
@@ -838,7 +841,7 @@ async fn host_data(
 fn request_timeout(method: &str) -> Duration {
     match method {
         "agentQuota.snapshot" => Duration::from_millis(QUOTA_DEADLINE_MS),
-        _ => REQUEST_TIMEOUT,
+        _ => external_agent_methods::request_timeout(method).unwrap_or(REQUEST_TIMEOUT),
     }
 }
 
@@ -1016,6 +1019,7 @@ async fn run_with_session(
             let _permit = permit;
             let started = tokio::time::Instant::now();
             let timeout = request_timeout(&method);
+            let secret = payload["value"].as_str().map(str::to_owned);
             let frame = match host_data(&session, &method, payload, timeout).await {
                 Ok(data) => {
                     let elapsed_ms = started.elapsed().as_millis() as u64;
@@ -1052,10 +1056,12 @@ async fn run_with_session(
                     } else {
                         "Runtime host request failed"
                     };
+                    let refusal =
+                        external_agent_methods::refusal(&method, secret.as_deref(), &error);
                     json!({
                         "id": id,
                         "ok": false,
-                        "error": message,
+                        "error": refusal.as_deref().unwrap_or(message),
                         "errorKind": error_kind,
                         "elapsedMs": elapsed_ms,
                     })

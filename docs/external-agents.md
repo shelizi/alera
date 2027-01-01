@@ -12,6 +12,8 @@ Nothing is open until each of these is done:
 4. The user of that computer turns external access on in the desktop app and chooses the projects. No project is shared until chosen, and each one is read only unless writing is allowed.
 5. The first call of a new connection waits until the user of that computer confirms it. A confirmed Agent is read only unless the user allows writing.
 
+Both desktop apps, Classic and GPUI, have the page under Settings > **External Agents**. The GPUI page reaches the Host through `native-rpc-bridge`, which passes only the requests of that page, and reads again every 10 seconds while the page is open.
+
 ## Permissions
 
 - The narrowest of the consent, the Agent and the project always applies.

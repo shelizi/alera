@@ -50,6 +50,39 @@ impl RuntimeCliBridge {
         settings_responses::project_mobile_status(&data, &host_status)
     }
 
+    /// The requests of the External Agents page, and the project names it shows.
+    pub fn external_call(&self, method: &str, payload: Value) -> io::Result<Value> {
+        if !matches!(
+            method,
+            "external.access"
+                | "external.audit"
+                | "external.setAccess"
+                | "external.confirmGrant"
+                | "external.revokeGrant"
+                | "external.revokeAgent"
+                | "external.updateAgent"
+                | "connector.list"
+                | "connector.set"
+                | "connector.setSecret"
+                | "connector.test"
+                | "project.list"
+        ) {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "Unsupported external access RPC method",
+            ));
+        }
+        if !self.has_control_file() {
+            return Err(io::Error::new(
+                ErrorKind::NotConnected,
+                "Classic Runtime Host is not running",
+            ));
+        }
+        self.rpc_client
+            .request_with_timeout(method, payload, std::time::Duration::from_secs(65))
+            .map_err(|error| error.into_io())
+    }
+
     pub fn peer_access_status(&self) -> io::Result<Value> {
         self.peer_access_call("peerAccess.status", serde_json::json!({}))
     }

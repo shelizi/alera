@@ -553,6 +553,16 @@ pub const SECTIONS: &[SettingsSection] = &[
         ],
     },
     SettingsSection {
+        id: "externalAgents", title: "External Agents", icon: "◇",
+        description: "Agents outside this computer, such as Dot.",
+        nav_group: SettingsNavGroup::Resources, show_group_chips: false,
+        groups: &[
+            group!("", "", no_chip => [
+                row!("External Agents", "Let an Agent outside this computer, such as Dot, read and change the projects you share.", Action),
+            ]),
+        ],
+    },
+    SettingsSection {
         id: "remoteHosts", title: "Remote Hosts", icon: "▤",
         description: "SSH runtime targets.",
         nav_group: SettingsNavGroup::Resources, show_group_chips: false,
@@ -749,6 +759,11 @@ mod shared_row_tests {
                 "agents",
                 "Keep Computer Awake While Agents Are Working",
                 SettingsOperationalAction::ConfigureAgentRuntime,
+            ),
+            (
+                "externalAgents",
+                "External Agents",
+                SettingsOperationalAction::ManageExternalAgents,
             ),
             (
                 "remoteHosts",
@@ -1217,6 +1232,7 @@ pub enum SettingsOperationalAction {
     TestAiDictation,
     ConfigureRemoteDictation,
     ManagePeerAccess,
+    ManageExternalAgents,
 }
 
 pub fn settings_operational_action(
@@ -1224,6 +1240,9 @@ pub fn settings_operational_action(
     title: &str,
 ) -> Option<SettingsOperationalAction> {
     match (section, title) {
+        ("externalAgents", "External Agents") => {
+            Some(SettingsOperationalAction::ManageExternalAgents)
+        }
         ("remoteHosts", "Remote Hosts") => Some(SettingsOperationalAction::ManageRemoteHosts),
         ("account", "Account") => Some(SettingsOperationalAction::ReadLocalAccount),
         ("account", "Devices") => Some(SettingsOperationalAction::ManageAccountDevices),
@@ -1491,6 +1510,7 @@ mod tests {
                 "projects",
                 "mobileDevices",
                 "peerAccess",
+                "externalAgents",
                 "remoteHosts",
                 "agentProfiles"
             ]
@@ -1500,7 +1520,7 @@ mod tests {
                 .iter()
                 .filter(|s| s.nav_group == SettingsNavGroup::Resources)
                 .count(),
-            6
+            7
         );
         assert_eq!(section("application").unwrap().groups.len(), 11);
         assert_eq!(section("historySync").unwrap().id, "quotas");

@@ -122,6 +122,7 @@ mod native_microphone;
 mod native_mixed_tab_actions_ui;
 mod native_mixed_tabs_ui;
 mod native_pane_layout_restore;
+mod native_external_agents_ui;
 mod native_peer_access_ui;
 mod native_popup_ui;
 mod native_powershell_ui;
@@ -1006,6 +1007,7 @@ struct Workbench {
     account_devices_ui: native_account_devices_ui::AccountDevicesUi,
     account_mobile_ui: native_account_mobile_ui::AccountMobileUi,
     peer_access_ui: native_peer_access_ui::PeerAccessUi,
+    external_agents_ui: native_external_agents_ui::ExternalAgentsUi,
     remote_hosts_ui: native_remote_hosts_ui::RemoteHostsUi,
     quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi,
     skill_install_ui: native_skill_install_ui::SkillInstallUi,

@@ -654,6 +654,7 @@ pub(super) fn workbench_state(
         account_devices_ui: Default::default(),
         account_mobile_ui: native_account_mobile_ui::AccountMobileUi::new(cx),
         peer_access_ui: native_peer_access_ui::PeerAccessUi::new(cx),
+        external_agents_ui: native_external_agents_ui::ExternalAgentsUi::new(cx),
         remote_hosts_ui: native_remote_hosts_ui::RemoteHostsUi::new(cx),
         quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi::new(cx),
         skill_install_ui: Default::default(),

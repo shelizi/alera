@@ -1096,6 +1096,7 @@ impl Workbench {
                 self.start_mobile_devices_watch(cx);
             }
             "peerAccess" => self.refresh_peer_access(cx),
+            "externalAgents" => self.open_external_agents(cx),
             "remoteHosts" => self.refresh_remote_hosts(cx),
             "configurationSync" => self.refresh_private_cloud(cx),
             "quotas" => {
