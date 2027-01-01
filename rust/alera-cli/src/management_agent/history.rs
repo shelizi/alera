@@ -14,6 +14,15 @@ pub(super) struct SessionPersistence {
 /// produced is stored apart (`updates`), and nothing keeps pending permission payloads. Native replay is
 /// tagged and excluded from the historical log to avoid duplicate turns.
 pub(crate) fn history_event(value: &Value) -> Option<Value> {
+    let mut kept = kept_event(value)?;
+    // A summary is made anew, and keeps when it was said.
+    if value["at"].is_u64() {
+        kept["at"] = value["at"].clone();
+    }
+    Some(kept)
+}
+
+fn kept_event(value: &Value) -> Option<Value> {
     match value["kind"].as_str()? {
         "userPrompt"
         | own_turns::RESUMED
