@@ -84,4 +84,25 @@ const quotaForecastStrings = <String, List<String>>{
     '按目前速度，即将用完',
     '現在のペースではまもなく使い切ります',
   ],
+  'Still gathering records': ['還在累積紀錄', '还在积累记录', '記録を蓄積しています'],
+  'Recent {count} estimates were off by {percent}% on average': [
+    '最近 {count} 次推估平均差 {percent}%',
+    '最近 {count} 次推估平均差 {percent}%',
+    '直近 {count} 回の推定は平均 {percent}% ずれていました',
+  ],
+  'Estimates were adjusted on {date}': [
+    '{date} 調整過推估',
+    '{date} 调整过推估',
+    '{date} に推定を調整しました',
+  ],
+  'Estimates went back to the defaults on {date}': [
+    '{date} 推估已改回預設',
+    '{date} 推估已改回默认',
+    '{date} に推定が既定値に戻りました',
+  ],
+  'Defaults were restored on {date}': [
+    '{date} 已還原成預設',
+    '{date} 已还原为默认',
+    '{date} に既定値へ戻しました',
+  ],
 };
