@@ -207,7 +207,12 @@ impl NativeManagementPanel {
     ) -> Button {
         action(id, self.t("Pair Another Computer…"), true)
             .xsmall()
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(BotChatEvent::PairComputers)))
+            .on_click(cx.listener(|panel, _, _, cx| {
+                // The list of projects would stay over the settings.
+                panel.rooms.projects.open = None;
+                cx.emit(BotChatEvent::PairComputers);
+                cx.notify();
+            }))
     }
 
     pub(super) fn remote_project_offers(&self, wanted: &str) -> Vec<rooms_recipient::RoomOffer> {
