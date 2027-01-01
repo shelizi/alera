@@ -260,10 +260,10 @@ async fn run_setup_command(
     environment: &[(String, String)],
 ) -> WorktreeSetupStepReport {
     let (executable, args) = shell_invocation(command);
-    let mut command = windowless_async_command(executable);
+    let mut process = windowless_async_command(executable);
     // Setup commands of a project call batch files of their own folder.
-    alera_core::executable_search::for_user_command(command.as_std_mut());
-    let mut child = match command
+    alera_core::executable_search::for_user_command(process.as_std_mut());
+    let mut child = match process
         .args(args)
         .current_dir(workspace_path)
         .envs(environment.iter().map(|(key, value)| (key, value)))

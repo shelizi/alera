@@ -8,9 +8,9 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use super::super::devices::device_proof;
 use super::super::AccessSession;
-use crate::alera_account::cloud_base_url::PRIVATE_CLOUD_CONSENT_KEY;
-use crate::alera_account::credential_store::StoredAccountCredential;
-use crate::alera_account::AleraAccountService;
+use crate::terminal_host::alera_account::cloud_base_url::PRIVATE_CLOUD_CONSENT_KEY;
+use crate::terminal_host::alera_account::credential_store::StoredAccountCredential;
+use crate::terminal_host::alera_account::AleraAccountService;
 use crate::terminal_host::relay_crypto::IdentityKeyPair;
 
 #[derive(Clone, Copy)]

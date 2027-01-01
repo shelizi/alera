@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::devices::{decode_key, device_proof, DeviceChallenge};
 use super::{AleraAccountService, CloudRequestError};
-use crate::alera_account::cloud_client::RelayGrant;
+use crate::terminal_host::alera_account::cloud_client::RelayGrant;
 
 impl AleraAccountService {
     /// `role` is the one asked for: none for the own relay, `peer` for another
