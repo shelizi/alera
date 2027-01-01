@@ -290,7 +290,9 @@ fn workdir(
                 ) {
                     return Err(unavailable());
                 }
-                let mode = if worktree_file_mode(&delta.new_file(), repo.workdir()) == git2::FileMode::BlobExecutable {
+                let mode = if worktree_file_mode(&delta.new_file(), repo.workdir())
+                    == git2::FileMode::BlobExecutable
+                {
                     0o100755
                 } else {
                     0o100644
@@ -307,7 +309,9 @@ fn workdir(
                 }
                 // Mode-only or combined mode+text changes need a distinct
                 // metadata review; do not silently describe them as text only.
-                if (mode == 0o100755) != (worktree_file_mode(&delta.new_file(), repo.workdir()) == git2::FileMode::BlobExecutable)
+                if (mode == 0o100755)
+                    != (worktree_file_mode(&delta.new_file(), repo.workdir())
+                        == git2::FileMode::BlobExecutable)
                 {
                     return Err(unavailable());
                 }

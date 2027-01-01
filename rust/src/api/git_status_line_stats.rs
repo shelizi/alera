@@ -81,9 +81,8 @@ impl StatusLineStatsPlan {
                 if batch.len() > 1 {
                     let paths: Vec<_> =
                         batch.iter().map(|entry| entry.repo_path.as_str()).collect();
-                    if let Some(counts) = diff_for_area(repo, &paths, area)
-                        .ok()
-                        .and_then(|mut diff| {
+                    if let Some(counts) =
+                        diff_for_area(repo, &paths, area).ok().and_then(|mut diff| {
                             let workdir = workdir_of(repo, area);
                             collect_modified_diff_line_stats(&mut diff, &paths, workdir)
                         })
@@ -156,7 +155,8 @@ mod tests {
         let area = GitChangeArea::Staged;
         let exact = ["a.txt", "b.bin"];
         let mut diff = diff_for_area(&repo, &exact, area).unwrap();
-        let counts = collect_modified_diff_line_stats(&mut diff, &exact, None).expect("accepted batch");
+        let counts =
+            collect_modified_diff_line_stats(&mut diff, &exact, None).expect("accepted batch");
         assert_eq!(counts, vec![Some((2, 1)), None]);
         for (name, count) in exact.into_iter().zip(counts) {
             assert_eq!(

@@ -179,11 +179,7 @@ fn start(line: u32, count: u32) -> HostResult<usize> {
 // Read the actual libgit2 source lines, not the lossy display text or a
 // caller-supplied patch. EOF annotations do not terminate a source block.
 /// `workdir` is given when the new side of the diff is the worktree.
-fn hunks(
-    diff: &git2::Diff<'_>,
-    path: &Path,
-    workdir: Option<&Path>,
-) -> HostResult<Vec<Hunk>> {
+fn hunks(diff: &git2::Diff<'_>, path: &Path, workdir: Option<&Path>) -> HostResult<Vec<Hunk>> {
     if diff.deltas().len() != 1
         || diff.deltas().any(|delta| {
             delta.status() != Delta::Modified

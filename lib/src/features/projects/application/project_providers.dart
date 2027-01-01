@@ -21,7 +21,9 @@ part 'project_providers.g.dart';
 
 @Riverpod(keepAlive: true)
 WorkspaceFolderOpener workspaceFolderOpener(Ref ref) {
-  return WorkspaceFolderOpener(processRunner: UserProcessRunner(ref.watch(processRunnerProvider)));
+  return WorkspaceFolderOpener(
+    processRunner: UserProcessRunner(ref.watch(processRunnerProvider)),
+  );
 }
 
 @Riverpod(keepAlive: true)

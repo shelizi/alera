@@ -166,7 +166,9 @@ pub(super) fn collect_modified_diff_line_stats(
 
     let mut stats: Vec<_> = paths.iter().map(|_| DiffLineStats::default()).collect();
     diff.print(DiffFormat::Patch, |delta, _hunk, line| {
-        let Some(index) = ordinary_modified_path(&delta, workdir).and_then(|path| by_path.get(path)) else {
+        let Some(index) =
+            ordinary_modified_path(&delta, workdir).and_then(|path| by_path.get(path))
+        else {
             return false;
         };
         stats[*index].observe(&line);
