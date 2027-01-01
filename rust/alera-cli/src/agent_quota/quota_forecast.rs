@@ -8,9 +8,9 @@ fn week_long(label: &str) -> bool {
     window_ms(label) == Some(WEEK_MS) || label.to_ascii_lowercase().ends_with(" weekly")
 }
 
-/// The one limit a person is told about: the week of the whole Agent, else the
-/// fullest week of a model group, else a longer limit of the whole Agent. A
-/// five-hour or daily limit alone gets no forecast.
+/// The one long limit a person is told about: the week of the whole Agent, else
+/// the fullest week of a model group, else a longer limit of the whole Agent.
+/// Five-hour and daily limits are told apart from it.
 fn forecast_period(periods: &[Value]) -> Option<&Value> {
     let measured = || {
         periods.iter().filter(|period| {
@@ -82,12 +82,13 @@ fn conclusion(
     }
 }
 
-fn snapshot_forecast(
+/// The long limit of a row and its shorter ones.
+fn snapshot_forecasts(
     snapshot: &Value,
     several: bool,
     history: &QuotaPaceHistory,
     now: i64,
-) -> Option<Value> {
+) -> Option<(Option<Value>, Vec<Value>)> {
     let agent = quota_agent(snapshot.get("provider")?.as_str()?)?;
     let row = project_snapshot(
         agent,
@@ -100,55 +101,72 @@ fn snapshot_forecast(
     if row["status"] != "ok" {
         return None;
     }
-    let period = forecast_period(row["periods"].as_array()?)?;
-    let label = period["label"].as_str()?;
-    let resets_at = period["resetsAt"].as_i64();
-    // The cached reading is older than the reset.
-    if resets_at.is_some_and(|reset| reset <= now) {
-        return None;
-    }
+    let periods = row["periods"].as_array()?;
     let read_at = row["fetchedAt"].as_i64()?;
-    let used = finite(period.get("usedPercent"))?;
     let account = snapshot["accountId"].as_str().and_then(history_account);
     let mixed = several && account.as_deref() == Some(UNNAMED_ACCOUNT);
-    let unsure = mixed || row["estimated"] == true || period["readingPending"] == true;
-    let mut forecast = if unsure {
-        json!({ "conclusion": "unknown" })
-    } else {
-        let current = QuotaPacePoint {
-            fetched_at: read_at,
-            last_seen_at: read_at,
-            used_percent: Some(used),
-            remaining_amount: None,
-            resets_at,
+    let forecast_of = |period: &Value, short: Option<i64>| {
+        let label = period["label"].as_str()?;
+        let resets_at = period["resetsAt"].as_i64();
+        // The cached reading is older than the reset.
+        if resets_at.is_some_and(|reset| reset <= now) {
+            return None;
+        }
+        let used = finite(period.get("usedPercent"))?;
+        let unsure = mixed || row["estimated"] == true || period["readingPending"] == true;
+        let mut forecast = if unsure {
+            json!({ "conclusion": "unknown" })
+        } else {
+            let current = QuotaPacePoint {
+                fetched_at: read_at,
+                last_seen_at: read_at,
+                used_percent: Some(used),
+                remaining_amount: None,
+                resets_at,
+            };
+            let rate = history.burn_rate(agent, account.as_deref(), label, &current);
+            match short {
+                Some(length) => {
+                    short_conclusion(read_at, used, resets_at, length, &period["pace"], rate)
+                }
+                None => conclusion(read_at, used, resets_at, week_long(label), rate),
+            }
         };
-        let rate = history.burn_rate(agent, account.as_deref(), label, &current);
-        conclusion(read_at, used, resets_at, week_long(label), rate)
-    };
-    forecast["estimate"] = json!(true);
-    forecast["periodLabel"] = json!(label);
-    if let Some(reset) = resets_at {
-        forecast["resetsAt"] = json!(reset);
-    }
-    // The plan is about the week of the whole Agent.
-    if !unsure && is_weekly_period(period) {
-        for key in [
-            "aheadPercent",
-            "fiveHourPeriodsLeft",
-            "usePerPeriodPercent",
-            "usualWork",
-            "workSamplesNeeded",
-        ] {
-            if let Some(value) = row["plan"].get(key) {
-                forecast[key] = value.clone();
+        forecast["estimate"] = json!(true);
+        forecast["periodLabel"] = json!(label);
+        if short.is_some() {
+            forecast["short"] = json!(true);
+        }
+        if let Some(reset) = resets_at {
+            forecast["resetsAt"] = json!(reset);
+        }
+        // The plan is about the week of the whole Agent.
+        if !unsure && is_weekly_period(period) {
+            for key in [
+                "aheadPercent",
+                "fiveHourPeriodsLeft",
+                "usePerPeriodPercent",
+                "usualWork",
+                "workSamplesNeeded",
+            ] {
+                if let Some(value) = row["plan"].get(key) {
+                    forecast[key] = value.clone();
+                }
             }
         }
-    }
-    Some(forecast)
+        Some(forecast)
+    };
+    let mut week = forecast_period(periods).and_then(|period| forecast_of(period, None));
+    let mut short: Vec<Value> = periods
+        .iter()
+        .filter_map(|period| forecast_of(period, Some(short_length(period)?)))
+        .collect();
+    mark_soonest(&mut week, &mut short);
+    Some((week, short))
 }
 
-/// Adds `forecast` to the rows of a reply. A row that cannot have one stays as
-/// it was, which is also what an earlier Host sends.
+/// Adds `forecast` and `shortForecasts` to the rows of a reply. A row that
+/// cannot have them stays as it was, which is also what an earlier Host sends.
 pub(crate) fn attach_quota_forecasts(reply: &mut Value, history: &QuotaPaceHistory, now: i64) {
     let mut accounts = std::collections::BTreeMap::<String, usize>::new();
     for snapshot in reply["snapshots"].as_array().into_iter().flatten() {
@@ -162,8 +180,14 @@ pub(crate) fn attach_quota_forecasts(reply: &mut Value, history: &QuotaPaceHisto
             .and_then(quota_agent)
             .and_then(|agent| accounts.get(agent))
             .is_some_and(|count| *count > 1);
-        if let Some(forecast) = snapshot_forecast(snapshot, several, history, now) {
-            snapshot["forecast"] = forecast;
+        let Some((week, short)) = snapshot_forecasts(snapshot, several, history, now) else {
+            return;
+        };
+        if let Some(week) = week {
+            snapshot["forecast"] = week;
+        }
+        if !short.is_empty() {
+            snapshot["shortForecasts"] = json!(short);
         }
     };
     let Some(reply) = reply.as_object_mut() else {
@@ -199,7 +223,7 @@ fn thinned(points: Vec<(i64, f64)>) -> Vec<(i64, f64)> {
     kept
 }
 
-/// What was left of one limit over its present week, from the stored readings.
+/// What was left of one limit over its present round, from the stored readings.
 /// Nothing is asked of a provider. `evenUse` says whether a line from full at
 /// `from` to empty at `to` means anything.
 pub(crate) fn quota_history_view(
@@ -227,11 +251,12 @@ pub(crate) fn quota_history_view(
         .iter()
         .filter(|point| same_reset_window(point.resets_at, resets_at))
         .collect();
-    let even_use = resets_at.is_some() && week_long(label);
-    let (from, to) = match resets_at {
-        Some(reset) if even_use => (reset - WEEK_MS, reset),
-        Some(reset) => (cycle.first().map_or(reset, |point| point.fetched_at), reset),
-        None => (now - WEEK_MS, now),
+    let length = period_length(label);
+    let even_use = resets_at.is_some() && length.is_some();
+    let (from, to) = match (resets_at, length) {
+        (Some(reset), Some(length)) => (reset - length, reset),
+        (Some(reset), None) => (cycle.first().map_or(reset, |point| point.fetched_at), reset),
+        (None, length) => (now - length.unwrap_or(WEEK_MS), now),
     };
     let mut points = Vec::new();
     for point in cycle {
