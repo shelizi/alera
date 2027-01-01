@@ -1,5 +1,6 @@
 import 'package:markdown/markdown.dart' as md;
 
+import 'management_markdown_emphasis.dart';
 import 'management_web_links.dart';
 
 /// The usual syntax of GitHub, except that an address in the words is found by
@@ -8,6 +9,8 @@ import 'management_web_links.dart';
 final _syntax = md.ExtensionSet(
   md.ExtensionSet.gitHubFlavored.blockSyntaxes,
   List.unmodifiable([
+    // Ahead of the usual ones for the same characters.
+    ...managementCjkEmphasisSyntaxes,
     for (final syntax in md.ExtensionSet.gitHubFlavored.inlineSyntaxes)
       if (syntax is! md.AutolinkExtensionSyntax) syntax,
     _WebAddressSyntax(),
