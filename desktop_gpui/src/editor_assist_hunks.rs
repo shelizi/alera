@@ -8,7 +8,8 @@ use crate::editor::utf16_to_byte;
 use crate::editor_assist::edit_insertion;
 
 const SEARCH_MARK: &str = "<<<<<<< SEARCH";
-const SPLIT_MARK: &str = "=======";
+/// Not the bare `=======` of a merge conflict, which a search may well hold.
+const SPLIT_MARK: &str = "======= WITH";
 const REPLACE_MARK: &str = ">>>>>>> REPLACE";
 const CONTEXT: usize = 3;
 
@@ -68,14 +69,22 @@ pub fn edit_result(text: &str, start: usize, end: usize, proposal: &str) -> Opti
         if said[index] != SEARCH_MARK {
             return None;
         }
-        let find = |from: usize, mark: &str| {
-            said[from..]
+        let close = index
+            + 1
+            + said[index + 1..]
                 .iter()
-                .position(|line| *line == mark)
-                .map(|at| from + at)
-        };
-        let split = find(index + 1, SPLIT_MARK)?;
-        let close = find(split + 1, REPLACE_MARK)?;
+                .position(|line| *line == REPLACE_MARK)?;
+        // A mark inside a part would cut it somewhere else than meant.
+        let inside = &said[index + 1..close];
+        let mut splits = inside.iter().enumerate();
+        let mut splits = splits
+            .by_ref()
+            .filter(|(_, line)| **line == SPLIT_MARK)
+            .map(|(at, _)| index + 1 + at);
+        let split = splits.next()?;
+        if splits.next().is_some() || inside.contains(&SEARCH_MARK) {
+            return None;
+        }
         let search = &said[index + 1..split];
         let at = only_place(&searched, search)?;
         let added = said[split + 1..close]
@@ -187,20 +196,45 @@ impl EditReview {
         })
     }
 
-    /// The line of `current` where change `index` belongs, or `None` when that
-    /// cannot be told for certain.
-    pub fn line_in(&self, current: &str, index: usize) -> Option<usize> {
-        let hunk = self.hunks.get(index)?;
+    /// The line of `current` where each change belongs, `None` where that
+    /// cannot be told for certain: its surroundings have to occur once in the
+    /// text it was made for and once in `current`, and no two may meet.
+    pub fn places(&self, current: &str) -> Vec<Option<usize>> {
         if current == self.base {
-            return Some(hunk.line);
+            return self.hunks.iter().map(|hunk| Some(hunk.line)).collect();
         }
         let was: Vec<&str> = self.base.split('\n').map(plain).collect();
-        let end = hunk.line + hunk.removed.len();
-        let from = hunk.line.saturating_sub(CONTEXT);
-        let to = (end + CONTEXT).min(was.len());
-        let lines: Vec<&str> = current.split('\n').map(plain).collect();
-        let at = only_place(&lines, &was[from..to])?;
-        Some(at + hunk.line - from)
+        let now: Vec<&str> = current.split('\n').map(plain).collect();
+        let found: Vec<Option<usize>> = self
+            .hunks
+            .iter()
+            .map(|hunk| {
+                let end = hunk.line + hunk.removed.len();
+                let from = hunk.line.saturating_sub(CONTEXT);
+                let around = &was[from..(end + CONTEXT).min(was.len())];
+                only_place(&was, around)?;
+                Some(only_place(&now, around)? + hunk.line - from)
+            })
+            .collect();
+        let met = |i: usize, a: usize| {
+            found.iter().enumerate().any(|(j, b)| {
+                b.is_some_and(|b| {
+                    j != i
+                        && (a == b
+                            || a < b + self.hunks[j].removed.len()
+                                && b < a + self.hunks[i].removed.len())
+                })
+            })
+        };
+        found
+            .iter()
+            .enumerate()
+            .map(|(i, a)| a.filter(|a| !met(i, *a)))
+            .collect()
+    }
+
+    pub fn line_in(&self, current: &str, index: usize) -> Option<usize> {
+        self.places(current).get(index).copied().flatten()
     }
 
     /// `current` with change `index` made, and what then still waits.
@@ -226,8 +260,11 @@ impl EditReview {
 
     /// `current` with every change that waits, or `None` when one has no place.
     pub fn accept_all(&self, current: &str) -> Option<String> {
-        let mut places = (0..self.hunks.len())
-            .map(|index| Some((self.line_in(current, index)?, &self.hunks[index])))
+        let mut places = self
+            .places(current)
+            .into_iter()
+            .zip(&self.hunks)
+            .map(|(line, hunk)| Some((line?, hunk)))
             .collect::<Option<Vec<_>>>()?;
         places.sort_by_key(|place| std::cmp::Reverse(place.0));
         let mut text = current.to_owned();
@@ -312,8 +349,8 @@ mod tests {
 
     #[test]
     fn changes_are_accepted_one_by_one_without_overwriting_newer_text() {
-        let proposal = "<<<<<<< SEARCH\nb\n=======\nB\nB2\n>>>>>>> REPLACE\n\
-                        <<<<<<< SEARCH\nj\n=======\nJ\n>>>>>>> REPLACE";
+        let proposal = "<<<<<<< SEARCH\nb\n======= WITH\nB\nB2\n>>>>>>> REPLACE\n\
+                        <<<<<<< SEARCH\nj\n======= WITH\nJ\n>>>>>>> REPLACE";
         let text = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n";
         let review = EditReview::of(text, 0, 0, proposal).unwrap();
         let (first, rest) = review.accept(text, 0).unwrap();
@@ -322,6 +359,31 @@ mod tests {
         assert!(none.hunks.is_empty());
         assert_eq!(review.accept_all(text), Some(both));
         assert_eq!(review.accept_all("a\nb\nc\nd\ne\nf\ng\nh\ni\nnew\n"), None);
+    }
+
+    #[test]
+    fn places_match_the_classic_app() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../packages/alera_management/test/fixtures/editor_assist/places.json");
+        let cases: Vec<Value> =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("shared fixtures")).unwrap();
+        for case in cases {
+            let text = |key: &str| case[key].as_str().unwrap();
+            let base = text("base");
+            let review = EditReview::of(base, 0, 0, text("proposal")).unwrap();
+            let expected: Vec<Option<usize>> = case["places"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|line| line.as_u64().map(|line| line as usize))
+                .collect();
+            assert_eq!(review.places(text("current")), expected, "{case}");
+            assert_eq!(
+                review.accept_all(text("current")).as_deref(),
+                case["accepted"].as_str(),
+                "{case}"
+            );
+        }
     }
 
     #[test]

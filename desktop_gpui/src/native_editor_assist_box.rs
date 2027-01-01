@@ -46,6 +46,9 @@ struct Placed {
     refused: Option<&'static str>,
 }
 
+/// Some change has no certain place. The others can still be accepted.
+const CHANGED: &str = "The file changed where this belongs, so it was not applied.";
+
 const NO_FIT: &str = "The answer does not fit this file, so nothing was changed.";
 
 pub(crate) struct AssistBox {
@@ -159,7 +162,7 @@ impl AssistBox {
                 if let Some(target) = cx.default_global::<AssistHub>().target(&edit_id) {
                     self.anchor = (target.start, target.end);
                 }
-                self.shown = Some(self.shown_change(edit_id, proposal, cx));
+                self.shown = self.shown_change(edit_id, proposal, cx);
             }
             // A box that was closed while the answer came shows its change now.
             None => self.take_reply(cx),
@@ -190,7 +193,7 @@ impl AssistBox {
             return;
         };
         self.anchor = (target.start, target.end);
-        self.shown = Some(self.shown_change(edit_id, proposal, cx));
+        self.shown = self.shown_change(edit_id, proposal, cx);
     }
 
     /// A change belongs to one file of one tab and is shown nowhere else.
@@ -224,15 +227,8 @@ impl AssistBox {
             return refuse("This file is too large to apply a change to.");
         }
         let text = editor.assist_text();
-        let lines: Vec<Option<usize>> = (0..review.hunks.len())
-            .map(|index| review.line_in(text, index))
-            .collect();
-        let refused = lines
-            .get(shown.current)
-            .copied()
-            .flatten()
-            .is_none()
-            .then_some("The file changed where this belongs, so it was not applied.");
+        let lines = review.places(text);
+        let refused = lines.contains(&None).then_some(CHANGED);
         Placed { lines, refused }
     }
 

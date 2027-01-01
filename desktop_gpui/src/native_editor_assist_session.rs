@@ -85,10 +85,26 @@ impl AssistSession {
         let relay = self.relay.clone();
         cx.notify();
         cx.spawn(async move |session, cx| {
-            let sent = cx
-                .background_spawn(async move { relay.request("permission", payload) })
+            let waiting = key.clone();
+            let failed = cx
+                .background_spawn(async move {
+                    let error = relay.request("permission", payload).err()?;
+                    // Refused because the chat answered it first is no failure.
+                    let status = relay.request(
+                        "sessionStatus",
+                        serde_json::json!({"managementSessionId":conversation}),
+                    );
+                    let still = status.map_or(true, |status| {
+                        status["live"]["permissions"].as_array().is_some_and(|all| {
+                            all.iter().any(|one| {
+                                one["key"] == waiting.as_str() && one["submitted"] != true
+                            })
+                        })
+                    });
+                    still.then_some(error)
+                })
                 .await;
-            if let Err(error) = sent {
+            if let Some(error) = failed {
                 let _ = session.update(cx, |session, cx| {
                     session.answered.remove(&key);
                     session.error = Some(error.to_string());

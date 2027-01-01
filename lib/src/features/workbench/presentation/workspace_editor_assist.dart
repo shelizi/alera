@@ -81,11 +81,9 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
     final open = _assist;
     final (target, review) = (open?.target, open?.review);
     if (target == null || review == null) return const [];
-    final text = _controller.text;
-    return [
-      for (var i = 0; i < review.hunks.length; i++)
-        _isHere(target) ? review.lineIn(text, i) : null,
-    ];
+    return _isHere(target)
+        ? review.places(_controller.text)
+        : List.filled(review.hunks.length, null);
   }
 
   /// Marks the lines that would go and shows the new ones after them, without
@@ -259,6 +257,11 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
   /// Runs before the editor sees a key, while a change waits.
   KeyEventResult _assistShortcut(KeyEvent event) {
     final open = _assist;
+    // Or the key that discarded would go on to delete words.
+    if (event.logicalKey == _assistHeld) {
+      if (event is KeyRepeatEvent) return KeyEventResult.handled;
+      _assistHeld = null;
+    }
     if (event is! KeyDownEvent ||
         open?.review == null ||
         !(_focusNode.hasFocus || _assistFocus.hasFocus)) {
@@ -285,6 +288,7 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
     } else {
       return KeyEventResult.ignored;
     }
+    _assistHeld = key;
     return KeyEventResult.handled;
   }
 
@@ -310,11 +314,12 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
   Widget? _editorAssistOverlay(BuildContext context, {required bool large}) {
     final open = _assist;
     _assistLarge = large;
-    if (open == null || open.tabId != widget.tab.id) return null;
+    if (open == null) return null;
     final review = open.review;
     final lines = _changeLines();
     final box = EditorAssistBox(
-      key: const Key('editor-assist'),
+      // Each tab has its own box, with its own words.
+      key: ValueKey('editor-assist-${widget.tab.id}'),
       tabId: widget.tab.id,
       runner: _assistRunner()
         ..title = managementText(context, 'Editor Assistant - {name}', {

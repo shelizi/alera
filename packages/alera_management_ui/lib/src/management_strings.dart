@@ -4787,4 +4787,9 @@ const managementStrings = <String, List<String>>{
     '回复的内容对不上这个文件，所以没有更改任何内容。',
     '回答がこのファイルに合わないため、何も変更していません。',
   ],
+  'The setting could not be saved.': [
+    '無法儲存這個設定。',
+    '无法保存这个设置。',
+    '設定を保存できませんでした。',
+  ],
 };

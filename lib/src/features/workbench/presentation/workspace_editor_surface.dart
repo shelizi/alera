@@ -132,7 +132,17 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   bool _stateRefreshQueued = false;
   WorkspaceEditorPerformanceProfile? _lastPerformanceProfile;
   Offset? _lastSecondaryTapGlobalPosition;
-  _EditorAssistOpen? _assist;
+
+  /// The box of each tab, so what waits there is still there on the way back
+  /// and no other tab can act on it.
+  final _assists = <String, _EditorAssistOpen>{};
+  _EditorAssistOpen? get _assist => _assists[widget.tab.id];
+  set _assist(_EditorAssistOpen? open) => open == null
+      ? _assists.remove(widget.tab.id)
+      : _assists[widget.tab.id] = open;
+
+  /// A shortcut that was taken and is still held down.
+  LogicalKeyboardKey? _assistHeld;
   final _assistFocus = FocusNode();
   late final OnKeyEventCallback _assistKeys = _assistShortcut;
   bool _assistLarge = false;
@@ -289,6 +299,11 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
         _flushDraftWrite(oldWidget.tab.id);
       }
       _rememberEditorViewState();
+      // The marks are of the tab being left, and are drawn again on return.
+      if (_assistDrawn != null) {
+        _assistDrawn = null;
+        _controller.clearGitDiffDecorations();
+      }
       _removeNativeSyntaxActivityForPath(oldWidget.tab.filePath);
       unawaited(_closeLanguageIntelligenceDocument());
       _resetLanguageIntelligenceSource();

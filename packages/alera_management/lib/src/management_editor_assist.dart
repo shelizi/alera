@@ -13,7 +13,7 @@ String managementEditAsk(String editId, {String instructions = ''}) =>
     'nothing is selected), or, to change other places or more than the '
     'selection, or when selectionTruncated is true, one or more parts written '
     'as a line <<<<<<< SEARCH, the current lines exactly as they are and often '
-    'enough to occur once, a line =======, the new lines, and a line '
+    'enough to occur once, a line ======= WITH, the new lines, and a line '
     '>>>>>>> REPLACE. The editor shows the change in the code and writes it '
     'only when the user accepts. Questions, other files and commands are '
     'handled as usual.'

@@ -1,8 +1,10 @@
 [
   {"name": "replacement of the selection", "text": "a\nb\nc\n", "start": 2, "end": 4, "proposal": "B", "result": "a\nB\nc\n", "hunks": [{"line": 1, "removed": ["b"], "added": ["B"]}]},
   {"name": "pure insertion at the cursor", "text": "a\nc\n", "start": 2, "end": 2, "proposal": "b", "result": "a\nb\nc\n", "hunks": [{"line": 1, "removed": [], "added": ["b"]}]},
-  {"name": "two places of the file", "text": "a\nb\nc\nd\ne\n", "start": 0, "end": 0, "proposal": "<<<<<<< SEARCH\nb\n=======\nB\n>>>>>>> REPLACE\n<<<<<<< SEARCH\ne\n=======\ne\nf\n>>>>>>> REPLACE", "result": "a\nB\nc\nd\ne\nf\n", "hunks": [{"line": 1, "removed": ["b"], "added": ["B"]}, {"line": 5, "removed": [], "added": ["f"]}]},
-  {"name": "line breaks of the file", "text": "a\r\nb\r\n", "start": 0, "end": 0, "proposal": "<<<<<<< SEARCH\nb\n=======\nB\n>>>>>>> REPLACE", "result": "a\r\nB\r\n", "hunks": [{"line": 1, "removed": ["b\r"], "added": ["B\r"]}]},
-  {"name": "search text twice", "text": "a\na\n", "start": 0, "end": 0, "proposal": "<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE", "result": null, "hunks": []},
-  {"name": "part without an end", "text": "a\n", "start": 0, "end": 0, "proposal": "<<<<<<< SEARCH\na\n=======\nb", "result": null, "hunks": []}
+  {"name": "two places of the file", "text": "a\nb\nc\nd\ne\n", "start": 0, "end": 0, "proposal": "<<<<<<< SEARCH\nb\n======= WITH\nB\n>>>>>>> REPLACE\n<<<<<<< SEARCH\ne\n======= WITH\ne\nf\n>>>>>>> REPLACE", "result": "a\nB\nc\nd\ne\nf\n", "hunks": [{"line": 1, "removed": ["b"], "added": ["B"]}, {"line": 5, "removed": [], "added": ["f"]}]},
+  {"name": "line breaks of the file", "text": "a\r\nb\r\n", "start": 0, "end": 0, "proposal": "<<<<<<< SEARCH\nb\n======= WITH\nB\n>>>>>>> REPLACE", "result": "a\r\nB\r\n", "hunks": [{"line": 1, "removed": ["b\r"], "added": ["B\r"]}]},
+  {"name": "search text twice", "text": "a\na\n", "start": 0, "end": 0, "proposal": "<<<<<<< SEARCH\na\n======= WITH\nb\n>>>>>>> REPLACE", "result": null, "hunks": []},
+  {"name": "part without an end", "text": "a\n", "start": 0, "end": 0, "proposal": "<<<<<<< SEARCH\na\n======= WITH\nb", "result": null, "hunks": []},
+  {"name": "resolving a merge conflict", "text": "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> other\n", "start": 0, "end": 0, "proposal": "<<<<<<< SEARCH\n<<<<<<< HEAD\na\n=======\nb\n>>>>>>> other\n======= WITH\na\nb\n>>>>>>> REPLACE", "result": "a\nb\n", "hunks": [{"line": 0, "removed": ["<<<<<<< HEAD"], "added": []}, {"line": 2, "removed": ["======="], "added": []}, {"line": 4, "removed": [">>>>>>> other"], "added": []}]},
+  {"name": "split mark twice", "text": "a\n", "start": 0, "end": 0, "proposal": "<<<<<<< SEARCH\na\n======= WITH\nb\n======= WITH\nc\n>>>>>>> REPLACE", "result": null, "hunks": []}
 ]

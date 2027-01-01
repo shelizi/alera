@@ -9,7 +9,9 @@ library;
 import 'management_editor_assist.dart';
 
 const _searchMark = '<<<<<<< SEARCH';
-const _splitMark = '=======';
+
+/// Not the bare `=======` of a merge conflict, which a search may well hold.
+const _splitMark = '======= WITH';
 const _replaceMark = '>>>>>>> REPLACE';
 
 /// [removed] lines from [line], counted from 0, give way to [added] ones.
@@ -38,10 +40,16 @@ String? managementEditResult(String text, int start, int end, String proposal) {
       continue;
     }
     if (said[index] != _searchMark) return null;
-    final split = said.indexOf(_splitMark, index + 1);
-    if (split < 0) return null;
-    final close = said.indexOf(_replaceMark, split + 1);
+    final close = said.indexOf(_replaceMark, index + 1);
     if (close < 0) return null;
+    // A mark inside a part would cut it somewhere else than meant.
+    final inside = said.sublist(index + 1, close);
+    final split = index + 1 + inside.indexOf(_splitMark);
+    if (split <= index ||
+        inside.contains(_searchMark) ||
+        inside.where((line) => line == _splitMark).length != 1) {
+      return null;
+    }
     final search = said.sublist(index + 1, split);
     if (search.isEmpty) return null;
     final at = _onlyPlace(plain, search);
@@ -176,21 +184,44 @@ class ManagementEditReview {
 
   bool get isEmpty => hunks.isEmpty;
 
-  /// The line of [current] where change [index] belongs, or null when that
-  /// cannot be told for certain.
-  int? lineIn(String current, int index) {
-    final hunk = hunks[index];
-    if (current == base) return hunk.line;
-    final was = base.split('\n');
-    final end = hunk.line + hunk.removed.length;
-    final from = (hunk.line - _context).clamp(0, was.length);
-    final to = (end + _context).clamp(0, was.length);
-    final at = _onlyPlace(
-      [for (final line in current.split('\n')) _plain(line)],
-      [for (final line in was.sublist(from, to)) _plain(line)],
-    );
-    return at == null ? null : at + hunk.line - from;
+  /// The line of [current] where each change belongs, null where that cannot
+  /// be told for certain: its surroundings have to occur once in the text it
+  /// was made for and once in [current], and no two may meet.
+  List<int?> places(String current) {
+    if (current == base) return [for (final hunk in hunks) hunk.line];
+    final was = [for (final line in base.split('\n')) _plain(line)];
+    final now = [for (final line in current.split('\n')) _plain(line)];
+    final found = [
+      for (final hunk in hunks)
+        () {
+          final end = hunk.line + hunk.removed.length;
+          final from = (hunk.line - _context).clamp(0, was.length);
+          final to = (end + _context).clamp(0, was.length);
+          final around = was.sublist(from, to);
+          if (_onlyPlace(was, around) == null) return null;
+          final at = _onlyPlace(now, around);
+          return at == null ? null : at + hunk.line - from;
+        }(),
+    ];
+    final met = <int>{};
+    for (var i = 0; i < hunks.length; i++) {
+      for (var j = i + 1; j < hunks.length; j++) {
+        final (a, b) = (found[i], found[j]);
+        if (a == null || b == null) continue;
+        if (a == b ||
+            a < b + hunks[j].removed.length &&
+                b < a + hunks[i].removed.length) {
+          met.addAll([i, j]);
+        }
+      }
+    }
+    return [
+      for (final (index, line) in found.indexed)
+        met.contains(index) ? null : line,
+    ];
   }
+
+  int? lineIn(String current, int index) => places(current)[index];
 
   /// [text] with change [index] at [line].
   static String _with(String text, ManagementHunk hunk, int line) {
@@ -226,15 +257,14 @@ class ManagementEditReview {
 
   /// [current] with every change that waits, or null when one has no place.
   String? acceptAll(String current) {
-    final places = <(int, ManagementHunk)>[];
-    for (var i = 0; i < hunks.length; i++) {
-      final line = lineIn(current, i);
+    final found = <(int, ManagementHunk)>[];
+    for (final (index, line) in places(current).indexed) {
       if (line == null) return null;
-      places.add((line, hunks[i]));
+      found.add((line, hunks[index]));
     }
-    places.sort((a, b) => b.$1.compareTo(a.$1));
+    found.sort((a, b) => b.$1.compareTo(a.$1));
     var text = current;
-    for (final (line, hunk) in places) {
+    for (final (line, hunk) in found) {
       text = _with(text, hunk, line);
     }
     return text;

@@ -73,6 +73,24 @@ void main() {
     }
   });
 
+  test('places changes only where it is certain', () {
+    for (final one in _fixture('places')) {
+      final review = ManagementEditReview.of(
+        one['base'] as String,
+        0,
+        0,
+        one['proposal'] as String,
+      )!;
+      final current = one['current'] as String;
+      expect(review.places(current), one['places'], reason: '${one['name']}');
+      expect(
+        review.acceptAll(current),
+        one['accepted'],
+        reason: '${one['name']}',
+      );
+    }
+  });
+
   test('accepts one change and still places the others', () {
     const text = 'a\nb\nc\nd\ne\nf\ng\nh\n';
     final review = ManagementEditReview(

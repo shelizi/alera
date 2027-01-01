@@ -85,7 +85,18 @@ impl ServerActor {
             payload["generation"].as_str(),
             answer["turnId"].as_str(),
         ) {
-            self.management_agent.allow_unasked(generation, turn);
+            let file = payload["text"].as_str().and_then(asked_about);
+            self.management_agent
+                .allow_unasked(generation, turn, file.as_deref());
         }
     }
+}
+
+/// The file a request of the prompt box asks about, from the context block at
+/// the end of its message. Only those carry `ask`.
+fn asked_about(text: &str) -> Option<String> {
+    let block = &text[text.rfind("<alera-editor-context>")?..];
+    let context: Value = serde_json::from_str(block.lines().nth(2)?).ok()?;
+    context["ask"].as_str()?;
+    context["absolutePath"].as_str().map(str::to_owned)
 }

@@ -50,20 +50,28 @@ impl AssistBox {
         edit_id: String,
         proposal: String,
         cx: &mut Context<Self>,
-    ) -> Shown {
+    ) -> Option<Shown> {
         let hub = cx.default_global::<AssistHub>();
         let review = hub.reviews.get(&edit_id).cloned().or_else(|| {
             let target = hub.target(&edit_id)?;
             EditReview::of(&target.text, target.start, target.end, &proposal).map(Arc::new)
         });
+        // An answer that changes nothing has nothing to review.
+        if review
+            .as_ref()
+            .is_some_and(|review| review.hunks.is_empty())
+        {
+            hub.handled.insert(edit_id);
+            return None;
+        }
         self.step += 1;
-        Shown {
+        Some(Shown {
             edit_id,
             proposal: proposal.into(),
             review,
             current: 0,
             step: self.step,
-        }
+        })
     }
 
     /// How many changes wait.
@@ -132,9 +140,10 @@ impl AssistBox {
     }
 
     fn can_apply(&self, cx: &gpui::App) -> bool {
-        self.editor
-            .upgrade()
-            .is_some_and(|editor| self.placed(editor.read(cx), cx).refused.is_none())
+        self.editor.upgrade().is_some_and(|editor| {
+            let refused = self.placed(editor.read(cx), cx).refused;
+            refused.is_none_or(|reason| reason == CHANGED)
+        })
     }
 
     pub(super) fn accept_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {

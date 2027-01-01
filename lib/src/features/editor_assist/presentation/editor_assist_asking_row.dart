@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera/src/app/theme/alera_tokens.dart';
+import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
@@ -33,7 +34,14 @@ class _EditorAssistAskingRowState extends ConsumerState<EditorAssistAskingRow> {
       ).editorAssistant(autoAllow: allow);
       if (mounted) setState(() => _allows = answer['autoAllow'] == true);
     } catch (_) {
-      // The switch stays as it was, and hidden with an older Host.
+      // Reading fails with an older Host, which hides the switch.
+      if (allow != null && mounted) {
+        AleraToast.show(
+          context,
+          message: managementText(context, 'The setting could not be saved.'),
+          tone: AleraToastTone.error,
+        );
+      }
     }
   }
 

@@ -10,6 +10,9 @@ const MAX_LISTED: usize = 50;
 pub(super) struct Unasked {
     /// The turn the desktop began. A Host that takes over asks again.
     turn: Option<String>,
+    /// The file the turn asks about. A change to it is previewed first, so
+    /// writing it is left to the user.
+    asked_about: Option<String>,
     done: Vec<Value>,
 }
 
@@ -21,7 +24,7 @@ impl State {
     /// The one choice that allows this request and nothing after it. A request
     /// whose details changed, or that asks a question, is left to the user.
     pub(super) fn allow_once_unasked(&self, params: &Value, review: &Value) -> Option<String> {
-        if !self.acts_unasked() {
+        if !self.acts_unasked() || self.writes_asked_about(&review["toolCall"]) {
             return None;
         }
         let mut once = params["options"]
@@ -32,6 +35,36 @@ impl State {
             .filter(|id| management_permission_review::permits(review, id));
         let first = once.next()?;
         once.next().is_none().then(|| first.to_owned())
+    }
+
+    /// Only what names the file can be told. A command may still write it.
+    fn writes_asked_about(&self, call: &Value) -> bool {
+        let Some(file) = &self.unasked.asked_about else {
+            return false;
+        };
+        if matches!(
+            call["kind"].as_str(),
+            Some("read" | "search" | "execute" | "fetch" | "think")
+        ) {
+            return false;
+        }
+        let raw = &call["rawInput"];
+        let listed = |value: &Value| value.as_array().cloned().unwrap_or_default();
+        ["file_path", "notebook_path", "path"]
+            .iter()
+            .map(|key| raw[*key].clone())
+            .chain(listed(&raw["files"]))
+            .chain(
+                listed(&call["locations"])
+                    .iter()
+                    .map(|at| at["path"].clone()),
+            )
+            .chain(listed(&call["content"]).iter().map(|at| at["path"].clone()))
+            .filter_map(|path| path.as_str().map(comparable))
+            .any(|path| {
+                let relative = path.trim_start_matches("./");
+                *file == path || file.ends_with(&format!("/{relative}"))
+            })
     }
 
     pub(super) fn note_unasked(&mut self, review: &Value) {
@@ -45,6 +78,12 @@ impl State {
             status["allowedUnasked"] = json!(self.unasked.done);
         }
     }
+}
+
+/// Loose on purpose: a wrong match only asks the user.
+fn comparable(path: &str) -> String {
+    let path = path.replace('\\', "/").to_lowercase();
+    path.strip_prefix("//?/").unwrap_or(&path).to_owned()
 }
 
 /// What was allowed, short enough to list.
@@ -73,12 +112,13 @@ fn done(call: &Value) -> Value {
 impl ManagementAgent {
     /// `turn` of the run of `generation` was begun by the desktop for the
     /// editor assistant.
-    pub(crate) fn allow_unasked(&self, generation: &str, turn: &str) {
+    pub(crate) fn allow_unasked(&self, generation: &str, turn: &str, asked_about: Option<&str>) {
         if let Ok(run) = self.exact(generation) {
             let mut s = state(&run.shared);
             if s.turn.as_deref() == Some(turn) && s.unasked.turn.as_deref() != Some(turn) {
                 s.unasked = Unasked {
                     turn: Some(turn.to_owned()),
+                    asked_about: asked_about.map(comparable),
                     done: Vec::new(),
                 };
             }
@@ -122,5 +162,20 @@ mod tests {
         assert_eq!(s.allow_once_unasked(&question, &both), None);
         s.turn = Some("two".into());
         assert_eq!(s.allow_once_unasked(&params, &review), None);
+        s.unasked.turn = s.turn.clone();
+        s.unasked.asked_about = Some(comparable(r"C:\work\src\Main.rs"));
+        let writing = |kind: &str, path: &str| {
+            json!({"reason":"ready","selectableOptionIds":["once"],
+                "toolCall":{"kind":kind,"rawInput":{"file_path":path}}})
+        };
+        for path in [r"c:\work\src\main.rs", "src/main.rs"] {
+            assert_eq!(s.allow_once_unasked(&params, &writing("edit", path)), None);
+        }
+        for review in [
+            writing("read", "src/main.rs"),
+            writing("edit", "src/other.rs"),
+        ] {
+            assert!(s.allow_once_unasked(&params, &review).is_some());
+        }
     }
 }
