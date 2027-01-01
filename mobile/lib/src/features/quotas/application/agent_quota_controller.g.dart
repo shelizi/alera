@@ -51,7 +51,7 @@ final class AgentQuotaControllerProvider
 }
 
 String _$agentQuotaControllerHash() =>
-    r'eb75d2dd3e8238658732f15defb3db6175c49f35';
+    r'11b105962cca32076a00a7e56f0a068492036bda';
 
 final class AgentQuotaControllerFamily extends $Family
     with
