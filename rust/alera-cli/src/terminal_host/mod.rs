@@ -10,6 +10,8 @@ mod client_write_failure;
 #[allow(dead_code)]
 mod client_budget;
 pub(crate) mod connectors;
+#[cfg(windows)]
+pub(crate) mod process_group;
 pub mod control_file;
 pub mod demand_driven_ticker;
 pub mod diagnostics;

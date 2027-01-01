@@ -376,6 +376,9 @@ mod terminal_startup_reconciliation;
 mod terminal_tab_transfer;
 mod terminal_traffic_tally;
 mod terminal_typing;
+mod desktop_peer;
+#[cfg(windows)]
+mod desktop_peer_windows;
 mod turn_inputs;
 mod vibe_title_interrupt;
 mod wake_summary;

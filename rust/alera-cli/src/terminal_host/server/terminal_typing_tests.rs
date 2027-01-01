@@ -114,6 +114,15 @@ async fn a_local_app_is_only_input_of_unknown_source() {
 }
 
 #[tokio::test]
+async fn a_desktop_app_the_host_found_counts_as_the_user() {
+    let (mut fixture, card) = waiting_card().await;
+    fixture.actor.rooms.typed.desktops.insert(APP);
+    submit(&mut fixture, APP, "deploy").await;
+    let expected = (2, vec![BotWakeCause::UserTyped], false);
+    assert_eq!(seen(&fixture, &card).await, expected);
+}
+
+#[tokio::test]
 async fn a_paired_device_is_the_user() {
     let (mut fixture, card) = waiting_card().await;
     submit(&mut fixture, PHONE, "deploy").await;

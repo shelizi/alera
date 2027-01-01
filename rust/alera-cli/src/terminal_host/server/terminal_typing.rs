@@ -2,17 +2,18 @@
 //! count only from a window that shows the Terminal, and a Hook has to follow
 //! them.
 //!
-//! Only a paired device (phone or web) is taken for the user, because the Host
-//! gives that kind to a connection itself. Every program on this computer signs
-//! in with the same token and names its own kind, so what the desktop apps send
-//! cannot be told from what an Agent sends: the Bot hears of it as input of
+//! A paired device (phone or web) is taken for the user, because the Host gives
+//! that kind to a connection itself. Every program on this computer signs in
+//! with the same token and names its own kind, so a local connection counts
+//! only when the Host found a desktop app behind it (`desktop_peer.rs`, Windows
+//! only). That raises the bar and proves nothing. Other local apps are input of
 //! unknown source, which is never words of the user.
 use super::bot_worker_tracking::WorkerStatus;
 use super::{ClientKind, ServerActor};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 /// A message typed while the Agent works is read when it gets there.
@@ -23,6 +24,8 @@ const READ_WITHIN: Duration = Duration::from_secs(30 * 60);
 pub(super) enum KeySource {
     /// A paired phone or browser that shows the Terminal.
     Device,
+    /// A window of a desktop app of Alera, as far as the Host can tell.
+    Desktop,
     /// A local window that calls itself an app.
     Unconfirmed,
     /// A command line, or anything that does not show the Terminal.
@@ -31,6 +34,8 @@ pub(super) enum KeySource {
 
 #[derive(Default)]
 pub(super) struct TerminalTyping {
+    /// The local connections that come from a desktop app.
+    pub(super) desktops: HashSet<u64>,
     /// When something was submitted to an Agent that was not asking.
     submitted: HashMap<String, Keys>,
     /// When a key was pressed that answers what its screen asked.
@@ -139,6 +144,7 @@ impl ServerActor {
             .is_some_and(|live| live.clients.contains(&client_id));
         match self.clients.get(&client_id).filter(|_| shows) {
             Some(client) if client.kind == ClientKind::Mobile => KeySource::Device,
+            Some(_) if self.rooms.typed.desktops.contains(&client_id) => KeySource::Desktop,
             Some(client) if client.local_role == LocalClientRole::App => KeySource::Unconfirmed,
             _ => KeySource::Program,
         }
@@ -190,10 +196,12 @@ impl ServerActor {
         };
         let store = &self.runtime_store;
         match (typed.source, typed.words) {
-            (KeySource::Device, Some(words)) => {
+            (KeySource::Device | KeySource::Desktop, Some(words)) => {
                 store.record_typed_words(&item.id, &words, now).await?;
             }
-            (KeySource::Device, None) => store.record_terminal_answer(&item, now).await?,
+            (KeySource::Device | KeySource::Desktop, None) => {
+                store.record_terminal_answer(&item, now).await?
+            }
             _ => store.record_unconfirmed_input(&item, now).await?,
         }
         self.notice_bot_work(&item.bot_id);
