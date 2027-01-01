@@ -16,6 +16,7 @@ import 'package:alera/src/features/workbench/application/workbench_controller.da
 import 'package:alera/src/features/workbench/application/mcp_preview_snapshot.dart';
 import 'package:alera/src/features/workbench/application/mcp_git_history_snapshot.dart';
 import 'package:alera/src/features/workbench/application/branch_compare_current_service.dart';
+import 'package:alera/src/features/workbench/application/git_history_page_times.dart';
 import 'package:alera/src/features/workbench/application/workbench_branch_favorites.dart';
 import 'package:alera/src/features/workbench/application/workspace_source_control_controller.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
@@ -37,6 +38,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 
 part 'workspace_git_history_commit_refs.dart';
 part 'workspace_git_history_commit_row.dart';
@@ -266,6 +268,7 @@ class _WorkspaceGitHistorySurfaceState
   Future<void> _reload() async {
     setState(_resetHistoryForReload);
     final generation = _generation;
+    final watch = Stopwatch()..start();
     try {
       final result = await ref
           .read(gitBackendProvider)
@@ -280,7 +283,9 @@ class _WorkspaceGitHistorySurfaceState
       if (!mounted || generation != _generation) {
         return;
       }
+      final query = watch.elapsed;
       setState(() => _applyFirstPage(result));
+      _notePageTimes(0, result.items.length, query, watch.elapsed - query);
       // A short first page may not fill the viewport, which means the scroll
       // listener never fires, so pull the next page eagerly instead.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -330,6 +335,8 @@ class _WorkspaceGitHistorySurfaceState
       _loadingMore = true;
       _pageFailed = false;
     });
+    final skipped = _items.length;
+    final watch = Stopwatch()..start();
     try {
       final result = await ref
           .read(gitBackendProvider)
@@ -345,6 +352,7 @@ class _WorkspaceGitHistorySurfaceState
       if (!mounted || generation != _generation) {
         return;
       }
+      final query = watch.elapsed;
       setState(() {
         _items = <GitHistoryItem>[..._items, ...result.items];
         final projection = _buildProjection(_filteredHistoryItems(_items));
@@ -352,6 +360,12 @@ class _WorkspaceGitHistorySurfaceState
         _hasMore = result.hasMore;
         _loadingMore = false;
       });
+      _notePageTimes(
+        skipped,
+        result.items.length,
+        query,
+        watch.elapsed - query,
+      );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && generation == _generation) {
           _focusHeadIfNeeded(generation);
@@ -367,6 +381,21 @@ class _WorkspaceGitHistorySurfaceState
         _pageFailed = true;
       });
     }
+  }
+
+  void _notePageTimes(
+    int skipped,
+    int rows,
+    Duration query,
+    Duration projection,
+  ) {
+    final line = gitHistoryPageTimes.note(
+      skipped: skipped,
+      rows: rows,
+      query: query,
+      projection: projection,
+    );
+    if (line != null) Logger('GitHistoryPerf').info(line);
   }
 
   GitHistoryProjectionPage _buildProjection(
