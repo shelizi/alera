@@ -1,6 +1,7 @@
 //! Admission, idempotency, audit and routing of one call to its handler.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use alera_core::runtime::{
@@ -70,6 +71,7 @@ impl ExternalDispatcher {
     pub(in crate::terminal_host) fn new(
         store: RuntimeStore,
         inbox: UnboundedSender<ServerCommand>,
+        runtime_dir: PathBuf,
     ) -> Self {
         let work = Arc::new(work::WorkTools {
             store: store.clone(),
@@ -81,6 +83,8 @@ impl ExternalDispatcher {
         let files = Arc::new(files::FileTools {
             store: store.clone(),
             claims: claims.clone(),
+            store: store.clone(),
+            runtime_dir,
         });
         let handlers: Vec<Arc<dyn ExternalToolHandler>> = vec![work, files];
         Self::with_parts(store, inbox, handlers, claims)
