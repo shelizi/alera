@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_shared/chat_card_words.dart';
 import 'package:flutter/material.dart';
@@ -5,6 +7,25 @@ import 'package:flutter/material.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_room_working.dart';
+
+/// What introduces the exact words of the user in what a Bot tells an Agent.
+final _leadIn = RegExp(
+  r"^[\s>#*-]*(?:(?:使用者|用戶|用户)(?:的)?原[話话文]|原[話话]|ユーザーの原文|"
+  r"(?:the )?user(?:'s)?(?: exact| original)? (?:words|said))"
+  r'\*{0,2}\s*(?:[（(][^）)]*[）)])?\s*\*{0,2}\s*[:：]\*{0,2}\s*',
+  caseSensitive: false,
+);
+
+/// The first line of [words] that says something, without such a lead-in.
+String managementSaidStart(String words) =>
+    chatCardWords(words)
+        .split('\n')
+        .map((line) => line.trim().replaceFirst(_leadIn, ''))
+        .firstWhere((line) => line.isNotEmpty, orElse: () => '');
+
+/// "Claude Code" says as much as "Claude" where there is little room.
+String _shortName(String name) =>
+    name.replaceFirst(RegExp(r'(?<=\S)(?:\s+(?:Code|CLI))+$'), '');
 
 /// Whether [message] is what a Bot told an Agent. It matters to that Agent, so
 /// the user sees one line of it at first.
@@ -66,6 +87,7 @@ class ManagementRoomSentLine extends StatelessWidget {
     this.busy,
     this.openAgent,
     required this.width,
+    this.title,
   });
   final ManagementRoomMessage message;
   final String when;
@@ -81,6 +103,9 @@ class ManagementRoomSentLine extends StatelessWidget {
   /// entry that holds it.
   final double width;
 
+  /// The work of the Agent, which says more than how the message starts.
+  final String? title;
+
   /// Narrower than this, the words would push out what became of the message.
   static const labelledFrom = 560.0;
 
@@ -92,10 +117,11 @@ class ManagementRoomSentLine extends StatelessWidget {
       color: colors.onSurfaceVariant,
     );
     final tint = managementDeliveryTint(colors, message.delivery);
-    final start = chatCardWords(message.text)
-        .split('\n')
-        .map((line) => line.trim())
-        .firstWhere((line) => line.isNotEmpty, orElse: () => '');
+    final start = switch (title?.trim()) {
+      final title? when title.isNotEmpty => title,
+      _ => managementSaidStart(message.text),
+    };
+    final narrow = width < 480;
     // What the two buttons leave of it.
     final room = width - 4 - (touch ? 88 : 56);
     return Row(
@@ -118,10 +144,15 @@ class ManagementRoomSentLine extends StatelessWidget {
                       color: tint ?? colors.onSurfaceVariant,
                     ),
                     const SizedBox(width: 6),
-                    Flexible(
-                      flex: 2,
-                      child: Text(
-                        message.target!.name,
+                    // In little room the name takes no more than it needs, so
+                    // the rest goes to the title.
+                    _side(
+                      narrow,
+                      room * 0.28,
+                      Text(
+                        narrow
+                            ? _shortName(message.target!.name)
+                            : message.target!.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelMedium,
@@ -153,9 +184,10 @@ class ManagementRoomSentLine extends StatelessWidget {
                         Icon(Icons.error_outline, size: 12, color: tint),
                         const SizedBox(width: 4),
                       ],
-                      Flexible(
-                        flex: 2,
-                        child: ManagementText(
+                      _side(
+                        narrow,
+                        room * 0.28,
+                        ManagementText(
                           state,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -166,7 +198,19 @@ class ManagementRoomSentLine extends StatelessWidget {
                     // How long it runs says more where there is room for one.
                     if (busy == null || room >= 480) ...[
                       const SizedBox(width: 8),
-                      Text(when, style: muted),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: narrow
+                              ? math.max(0, room * 0.2)
+                              : double.infinity,
+                        ),
+                        child: Text(
+                          when,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: muted,
+                        ),
+                      ),
                     ],
                   ],
                 ),
@@ -181,6 +225,14 @@ class ManagementRoomSentLine extends StatelessWidget {
     );
   }
 }
+
+/// A part of the line beside the title.
+Widget _side(bool narrow, double most, Widget child) => narrow
+    ? ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: math.max(0, most)),
+        child: child,
+      )
+    : Flexible(flex: 2, child: child);
 
 /// A button in the heading of an entry.
 Widget managementEntryButton(

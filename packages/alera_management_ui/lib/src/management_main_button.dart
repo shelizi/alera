@@ -93,8 +93,11 @@ class ManagementOpenAgentButton extends StatelessWidget {
     this.line = false,
     this.labelled = true,
     this.ground = true,
+    this.height,
   });
 
+  /// Instead of the usual one, to match the buttons beside it.
+  final double? height;
   final VoidCallback? onPressed;
   final bool touch;
   final String label;
@@ -116,7 +119,8 @@ class ManagementOpenAgentButton extends StatelessWidget {
         ? const Color(0xFF1D4ED8)
         : ManagementColors.link;
     // A line or heading keeps its height on a phone, so only the width grows.
-    final height = line ? (touch ? 32.0 : 24.0) : (touch ? 44.0 : 28.0);
+    final height =
+        this.height ?? (line ? (touch ? 32.0 : 24.0) : (touch ? 44.0 : 28.0));
     final style = TextButton.styleFrom(
       foregroundColor: color,
       iconColor: color,
@@ -125,6 +129,10 @@ class ManagementOpenAgentButton extends StatelessWidget {
       minimumSize: Size(touch ? 44 : 0, height),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       textStyle: theme.textTheme.labelMedium,
+      visualDensity: this.height == null ? null : VisualDensity.standard,
+      shape: this.height == null
+          ? null
+          : RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     );
     if (!labelled) {
       return IconButton(

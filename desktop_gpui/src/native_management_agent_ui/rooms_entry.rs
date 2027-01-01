@@ -11,7 +11,7 @@ use super::{
     rooms_peer,
     rooms_relations::card_answer_question,
     rooms_undo::taken_back_label,
-    rooms_view::{event_tint, first_line, LINK},
+    rooms_view::{event_tint, said_start, LINK},
     transcript_view::column,
     *,
 };
@@ -198,7 +198,19 @@ impl NativeManagementPanel {
         let quotes: Vec<_> = quotes
             .chain(quote.map(|(author, text)| (None, author, text)))
             .collect();
-        for (other, mut author, text) in quotes {
+        // A card with the title of its work has said what its quote repeats, so
+        // that one waits for a click on the title.
+        let titled = message.event.is_some()
+            && worker.is_some_and(|worker| {
+                let title = message.work_title.as_ref().unwrap_or(&worker.title);
+                !title.is_empty()
+            });
+        let hides = titled && !peeked && !quotes.is_empty();
+        let shown = match hides && !self.rooms.unfolded.contains(&message.id) {
+            true => Vec::new(),
+            false => quotes,
+        };
+        for (other, mut author, text) in shown {
             if author == "You" {
                 author = self.t("You");
             }
@@ -221,7 +233,7 @@ impl NativeManagementPanel {
                         other.as_deref().or(message.reply_to.as_deref()),
                         &text,
                     )
-                    .unwrap_or_else(|| first_line(&host_words(self.locale, &text)))
+                    .unwrap_or_else(|| said_start(&host_words(self.locale, &text)))
                 ));
             let source = other
                 .or_else(|| message.reply_to.clone())
@@ -252,7 +264,28 @@ impl NativeManagementPanel {
                 .collect::<Vec<_>>()
                 .join(" · ");
             let title = muted().truncate().text_color(rgb(linked)).child(title);
-            let title = to_worker("title", title, cx);
+            // The name of the worker still leads to its Terminal.
+            let title = if hides {
+                let id = message.id.clone();
+                let label = match self.rooms.unfolded.contains(&message.id) {
+                    true => self.t("Hide Message"),
+                    false => self.t("Show Message"),
+                };
+                title
+                    .id(gpui::SharedString::from(format!(
+                        "room-work-title-{}",
+                        message.id
+                    )))
+                    .cursor_pointer()
+                    .text_color(rgb(LINK))
+                    .hover(|style| style.text_color(rgb(TEXT)))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
+                    })
+                    .on_click(cx.listener(move |panel, _, _, cx| panel.toggle_folded(&id, cx)))
+            } else {
+                to_worker("title", title, cx)
+            };
             entry = entry.child(div().max_w_full().min_w_0().flex().pl(px(20.)).child(title));
             let chosen = self.remote_model_note(worker);
             entry = entry.children(chosen.map(|note| muted().pl(px(20.)).child(note)));

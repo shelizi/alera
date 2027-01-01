@@ -442,7 +442,7 @@ void main() {
     );
     await settle(tester);
     expect(find.textContaining('The Terminal of this worker'), findsNothing);
-    await tester.tap(find.text('Check again'));
+    await tester.tap(find.byKey(const ValueKey('management-sent-message-3')));
     await tester.pump();
     await tester.tap(find.text('To: Codex').first);
     // Buttons stay at the newest report and at an own message.
@@ -478,7 +478,9 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(entrance));
     await settle(tester);
-    expect(find.text('Fix the login'), findsOneWidget);
+    // Each line says which work it is, not how the message starts.
+    expect(find.text('Fix the build'), findsNWidgets(3));
+    expect(find.text('Fix the login'), findsNothing);
     expect(find.textContaining('second paragraph'), findsNothing);
     expect(find.text('Delivered'), findsOneWidget);
     // What went wrong shows without opening it.
@@ -488,10 +490,10 @@ void main() {
     expect(color('State Unknown'), ManagementColors.waiting);
     expect(find.text('The Terminal is gone.'), findsOneWidget);
 
-    await tester.tap(find.text('Fix the login'));
+    await tester.tap(find.byKey(const ValueKey('management-sent-message-2')));
     await settle(tester);
     expect(find.textContaining('second paragraph'), findsOneWidget);
-    expect(find.text('Lost words'), findsOneWidget);
+    expect(find.text('Lost words'), findsNothing);
     // It stays open when something new arrives.
     rooms.report('Second try');
     await settle(tester);
@@ -1962,7 +1964,7 @@ void main() {
     await openRoom(tester, rooms);
     expect(find.text('Codex'), findsOneWidget);
     expect(find.text('Queued'), findsOneWidget);
-    await tester.tap(find.text('Add a test'));
+    await tester.tap(find.byKey(const ValueKey('management-sent-message-1')));
     await tester.pump();
     expect(find.text('To: Codex · Queued'), findsOneWidget);
     await close(tester);

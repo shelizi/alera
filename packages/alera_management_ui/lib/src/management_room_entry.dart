@@ -1,5 +1,4 @@
 import 'package:alera_management/alera_management.dart';
-import 'package:alera_shared/chat_card_words.dart';
 import 'package:flutter/material.dart';
 
 import 'management_editor_context_card.dart';
@@ -17,12 +16,14 @@ import 'management_remote_hosts.dart';
 import 'management_peer_orders.dart';
 import 'management_remote_results_dialog.dart';
 import 'management_remote_work_widgets.dart';
+import 'management_review_buttons.dart';
 import 'management_room_question.dart';
 import 'management_room_question_status.dart';
 import 'management_room_sent.dart';
 import 'management_room_working.dart';
 import 'management_selection.dart';
 import 'management_transcript_line.dart';
+import 'management_work_heading.dart';
 
 /// What a person can do with an entry. Anything left out is hidden.
 typedef ManagementRoomEntryActions = ({
@@ -113,6 +114,9 @@ class ManagementRoomEntry extends StatelessWidget {
     this.localFiles = false,
     this.changes,
     this.review,
+    this.quoteOpen = false,
+    this.onToggleQuote,
+    this.toldTitle,
     this.onOpenHandedOver,
     this.current = false,
     this.touch = false,
@@ -172,7 +176,16 @@ class ManagementRoomEntry extends StatelessWidget {
   final Widget? changes;
 
   /// Leads to the worktree it is about.
-  final Widget? review;
+  final ManagementReviewButtons? review;
+
+  /// Whether the quote of a card that has the title of its work shows.
+  final bool quoteOpen;
+
+  /// Null where that quote always shows.
+  final VoidCallback? onToggleQuote;
+
+  /// The work of the Agent the message was for.
+  final String? toldTitle;
 
   /// Shows a conversation that was handed over.
   final ValueChanged<String>? onOpenHandedOver;
@@ -217,7 +230,7 @@ class ManagementRoomEntry extends StatelessWidget {
         ? (answers?.authorName, answers?.text)
         : (quote.author, quote.text);
     if (author == null || text == null) return null;
-    return (author, chatCardWords(text).trim().split('\n').first);
+    return (author, managementSaidStart(text));
   }
 
   Widget _quoted(
@@ -405,10 +418,24 @@ class ManagementRoomEntry extends StatelessWidget {
       null => '',
     };
     // On a phone the state of a worker needs the room beside its name.
+    final narrow = event != null && worker != null && width < _narrowBelow;
     final below =
+        narrow ||
         touch &&
-        (event != null && worker != null ||
-            kind == ManagementEntryKind.progress);
+            (event != null && worker != null ||
+                kind == ManagementEntryKind.progress);
+    final title = event == null ? '' : message.workTitle ?? worker?.title ?? '';
+    // The quote repeats what the title already says, so it waits to be asked
+    // for.
+    final hides =
+        worker != null &&
+        title.isNotEmpty &&
+        !compactCardAnswer &&
+        onToggleQuote != null &&
+        (_quote != null || message.alsoAnswers.isNotEmpty);
+    final quotes = !compactCardAnswer && (!hides || quoteOpen);
+    // The buttons of a narrow card are all in one row.
+    final height = touch ? 44.0 : 32.0;
     final progress = kind == ManagementEntryKind.progress
         ? Flexible(
             flex: 3,
@@ -537,6 +564,7 @@ class ManagementRoomEntry extends StatelessWidget {
             state: delivery,
             busy: busy,
             openAgent: openAgent,
+            title: toldTitle,
             width: rowWidth,
             onOpen: onFold!,
           )
@@ -573,7 +601,22 @@ class ManagementRoomEntry extends StatelessWidget {
             ),
           ),
         if (!folded) ...[
-          if (!compactCardAnswer)
+          // Where the card has its title first, the quote follows it.
+          if (narrow)
+            ManagementWorkHeading(
+              messageId: message.id,
+              title: title,
+              branch: worker!.workspaceName,
+              project: projectName,
+              onProject: actions.showProject,
+              host: _host,
+              width: rowWidth,
+              touch: touch,
+              expanded: hides ? quoteOpen : null,
+              onTap: hides ? onToggleQuote : actions.openWorker,
+              openOn: worker!.remote?.hostName,
+            ),
+          if (quotes)
             for (final each in message.alsoAnswers)
               _quoted(
                 context,
@@ -585,13 +628,13 @@ class ManagementRoomEntry extends StatelessWidget {
                       each.id,
                       each.text,
                     ) ??
-                    chatCardWords(each.text).trim().split('\n').first,
+                    managementSaidStart(each.text),
                 switch (actions.showAlso) {
                   final show? => () => show(each.id),
                   null => null,
                 },
               ),
-          if (!compactCardAnswer)
+          if (quotes)
             if (_quote case (final author, final text)?)
               _quoted(
                 context,
@@ -617,7 +660,7 @@ class ManagementRoomEntry extends StatelessWidget {
                 ],
               ),
             ),
-          if (event != null && worker != null)
+          if (event != null && worker != null && !narrow)
             Padding(
               padding: const EdgeInsets.only(left: 20),
               child: Row(
@@ -626,24 +669,7 @@ class ManagementRoomEntry extends StatelessWidget {
                     if (_host case final host?) Flexible(flex: 2, child: host),
                   Flexible(
                     flex: 3,
-                    child: _toWorker(
-                      context,
-                      true,
-                      Text(
-                        [
-                          message.workTitle ?? worker!.title,
-                          if (worker!.workspaceName.isNotEmpty)
-                            worker!.workspaceName,
-                        ].join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: muted?.copyWith(
-                          color: actions.openWorker == null
-                              ? null
-                              : ManagementColors.link,
-                        ),
-                      ),
-                    ),
+                    child: _titleLine(context, title, hides, muted),
                   ),
                   if (below) ?project,
                 ],
@@ -699,7 +725,7 @@ class ManagementRoomEntry extends StatelessWidget {
               padding: const EdgeInsets.only(left: 20, top: 6),
               child: changes,
             ),
-          ?review,
+          if (!narrow) ?review,
           if (current && ManagementRemoteState.of(worker))
             Padding(
               padding: const EdgeInsets.only(left: 20, top: 4),
@@ -787,18 +813,23 @@ class ManagementRoomEntry extends StatelessWidget {
             actions.accept != null ||
             open != null ||
             actions.changedFiles != null ||
-            buttons.isNotEmpty)
+            buttons.isNotEmpty ||
+            narrow && review != null)
           Padding(
-            padding: actions.accept == null
+            padding: narrow
+                ? const EdgeInsets.only(left: 20, top: 6)
+                : actions.accept == null
                 ? EdgeInsets.zero
                 : const EdgeInsets.only(left: 20, top: 8),
             child: Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 4,
+              spacing: narrow ? 6 : 4,
+              runSpacing: narrow ? 6 : 0,
               children: [
                 if (open != null)
                   ManagementOpenAgentButton(
                     touch: touch,
+                    height: narrow ? height : null,
                     label: _remote
                         ? 'Open On {name}'
                         : message.terminal == null
@@ -824,6 +855,7 @@ class ManagementRoomEntry extends StatelessWidget {
                     touch: touch,
                     busy: accepting,
                   ),
+                if (narrow) ...?review?.icons(context, height),
                 if (_mine && !apart) ?busy,
                 if (delivery case final delivery? when _mine && !apart)
                   Padding(
@@ -860,7 +892,7 @@ class ManagementRoomEntry extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       minimumSize: touch
                           ? const Size(44, 44)
-                          : const Size(0, 26),
+                          : Size(0, narrow ? height : 26),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       textStyle: theme.textTheme.labelMedium,
                     ),
@@ -923,6 +955,50 @@ class ManagementRoomEntry extends StatelessWidget {
   }
 
   static const _mineShare = 0.85;
+
+  /// Narrower than this, a card of work has its title on a line of its own.
+  static const _narrowBelow = 480.0;
+
+  /// The work of a wide card. Its name already leads to the Terminal, so the
+  /// title shows the quote where that one is hidden.
+  Widget _titleLine(
+    BuildContext context,
+    String title,
+    bool hides,
+    TextStyle? muted,
+  ) {
+    final words = Text(
+      [
+        title,
+        if (worker!.workspaceName.isNotEmpty) worker!.workspaceName,
+      ].join(' · '),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: muted?.copyWith(
+        color: hides || actions.openWorker != null
+            ? ManagementColors.link
+            : null,
+      ),
+    );
+    if (!hides) return _toWorker(context, true, words);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      widthFactor: 1,
+      heightFactor: 1,
+      child: Tooltip(
+        message: managementText(
+          context,
+          quoteOpen ? 'Hide Message' : 'Show Message',
+        ),
+        child: InkWell(
+          key: ValueKey('management-work-title-${message.id}'),
+          onTap: onToggleQuote,
+          borderRadius: BorderRadius.circular(4),
+          child: words,
+        ),
+      ),
+    );
+  }
 
   static String? _takenBackLabel(ManagementRoomTakeBack? state) =>
       switch (state) {
