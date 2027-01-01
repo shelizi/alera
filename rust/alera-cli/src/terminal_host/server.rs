@@ -369,6 +369,7 @@ mod terminal_spawn_startup_delivery;
 mod terminal_startup_commands;
 mod terminal_startup_reconciliation;
 mod terminal_tab_transfer;
+mod terminal_traffic_tally;
 mod turn_inputs;
 mod vibe_title_interrupt;
 mod wake_summary;

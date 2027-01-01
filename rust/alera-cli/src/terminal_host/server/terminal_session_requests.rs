@@ -393,6 +393,7 @@ impl ServerActor {
                     let (base_cursor, _) = session.output_stream_range();
                     session.buffer.slice_from((cursor - base_cursor) as usize)
                 };
+                let bytes = data.len();
                 if data.is_empty()
                     || self.send_terminal_output(
                         session_id,
@@ -403,6 +404,13 @@ impl ServerActor {
                         },
                     )
                 {
+                    if bytes > 0 {
+                        self.note_traffic(
+                            super::terminal_traffic_tally::TerminalTraffic::Delta,
+                            client_id,
+                            bytes,
+                        );
+                    }
                     let session = self.sessions.get(session_id).expect("live PTY checked");
                     return Ok(session.delta_attachment_payload(true));
                 }
@@ -419,7 +427,9 @@ impl ServerActor {
         }
         let restore_bytes = self.config.restore_snapshot_bytes as usize;
         if snapshot_mode == Some("pagedRawV1") {
-            return session.mobile_paged_attachment_payload(client_id, restore_bytes);
+            let page = session.mobile_paged_attachment_payload(client_id, restore_bytes)?;
+            self.note_snapshot(client_id, &page);
+            return Ok(page);
         }
         // A completed complex snapshot is already verified and bounded;
         // do not scan the entire raw recording again on a warm attach.
@@ -427,19 +437,23 @@ impl ServerActor {
             if let Some(checkpoint) =
                 session.mobile_portable_checkpoint(client_id, view_lease_id, restore_bytes)
             {
+                self.note_snapshot(client_id, &checkpoint);
                 return Ok(checkpoint);
             }
         }
         if matches!(snapshot_mode, Some("linePagedV1" | "portablePagedV1")) {
             if let Some(checkpoint) = session.mobile_line_checkpoint(restore_bytes) {
+                self.note_snapshot(client_id, &checkpoint);
                 return Ok(checkpoint);
             }
         }
-        Ok(if snapshot_prefix.is_some() {
+        let attachment = if snapshot_prefix.is_some() {
             session.attachment_payload_with_snapshot_prefix(raw_bytes, snapshot_prefix)
         } else {
             session.attachment_payload(false, raw_bytes)
-        })
+        };
+        self.note_snapshot(client_id, &attachment);
+        Ok(attachment)
     }
 
     /// The display workspace may differ from the original process working
@@ -748,7 +762,9 @@ impl ServerActor {
         } else {
             session.mark_unscoped_attachment(client_id);
         }
-        Ok(session.attachment_payload(true, restore_bytes))
+        let attachment = session.attachment_payload(true, restore_bytes);
+        self.note_snapshot(client_id, &attachment);
+        Ok(attachment)
     }
 
     pub(super) async fn restart_terminal(
@@ -893,6 +909,7 @@ impl ServerActor {
         for attached_client_id in resync_clients {
             self.spawn_output_resync_timer(session_id.clone(), attached_client_id);
         }
+        self.note_snapshot(client_id, &attachment);
         Ok(attachment)
     }
 }
