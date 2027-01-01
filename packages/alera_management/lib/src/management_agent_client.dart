@@ -247,6 +247,19 @@ class ManagementAgentClient {
     'provider': provider,
   }, const Duration(seconds: 30));
 
+  /// Makes [id] the editor assistant of [workspaceId] for a request about
+  /// [file], or with [release] an ordinary conversation again.
+  Future<ManagementJson> editorAssistant(
+    String id, {
+    String? workspaceId,
+    String? file,
+    bool release = false,
+  }) => request('editorAssistant', {
+    'managementSessionId': id,
+    'workspaceId': ?workspaceId,
+    'file': ?file,
+    if (release) 'release': true,
+  });
   Future<ManagementJson> status(String id) =>
       request('sessionStatus', {'managementSessionId': id});
   Future<ManagementJson> start(String id) =>

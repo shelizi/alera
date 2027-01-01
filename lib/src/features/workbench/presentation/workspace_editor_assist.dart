@@ -34,19 +34,39 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
   int _editorOffset(String text, int offset) =>
       code_forge.CodeForgeController.utf16ToScalarOffset(text, offset);
 
-  void _showProposal(EditorEditTarget target, String? proposal) {
-    final place = _placeOf(target);
-    final text = place == null ? target.text : _controller.text;
+  void _showProposal(
+    EditorEditTarget target,
+    ManagementEditProposal? proposal,
+  ) {
+    final runner = _assistRunner();
+    final editId = _editorSessions.editTargets.entries
+        .where((entry) => identical(entry.value, target))
+        .firstOrNull
+        ?.key;
+    final review = proposal == null
+        ? null
+        : runner.reviews[editId] ??
+              ManagementEditReview.of(
+                target.text,
+                target.start,
+                target.end,
+                proposal,
+              );
+    // An answer that changes nothing has nothing to review.
+    final nothing = review != null && review.isEmpty;
     _rebuildForAssist(
       () => _assist = _EditorAssistOpen(
         tabId: widget.tab.id,
-        start: _editorOffset(text, place?.$1 ?? target.start),
-        end: _editorOffset(text, place?.$2 ?? target.end),
+        start: _editorOffset(target.text, target.start),
+        end: _editorOffset(target.text, target.end),
         target: target,
-        proposal: proposal,
+        editId: editId,
+        proposal: nothing ? null : proposal,
+        review: nothing ? null : review,
       ),
     );
     _drawAssistDifference();
+    _showCurrentChange();
   }
 
   void _closeEditorAssist() {
@@ -59,21 +79,21 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
   bool _isHere(EditorEditTarget target) =>
       target.tabId == widget.tab.id && target.path == widget.tab.filePath;
 
-  (int, int)? _placeOf(EditorEditTarget target) => _isHere(target)
-      ? managementEditPlace(
-          target.text,
-          target.start,
-          target.end,
-          _controller.text,
-        )
-      : null;
+  /// The line of each waiting change, null where it cannot be told.
+  List<int?> _changeLines() {
+    final open = _assist;
+    final (target, review) = (open?.target, open?.review);
+    if (target == null || review == null) return const [];
+    return _isHere(target)
+        ? review.places(_controller.text)
+        : List.filled(review.hunks.length, null);
+  }
 
   /// Marks the lines that would go and shows the new ones after them, without
   /// touching the text.
   void _drawAssistDifference() {
-    final open = _assist;
-    final (target, proposal) = (open?.target, open?.proposal);
-    if (target == null || proposal == null) {
+    final review = _assist?.review;
+    if (review == null) {
       if (_assistDrawn != null) {
         _assistDrawn = null;
         _controller.clearGitDiffDecorations();
@@ -81,29 +101,25 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
       return;
     }
     // Set first: the editor tells of its new marks as of any change.
-    final text = _assistDrawn = _controller.text;
-    final place = _placeOf(target);
-    if (place == null) {
-      _controller.clearGitDiffDecorations();
-      return;
-    }
-    final lines = managementEditLines(
-      text,
-      place.$1,
-      place.$2,
-      managementEditInsertion(text, place.$1, place.$2, proposal),
-    );
+    _assistDrawn = _controller.text;
+    final placed = [
+      for (final (index, line) in _changeLines().indexed)
+        if (line != null) (line, review.hunks[index]),
+    ];
     _controller.setGitDiffDecorations(
       addedRanges: [
-        if (lines.removed.isNotEmpty)
-          (lines.line, lines.line + lines.removed.length - 1),
+        for (final (line, hunk) in placed)
+          if (hunk.removed.isNotEmpty) (line, line + hunk.removed.length - 1),
       ],
       removedRanges: [
-        if (lines.added.isNotEmpty)
-          (
-            afterLine: lines.line + lines.removed.length - 1,
-            content: lines.added.join('\n'),
-          ),
+        for (final (line, hunk) in placed)
+          if (hunk.added.isNotEmpty)
+            (
+              afterLine: line + hunk.removed.length - 1,
+              content: hunk.added
+                  .map((added) => added.replaceAll('\r', ''))
+                  .join('\n'),
+            ),
       ],
       // The editor calls its virtual rows removed. Here they are the new ones.
       addedColor: AleraTokens.error,
@@ -118,7 +134,7 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
         if (mounted) _assistEdits.value++;
       });
     }
-    if (_assist?.proposal == null || _assistDrawn == _controller.text) return;
+    if (_assist?.review == null || _assistDrawn == _controller.text) return;
     scheduleMicrotask(() {
       if (!mounted) return;
       _drawAssistDifference();
@@ -126,25 +142,157 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
     });
   }
 
-  bool _applyProposal(EditorEditTarget target, String proposal) {
-    final place = _placeOf(target);
-    if (place == null) return false;
+  /// The UTF-16 offset at which [line] of [text] begins.
+  int _lineOffset(String text, int line) {
+    var at = 0;
+    for (var i = 0; i < line; i++) {
+      final next = text.indexOf('\n', at);
+      if (next < 0) return text.length;
+      at = next + 1;
+    }
+    return at;
+  }
+
+  void _showCurrentChange() {
+    final open = _assist;
+    if (open == null || open.review == null) return;
+    final lines = _changeLines();
+    if (open.index >= lines.length) return;
+    if (lines[open.index] case final line?) {
+      _controller.scrollToLine(math.max(0, line));
+    }
+  }
+
+  void _stepChange(int by) {
+    final open = _assist;
+    final count = open?.review?.hunks.length ?? 0;
+    if (open == null || count == 0) return;
+    _rebuildForAssist(() => open.index = (open.index + by) % count);
+    _showCurrentChange();
+  }
+
+  /// One step to undo, and nothing is saved.
+  void _replaceText(String after) {
     final text = _controller.text;
-    final inserted = managementEditInsertion(
-      text,
-      place.$1,
-      place.$2,
-      proposal,
+    final splice = managementEditSplice(text, after);
+    _controller.replaceRange(
+      _editorOffset(text, splice.start),
+      _editorOffset(text, splice.end),
+      splice.inserted,
     );
+  }
+
+  /// Keeps what still waits, and ends the review when nothing does.
+  void _keepReview(ManagementEditReview rest, {bool accepted = false}) {
+    final open = _assist;
+    if (open == null) return;
+    final runner = _assistRunner();
+    if (open.editId case final id?) {
+      runner.reviews[id] = rest;
+      if (rest.isEmpty) runner.discarded.add(id);
+    }
     _assistDrawn = null;
     _controller.clearGitDiffDecorations();
-    // One step to undo, and nothing is saved.
-    _controller.replaceRange(
-      _editorOffset(text, place.$1),
-      _editorOffset(text, place.$2),
-      inserted,
-    );
-    return true;
+    if (rest.isEmpty) {
+      if (accepted && runner.waiting.isEmpty && !runner.busy) {
+        _closeEditorAssist();
+      } else {
+        _rebuildForAssist(() {
+          open
+            ..review = null
+            ..proposal = null;
+        });
+      }
+      return;
+    }
+    _rebuildForAssist(() {
+      open
+        ..review = rest
+        ..index = math.min(open.index, rest.hunks.length - 1);
+    });
+    _drawAssistDifference();
+    _showCurrentChange();
+  }
+
+  void _acceptChange(int index) {
+    final review = _assist?.review;
+    if (review == null || _assistBlocked != null) return;
+    final result = review.accept(_controller.text, index);
+    if (result == null) return;
+    _assistDrawn = null;
+    _controller.clearGitDiffDecorations();
+    _replaceText(result.text);
+    _keepReview(result.rest, accepted: true);
+  }
+
+  void _acceptAllChanges() {
+    final review = _assist?.review;
+    if (review == null || _assistBlocked != null) return;
+    final after = review.acceptAll(_controller.text);
+    if (after == null) return;
+    _assistDrawn = null;
+    _controller.clearGitDiffDecorations();
+    _replaceText(after);
+    _keepReview(ManagementEditReview(after, const []), accepted: true);
+  }
+
+  void _discardChange(int index) {
+    final review = _assist?.review;
+    if (review != null) _keepReview(review.discard(index));
+  }
+
+  void _discardAllChanges() {
+    final review = _assist?.review;
+    if (review != null) {
+      _keepReview(ManagementEditReview(review.base, const []));
+    }
+  }
+
+  /// Why nothing of the shown change can be applied at all.
+  String? get _assistBlocked => switch (_assist?.target) {
+    null => null,
+    final target when !_isHere(target) =>
+      'Open the file this change belongs to.',
+    _ when _assistLarge => 'This file is too large to apply a change to.',
+    _ => null,
+  };
+
+  /// Runs before the editor sees a key, while a change waits.
+  KeyEventResult _assistShortcut(KeyEvent event) {
+    final open = _assist;
+    // Or the key that discarded would go on to delete words.
+    if (event.logicalKey == _assistHeld) {
+      if (event is KeyRepeatEvent) return KeyEventResult.handled;
+      _assistHeld = null;
+    }
+    if (event is! KeyDownEvent ||
+        open?.review == null ||
+        !(_focusNode.hasFocus || _assistFocus.hasFocus)) {
+      return KeyEventResult.ignored;
+    }
+    final keys = HardwareKeyboard.instance;
+    final mod = Platform.isMacOS ? keys.isMetaPressed : keys.isControlPressed;
+    final key = event.logicalKey;
+    final typing =
+        _assistFocus.hasFocus &&
+        (_assistRunner().drafts[widget.tab.id]?.isNotEmpty ?? false);
+    if (key == LogicalKeyboardKey.f5 && keys.isAltPressed) {
+      _stepChange(keys.isShiftPressed ? -1 : 1);
+    } else if (!mod || keys.isShiftPressed || keys.isAltPressed) {
+      return KeyEventResult.ignored;
+    } else if (key == LogicalKeyboardKey.enter) {
+      _acceptAllChanges();
+    } else if (key == LogicalKeyboardKey.backspace && !typing) {
+      _discardAllChanges();
+    } else if (key == LogicalKeyboardKey.keyY) {
+      _acceptChange(open!.index);
+    } else if (key == LogicalKeyboardKey.keyN) {
+      _discardChange(open!.index);
+    } else {
+      return KeyEventResult.ignored;
+    }
+    _assistHeld = key;
+    return KeyEventResult.handled;
   }
 
   EditorAssistRunner _assistRunner() {
@@ -168,9 +316,13 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
 
   Widget? _editorAssistOverlay(BuildContext context, {required bool large}) {
     final open = _assist;
-    if (open == null || open.tabId != widget.tab.id) return null;
+    _assistLarge = large;
+    if (open == null) return null;
+    final review = open.review;
+    final lines = _changeLines();
     final box = EditorAssistBox(
-      key: const Key('editor-assist'),
+      // Each tab has its own box, with its own words.
+      key: ValueKey('editor-assist-${widget.tab.id}'),
       tabId: widget.tab.id,
       runner: _assistRunner()
         ..title = managementText(context, 'Editor Assistant - {name}', {
@@ -184,20 +336,33 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
       ),
       target: open.target,
       proposal: open.proposal,
-      applicable: switch (open.target) {
-        null => null,
-        final target when !_isHere(target) =>
-          'Open the file this change belongs to.',
-        _ when large => 'This file is too large to apply a change to.',
-        final target when _placeOf(target) == null =>
-          'The file changed where this belongs, so it was not applied.',
-        _ => null,
+      changes: review?.hunks.length ?? 0,
+      change: open.index,
+      problem: open.proposal == null
+          ? null
+          : _assistBlocked ??
+                (review == null
+                    ? 'The answer does not fit this file, so nothing was '
+                          'changed.'
+                    : lines.contains(null)
+                    ? 'The file changed where this belongs, so it was not '
+                          'applied.'
+                    : null),
+      onAcceptAll: _acceptAllChanges,
+      onDiscardAll: () {
+        if (review == null) {
+          // Nothing could be shown, so only the offer goes away.
+          if (open.editId case final id?) _assistRunner().discarded.add(id);
+          _rebuildForAssist(() => open.proposal = null);
+        } else {
+          _discardAllChanges();
+        }
       },
-      apply: _applyProposal,
+      onStep: _stepChange,
       onProposal: _showProposal,
       onClose: _closeEditorAssist,
       focusNode: _assistFocus,
-      onOpenChat: (id) => ref
+      onContinueInChat: (id) => ref
           .read(managementBotTabsProvider.notifier)
           .open(id, label: managementText(context, 'Editor Assistant')),
     );
@@ -209,12 +374,102 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
           _assistEdits,
         ]),
         child: box,
-        builder: (context, child) => CustomSingleChildLayout(
-          delegate: _BesideRange(
-            _controller.getRangeRectInViewport?.call(open.start, open.end),
+        builder: (context, child) => _assistLayers(context, child!),
+      ),
+    );
+  }
+
+  /// The buttons of each change in the code, and the box beside the current
+  /// one or beside what was selected.
+  Widget _assistLayers(BuildContext context, Widget box) {
+    final open = _assist!;
+    final review = open.review;
+    final text = _controller.text;
+    final lines = _changeLines();
+    Rect? rectOf(int start, int end) =>
+        _controller.getRangeRectInViewport?.call(start, end);
+    Rect? anchor;
+    final buttons = <Widget>[];
+    for (final (index, line) in lines.indexed) {
+      if (line == null) continue;
+      final hunk = review!.hunks[index];
+      final first = math.max(0, hunk.removed.isEmpty ? line - 1 : line);
+      final last = math.max(first, line + hunk.removed.length - 1);
+      final from = _editorOffset(text, _lineOffset(text, first));
+      final to = _editorOffset(text, _lineOffset(text, last));
+      final rect = rectOf(from, to);
+      final height = rectOf(from, from)?.height;
+      if (rect == null || height == null) continue;
+      // With the new lines below, which are not lines of the text.
+      final whole = Rect.fromLTRB(
+        rect.left,
+        rect.top,
+        rect.right,
+        rect.bottom + hunk.added.length * height,
+      );
+      if (index == open.index) anchor = whole;
+      if (_assistBlocked == null) {
+        buttons.add(
+          Positioned(
+            top: rect.top,
+            right: 16,
+            child: _ChangeButtons(
+              current: index == open.index,
+              onAccept: () => _acceptChange(index),
+              onDiscard: () => _discardChange(index),
+            ),
           ),
-          child: child,
+        );
+      }
+    }
+    return Stack(
+      children: [
+        ...buttons,
+        Positioned.fill(
+          child: CustomSingleChildLayout(
+            delegate: _BesideRange(anchor ?? rectOf(open.start, open.end)),
+            child: box,
+          ),
         ),
+      ],
+    );
+  }
+}
+
+/// Accept and discard of one change, at its first line.
+class const _ChangeButtons({
+  required final bool current,
+  required final VoidCallback onAccept,
+  required final VoidCallback onDiscard,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final mod = Platform.isMacOS ? '\u2318' : 'Ctrl+';
+    Widget button(String label, String key, VoidCallback onPressed) =>
+        TextButton(
+          onPressed: onPressed,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, 24),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            textStyle: Theme.of(context).textTheme.labelSmall,
+          ),
+          child: Text(
+            current
+                ? '${managementText(context, label)} $mod$key'
+                : managementText(context, label),
+          ),
+        );
+    return Material(
+      elevation: 2,
+      borderRadius: BorderRadius.circular(6),
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          button('Accept', 'Y', onAccept),
+          button('Discard', 'N', onDiscard),
+        ],
       ),
     );
   }
@@ -264,12 +519,17 @@ class const _BesideRange(final Rect? range) extends SingleChildLayoutDelegate {
   bool shouldRelayout(_BesideRange old) => old.range != range;
 }
 
-class const _EditorAssistOpen({
+class _EditorAssistOpen({
   required final String tabId,
 
   /// What the box stays next to.
   required final int start,
   required final int end,
   final EditorEditTarget? target,
-  final String? proposal,
-});
+  final String? editId,
+  var ManagementEditProposal? proposal,
+  var ManagementEditReview? review,
+}) {
+  /// The change that the shortcuts act on.
+  int index = 0;
+}

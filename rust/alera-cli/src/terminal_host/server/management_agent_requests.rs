@@ -61,7 +61,13 @@ impl ServerActor {
         payload: &Value,
     ) -> HostResult<Value> {
         self.require_desktop_app(client_id)?;
-        self.dispatch_management_agent(request_type, payload).await
+        if request_type == super::editor_assistant::METHOD {
+            return self.handle_editor_assistant_request(payload).await;
+        }
+        let mut answer = self.dispatch_management_agent(request_type, payload).await?;
+        self.after_editor_assistant_request(request_type, payload, &mut answer)
+            .await;
+        Ok(answer)
     }
 
     /// Not a new security boundary against the logged-in OS user.

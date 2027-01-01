@@ -53,6 +53,7 @@ void main() {
         choice: (provider: null, model: null, thinking: null, once: false),
         compose: (_) => throw TestFailure('No Agent can receive the draft'),
         forget: (_) {},
+        editId: () => null,
         restoreDraft: () => restored = true,
       ),
     );
@@ -100,6 +101,7 @@ void main() {
             return words;
           },
           forget: (_) {},
+          editId: () => null,
         ),
       );
     }
@@ -143,6 +145,43 @@ void main() {
     expect(runner.reply, List.generate(300, (n) => '$n;').join());
   });
 
+  test('nothing is asked of an Agent that cannot be limited', () async {
+    final asked = <String>[];
+    final runner = EditorAssistRunner(
+      client: ManagementAgentClient((method, _, _) async {
+        final name = method.split('.').last;
+        asked.add(name);
+        return switch (name) {
+          'sessions' => {'items': <Object?>[]},
+          'preferences' => {'defaultProvider': 'codex'},
+          'sessionStatus' => {
+            'live': {'phase': 'ready', 'generation': 'g'},
+          },
+          'editorAssistant' => throw StateError('Only Claude Code.'),
+          _ => <String, Object?>{},
+        };
+      }),
+      workspaceId: 'workspace',
+      abandoned: () => false,
+    );
+    addTearDown(runner.dispose);
+    runner.ask(
+      EditorAssistRequest(
+        tabId: 'tab',
+        words: 'words',
+        choice: (provider: null, model: null, thinking: null, once: false),
+        compose: (_) => 'words',
+        forget: (_) {},
+        editId: () => null,
+      ),
+    );
+    while (runner.busy) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(runner.error, 'Only Claude Code.');
+    expect(asked, isNot(contains('prompt')));
+  });
+
   testWidgets('a turn that is never saved is told, not shown in part', (
     tester,
   ) async {
@@ -178,6 +217,7 @@ class _Host {
           choice: (provider: null, model: null, thinking: null, once: false),
           compose: (_) => sent,
           forget: (_) {},
+          editId: () => null,
         ),
       );
 

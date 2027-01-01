@@ -38,6 +38,7 @@ mod conversation;
 mod drive;
 #[cfg(test)]
 mod drive_tests;
+pub(crate) mod editor_assistant;
 #[cfg(test)]
 mod ending_tests;
 pub(crate) mod handoff;
@@ -117,6 +118,8 @@ pub struct ManagementAgent {
     on_session_changed: Option<Arc<dyn Fn(String) + Send + Sync>>,
     /// What each conversation is, which decides about its tools.
     callers: Mutex<HashMap<String, Caller>>,
+    /// The request of each editor assistant.
+    editor: HashMap<String, editor_assistant::EditorDraft>,
 }
 
 impl ManagementAgent {

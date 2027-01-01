@@ -22,22 +22,6 @@ void main() {
     }
   });
 
-  test('places a change only where it belongs', () {
-    for (final one in _fixture('placement')) {
-      final place = managementEditPlace(
-        one['captured'] as String,
-        one['start'] as int,
-        one['end'] as int,
-        one['current'] as String,
-      );
-      expect(
-        place == null ? null : [place.$1, place.$2],
-        one['place'],
-        reason: '${one['name']}',
-      );
-    }
-  });
-
   test('keeps the line breaks of the file', () {
     for (final one in _fixture('replacement')) {
       expect(
@@ -67,15 +51,62 @@ void main() {
     }
   });
 
-  test('tells the lines that go and come', () {
-    for (final one in _fixture('lines')) {
+  test('splits a proposal into changes of the file', () {
+    for (final one in _fixture('hunks')) {
       final text = one['text'] as String;
-      final (start, end) = (one['start'] as int, one['end'] as int);
-      final inserted = one['inserted'] as String;
-      final lines = managementEditLines(text, start, end, inserted);
-      expect(lines.line, one['line'], reason: '${one['name']}');
-      expect(lines.removed, one['removed'], reason: '${one['name']}');
-      expect(lines.added, one['added'], reason: '${one['name']}');
+      final result = managementEditResult(
+        text,
+        one['start'] as int,
+        one['end'] as int,
+        ManagementEditProposal.from(one['proposal'])!,
+      );
+      expect(result, one['result'], reason: '${one['name']}');
+      if (result == null) continue;
+      expect(
+        [
+          for (final hunk in managementEditHunks(text, result))
+            {'line': hunk.line, 'removed': hunk.removed, 'added': hunk.added},
+        ],
+        one['hunks'],
+        reason: '${one['name']}',
+      );
     }
+  });
+
+  test('places changes only where it is certain', () {
+    for (final one in _fixture('places')) {
+      final review = ManagementEditReview.of(
+        one['base'] as String,
+        0,
+        0,
+        ManagementEditProposal.from(one['proposal'])!,
+      )!;
+      final current = one['current'] as String;
+      expect(review.places(current), one['places'], reason: '${one['name']}');
+      expect(
+        review.acceptAll(current),
+        one['accepted'],
+        reason: '${one['name']}',
+      );
+    }
+  });
+
+  test('accepts one change and still places the others', () {
+    const text = 'a\nb\nc\nd\ne\nf\ng\nh\n';
+    final review = ManagementEditReview(
+      text,
+      managementEditHunks(text, 'a\nB\nB2\nc\nd\ne\nf\nG\nh\n'),
+    );
+    final first = review.accept(text, 0)!;
+    expect(first.text, 'a\nB\nB2\nc\nd\ne\nf\ng\nh\n');
+    expect(first.rest.acceptAll(first.text), 'a\nB\nB2\nc\nd\ne\nf\nG\nh\n');
+    // Text written where a change belongs is never overwritten.
+    expect(review.acceptAll(text.replaceFirst('g', 'x')), isNull);
+    expect(review.discard(1).acceptAll(text), first.text);
+  });
+
+  test('replaces only what differs, never half a character', () {
+    final splice = managementEditSplice('a\u{1F600}b', 'a\u{1F601}b');
+    expect((splice.start, splice.end, splice.inserted), (1, 3, '\u{1F601}'));
   });
 }

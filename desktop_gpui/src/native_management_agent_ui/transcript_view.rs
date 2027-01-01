@@ -340,7 +340,6 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .child(body)
-            .children(self.review_change_button(&key, message, cx))
             .when(row.ends_answer, |answer| {
                 answer.child(self.message_actions(&key, message, Some(index), cx))
             })

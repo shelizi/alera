@@ -1,0 +1,10 @@
+[
+  {"name": "replacement of the selection", "text": "a\nb\nc\n", "start": 2, "end": 4, "proposal": {"text": "B"}, "result": "a\nB\nc\n", "hunks": [{"line": 1, "removed": ["b"], "added": ["B"]}]},
+  {"name": "pure insertion at the cursor", "text": "a\nc\n", "start": 2, "end": 2, "proposal": {"text": "b"}, "result": "a\nb\nc\n", "hunks": [{"line": 1, "removed": [], "added": ["b"]}]},
+  {"name": "two places of the file", "text": "a\nb\nc\nd\ne\n", "start": 0, "end": 0, "proposal": {"edits": [{"old": "b", "new": "B"}, {"old": "e", "new": "e\nf"}]}, "result": "a\nB\nc\nd\ne\nf\n", "hunks": [{"line": 1, "removed": ["b"], "added": ["B"]}, {"line": 5, "removed": [], "added": ["f"]}]},
+  {"name": "line breaks of the file", "text": "a\r\nb\r\n", "start": 0, "end": 0, "proposal": {"edits": [{"old": "b", "new": "B"}]}, "result": "a\r\nB\r\n", "hunks": [{"line": 1, "removed": ["b\r"], "added": ["B\r"]}]},
+  {"name": "edited text twice", "text": "a\na\n", "start": 0, "end": 0, "proposal": {"edits": [{"old": "a", "new": "b"}]}, "result": null, "hunks": []},
+  {"name": "resolving a merge conflict", "text": "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> other\n", "start": 0, "end": 0, "proposal": {"edits": [{"old": "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> other", "new": "a\nb"}]}, "result": "a\nb\n", "hunks": [{"line": 0, "removed": ["<<<<<<< HEAD"], "added": []}, {"line": 2, "removed": ["======="], "added": []}, {"line": 4, "removed": [">>>>>>> other"], "added": []}]},
+  {"name": "overlapping edits", "text": "a\nb\nc\n", "start": 0, "end": 0, "proposal": {"edits": [{"old": "a\nb", "new": "x"}, {"old": "b\nc", "new": "y"}]}, "result": null, "hunks": []},
+  {"name": "lines of a file with windows line breaks", "text": "a\r\nb\r\nc\r\n", "start": 0, "end": 0, "proposal": {"edits": [{"old": "a\nb", "new": "A\nB"}]}, "result": "A\r\nB\r\nc\r\n", "hunks": [{"line": 0, "removed": ["a\r", "b\r"], "added": ["A\r", "B\r"]}]}
+]

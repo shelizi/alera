@@ -32,6 +32,7 @@ pub mod dropped_files;
 pub mod edition;
 pub mod editor;
 pub mod editor_assist;
+pub mod editor_assist_hunks;
 pub mod editor_assist_queue;
 pub mod editor_assist_run;
 pub mod editor_chat_context;

@@ -3,7 +3,8 @@
 /// and its test data is shared with the GPUI app.
 library;
 
-/// This is an agreement with the Agent, not a limit on what it may do.
+/// For a conversation that gets editor context in the chat. This is an
+/// agreement with the Agent, not a limit on what it may do.
 String managementEditAsk(String editId, {String instructions = ''}) =>
     'If the user wants the file in the editor changed, answer with one fenced '
     'block of at least four backticks, longer than any line of backticks in '
@@ -12,6 +13,14 @@ String managementEditAsk(String editId, {String instructions = ''}) =>
     'The editor shows it as a difference and writes it only when the user '
     'accepts, so do not edit that file yourself. Questions, other files and '
     'other work are handled as usual.'
+    '${instructions.isEmpty ? '' : '\n$instructions'}';
+
+/// For the prompt box of the editor, whose Agent has no tool that could do
+/// more. The tag finds the request again in the history.
+String managementEditorAssistAsk(String editId, {String instructions = ''}) =>
+    'Editor assistant, request alera-edit:$editId. Change the file named here '
+    'with alera.propose_edit. For other files or commands, tell the user to '
+    'press Continue in Chat.'
     '${instructions.isEmpty ? '' : '\n$instructions'}';
 
 final _fence = RegExp(r'^(`{3,})(.*)$');
@@ -61,52 +70,6 @@ final _editTag = RegExp(r'^alera-edit:([A-Za-z0-9-]+)[ \t]*$');
   );
 }
 
-/// Where the text from [start] to [end] of [captured] is in [current], or null
-/// when that cannot be told for certain.
-(int, int)? managementEditPlace(
-  String captured,
-  int start,
-  int end,
-  String current,
-) {
-  if (current == captured) return (start, end);
-  if (start == end) return null;
-  var from = _lineStart(captured, start);
-  var to = _lineEnd(captured, end);
-  for (var i = 0; i < 3; i++) {
-    if (from > 0) from = _lineStart(captured, from - 1);
-    if (to < captured.length) to = _lineEnd(captured, to + 1);
-  }
-  final anchor = captured.substring(from, to);
-  int? found;
-  for (
-    var at = current.indexOf(anchor);
-    at >= 0;
-    at = current.indexOf(anchor, at + 1)
-  ) {
-    // Whole lines only, or a short file matches inside of one.
-    final after = at + anchor.length;
-    final whole =
-        (at == 0 || current[at - 1] == '\n') &&
-        (after == current.length ||
-            anchor.endsWith('\n') ||
-            current[after] == '\n' ||
-            current[after] == '\r');
-    if (!whole) continue;
-    if (found != null) return null;
-    found = at;
-  }
-  return found == null ? null : (found + start - from, found + end - from);
-}
-
-int _lineStart(String text, int at) =>
-    at <= 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
-
-int _lineEnd(String text, int at) {
-  final next = text.indexOf('\n', at);
-  return next < 0 ? text.length : next;
-}
-
 /// What goes into [text] for a proposal that replaces [start] to [end].
 String managementEditInsertion(
   String text,
@@ -124,48 +87,6 @@ String managementEditInsertion(
             text[start] != '\n' &&
             text[start] != '\r';
   return wholeLines ? '$inserted$newline' : inserted;
-}
-
-/// The lines that go and come when [inserted] replaces [start] to [end].
-/// [line] is the first line that goes, or before which the new ones appear,
-/// counted from 0.
-({int line, List<String> removed, List<String> added}) managementEditLines(
-  String text,
-  int start,
-  int end,
-  String inserted,
-) {
-  final from = _lineStart(text, start);
-  final to = end > start && text[end - 1] == '\n'
-      ? end
-      : (_lineEnd(text, end) + 1).clamp(0, text.length);
-  List<String> split(String block) => block.isEmpty
-      ? const []
-      : (block.endsWith('\n') ? block.substring(0, block.length - 1) : block)
-            .split('\n')
-            .map((line) => line.replaceAll('\r', ''))
-            .toList();
-  final before = split(text.substring(from, to));
-  final after = split(
-    '${text.substring(from, start)}$inserted${text.substring(end, to)}',
-  );
-  var same = 0;
-  while (same < before.length &&
-      same < after.length &&
-      before[same] == after[same]) {
-    same++;
-  }
-  var tail = 0;
-  while (tail < before.length - same &&
-      tail < after.length - same &&
-      before[before.length - 1 - tail] == after[after.length - 1 - tail]) {
-    tail++;
-  }
-  return (
-    line: '\n'.allMatches(text.substring(0, from)).length + same,
-    removed: before.sublist(same, before.length - tail),
-    added: after.sublist(same, after.length - tail),
-  );
 }
 
 /// Under which key unsaved text counts as received by the group chat, or null

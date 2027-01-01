@@ -1,5 +1,6 @@
 //! Tools of Claude Code as the chat shows them.
 use super::{line, text_content};
+use crate::management_agent::editor_assistant::EDITOR_ROOT_ENV;
 use serde_json::{json, Value};
 
 pub(super) fn servers(list: &Value) -> Value {
@@ -20,6 +21,14 @@ pub(super) fn servers(list: &Value) -> Value {
         );
     }
     Value::Object(servers)
+}
+
+/// The project of an editor assistant, which the Host names to its server.
+pub(super) fn editor_root(list: &Value) -> Option<String> {
+    servers(list)
+        .as_object()?
+        .values()
+        .find_map(|server| server["env"][EDITOR_ROOT_ENV].as_str().map(str::to_owned))
 }
 
 pub(super) fn commands(list: &Value) -> Value {

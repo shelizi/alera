@@ -1,10 +1,11 @@
 //! What the box shows and which keys it takes.
-use super::geometry::{Layout, Measured};
+use super::geometry::{AddedBlock, Layout, Marker, Measured, TOOLBAR_HEIGHT};
 use super::*;
 use crate::native_components::action_button;
-use alera_gpui_desktop::editor_assist::{edit_reply, EditLines};
+use alera_gpui_desktop::editor_assist_hunks::Hunk;
 use alera_gpui_desktop::editor_chat_context::is_secret_path;
 use gpui::{anchored, deferred, Anchor, ClipboardItem};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Escape, MoveUp, RangeDecoration, RangeDecorationStyle};
 
 const WIDTH: f32 = 460.;
@@ -95,64 +96,9 @@ impl AssistBox {
         div().text_xs().text_color(rgb(MUTED)).child(text)
     }
 
-    fn model_picker(&self, session: &AssistSession, cx: &Context<Self>) -> Option<gpui::Div> {
-        let current = self.model.clone().or_else(|| session.model.clone())?;
-        let name = |value: &str| {
-            let found = session.models.iter().find(|(id, _)| id == value);
-            found.map_or_else(|| value.to_owned(), |(_, name)| name.clone())
-        };
-        let button = div()
-            .id("editor-assist-model")
-            .cursor_pointer()
-            .hover(|style| style.text_color(rgb(TEXT)))
-            .child(name(&current))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.models_open = !this.models_open;
-                cx.notify();
-            }));
-        let choices = self.models_open.then(|| {
-            div()
-                .id("editor-assist-models")
-                .max_h(px(160.))
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .child(div().child(management_tr(self.locale, "Model for This Time")))
-                .children(
-                    session
-                        .models
-                        .iter()
-                        .enumerate()
-                        .map(|(index, (value, name))| {
-                            let value = value.clone();
-                            div()
-                                .id(("editor-assist-model-choice", index))
-                                .px_2()
-                                .cursor_pointer()
-                                .hover(|style| style.text_color(rgb(TEXT)))
-                                .child(name.clone())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.model = Some(value.clone());
-                                    this.models_open = false;
-                                    cx.notify();
-                                }))
-                        }),
-                )
-        });
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .child(button)
-                .children(choices),
-        )
-    }
-
     /// The change as a list, where there is no text widget to draw it in: a
     /// file with mixed line breaks is shown without one.
-    fn listed(&self, lines: &EditLines) -> gpui::Stateful<gpui::Div> {
+    fn listed(&self, hunk: &Hunk) -> gpui::Stateful<gpui::Div> {
         let fill: gpui::Hsla = gpui::rgba(REMOVED_FILL).into();
         div()
             .id("editor-assist-lines")
@@ -161,17 +107,106 @@ impl AssistBox {
             .text_xs()
             .font_family("JetBrains Mono")
             .children(
-                lines
-                    .removed
+                hunk.removed
                     .iter()
                     .map(|line| div().bg(fill).child(format!("- {line}"))),
             )
             .children(
-                lines
-                    .added
+                hunk.added
                     .iter()
                     .map(|line| div().bg(rgb(ADDED_BACKGROUND)).child(format!("+ {line}"))),
             )
+    }
+
+    /// The buttons under the words of the box. The primary one is what is
+    /// expected next.
+    fn actions(&self, session: &AssistSession, refused: bool, cx: &Context<Self>) -> gpui::Div {
+        let t = |source: &str| management_tr(self.locale, source);
+        let mut buttons = div().flex().flex_wrap().items_center().gap_1();
+        let changes = self.waiting_changes() > 0;
+        if let Some(shown) = &self.shown {
+            if refused {
+                let proposal = shown.proposal.to_string();
+                buttons = buttons.child(
+                    action_button("editor-assist-copy", t("Copy"), true, false).on_click(
+                        move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(proposal.clone()));
+                        },
+                    ),
+                );
+            } else if changes {
+                buttons = buttons.child(
+                    action_button(
+                        "editor-assist-accept",
+                        tr(self.locale, "Accept All"),
+                        true,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.accept_all(window, cx))),
+                );
+            }
+            buttons = buttons.child(
+                action_button(
+                    "editor-assist-discard",
+                    tr(self.locale, "Discard All"),
+                    false,
+                    false,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.discard(cx))),
+            );
+            buttons = buttons.children(self.position("editor-assist", cx));
+        } else if !session.busy() {
+            buttons = buttons.child(
+                action_button("editor-assist-send", tr(self.locale, "Send"), true, false)
+                    .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+            );
+        }
+        if session.busy() {
+            buttons = buttons.child(
+                action_button("editor-assist-cancel", t("Cancel"), false, false).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.session
+                            .update(cx, |session, cx| session.cancel_current(cx))
+                    }),
+                ),
+            );
+        }
+        let conversation = session.conversation.clone().filter(|_| !session.busy());
+        if let Some(conversation) = conversation {
+            buttons = buttons.child(
+                action_button(
+                    "editor-assist-continue-chat",
+                    tr(self.locale, "Continue in Chat"),
+                    false,
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let edit_id = this.shown.as_ref().map(|shown| shown.edit_id.clone());
+                    let conversation = conversation.clone();
+                    let view = this.view.clone();
+                    let open: Box<dyn FnOnce(&mut gpui::App)> = Box::new(move |cx| {
+                        let _ = view.update(cx, |view, cx| {
+                            view.show_editor_assist_chat(&conversation, edit_id, cx)
+                        });
+                    });
+                    this.session
+                        .update(cx, |session, cx| session.release(open, cx));
+                })),
+            );
+        }
+        buttons.child(
+            action_button(
+                "editor-assist-start-over",
+                t("Clear and Start Over"),
+                false,
+                false,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.discard(cx);
+                this.session
+                    .update(cx, |session, cx| session.clear_and_start_over(cx));
+            })),
+        )
     }
 
     fn panel(&self, editor: &NativeEditor, layout: &Layout, cx: &Context<Self>) -> gpui::Div {
@@ -180,11 +215,6 @@ impl AssistBox {
         let locale = self.locale;
         let refused = layout.refused;
         let t = |source: &str| management_tr(locale, source);
-        let (busy, needs_approval, conversation) = (
-            session.busy(),
-            session.needs_approval,
-            session.conversation.clone(),
-        );
         let error = session
             .error
             .as_deref()
@@ -204,77 +234,17 @@ impl AssistBox {
         let answer = session
             .queue
             .reply(&self.tab_id)
-            .map(|reply| edit_reply(reply.0).answer)
+            .map(|reply| reply.0.to_owned())
             .filter(|answer| !answer.is_empty());
         let step = session.since.elapsed().as_millis() as u64 / 175;
-        let picker = self.model_picker(session, cx);
-        let mut buttons = div().flex().flex_wrap().items_center().gap_1();
-        if let Some(shown) = &self.shown {
-            if refused.is_none() {
-                buttons = buttons.child(
-                    action_button("editor-assist-accept", t("Accept"), true, false)
-                        .on_click(cx.listener(|this, _, window, cx| this.accept(window, cx))),
-                );
-            } else {
-                let proposal = shown.proposal.to_string();
-                buttons = buttons.child(
-                    action_button("editor-assist-copy", t("Copy"), false, false).on_click(
-                        move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(proposal.clone()));
-                        },
-                    ),
-                );
-            }
-            buttons = buttons.child(
-                action_button("editor-assist-discard", t("Discard"), false, false)
-                    .on_click(cx.listener(|this, _, _, cx| this.discard(cx))),
-            );
-        }
-        if busy {
-            buttons = buttons.child(
-                action_button("editor-assist-cancel", t("Cancel"), false, false).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.session
-                            .update(cx, |session, cx| session.cancel_current(cx))
-                    }),
-                ),
-            );
-        }
-        if let Some(conversation) = conversation {
-            buttons = buttons.child(
-                action_button("editor-assist-open-chat", t("Open in Chat"), false, false).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        let edit_id = this.shown.as_ref().map(|shown| shown.edit_id.clone());
-                        let conversation = conversation.clone();
-                        let _ = this.view.update(cx, |view, cx| {
-                            view.show_editor_assist_chat(&conversation, edit_id, cx)
-                        });
-                    }),
-                ),
-            );
-        }
-        buttons = buttons
-            .child(
-                action_button(
-                    "editor-assist-start-over",
-                    t("Clear and Start Over"),
-                    false,
-                    false,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.discard(cx);
-                    this.session
-                        .update(cx, |session, cx| session.clear_and_start_over(cx));
-                })),
-            )
-            .child(
-                action_button("editor-assist-close", t("Close"), false, false)
-                    .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
-            );
+        let (header, model_choices) = self.header(session, cx);
+        let buttons = self.actions(session, refused.is_some() && self.shown.is_some(), cx);
         div()
             .flex()
             .flex_col()
             .gap(px(6.))
+            .child(header)
+            .children(model_choices)
             .children(self.context_line(editor, layout, cx))
             .child(
                 div()
@@ -306,11 +276,8 @@ impl AssistBox {
                             })),
                     )
             }))
-            .when(busy, |panel| {
+            .when(session.busy(), |panel| {
                 panel.child(crate::native_ui_icons::stepped_spinner(14., step, MUTED))
-            })
-            .when(needs_approval, |panel| {
-                panel.child(self.note(t("The Agent asks for approval. Answer it in the chat.")))
             })
             .children(error.map(|error| self.note(error)))
             .children(missing.map(|missing| self.note(missing)))
@@ -323,7 +290,8 @@ impl AssistBox {
                     .child(answer)
             }))
             .children(refused.filter(|_| self.shown.is_some()).map(|reason| {
-                self.note(if reason == REOPENED {
+                // The reasons that only this app has are in its own words.
+                self.note(if reason == REOPENED || reason == NO_FIT {
                     tr(locale, reason)
                 } else {
                     t(reason)
@@ -333,11 +301,83 @@ impl AssistBox {
                 layout
                     .lines
                     .as_ref()
-                    .filter(|_| self.shown.is_some() && editor.assist_kit().is_none())
-                    .map(|lines| self.listed(lines)),
+                    .filter(|_| editor.assist_kit().is_none())
+                    .map(|hunk| self.listed(hunk)),
             )
-            .children(picker)
             .child(buttons)
+    }
+
+    /// The new lines of the current change with its own buttons.
+    fn added(&self, block: AddedBlock, cx: &Context<Self>) -> impl IntoElement {
+        let height = block.line_height;
+        let lines = div()
+            .id("editor-assist-added")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .font_family("JetBrains Mono")
+            .text_sm()
+            .children(
+                block
+                    .lines
+                    .into_iter()
+                    .map(move |line| div().h(height).whitespace_nowrap().child(line)),
+            );
+        let toolbar = div()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap_1()
+            .h(px(TOOLBAR_HEIGHT))
+            .child(
+                Button::new("editor-assist-accept-one")
+                    .small()
+                    .primary()
+                    .label(management_tr(self.locale, "Accept"))
+                    .on_click(cx.listener(|this, _, window, cx| this.accept_current(window, cx))),
+            )
+            .child(
+                Button::new("editor-assist-discard-one")
+                    .small()
+                    .outline()
+                    .label(management_tr(self.locale, "Discard"))
+                    .on_click(cx.listener(|this, _, _, cx| this.discard_current(cx))),
+            )
+            .children(self.position("editor-assist-inline", cx));
+        let block_view = div()
+            .flex()
+            .flex_col()
+            .occlude()
+            .w(block.bounds.size.width)
+            .h(block.bounds.size.height)
+            .bg(rgb(ADDED_BACKGROUND))
+            .text_color(rgb(TEXT))
+            .child(lines)
+            .child(toolbar);
+        deferred(anchored().position(block.bounds.origin).child(block_view)).with_priority(1)
+    }
+
+    /// Another change, said at the right edge of its line. A click goes there.
+    fn marker(&self, marker: Marker, right: gpui::Pixels, cx: &Context<Self>) -> impl IntoElement {
+        let index = marker.index;
+        let chip = div()
+            .id(("editor-assist-marker", index))
+            .occlude()
+            .cursor_pointer()
+            .px_1()
+            .rounded(px(4.))
+            .bg(rgb(ADDED_BACKGROUND))
+            .text_xs()
+            .text_color(rgb(TEXT))
+            .child(format!("-{} +{}", marker.removed, marker.added))
+            .on_click(cx.listener(move |this, _, _, cx| this.show_change(index, cx)));
+        deferred(
+            anchored()
+                .position(point(right - px(8.), marker.top))
+                .anchor(Anchor::TopRight)
+                .child(chip),
+        )
+        .with_priority(1)
     }
 }
 
@@ -377,6 +417,7 @@ impl gpui::Render for AssistBox {
             bottom,
             left,
             added: block,
+            markers,
         } = measured;
 
         let width = (view_bounds.size.width - px(16.))
@@ -395,26 +436,12 @@ impl gpui::Render for AssistBox {
         } else {
             (point(x, top - px(4.)), Anchor::BottomLeft)
         };
-        let added = block.map(|block| {
-            let height = block.line_height;
-            let block_view = div()
-                .id("editor-assist-added")
-                .occlude()
-                .w(block.bounds.size.width)
-                .h(block.bounds.size.height)
-                .overflow_y_scroll()
-                .bg(rgb(ADDED_BACKGROUND))
-                .font_family("JetBrains Mono")
-                .text_sm()
-                .text_color(rgb(TEXT))
-                .children(
-                    block
-                        .lines
-                        .into_iter()
-                        .map(move |line| div().h(height).whitespace_nowrap().child(line)),
-                );
-            deferred(anchored().position(block.bounds.origin).child(block_view)).with_priority(1)
-        });
+        let added = block.map(|block| self.added(block, cx));
+        let right = view_bounds.right();
+        let markers: Vec<_> = markers
+            .into_iter()
+            .map(|marker| self.marker(marker, right, cx))
+            .collect();
         let surface = div()
             .id("editor-assist")
             .key_context("AleraEditorAssist")
@@ -433,8 +460,8 @@ impl gpui::Render for AssistBox {
                 {
                     return;
                 }
-                if input.query().is_empty() && this.shown.is_some() {
-                    this.accept(window, cx);
+                if input.query().is_empty() && this.waiting_changes() > 0 {
+                    this.accept_all(window, cx);
                 } else {
                     this.submit(window, cx);
                 }
@@ -446,7 +473,7 @@ impl gpui::Render for AssistBox {
                 }
             }))
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
-                // The shown change goes first, then the box.
+                // The shown changes go first, then the box.
                 if this.shown.is_some() {
                     this.discard(cx);
                 } else {
@@ -467,6 +494,7 @@ impl gpui::Render for AssistBox {
             .child(panel);
         div()
             .children(added)
+            .children(markers)
             .child(
                 deferred(anchored().position(position).anchor(corner).child(surface))
                     .with_priority(2),

@@ -217,36 +217,6 @@ impl NativeManagementPanel {
         local.history_list.scroll_to(gpui::ListOffset { item_ix: row + 1, offset_in_item: px(0.) });
     }
 
-    /// Under an answer that proposes a change for the editor.
-    pub(super) fn review_change_button(
-        &self,
-        key: &str,
-        message: &ManagementMessage,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::Stateful<gpui::Div>> {
-        if !message.text.contains("alera-edit:") {
-            return None;
-        }
-        let reply = alera_gpui_desktop::editor_assist::edit_reply(&message.text);
-        let (edit_id, proposal) = (reply.edit_id?, reply.proposal?);
-        cx.try_global::<crate::native_editor_assist::AssistHub>()?.target(&edit_id)?;
-        Some(
-            div()
-                .id(gpui::SharedString::from(format!("{key}-review-change")))
-                .self_start()
-                .py_1()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .cursor_pointer()
-                .hover(|style| style.text_color(rgb(TEXT)))
-                .child(self.t("Review Change"))
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    let (edit_id, proposal) = (edit_id.clone(), proposal.clone());
-                    cx.emit(BotChatEvent::ReviewEdit { edit_id, proposal });
-                })),
-        )
-    }
-
     /// `conversation` may not have received what was sent to it.
     /// Also every generation and recipient under `conversation`.
     pub(super) fn forget_sent_editor(&mut self, conversation: &str) {

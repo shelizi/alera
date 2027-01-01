@@ -21,6 +21,8 @@ class EditorAssistRequest {
     required this.choice,
     required this.compose,
     required this.forget,
+    required this.editId,
+    this.file,
     this.restoreDraft,
   });
 
@@ -32,6 +34,11 @@ class EditorAssistRequest {
   /// the key under which the receiver keeps what it gets.
   final String Function(String key) compose;
   final void Function(String key) forget;
+
+  /// The text of the file when the request was made, and under which edit ID
+  /// [compose] kept it.
+  final String? file;
+  final String? Function() editId;
   final VoidCallback? restoreDraft;
 }
 
@@ -59,9 +66,20 @@ class EditorAssistRunner extends ChangeNotifier {
 
   final waiting = <EditorAssistRequest>[];
   EditorAssistRequest? current;
-  bool needsApproval = false;
+
+  /// The changes of a proposal that still wait, by its edit ID, so a box
+  /// that is opened again goes on where it was.
+  final reviews = <String, ManagementEditReview>{};
+
+  /// Words typed but not sent, per tab.
+  final drafts = <String, String>{};
+
   String? sessionId;
   String? reply;
+
+  /// The change the latest request ended with, and its edit ID.
+  ManagementEditProposal? proposal;
+  String? proposalId;
 
   /// The tab that [reply] answers.
   String? replyTabId;
@@ -127,7 +145,6 @@ class EditorAssistRunner extends ChangeNotifier {
     _run++;
     _turn = null;
     current = null;
-    needsApproval = false;
     _changed();
     if (scope == null || turn == null) return;
     try {
@@ -152,6 +169,20 @@ class EditorAssistRunner extends ChangeNotifier {
     }
   }
 
+  /// Gives the conversation its usual tools back, to go on in the chat.
+  Future<bool> releaseToChat() async {
+    final id = sessionId;
+    if (id == null || busy) return false;
+    try {
+      await client.editorAssistant(id, release: true);
+      return true;
+    } catch (failure) {
+      error = '$failure';
+      _changed();
+      return false;
+    }
+  }
+
   /// The next request begins a conversation without the old one.
   Future<void> startOver() async {
     await cancelAll();
@@ -168,6 +199,7 @@ class EditorAssistRunner extends ChangeNotifier {
         );
       }
       sessionId = reply = replyTabId = missingModel = model = null;
+      proposal = proposalId = null;
       models = const [];
     } catch (failure) {
       error = '$failure';
@@ -180,11 +212,14 @@ class EditorAssistRunner extends ChangeNotifier {
     final request = current = waiting.removeAt(0);
     final run = ++_run;
     reply = error = missingModel = null;
+    proposal = proposalId = null;
     _changed();
     try {
       final answer = await _send(request, run);
       if (run != _run) return;
-      reply = answer;
+      reply = answer.reply;
+      proposal = answer.proposal;
+      proposalId = answer.proposal == null ? null : request.editId();
       replyTabId = request.tabId;
     } catch (failure) {
       if (run != _run) return;
@@ -192,7 +227,6 @@ class EditorAssistRunner extends ChangeNotifier {
       error = failure is StateError ? failure.message : '$failure';
     }
     current = null;
-    needsApproval = false;
     _turn = null;
     _changed();
     await _next();
@@ -231,7 +265,10 @@ class EditorAssistRunner extends ChangeNotifier {
   /// Polls without any more of the turn being saved, about 16 seconds.
   static const _saveStallPolls = 40;
 
-  Future<String> _send(EditorAssistRequest request, int run) async {
+  Future<({String reply, ManagementEditProposal? proposal})> _send(
+    EditorAssistRequest request,
+    int run,
+  ) async {
     void check() {
       if (run != _run) throw StateError('Cancelled');
     }
@@ -253,7 +290,8 @@ class EditorAssistRunner extends ChangeNotifier {
         id: id,
         provider: provider,
         title: title,
-        mcpEnabled: preferences['mcpEnabled'] != false,
+        // Its only way to propose a change.
+        mcpEnabled: true,
       );
     }
     check();
@@ -277,6 +315,15 @@ class EditorAssistRunner extends ChangeNotifier {
       );
       status = await _wait(id, run, const {'stopping'});
     }
+    // Refused by a Host or an Agent that cannot limit it, and then nothing is
+    // asked. It also stops a program that was started with more.
+    await client.editorAssistant(
+      id,
+      workspaceId: workspaceId,
+      file: request.file,
+    );
+    status = await _wait(id, run, const {'stopping'});
+    check();
     if (status['phase'] != 'ready') {
       await client.start(id);
       status = await _wait(id, run, const {
@@ -288,7 +335,9 @@ class EditorAssistRunner extends ChangeNotifier {
     }
     final generation = status['generation'] as String?;
     if (status['phase'] != 'ready' || generation == null) {
-      throw StateError('Management Agent did not become ready');
+      throw StateError(
+        status['error'] as String? ?? 'Management Agent did not become ready',
+      );
     }
     final scope = ManagementScope(id, generation);
     await _choose(scope, status, request.choice);
@@ -318,7 +367,10 @@ class EditorAssistRunner extends ChangeNotifier {
     _turn = null;
     await _giveBack(scope);
     await _waitUntilSaved(id, run, ended);
-    return _answer(id, run, text);
+    return (
+      reply: await _answer(id, run, text),
+      proposal: ManagementEditProposal.from(ended['editorProposal']),
+    );
   }
 
   /// The Host saves a turn shortly after it ended, and refuses to be asked to
@@ -396,11 +448,6 @@ class EditorAssistRunner extends ChangeNotifier {
       final live = managementJson((await client.status(id))['live']);
       if (abandoned()) unawaited(cancelAll());
       if (run != _run) throw StateError('Cancelled');
-      final asks = (live['permissions'] as List?)?.isNotEmpty == true;
-      if (asks != needsApproval) {
-        needsApproval = asks;
-        _changed();
-      }
       if (!during.contains(live['phase'])) return live;
       await Future<void>.delayed(const Duration(milliseconds: 400));
     }

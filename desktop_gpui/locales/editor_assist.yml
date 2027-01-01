@@ -4,3 +4,33 @@ _version: 2
   zh-TW: "這個檔案重新開過，無法直接套用這個修改，可以複製。"
   zh-CN: "这个文件重新打开过，无法直接应用这个修改，可以复制。"
   ja: "ファイルが開き直されたため、この変更は直接適用できません。コピーは可能です。"
+"The answer does not fit this file, so nothing was changed.":
+  en: "The answer does not fit this file, so nothing was changed."
+  zh-TW: "回覆的內容套不進這個檔案，所以沒有做任何修改。"
+  zh-CN: "回复的内容无法套用到这个文件，因此没有做任何修改。"
+  ja: "回答がこのファイルに当てはまらないため、何も変更していません。"
+"Accept All":
+  en: "Accept All"
+  zh-TW: "全部接受"
+  zh-CN: "全部接受"
+  ja: "すべて承認"
+"Previous Change":
+  en: "Previous Change"
+  zh-TW: "上一處修改"
+  zh-CN: "上一处修改"
+  ja: "前の変更"
+"Next Change":
+  en: "Next Change"
+  zh-TW: "下一處修改"
+  zh-CN: "下一处修改"
+  ja: "次の変更"
+"{index} of {count}":
+  en: "{index} of {count}"
+  zh-TW: "第 {index} 處，共 {count} 處"
+  zh-CN: "第 {index} 处，共 {count} 处"
+  ja: "{count} 件中 {index} 件目"
+"Continue in Chat":
+  en: "Continue in Chat"
+  zh-TW: "移到聊天室繼續"
+  zh-CN: "移到聊天室继续"
+  ja: "チャットで続ける"

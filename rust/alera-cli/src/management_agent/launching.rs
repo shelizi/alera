@@ -122,7 +122,15 @@ async fn run_process(
         state(&shared).steering = process.session.steering();
         let result = async {
             let generation = state(&shared).generation.clone();
-            let servers = management_mcp_servers(&shared, &cwd, provider)?;
+            let mut servers = management_mcp_servers(&shared, &cwd, provider)?;
+            if let Some(p) = &persistence {
+                let mark = editor_assistant::editor_mark(&p.id);
+                let root = p.store.get_metadata(&mark).await;
+                let root = root.map_err(|_| AcpError::Storage)?;
+                if let Some(root) = root.filter(|root| !root.is_empty()) {
+                    limit_to_editor(&mut servers, provider, launch.connection, root)?;
+                }
+            }
             // Every conversation shows what the user may write next. A Bot
             // says it in its answer, which takes no request of its own.
             let answers_with_it = crate::management_bot_instructions::ask_for_next(&cwd);
@@ -306,6 +314,34 @@ pub(super) fn close_run_admission(shared: &Shared, result: &Result<(), AcpError>
     if s.phase != previous_phase {
         s.notify_changed();
     }
+}
+
+/// The program of an editor assistant starts only when it can be limited.
+fn limit_to_editor(
+    servers: &mut [acp::StdioMcpServer],
+    provider: ManagementProvider,
+    connection: ManagementConnection,
+    root: String,
+) -> Result<(), AcpError> {
+    // The limit is an argument that only Claude Code itself takes, and its one
+    // tool comes from the server of Alera.
+    let server = servers
+        .first_mut()
+        .filter(|_| provider == ManagementProvider::Claude)
+        .filter(|_| connection == ManagementConnection::Native)
+        .ok_or(AcpError::Unlimited)?;
+    let caller = crate::management_mcp_guide::CALLER_ENV;
+    server.env.retain(|one| one.name != caller);
+    for (name, value) in [
+        (caller, Caller::Editor.wire().to_owned()),
+        (editor_assistant::EDITOR_ROOT_ENV, root),
+    ] {
+        server.env.push(acp::McpEnvironment {
+            name: name.into(),
+            value,
+        });
+    }
+    Ok(())
 }
 
 pub(super) fn management_mcp_servers(

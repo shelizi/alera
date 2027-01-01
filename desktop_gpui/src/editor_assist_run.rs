@@ -2,6 +2,7 @@
 //! answer. It blocks while it waits for the Host, so it runs on a thread of its
 //! own.
 use crate::editor_assist::{conversation_id, conversation_sent_key};
+use crate::editor_assist_hunks::EditProposal;
 use crate::editor_chat_context::EditorChatContext;
 use crate::editor_sent::SentText;
 use crate::management_center::{ManagementCache, ManagementMessage};
@@ -36,6 +37,8 @@ pub struct AssistJob {
     pub words: String,
     /// What the editor showed when the request was made, with what is asked.
     pub context: Option<EditorChatContext>,
+    /// The text of the file when the request was made.
+    pub file: Option<String>,
     pub choice: AssistChoice,
 }
 
@@ -57,9 +60,15 @@ impl AssistMemory {
     }
 }
 
+/// What the Agent said, and the change it proposed.
+#[derive(Debug)]
+pub struct AssistAnswer {
+    pub reply: String,
+    pub proposal: Option<EditProposal>,
+}
+
 pub enum AssistProgress {
     Conversation(String),
-    NeedsApproval(bool),
     Models {
         offered: Vec<(String, String)>,
         current: String,
@@ -108,10 +117,6 @@ impl Run<'_> {
         loop {
             let live = self.status(id)?["live"].clone();
             self.check()?;
-            let asks = live["permissions"]
-                .as_array()
-                .is_some_and(|all| !all.is_empty());
-            (self.report)(AssistProgress::NeedsApproval(asks));
             if !during.contains(&live["phase"].as_str().unwrap_or_default()) {
                 return Ok(live);
             }
@@ -258,7 +263,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn send(&self, job: AssistJob) -> Result<String, AssistFailure> {
+    fn send(&self, job: AssistJob) -> Result<AssistAnswer, AssistFailure> {
         let wanted = match &job.choice.provider {
             Some(provider) => {
                 let rows = self.call("providers", json!({}))?;
@@ -287,13 +292,14 @@ impl Run<'_> {
             self.call(
                 "createSession",
                 json!({"managementSessionId":id,"provider":provider,"title":job.title,
-                    "mcpEnabled":preferences["mcpEnabled"] != false}),
+                    // Its only way to propose a change.
+                    "mcpEnabled":true}),
             )?;
         }
         self.check()?;
         (self.report)(AssistProgress::Conversation(id.clone()));
         // A turn that was started in the chat comes first.
-        let mut live = self.wait(
+        self.wait(
             &id,
             &["starting", "stopping", "queued", "running", "cancelling"],
         )?;
@@ -306,9 +312,17 @@ impl Run<'_> {
                     "switchAgent",
                     json!({"managementSessionId":id,"expectedRevision":record["revision"],"provider":wanted}),
                 )?;
-                live = self.wait(&id, &["stopping"])?;
+                self.wait(&id, &["stopping"])?;
             }
         }
+        // Refused by a Host or an Agent that cannot limit it, and then nothing
+        // is asked. It also stops a program that was started with more.
+        let mut request = json!({"managementSessionId":id,"workspaceId":job.workspace_id});
+        if let Some(file) = &job.file {
+            request["file"] = json!(file);
+        }
+        self.call("editorAssistant", request)?;
+        let mut live = self.wait(&id, &["stopping"])?;
         if live["phase"] != "ready" {
             self.call("startSession", json!({"managementSessionId":id}))?;
             live = self.wait(&id, &["starting", "stopping", "queued", "running"])?;
@@ -316,7 +330,10 @@ impl Run<'_> {
         let generation = live["generation"].as_str().map(str::to_owned);
         let Some(generation) = generation.filter(|_| live["phase"] == "ready") else {
             return Err(AssistFailure::Said(
-                "Management Agent did not become ready".into(),
+                live["error"]
+                    .as_str()
+                    .unwrap_or("Management Agent did not become ready")
+                    .to_owned(),
             ));
         };
         let result = self.turn(&id, &generation, &live, job);
@@ -331,7 +348,7 @@ impl Run<'_> {
         generation: &str,
         live: &Value,
         job: AssistJob,
-    ) -> Result<String, AssistFailure> {
+    ) -> Result<AssistAnswer, AssistFailure> {
         self.choose(id, generation, live, &job.choice)?;
         self.check()?;
 
@@ -375,8 +392,10 @@ impl Run<'_> {
             }
             Err(error) => return Err(error),
         };
+        let proposal = EditProposal::read(&ended["editorProposal"]);
         self.wait_until_saved(id, ended)?;
-        self.answer(id, &text)
+        let reply = self.answer(id, &text)?;
+        Ok(AssistAnswer { reply, proposal })
     }
 
     fn compose(&self, words: &str, context: Option<EditorChatContext>, key: &str) -> String {
@@ -482,7 +501,7 @@ pub fn run_assist(
     memory: &AssistMemory,
     cancelled: &AtomicBool,
     report: &dyn Fn(AssistProgress),
-) -> Result<String, AssistFailure> {
+) -> Result<AssistAnswer, AssistFailure> {
     Run {
         relay,
         memory,

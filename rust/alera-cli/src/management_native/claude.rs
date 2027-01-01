@@ -31,6 +31,20 @@ const ARGUMENTS: [&str; 12] = [
     "AskUserQuestion",
 ];
 
+/// The editor assistant: of the built-in tools only those that read, and no
+/// server, command, skill or rule of the user that could do more.
+const READ_ONLY: [&str; 8] = [
+    "--tools",
+    "Read,Grep,Glob",
+    "--strict-mcp-config",
+    "--permission-mode",
+    "default",
+    "--disable-slash-commands",
+    "--no-chrome",
+    "--add-dir",
+];
+const PROPOSE: &str = "propose_edit";
+
 /// What an answer of Claude Code is for.
 #[derive(Serialize, Deserialize)]
 enum Asked {
@@ -97,6 +111,9 @@ pub(super) struct Claude {
     /// The request to open a conversation, until it is answered.
     opening: Option<Value>,
     servers: Value,
+    /// An editor assistant, which is asked nothing and may only propose.
+    #[serde(default)]
+    editor: bool,
     session: String,
     fresh: bool,
     choices: Choices,
@@ -174,6 +191,11 @@ impl Claude {
             .into(),
         );
         arguments.push(self.session.clone());
+        if let Some(root) = tools::editor_root(&self.servers) {
+            self.editor = true;
+            arguments.extend(READ_ONLY.map(str::to_owned));
+            arguments.push(root);
+        }
         out.launch = Some(arguments);
         let mut hello = json!({"subtype":"initialize"});
         if self.suggests {
@@ -356,7 +378,7 @@ impl Claude {
                 // chose a mode of their own.
                 let chosen = &result["effective"]["permissions"]["defaultMode"];
                 let automatic = self.choices.current().is_some_and(|model| model.automatic);
-                if done && chosen.is_null() && automatic {
+                if done && chosen.is_null() && automatic && !self.editor {
                     self.ask(
                         out,
                         json!({"subtype":"set_permission_mode","mode":"auto"}),
@@ -455,6 +477,20 @@ impl Claude {
             request["tool_name"].as_str().unwrap_or_default(),
             &request["input"],
         );
+        // It proposes, or it is refused. Nothing is put to the user.
+        if self.editor {
+            let proposes = name
+                .strip_prefix(TOOLS_OF_ALERA)
+                .is_some_and(|tool| tool.ends_with(PROPOSE));
+            return out.to_agent.push(answer(if proposes {
+                json!({"behavior":"allow","updatedInput":input})
+            } else {
+                tools::denied(
+                    "Only the current file can be changed here, with propose_edit. For anything else, tell the user to press Continue in Chat.",
+                    false,
+                )
+            }));
+        }
         let call = request["tool_use_id"].as_str().unwrap_or(key);
         let mut shown = if self.calls.contains_key(call) {
             json!({"toolCallId":call})

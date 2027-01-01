@@ -146,6 +146,7 @@ class DesktopEditorContextSource implements ManagementEditorContextSource {
     ManagementEditorContext? context,
     EditorEditTarget? target, {
     required String? conversation,
+    bool assistant = false,
     String instructions = '',
     int maxBytes = 65536,
   }) {
@@ -155,7 +156,9 @@ class DesktopEditorContextSource implements ManagementEditorContextSource {
       final editId = const Uuid().v4().substring(0, 8);
       editors.editTargets[editId] = target;
       context = context.copy(
-        ask: managementEditAsk(editId, instructions: instructions),
+        ask: assistant
+            ? managementEditorAssistAsk(editId, instructions: instructions)
+            : managementEditAsk(editId, instructions: instructions),
       );
     }
     final known = _memory.sent[conversation]?[context?.tabId];
@@ -202,7 +205,7 @@ class DesktopEditorContextSource implements ManagementEditorContextSource {
         workspaceId: target.workspaceId,
       ),
     );
-    editors.showProposal(target, proposal);
+    editors.showProposal(target, ManagementEditProposal(text: proposal));
   }
 
   /// The chat that shows [conversation] goes to the request of [editId].

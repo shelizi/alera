@@ -1,3 +1,6 @@
+import 'package:alera_management/alera_management.dart'
+    show ManagementEditProposal;
+
 import 'dart:async';
 import 'dart:io';
 
