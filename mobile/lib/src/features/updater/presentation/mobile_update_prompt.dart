@@ -109,7 +109,8 @@ class const _MobileUpdateDialog({required final String version})
     final theme = Theme.of(context);
     return AleraDialog(
       maxWidth: 420,
-      child: Padding(
+      // Large text on a small phone is taller than the screen.
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(AleraTokens.space20),
         child: Column(
           mainAxisSize: .min,
