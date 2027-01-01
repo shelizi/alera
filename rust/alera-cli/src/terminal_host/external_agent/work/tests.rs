@@ -133,7 +133,7 @@ async fn fixture() -> Fixture {
             display_name: name.into(),
         };
         store
-            .confirm_external_grant(&grant, agent, start())
+            .confirm_external_grant(&grant, agent, true, start())
             .await
             .unwrap();
     }

@@ -219,7 +219,7 @@
         "cursor": {
           "type": "string",
           "description": "The nextCursor of the previous page.",
-          "maxLength": 512,
+          "maxLength": 1024,
           "minLength": 1
         }
       },

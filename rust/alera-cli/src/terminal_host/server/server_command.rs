@@ -29,6 +29,10 @@ pub enum ServerCommand {
     ExternalAccessChanged,
     /// A connector or its settings changed.
     ConnectorsChanged,
+    /// A wake of external work was tried.
+    ExternalWakeChanged {
+        bot_id: String,
+    },
     /// A wake that nothing followed.
     ExternalWakeUnclaimed {
         assignment_id: String,

@@ -81,7 +81,6 @@ impl ExternalDispatcher {
             inner: work.clone(),
         });
         let files = Arc::new(files::FileTools {
-            store: store.clone(),
             claims: claims.clone(),
             store: store.clone(),
             runtime_dir,
@@ -179,6 +178,8 @@ impl ExternalDispatcher {
             return false;
         }
         let _ = self.inbox.send(ServerCommand::ExternalAccessChanged);
+        // The cloud hears of it only once the changes that had begun are done.
+        super::drain_worktree_locks().await;
         true
     }
 
@@ -410,6 +411,9 @@ fn audit_path(arguments: &Map<String, Value>) -> Option<String> {
     (!joined.is_empty()).then_some(joined)
 }
 
+#[cfg(test)]
+#[path = "end_to_end_tests.rs"]
+mod end_to_end_tests;
 #[cfg(test)]
 #[path = "dispatch_tests.rs"]
 mod tests;

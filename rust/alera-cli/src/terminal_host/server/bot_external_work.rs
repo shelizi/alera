@@ -4,6 +4,7 @@ use super::bot_work_requests::stored;
 use super::bot_worker_dispatch::refusal;
 use super::ServerActor;
 use crate::management_actions::{ManagementAction, Outcome, WorkerChoice, WorkerTarget};
+use crate::terminal_host::connectors::wake_words;
 use crate::terminal_host::external_agent::worktree_lock;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
@@ -104,12 +105,15 @@ impl ServerActor {
             .available_external_agents()
             .await
             .map_err(stored)?;
+        let subagents = self.runtime_store.external_uses_subagents().await;
+        let subagents = subagents.map_err(stored)?;
         Ok(agents
             .into_iter()
             .map(|agent| {
                 json!({"id":format!("{EXTERNAL_PROFILE_PREFIX}{}", agent.agent_id),
                     "name":agent.display_name,"agentType":EXTERNAL_AGENT_TYPE,
-                    "maxConcurrent":agent.max_concurrent,"choosesModel":false,"efforts":[],
+                    "maxConcurrent":if subagents { agent.max_concurrent } else { 1 },
+                    "choosesModel":false,"efforts":[],
                     "note":"Not on this computer. It works only in a worktree created with skipSetup, in a project the user shared, and starts when it claims the work."})
             })
             .collect())
@@ -347,6 +351,19 @@ impl ServerActor {
         if let Some(at) = work.last_contact_at {
             view["lastContactAt"] = json!(timestamp(at));
         }
+        if let Some(wake) = self.runtime_store.external_wake(&item.id).await? {
+            let state = match wake.state.as_str() {
+                "queued" => "sending",
+                state => state,
+            };
+            view["wake"] = json!({ "state": state });
+            if let Some(at) = wake.last_contact_at {
+                view["wake"]["lastTriedAt"] = json!(timestamp(at));
+            }
+            if let Some(problem) = wake.problem {
+                view["wake"]["problem"] = json!(problem);
+            }
+        }
         Ok(Some(view))
     }
 
@@ -471,12 +488,14 @@ impl ServerActor {
             .await
             .map_err(stored)?
             .ok_or_else(|| HostError::state("This is no work of an external Agent."))?;
+        let subagents = self.runtime_store.external_uses_subagents().await;
         // The words the Agent is told to look for, so they are not translated.
-        let command = if work.claimed_at.is_none() {
-            format!("【開新 agent】去領工作 #{}", work.number)
-        } else {
-            format!("【接續】工作 #{}", work.number)
-        };
+        let command = wake_words(
+            work.number,
+            work.claimed_at.is_some(),
+            subagents.map_err(stored)?,
+            None,
+        );
         Ok(json!({ "command": command }))
     }
 }

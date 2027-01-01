@@ -7,7 +7,7 @@ use super::{
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{sqlite::SqliteRow, Row};
+use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
 
 const SCHEMA: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS connectors (
@@ -232,12 +232,24 @@ impl RuntimeStore {
         Ok(())
     }
 
-    /// External work that is open, or changed after `since`.
-    pub async fn connector_works(&self, since: DateTime<Utc>) -> Result<Vec<String>> {
-        Ok(sqlx::query_scalar("SELECT w.assignmentId FROM externalWork w JOIN botAssignments a ON a.id = w.assignmentId WHERE a.state IN ('preparing','running','needsInput','reported') OR a.updatedAt >= ? ORDER BY w.number")
+    /// External work that is open, or changed after `since`, each with a
+    /// stamp that differs whenever there may be something new to tell.
+    pub async fn connector_works(&self, since: DateTime<Utc>) -> Result<Vec<(String, String)>> {
+        Ok(sqlx::query_as("SELECT w.assignmentId, a.state || '|' || (w.claimedAt IS NOT NULL) || '|' || (SELECT COUNT(*) FROM externalMessages m WHERE m.assignmentId = w.assignmentId) FROM externalWork w JOIN botAssignments a ON a.id = w.assignmentId WHERE a.state IN ('preparing','running','needsInput','reported') OR a.updatedAt >= ? ORDER BY w.number")
             .bind(format_timestamp(since))
             .fetch_all(self.pool())
             .await?)
+    }
+
+    /// What is already known of one work. It only reads.
+    pub async fn connector_sends_of(&self, assignment: &str) -> Result<Vec<ConnectorSend>> {
+        sqlx::query("SELECT * FROM connectorSends WHERE assignmentId=?")
+            .bind(assignment)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(send)
+            .collect()
     }
 
     /// False when it is already known, so nothing is ever sent twice.
@@ -363,12 +375,24 @@ impl RuntimeStore {
 
     /// Off when an enabled connector says so.
     pub async fn external_uses_subagents(&self) -> Result<bool> {
-        Ok(self
-            .connectors()
-            .await?
-            .iter()
-            .all(|connector| !connector.enabled || connector.config.use_subagents))
+        let mut connection = self.pool().acquire().await?;
+        uses_subagents(&mut connection).await
     }
+}
+
+pub(super) async fn uses_subagents(connection: &mut SqliteConnection) -> Result<bool> {
+    let configs: Vec<String> =
+        sqlx::query_scalar("SELECT config FROM connectors WHERE enabled = 1")
+            .fetch_all(connection)
+            .await?;
+    for config in configs {
+        let config: SlackConfig =
+            serde_json::from_str(&config).context("the settings of a connector are damaged")?;
+        if !config.use_subagents {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 use super::super::bot_assignment_store_tests::{id, new, start, store};
 use super::super::bot_wake_store::BotWakeCause;
+use super::super::connector_store::{Connector, SlackConfig};
 use super::claims::{trim_history, ExternalCaller};
 use super::*;
 use crate::runtime::{
@@ -38,14 +39,14 @@ async fn open(store: &RuntimeStore) {
         display_name: "Dot".into(),
     };
     store
-        .confirm_external_grant("grant-1", agent, start())
+        .confirm_external_grant("grant-1", agent, true, start())
         .await
         .unwrap();
 }
 
 async fn places(store: &RuntimeStore, places: u32) {
     store
-        .update_external_agent("dot", None, Some(places))
+        .update_external_agent("dot", None, None, Some(places))
         .await
         .unwrap();
 }
@@ -296,6 +297,33 @@ async fn opening_the_database_again_keeps_the_work_as_it_was() {
     assert_eq!(used(&store, "one", 1).await, None);
     let work = store.external_work_numbered(number).await.unwrap().unwrap();
     assert_eq!((work.assignment_id, work.claimed), (id(1001), true));
+}
+
+#[tokio::test]
+async fn a_connector_without_subagents_leaves_one_place() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = RuntimeStore::open_for_test(directory.path()).await.unwrap();
+    open(&store).await;
+    places(&store, 4).await;
+    let connector = Connector {
+        id: "con".into(),
+        kind: "slack".into(),
+        name: "Slack".into(),
+        enabled: true,
+        projects: Vec::new(),
+        config: SlackConfig {
+            use_subagents: false,
+            ..SlackConfig::default()
+        },
+        token_ref: None,
+        webhook_ref: None,
+        problem: None,
+        notify_problem: None,
+    };
+    store.save_connector(&connector, start()).await.unwrap();
+    dispatch(&store, 1).await.unwrap();
+    let refused = dispatch(&store, 2).await.unwrap_err();
+    assert_eq!(refused.to_string(), EXTERNAL_BUSY);
 }
 
 #[test]

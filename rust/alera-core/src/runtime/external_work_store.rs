@@ -2,6 +2,7 @@
 //! may use and what may be read of the access the user opened.
 use super::{
     bot_assignment_models::{BotAssignment, NewBotAssignment},
+    connector_store::uses_subagents,
     external_access_store::{ExternalAgent, MAX_EXTERNAL_AGENT_CONCURRENT},
     store::{format_timestamp, parse_timestamp},
     RuntimeStore,
@@ -231,9 +232,15 @@ async fn places_of(connection: &mut SqliteConnection, agent: &str) -> Result<Opt
         "SELECT maxConcurrent FROM externalAgents WHERE agentId=? AND revokedAt IS NULL",
     )
     .bind(agent)
-    .fetch_optional(connection)
+    .fetch_optional(&mut *connection)
     .await?;
-    Ok(places.map(|places| places.clamp(1, i64::from(MAX_EXTERNAL_AGENT_CONCURRENT))))
+    // Without subagents the Agent does one thing after the other.
+    let most = if uses_subagents(connection).await? {
+        i64::from(MAX_EXTERNAL_AGENT_CONCURRENT)
+    } else {
+        1
+    };
+    Ok(places.map(|places| places.clamp(1, most)))
 }
 
 /// Everything that must hold before work is stored for an external Agent.

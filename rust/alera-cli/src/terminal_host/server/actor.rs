@@ -173,12 +173,11 @@ impl ServerActor {
             ServerCommand::ConnectorsChanged => {
                 self.broadcast_authenticated_local(event("connectorsChanged", json!({})))
             }
+            ServerCommand::ExternalWakeChanged { bot_id } => self.notice_bot_work(&bot_id),
             ServerCommand::ExternalWakeUnclaimed {
                 assignment_id,
                 attempt,
-            } => {
-                self.announce_unclaimed_wake(&assignment_id, attempt).await
-            }
+            } => self.announce_unclaimed_wake(&assignment_id, attempt).await,
             ServerCommand::ExternalReply {
                 client_id,
                 request_id,

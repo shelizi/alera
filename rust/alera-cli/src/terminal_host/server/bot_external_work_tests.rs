@@ -31,7 +31,7 @@ async fn waiting() -> Fixture {
         display_name: "Dot".into(),
     };
     store
-        .confirm_external_grant("grant", agent, now)
+        .confirm_external_grant("grant", agent, true, now)
         .await
         .unwrap();
     store

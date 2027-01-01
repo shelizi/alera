@@ -238,6 +238,12 @@ fn the_words_are_fixed() {
     assert_eq!(notice_words(Kind::Wake, 7, false), None);
 }
 
+/// The next command that is not about refreshing a card.
+fn told(commands: &mut UnboundedReceiver<ServerCommand>) -> Option<ServerCommand> {
+    std::iter::from_fn(|| commands.try_recv().ok())
+        .find(|command| !matches!(command, ServerCommand::ExternalWakeChanged { .. }))
+}
+
 /// A Host with external access on, one waiting work and a connector for it.
 async fn worker(
     fake: &FakeSlack,
@@ -293,6 +299,7 @@ async fn worker(
         slack: fake.client(),
         inbox,
         pause: Duration::ZERO,
+        seen: Mutex::default(),
     };
     (dir, worker, commands)
 }
@@ -335,10 +342,10 @@ async fn a_wake_goes_once_to_the_stored_channel_and_asks_later_about_silence() {
     worker.tick(later).await.unwrap();
     worker.tick(later).await.unwrap();
     assert!(matches!(
-        commands.try_recv(),
-        Ok(ServerCommand::ExternalWakeUnclaimed { attempt: 1, .. })
+        told(&mut commands),
+        Some(ServerCommand::ExternalWakeUnclaimed { attempt: 1, .. })
     ));
-    assert!(commands.try_recv().is_err());
+    assert!(told(&mut commands).is_none());
 }
 
 #[tokio::test]
@@ -374,8 +381,8 @@ async fn a_refused_token_turns_the_connector_off() {
     assert!(!connector.enabled);
     assert_eq!(connector.problem.as_deref(), Some("token_revoked"));
     assert!(matches!(
-        commands.try_recv(),
-        Ok(ServerCommand::ConnectorsChanged)
+        told(&mut commands),
+        Some(ServerCommand::ConnectorsChanged)
     ));
 }
 
@@ -406,4 +413,84 @@ async fn what_happened_before_a_connector_is_never_sent() {
     worker.tick(now).await.unwrap();
     assert_eq!(state(&worker).await.0, "skipped");
     assert!(fake.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn more_for_work_that_is_not_claimed_wakes_nobody_twice() {
+    let fake = FakeSlack::start().await;
+    let (_dir, worker, _commands) = worker(&fake).await;
+    let now = Utc::now();
+    fake.answer("429 Too Many Requests", "Retry-After: 30\r\n", "");
+    worker.tick(now).await.unwrap();
+    worker
+        .store
+        .post_external_message("work", "lead", "Also this", now)
+        .await
+        .unwrap();
+    fake.answer("200 OK", "", r#"{"ok":true,"ts":"1.5"}"#);
+    // The first wake, still waiting for its retry, goes out all the same.
+    worker
+        .tick(now + chrono::Duration::seconds(31))
+        .await
+        .unwrap();
+    assert_eq!(state(&worker).await.0, "sent");
+    let second = worker
+        .store
+        .connector_send(&wake(2))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.state, "skipped");
+    assert_eq!(fake.asked.lock().unwrap().len(), 2);
+}
+
+struct Locked;
+
+impl SecretStore for Locked {
+    fn load(&self, _: &str) -> Result<Option<String>, ()> {
+        Err(())
+    }
+
+    fn save(&self, _: &str, _: &str) -> Result<(), ()> {
+        Err(())
+    }
+
+    fn delete(&self, _: &str) -> Result<(), ()> {
+        Err(())
+    }
+}
+
+#[tokio::test]
+async fn a_locked_keyring_is_tried_again_before_the_connector_says_why() {
+    let fake = FakeSlack::start().await;
+    let (_dir, mut worker, _commands) = worker(&fake).await;
+    worker.secrets = Arc::new(Locked);
+    let now = Utc::now();
+    worker.tick(now).await.unwrap();
+    assert_eq!(state(&worker).await.0, "queued");
+    for hours in 1..slack::MAX_TRIES {
+        worker
+            .tick(now + chrono::Duration::hours(i64::from(hours)))
+            .await
+            .unwrap();
+    }
+    assert_eq!(state(&worker).await.0, "failed");
+    let connector = worker.store.connector("con").await.unwrap().unwrap();
+    assert_eq!(connector.problem.as_deref(), Some("secret_unavailable"));
+    assert!(fake.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn without_subagents_an_agent_has_one_work_at_once() {
+    let fake = FakeSlack::start().await;
+    let (_dir, worker, _commands) = worker(&fake).await;
+    assert!(worker.store.external_uses_subagents().await.unwrap());
+    let mut connector = worker.store.connector("con").await.unwrap().unwrap();
+    connector.config.use_subagents = false;
+    worker
+        .store
+        .save_connector(&connector, Utc::now())
+        .await
+        .unwrap();
+    assert!(!worker.store.external_uses_subagents().await.unwrap());
 }

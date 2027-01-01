@@ -6,9 +6,10 @@ mod events;
 mod secrets;
 mod slack;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use alera_core::runtime::{
@@ -21,7 +22,8 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::terminal_host::server::ServerCommand;
 
-use events::{events, notice_words, wake_words, Event, Kind};
+pub(crate) use events::wake_words;
+use events::{events, notice_words, Event, Kind};
 pub(crate) use secrets::{SecretStore, SystemSecrets};
 pub(crate) use slack::{is_slack_webhook, Outcome, SlackClient, SlackEndpoints};
 use slack::{retry_delay, Disable};
@@ -40,6 +42,15 @@ pub(crate) struct ConnectorWorker {
     pub(crate) slack: SlackClient,
     pub(crate) inbox: UnboundedSender<ServerCommand>,
     pub(crate) pause: Duration,
+    pub(crate) seen: Mutex<Seen>,
+}
+
+/// What was already looked at, so that a quiet tick only reads and never takes
+/// the write lock of the store.
+#[derive(Default)]
+pub(crate) struct Seen {
+    connectors: String,
+    works: HashMap<String, String>,
 }
 
 pub(crate) fn spawn(
@@ -57,6 +68,7 @@ pub(crate) fn spawn(
         slack,
         inbox,
         pause: BETWEEN_MESSAGES,
+        seen: Mutex::default(),
     };
     tokio::spawn(async move {
         if let Err(error) = worker.store.interrupt_connector_sends().await {
@@ -71,16 +83,19 @@ pub(crate) fn spawn(
     });
 }
 
-/// A secret without blocking an async task.
+/// A secret without blocking an async task. An error means that the store
+/// could not be read now, not that there is none.
 pub(crate) async fn load_secret(
     secrets: &Arc<dyn SecretStore>,
     name: Option<&str>,
-) -> Option<String> {
-    let (secrets, name) = (secrets.clone(), name?.to_owned());
-    tokio::task::spawn_blocking(move || secrets.load(&name).ok().flatten())
+) -> Result<Option<String>, ()> {
+    let Some(name) = name.map(str::to_owned) else {
+        return Ok(None);
+    };
+    let secrets = secrets.clone();
+    tokio::task::spawn_blocking(move || secrets.load(&name))
         .await
-        .ok()
-        .flatten()
+        .map_err(|_| ())?
 }
 
 /// What happened before a connector was on, or before it served a project, is
@@ -109,7 +124,7 @@ async fn works(
     now: DateTime<Utc>,
 ) -> Result<Vec<(BotAssignment, ExternalWork, Vec<Event>)>> {
     let mut works = Vec::new();
-    for id in store.connector_works(now - ENDED_FOR).await? {
+    for (id, _) in store.connector_works(now - ENDED_FOR).await? {
         if let Some(found) = work(store, &id).await? {
             works.push(found);
         }
@@ -175,18 +190,50 @@ impl ConnectorWorker {
             return Ok(());
         }
         let external = self.store.external_settings().await?.enabled;
-        for (item, _, events) in works(&self.store, now).await? {
-            for connector in &connectors {
-                if !connector.projects.contains(&item.project_id) {
+        let settings = format!("{external}{connectors:?}");
+        for (id, stamp) in self.store.connector_works(now - ENDED_FOR).await? {
+            {
+                let mut seen = self.seen.lock().unwrap_or_else(|error| error.into_inner());
+                if seen.connectors != settings {
+                    seen.connectors.clone_from(&settings);
+                    seen.works.clear();
+                }
+                if seen.works.get(&id) == Some(&stamp) {
                     continue;
                 }
-                for event in &events {
-                    let send = external && event.wanted && configured(connector, event.kind);
-                    self.store
-                        .add_connector_send(&key(&item, &connector.id, *event), send)
-                        .await?;
+            }
+            if let Some((item, work, events)) = work(&self.store, &id).await? {
+                let known = self.store.connector_sends_of(&id).await?;
+                for connector in &connectors {
+                    if !connector.projects.contains(&item.project_id) {
+                        continue;
+                    }
+                    // One who was woken and has not claimed yet reads what was
+                    // added since when claiming, so is not woken a second time.
+                    let woken = work.claimed_at.is_none()
+                        && known.iter().any(|send| {
+                            send.key.connector_id == connector.id
+                                && send.key.kind == Kind::Wake.as_str()
+                                && matches!(
+                                    send.state.as_str(),
+                                    "queued" | "sending" | "sent" | "uncertain"
+                                )
+                        });
+                    for event in &events {
+                        let key = key(&item, &connector.id, *event);
+                        if known.iter().any(|send| send.key == key) {
+                            continue;
+                        }
+                        let send = external
+                            && event.wanted
+                            && configured(connector, event.kind)
+                            && !(woken && event.kind == Kind::Wake);
+                        self.store.add_connector_send(&key, send).await?;
+                    }
                 }
             }
+            let mut seen = self.seen.lock().unwrap_or_else(|error| error.into_inner());
+            seen.works.insert(id, stamp);
         }
         Ok(())
     }
@@ -205,8 +252,10 @@ impl ConnectorWorker {
         let wanted = events
             .iter()
             .any(|event| event.kind == kind && event.attempt == key.attempt && event.wanted);
-        // A notification stays true after a later one of its kind.
-        let still = kind != Kind::Wake || wanted;
+        // A notification stays true after a later one of its kind, and so does
+        // the first wake while nobody has claimed the work.
+        let unclaimed = work.claimed_at.is_none() && item.state == BotAssignmentState::Preparing;
+        let still = kind != Kind::Wake || wanted || unclaimed;
         if !external || !connector.enabled || !still || !configured(&connector, kind) {
             return self.skip(key, now).await;
         }
@@ -217,11 +266,37 @@ impl ConnectorWorker {
         if !self.store.start_connector_send(key).await? {
             return Ok(false);
         }
-        let Some(secret) = load_secret(&self.secrets, name).await else {
-            self.store
-                .finish_connector_send(key, "failed", None, Some("secret_missing"), None, now)
-                .await?;
-            return Ok(false);
+        let secret = match load_secret(&self.secrets, name).await {
+            Ok(Some(secret)) => secret,
+            Ok(None) => {
+                self.store
+                    .finish_connector_send(key, "failed", None, Some("secret_missing"), None, now)
+                    .await?;
+                self.woke(&item, kind);
+                return Ok(false);
+            }
+            // A keyring can be locked for a while, as a connection can be down.
+            Err(()) => {
+                self.record(key, &connector, send.tries + 1, Outcome::Retry(None), now)
+                    .await?;
+                if retry_delay(send.tries + 1, None).is_none() {
+                    let code = "secret_unavailable";
+                    self.store
+                        .finish_connector_send(key, "failed", None, Some(code), None, now)
+                        .await?;
+                    match kind {
+                        Kind::Wake => self.store.disable_connector(&connector.id, code).await?,
+                        _ => {
+                            self.store
+                                .stop_connector_notices(&connector.id, code)
+                                .await?
+                        }
+                    }
+                    let _ = self.inbox.send(ServerCommand::ConnectorsChanged);
+                }
+                self.woke(&item, kind);
+                return Ok(false);
+            }
         };
         let outcome =
             match notice_words(kind, work.number, item.state == BotAssignmentState::Failed) {
@@ -240,7 +315,17 @@ impl ConnectorWorker {
             };
         self.record(key, &connector, send.tries + 1, outcome, now)
             .await?;
+        self.woke(&item, kind);
         Ok(true)
+    }
+
+    /// The card of the work shows how its wake went.
+    fn woke(&self, item: &BotAssignment, kind: Kind) {
+        if kind == Kind::Wake {
+            let _ = self.inbox.send(ServerCommand::ExternalWakeChanged {
+                bot_id: item.bot_id.clone(),
+            });
+        }
     }
 
     async fn skip(&self, key: &ConnectorSendKey, now: DateTime<Utc>) -> Result<bool> {

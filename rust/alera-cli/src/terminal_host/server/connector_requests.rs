@@ -255,6 +255,7 @@ impl Connectors {
         let connector = self.existing(&request.connector_id).await?;
         let channel = &connector.config.channel_id;
         let token = load_secret(&self.secrets, connector.token_ref.as_deref()).await;
+        let token = token.ok().flatten();
         let (false, Some(token)) = (channel.is_empty(), token) else {
             return Err(HostError::state("Set the token and the channel ID first."));
         };
