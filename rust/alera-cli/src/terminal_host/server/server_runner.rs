@@ -277,6 +277,8 @@ pub async fn run_terminal_host_server(
         terminals_started = restored.started,
         terminals_failed = restored.failed,
         terminals_unreached = restored.unreached,
+        // count/total ms/slowest ms of each kind of step.
+        terminal_times = %restored.times,
         "runtime host ready"
     );
 

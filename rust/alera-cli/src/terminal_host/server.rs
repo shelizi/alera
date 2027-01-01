@@ -362,6 +362,7 @@ mod terminal_model_picker_run;
 mod terminal_model_picker_steps;
 mod terminal_prompt_rearm;
 mod terminal_pulse;
+mod terminal_restore_times;
 mod terminal_session_requests;
 mod terminal_spawn;
 mod terminal_spawn_startup_delivery;
