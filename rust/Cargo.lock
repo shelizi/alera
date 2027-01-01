@@ -63,7 +63,7 @@ dependencies = [
 
 [[package]]
 name = "alera-cli"
-version = "1.37.4"
+version = "1.37.5"
 dependencies = [
  "alera-core",
  "anyhow",
