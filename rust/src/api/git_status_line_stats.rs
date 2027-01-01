@@ -45,7 +45,11 @@ impl StatusLineStatsPlan {
         if !self.enabled || entry.submodule.is_some() {
             return Ok(());
         }
-        if self.batch && old_path.is_none() && ordinary_modified_path(delta) == Some(repo_path) {
+        let workdir = workdir_of(repo, entry.area);
+        if self.batch
+            && old_path.is_none()
+            && ordinary_modified_path(delta, workdir) == Some(repo_path)
+        {
             let pending = match entry.area {
                 GitChangeArea::Staged => &mut self.staged,
                 GitChangeArea::Unstaged => &mut self.unstaged,
@@ -79,7 +83,10 @@ impl StatusLineStatsPlan {
                         batch.iter().map(|entry| entry.repo_path.as_str()).collect();
                     if let Some(counts) = diff_for_area(repo, &paths, area)
                         .ok()
-                        .and_then(|mut diff| collect_modified_diff_line_stats(&mut diff, &paths))
+                        .and_then(|mut diff| {
+                            let workdir = workdir_of(repo, area);
+                            collect_modified_diff_line_stats(&mut diff, &paths, workdir)
+                        })
                     {
                         for (request, counts) in batch.iter().zip(counts) {
                             set_counts(&mut entries[request.entry_index], counts);
@@ -96,6 +103,14 @@ impl StatusLineStatsPlan {
             }
         }
         Ok(())
+    }
+}
+
+/// The folder whose files are the new side of this area's diff.
+fn workdir_of(repo: &Repository, area: GitChangeArea) -> Option<&std::path::Path> {
+    match area {
+        GitChangeArea::Staged => None,
+        GitChangeArea::Unstaged | GitChangeArea::Untracked => repo.workdir(),
     }
 }
 
@@ -141,7 +156,7 @@ mod tests {
         let area = GitChangeArea::Staged;
         let exact = ["a.txt", "b.bin"];
         let mut diff = diff_for_area(&repo, &exact, area).unwrap();
-        let counts = collect_modified_diff_line_stats(&mut diff, &exact).expect("accepted batch");
+        let counts = collect_modified_diff_line_stats(&mut diff, &exact, None).expect("accepted batch");
         assert_eq!(counts, vec![Some((2, 1)), None]);
         for (name, count) in exact.into_iter().zip(counts) {
             assert_eq!(
@@ -152,14 +167,14 @@ mod tests {
         // Extra or missing paths, duplicates and additions must not be used
         // as a successful optimization even when their patches are printable.
         let mut diff = diff_for_area(&repo, &[], area).unwrap();
-        assert!(collect_modified_diff_line_stats(&mut diff, &exact).is_none());
+        assert!(collect_modified_diff_line_stats(&mut diff, &exact, None).is_none());
         for paths in [
             ["a.txt", "missing.txt"],
             ["a.txt", "a.txt"],
             ["a.txt", "added.txt"],
         ] {
             let mut diff = diff_for_area(&repo, &paths, area).unwrap();
-            assert!(collect_modified_diff_line_stats(&mut diff, &paths).is_none());
+            assert!(collect_modified_diff_line_stats(&mut diff, &paths, None).is_none());
         }
     }
 }

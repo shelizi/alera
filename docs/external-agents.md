@@ -20,6 +20,7 @@ Nothing is open until each of these is done:
 - Only the desktop app of that computer can open or widen access. A phone or web client can read it and turn it off. Another computer of the account has no access to it at all.
 - The lead proposes work only for a worktree created with `skipSetup`, so no setup script or copied file is in it, and you approve it like any other worker.
 - A project whose version control holds keys or credentials cannot be shared. Hidden files, files Git ignores, key and credential files, links and your own deny patterns are neither read nor written.
+- A file with more than one name (a hard link) is neither read, searched, shown, changed nor committed, because one of its names may be outside the project. This includes files the project links on purpose. Its name still appears in the file list, and a diff only counts it as hidden.
 - A commit runs no hook. It is refused when the repository requires signing, is busy, or is not on the branch of the work.
 - An Agent has one work at a time by default, at most four, and one when its connector does not use subagents. Calls are limited for each Agent and recorded in an audit without file contents.
 
@@ -30,7 +31,7 @@ Nothing is open until each of these is done:
 - **One Connection Or Agent**: revoke it in the desktop app. Revoking an Agent revokes all its connections.
 - **At The Server**: revoke the connection on the consent page or in the administration of the server, or turn the device policy off. The computer is told as soon as it is connected, and the server refuses the calls in any case.
 
-Changes that had already begun are finished. A claim lasts 30 minutes from its last call, eight hours at most.
+A change that had already begun asks once more just before each file or commit lands, and stops when the computer has stored the revocation by then. A revocation made at the server takes effect when it reaches the computer. A claim lasts 30 minutes from its last call, eight hours at most.
 
 ## Waking The Agent And Notices
 

@@ -3,12 +3,14 @@
 use std::path::Path;
 
 use alera_core::git::{commit_external_changes, ExternalCommitError};
-use alera_core::workspace_files::MAX_REMOTE_READ_BYTES;
+use alera_core::git_diff_mode::worktree_file_mode;
+use alera_core::workspace_files::{HeldFile, MAX_REMOTE_READ_BYTES};
 use git2::{Delta, DiffOptions, FileMode, Oid, Patch};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::super::{ErrorCode, ExternalError};
+use super::gate::Gate;
 use super::path_rules::{self, DenyList};
 use super::worktree_view::{git_error, Found, WorktreeView};
 
@@ -94,19 +96,29 @@ pub(super) fn diff(
                 continue;
             }
         }
-        // git2 panics on the mode Windows gives a symbolic link in the worktree,
-        // so a link is told apart before any mode is asked for.
-        let linked = file.path().is_some_and(|path| {
-            let found = worktree.join(path).symlink_metadata();
-            found.is_ok_and(|found| found.file_type().is_symlink())
-        });
-        let special = linked
-            || [delta.old_file().mode(), delta.new_file().mode()]
-                .iter()
-                .any(|mode| matches!(mode, FileMode::Link | FileMode::Commit));
+        let modes = [
+            delta.old_file().mode(),
+            worktree_file_mode(&delta.new_file(), Some(view.path())),
+        ];
+        let special = modes
+            .iter()
+            .any(|mode| matches!(mode, FileMode::Link | FileMode::Commit));
         let Some(path) = path.filter(|path| !special && shows(&view, path)) else {
             hidden += 1;
             continue;
+        };
+        // Held while libgit2 reads the file by its path, so what is shown is
+        // the file whose names were counted.
+        let on_disk = view.path().join(path);
+        let held = match delta.status() {
+            Delta::Deleted => None,
+            _ => match HeldFile::open(&on_disk) {
+                Ok(held) => Some(held),
+                Err(_) => {
+                    hidden += 1;
+                    continue;
+                }
+            },
         };
         if truncated || files.len() == MAX_FILES {
             truncated = true;
@@ -116,6 +128,10 @@ pub(super) fn diff(
             continue;
         };
         let (_, added, removed) = one.line_stats().map_err(git_error)?;
+        if held.as_ref().is_some_and(|held| !held.is_still(&on_disk)) {
+            hidden += 1;
+            continue;
+        }
         let listed = json!({
             "path": path,
             "status": match delta.status() {
@@ -207,6 +223,7 @@ pub(super) fn commit(
     branch: &str,
     denied: DenyList,
     arguments: CommitArguments,
+    gate: &Gate,
 ) -> Result<Value, ExternalError> {
     let message = arguments.message.trim();
     if message.is_empty() || message.contains('\0') || message.chars().count() > 2000 {
@@ -227,8 +244,11 @@ pub(super) fn commit(
         message,
         arguments.paths.as_deref(),
         &|path| shows(&view, path),
+        &|| gate.open(),
     )
     .map_err(|error| match error {
+        ExternalCommitError::Withdrawn => gate.refusal(),
+        ExternalCommitError::LinkedFile => ErrorCode::LinkedFile,
         ExternalCommitError::RepoBusy => ErrorCode::RepoBusy,
         ExternalCommitError::SigningRequired => ErrorCode::SigningRequired,
         ExternalCommitError::FilteredFile => ErrorCode::PathDenied,

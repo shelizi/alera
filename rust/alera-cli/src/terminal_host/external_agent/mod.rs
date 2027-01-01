@@ -83,6 +83,7 @@ pub(super) enum ErrorCode {
     WaitingForAnswer,
     WorkClosed,
     PathDenied,
+    LinkedFile,
     NotFound,
     NotText,
     TooLarge,
@@ -104,6 +105,7 @@ impl ErrorCode {
     /// For a stored answer.
     fn parse(name: &str) -> Option<Self> {
         [
+            Self::ExternalDisabled,
             Self::CallGrantInvalid,
             Self::WriteDisabled,
             Self::ProjectNotShared,
@@ -114,6 +116,7 @@ impl ErrorCode {
             Self::WaitingForAnswer,
             Self::WorkClosed,
             Self::PathDenied,
+            Self::LinkedFile,
             Self::NotFound,
             Self::NotText,
             Self::TooLarge,
@@ -171,6 +174,10 @@ impl ErrorCode {
             Self::WaitingForAnswer => ("waiting_for_answer", "The question is not answered yet."),
             Self::WorkClosed => ("work_closed", "This work is closed."),
             Self::PathDenied => ("path_denied", "This path is not allowed."),
+            Self::LinkedFile => (
+                "linked_file",
+                "This file has more than one name (a hard link), so it is not available.",
+            ),
             Self::NotFound => ("not_found", "The file was not found."),
             Self::NotText => ("not_text", "The file is not UTF-8 text."),
             Self::TooLarge => ("too_large", "The content is too large."),

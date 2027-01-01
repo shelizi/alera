@@ -4,7 +4,7 @@ use std::path::Path;
 
 use alera_core::workspace_files::{
     create_workspace_directory_from_root, create_workspace_text_from_root,
-    move_workspace_text_to_trash, open_workspace_text_trash, write_workspace_text_from_root,
+    move_workspace_text_to_trash_if, open_workspace_text_trash, write_workspace_text_if,
     MAX_REMOTE_EDIT_BYTES,
 };
 use serde::Deserialize;
@@ -12,6 +12,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::super::{ErrorCode, ExternalError};
+use super::gate::Gate;
 use super::path_rules::{self, DenyList};
 use super::worktree_view::{file_error, Found, WorktreeView};
 
@@ -85,6 +86,7 @@ pub(super) fn apply_patch(
     assignment_id: &str,
     denied: DenyList,
     arguments: PatchArguments,
+    gate: &Gate,
 ) -> Result<Value, ExternalError> {
     let view = WorktreeView::open(worktree, denied)?;
     distinct(&arguments.changes)?;
@@ -112,9 +114,9 @@ pub(super) fn apply_patch(
     for position in order {
         let Planned { path, step } = &planned[position];
         let written = match step {
-            Step::Create { content } => create(&view, path, content),
+            Step::Create { content } => create(&view, path, content, gate),
             Step::Update { expected, content } => {
-                write_workspace_text_from_root(&view.root, path, expected, content)
+                write_workspace_text_if(&view.root, path, expected, content, &|| gate.open())
                     .map(|_| ())
                     .map_err(file_error)
             }
@@ -122,11 +124,20 @@ pub(super) fn apply_patch(
                 .as_ref()
                 .ok_or_else(|| ErrorCode::Internal.into())
                 .and_then(|trash| {
-                    move_workspace_text_to_trash(&view.root, trash, path, expected)
-                        .map(|_| ())
-                        .map_err(file_error)
+                    move_workspace_text_to_trash_if(&view.root, trash, path, expected, &|| {
+                        gate.open()
+                    })
+                    .map(|_| ())
+                    .map_err(file_error)
                 }),
         };
+        // A withdrawn change says why, and what had landed before.
+        if written.is_err() && gate.was_refused() {
+            return Err(ExternalError {
+                code: gate.refusal(),
+                applied,
+            });
+        }
         match written {
             Ok(()) => applied.push(path.clone()),
             Err(error) if applied.is_empty() => return Err(error),
@@ -256,7 +267,15 @@ fn bounded(content: String) -> Result<String, ExternalError> {
     Ok(content)
 }
 
-fn create(view: &WorktreeView, path: &str, content: &str) -> Result<(), ExternalError> {
+fn create(
+    view: &WorktreeView,
+    path: &str,
+    content: &str,
+    gate: &Gate,
+) -> Result<(), ExternalError> {
+    if !gate.open() {
+        return Err(gate.refusal().into());
+    }
     let segments = path_rules::segments(path)?;
     for length in 1..segments.len() {
         match view.locate(&segments[..length])? {

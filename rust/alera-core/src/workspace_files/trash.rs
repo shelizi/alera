@@ -246,6 +246,17 @@ pub fn move_workspace_text_to_trash(
     relative_path: &str,
     expected_sha256: &str,
 ) -> Result<WorkspaceTextTrashEntry, WorkspaceFileError> {
+    move_workspace_text_to_trash_if(workspace, trash, relative_path, expected_sha256, &|| true)
+}
+
+/// The same, asking `publish` just before the source is removed.
+pub fn move_workspace_text_to_trash_if(
+    workspace: &WorkspaceFileRoot,
+    trash: &WorkspaceTextTrashRoot,
+    relative_path: &str,
+    expected_sha256: &str,
+    publish: &dyn Fn() -> bool,
+) -> Result<WorkspaceTextTrashEntry, WorkspaceFileError> {
     let _gate = TRASH_CHANGE_GATE.lock().map_err(|_| {
         trash_error(
             WorkspaceFileErrorKind::Io,
@@ -406,6 +417,12 @@ pub fn move_workspace_text_to_trash(
     };
     drop(latest);
     drop(source);
+    if !publish() {
+        return Err(trash_error(
+            WorkspaceFileErrorKind::Conflict,
+            "The change was withdrawn; backup retained",
+        ));
+    }
     parent.remove_file(file_name).map_err(io_error)?;
     Ok(entry)
 }

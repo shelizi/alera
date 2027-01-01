@@ -6,6 +6,7 @@ use std::path::Path;
 use git2::{AttrCheckFlags, AttrValue, Repository, RepositoryState, Status, StatusOptions};
 
 use super::GitError;
+use crate::workspace_files::{HeldFile, SingleLinkError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExternalCommit {
@@ -20,6 +21,10 @@ pub enum ExternalCommitError {
     SigningRequired,
     /// A file that a Git filter rewrites, which libgit2 would store as it is.
     FilteredFile,
+    /// A chosen file has more than one name, so its content may not be ours.
+    LinkedFile,
+    /// `publish` refused just before the branch would have moved.
+    Withdrawn,
     NothingToCommit,
     Git(GitError),
 }
@@ -46,6 +51,7 @@ pub fn commit_external_changes(
     message: &str,
     requested: Option<&[String]>,
     visible: &dyn Fn(&str) -> bool,
+    publish: &dyn Fn() -> bool,
 ) -> Result<ExternalCommit, ExternalCommitError> {
     let repo = Repository::open(workspace)?;
     if repo.is_bare() || repo.state() != RepositoryState::Clean {
@@ -109,7 +115,16 @@ pub fn commit_external_changes(
                 if is_filtered(&repo, relative)? {
                     return Err(ExternalCommitError::FilteredFile);
                 }
+                let file = workspace.join(relative);
+                let held = HeldFile::open(&file).map_err(|error| match error {
+                    SingleLinkError::Linked => ExternalCommitError::LinkedFile,
+                    SingleLinkError::Unreadable(_) => ExternalCommitError::RepoBusy,
+                })?;
                 index.add_path(relative)?;
+                // Nothing of a file that was swapped meanwhile reaches a commit.
+                if !held.is_still(&file) {
+                    return Err(ExternalCommitError::LinkedFile);
+                }
             }
             // Gone, or replaced by a folder whose files are listed themselves.
             _ => {
@@ -125,6 +140,9 @@ pub fn commit_external_changes(
     }
     let signature = repo.signature()?;
     let oid = repo.commit(None, &signature, &signature, message, &tree, &[&head])?;
+    if !publish() {
+        return Err(ExternalCommitError::Withdrawn);
+    }
     // Before the branch moves: an error then always means nothing was
     // committed, and a retry finds the same paths staged and in its scope.
     index.write()?;

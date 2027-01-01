@@ -182,3 +182,37 @@ async fn a_link_on_windows_is_hidden_and_not_a_failure() {
     assert_eq!(result["hiddenFiles"], 1);
     assert!(!result["patch"].as_str().unwrap().contains("outside words"));
 }
+
+#[tokio::test]
+async fn a_hard_link_is_never_committed() {
+    let fixture = Fixture::new().await;
+    let secret = fixture.outside.join("private.txt");
+    std::fs::write(&secret, "outside words\n").unwrap();
+    std::fs::hard_link(&secret, fixture.worktree.join("linked.txt")).unwrap();
+    fixture.write("src/new.rs", "new");
+
+    // Neither with everything nor by name.
+    assert_eq!(
+        fixture.code("commit", commit(None)).await,
+        ErrorCode::LinkedFile
+    );
+    assert_eq!(
+        fixture.code("commit", commit(Some(&["linked.txt"]))).await,
+        ErrorCode::LinkedFile
+    );
+    assert!(!committed(&fixture, "linked.txt"));
+    assert!(!committed(&fixture, "src/new.rs"));
+}
+
+#[tokio::test]
+async fn a_claim_that_ended_meanwhile_moves_no_branch() {
+    let fixture = Fixture::new().await;
+    fixture.write("src/new.rs", "new");
+    // Passes before and inside the lock, and not before the branch moves.
+    fixture.claims.passes.store(2, Ordering::SeqCst);
+    assert_eq!(
+        fixture.code("commit", commit(None)).await,
+        ErrorCode::LeaseExpired
+    );
+    assert!(!committed(&fixture, "src/new.rs"));
+}

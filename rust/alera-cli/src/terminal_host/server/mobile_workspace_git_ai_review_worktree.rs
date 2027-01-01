@@ -2,6 +2,7 @@
 //! sources; live text is read only via the pinned, no-follow workspace root.
 //! Never print libgit2's live workdir diff or invoke Git filters/hooks.
 use super::*;
+use alera_core::git_diff_mode::worktree_file_mode;
 use alera_core::workspace_files::read_workspace_text_snapshot_from_root;
 
 const MAX_LIVE_FILE_BYTES: u64 = 512 * 1024;
@@ -284,12 +285,12 @@ fn workdir(
         let bytes = match (area, status) {
             (WorkingArea::Untracked, Delta::Untracked) => {
                 if !matches!(
-                    delta.new_file().mode(),
+                    worktree_file_mode(&delta.new_file(), repo.workdir()),
                     git2::FileMode::Blob | git2::FileMode::BlobExecutable
                 ) {
                     return Err(unavailable());
                 }
-                let mode = if delta.new_file().mode() == git2::FileMode::BlobExecutable {
+                let mode = if worktree_file_mode(&delta.new_file(), repo.workdir()) == git2::FileMode::BlobExecutable {
                     0o100755
                 } else {
                     0o100644
@@ -299,14 +300,14 @@ fn workdir(
             (WorkingArea::Unstaged, Delta::Modified) => {
                 let (before, mode) = old_text(repo, index, &path)?;
                 if !matches!(
-                    delta.new_file().mode(),
+                    worktree_file_mode(&delta.new_file(), repo.workdir()),
                     git2::FileMode::Blob | git2::FileMode::BlobExecutable
                 ) {
                     return Err(unavailable());
                 }
                 // Mode-only or combined mode+text changes need a distinct
                 // metadata review; do not silently describe them as text only.
-                if (mode == 0o100755) != (delta.new_file().mode() == git2::FileMode::BlobExecutable)
+                if (mode == 0o100755) != (worktree_file_mode(&delta.new_file(), repo.workdir()) == git2::FileMode::BlobExecutable)
                 {
                     return Err(unavailable());
                 }

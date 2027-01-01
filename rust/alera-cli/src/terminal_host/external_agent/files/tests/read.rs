@@ -341,3 +341,39 @@ async fn an_unreadable_folder_does_not_fail_the_search() {
         assert_eq!(paths(&found["matches"]), ["kept.log"]);
     }
 }
+
+#[tokio::test]
+async fn a_hard_link_is_not_read_searched_shown_or_changed() {
+    let fixture = Fixture::new().await;
+    let secret = fixture.outside.join("private.txt");
+    std::fs::write(&secret, "outside needle\n").unwrap();
+    std::fs::hard_link(&secret, fixture.worktree.join("linked.txt")).unwrap();
+
+    assert_eq!(
+        fixture
+            .code("read_file", json!({ "path": "linked.txt" }))
+            .await,
+        ErrorCode::LinkedFile
+    );
+    let found = fixture
+        .call("search_text", json!({ "query": "outside needle" }))
+        .await
+        .unwrap();
+    assert_eq!(found["matches"], json!([]));
+
+    let all = fixture.call("diff", json!({})).await.unwrap();
+    assert_eq!(all["hiddenFiles"], 1);
+    assert!(!all["patch"].as_str().unwrap().contains("outside needle"));
+    assert_eq!(
+        fixture.code("diff", json!({ "path": "linked.txt" })).await,
+        ErrorCode::LinkedFile
+    );
+
+    let delete = json!([{ "op": "delete", "path": "linked.txt",
+        "expectedSha256": sha("outside needle\n") }]);
+    assert_eq!(
+        fixture.patch(delete).await.unwrap_err().code,
+        ErrorCode::LinkedFile
+    );
+    assert!(fixture.worktree.join("linked.txt").exists());
+}

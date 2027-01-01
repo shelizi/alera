@@ -38,6 +38,7 @@ errors! {
     WAITING_FOR_ANSWER = "waiting_for_answer", false, "The question is not answered yet.";
     WORK_CLOSED = "work_closed", false, "This work is closed.";
     PATH_DENIED = "path_denied", false, "This path is not allowed.";
+    LINKED_FILE = "linked_file", false, "This file has more than one name (a hard link), so it is not available.";
     NOT_FOUND = "not_found", false, "The file was not found.";
     NOT_TEXT = "not_text", false, "The file is not UTF-8 text.";
     TOO_LARGE = "too_large", false, "The content is too large.";
