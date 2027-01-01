@@ -34,6 +34,22 @@ fn periods_until(now: i64, session: PeriodNow, week_reset: i64) -> f64 {
     running + (week_reset - ends).max(0) as f64 / SESSION_MS as f64
 }
 
+/// The rate a projection over days goes by and what it is based on.
+fn projection_rate(
+    now: i64,
+    period: PeriodNow,
+    weekly: bool,
+    rate: Option<BurnRate>,
+) -> Option<(f64, &'static str)> {
+    if let Some(rate) = rate.filter(|rate| rate.span_ms >= MIN_PROJECTION_MS) {
+        return Some((rate.per_ms, "recentPace"));
+    }
+    // Without readings of its own the week still tells its average.
+    let since_begin = WEEK_MS - (period.resets_at? - now);
+    (weekly && since_begin >= MIN_PROJECTION_MS)
+        .then(|| (period.used / since_begin as f64, "weekAverage"))
+}
+
 /// What will be left at the reset and what that is based on.
 fn left_at_reset(
     now: i64,
@@ -42,13 +58,7 @@ fn left_at_reset(
     rate: Option<BurnRate>,
 ) -> Option<(f64, &'static str)> {
     let time_left = (week_reset - now) as f64;
-    let since_begin = WEEK_MS - (week_reset - now);
-    let (per_ms, basis) = match rate {
-        Some(rate) if rate.span_ms >= MIN_PROJECTION_MS => (rate.per_ms, "recentPace"),
-        // Without readings of its own the week still tells its average.
-        _ if since_begin >= MIN_PROJECTION_MS => (week.used / since_begin as f64, "weekAverage"),
-        _ => return None,
-    };
+    let (per_ms, basis) = projection_rate(now, week, true, rate)?;
     Some((
         (100.0 - week.used - per_ms * time_left).clamp(0.0, 100.0),
         basis,

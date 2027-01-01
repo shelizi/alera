@@ -378,6 +378,7 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "desktopSettings.compareAndSet" => &["path", "expectedValue", "value"],
         "resources.snapshot" => &["appPid", "intervalMs", "appCreationFiletime"],
         "agentQuota.snapshot" => &["forceRefresh", "provider", "accountId"],
+        "agentQuota.history" => &["provider", "accountId", "periodLabel"],
         "gitFavorites.forWorkspace" => &["rootPath"],
         "gitFavorites.forDirectory" => &["rootPath", "directory"],
         "tab.pin.list" => &["workspaceId", "includeTitles", "includeTitleGeneration"],
@@ -419,6 +420,14 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 .is_some_and(|value| !value.is_boolean())
             {
                 return Err(anyhow!("Invalid includeNetworkStatus"));
+            }
+        }
+        "agentQuota.history" => {
+            if !valid_id(&payload["provider"], 32)
+                || !valid_display_name(&payload["accountId"], 256)
+                || !valid_display_name(&payload["periodLabel"], 128)
+            {
+                return Err(anyhow!("Invalid quota history filter"));
             }
         }
         "agentQuota.snapshot" => {
@@ -744,6 +753,7 @@ fn translate_method(method: &str) -> &'static str {
         "desktopSettings.compareAndSet" => "desktopSettings.compareAndSet",
         "resources.snapshot" => "resources.snapshot",
         "agentQuota.snapshot" => "agentQuota.snapshot",
+        "agentQuota.history" => "agentQuota.history",
         "gitFavorites.forWorkspace" => "gitFavorites.forWorkspace",
         "gitFavorites.forDirectory" => "gitFavorites.forDirectory",
         "tab.pin.list" => "tab.pin.list",
@@ -833,6 +843,8 @@ fn project_response(method: &str, data: Value) -> Result<Value, (&'static str, &
             Ok(()) => Ok(data),
             Err(message) => Err(("invalid_response", message)),
         },
+        "agentQuota.history" if data["points"].is_array() => Ok(data),
+        "agentQuota.history" => Err(("invalid_response", "Invalid quota history")),
         "resources.snapshot" => {
             if data["sessions"].is_array() && data["host"].is_object() {
                 Ok(data)

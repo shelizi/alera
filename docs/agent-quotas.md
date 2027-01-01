@@ -124,6 +124,14 @@ Alera stores only environment variable names in its own settings and never API k
 
 The Kimi, MiniMax, and Z.ai variable names can be changed per host in settings. MiniMax chooses the global or China token-plan endpoint from the configured host.
 
+## How Long A Quota Lasts
+
+The desktop apps, the phone and the web client show one line below the quota of each Agent: when it is used up at the present pace, how much is left at the reset, or that there is not enough data yet. Opening it shows how far ahead of an even pace the week is, the five-hour periods until the reset, how much of each to use, what usual work costs, how much more fits now, and a chart of what was left over the week. Every figure is marked as an estimate.
+
+The Host counts all of it from the readings it already has; an app never counts and nothing asks a provider for this. Each row of a quota reply may carry `forecast`, and `agentQuota.history` (`provider`, `accountId`, `periodLabel`) returns at most 120 points of that limit. Both are optional: with an earlier Host the apps show nothing new. The remaining-quota rows of an SSH Host that the desktop reads through `alera runtime-proxy` have no forecast.
+
+The forecast is about the week of the whole Agent, else the fullest week of a model group, else a longer limit of the whole Agent; a five-hour or daily limit alone gets none. It uses the same rate as `leftAtResetPercent` of `alera.list_agent_quotas` (the recent pace once it covers six hours, before that the average of the week), so it can differ from the shorter-term `pace` of that tool. A limit without a fixed reset, such as a rolling one of Antigravity, is drawn without the line of even use.
+
 ## Where The Host Reads Variables From
 
 Quota lookups for the local host run inside the `alera terminal-host` sidecar, which the app starts as a detached child. A GUI launch (Finder, Dock, Spotlight, a `.desktop` entry) starts the app with a minimal environment that contains none of the user's shell rc exports, so the sidecar would not see them either.

@@ -39,6 +39,7 @@ agentProfile.reorder	local	Core	Available	None	-
 agentProfile.upsert	local	Core	Available	None	-
 agentQuota.consumeCodexResetCredit	phone	Core	Available	None	job:AgentQuota(ConsumeCodexResetCredit)
 agentQuota.fetchClaudeTui	phone	Core	Available	None	job:AgentQuota(FetchClaudeTui)
+agentQuota.history	phone	Core	Available	None	-
 agentQuota.snapshot	phone	Core	Available	None	job:AgentQuota(QuotaSnapshot)
 agentSkill.install	phone	Core	Available	None	job:AgentSkill(Install)
 agentUsage.nativeProfiles	local	Core	Available	None	job:AgentQuota(NativeUsageProfiles)

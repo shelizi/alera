@@ -253,6 +253,7 @@ mod pty_events;
 mod pty_events_session_lifecycle;
 mod push_delivery;
 mod queue_wait_histogram;
+mod quota_forecast_requests;
 mod quota_screen;
 mod reconnected_agents;
 mod relay_catch_up_tests;

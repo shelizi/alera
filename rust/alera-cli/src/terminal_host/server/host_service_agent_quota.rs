@@ -253,7 +253,8 @@ impl ServerActor {
                 if *cached_signature == environment_signature
                     && fetched_at.elapsed() < AGENT_QUOTA_CACHE_TTL
                 {
-                    self.client_write(client_id, ok_response(request_id, cached.clone()));
+                    let reply = self.with_quota_forecasts(cached.clone());
+                    self.client_write(client_id, ok_response(request_id, reply));
                     return Ok(());
                 }
             }
@@ -381,17 +382,12 @@ impl ServerActor {
                 self.agent_quota_cache =
                     Some((Instant::now(), environment_signature, merged.clone()));
                 self.schedule_quota_threshold_check();
-                self.client_write(
-                    client_id,
-                    ok_response(
-                        request_id,
-                        json!({
-                            "snapshot": fresh.get("snapshot").cloned().unwrap_or(Value::Null),
-                            "snapshots": merged.get("snapshots").cloned().unwrap_or(json!([])),
-                            "environment": merged.get("environment").cloned().unwrap_or(json!({})),
-                        }),
-                    ),
-                );
+                let reply = self.with_quota_forecasts(json!({
+                    "snapshot": fresh.get("snapshot").cloned().unwrap_or(Value::Null),
+                    "snapshots": merged.get("snapshots").cloned().unwrap_or(json!([])),
+                    "environment": merged.get("environment").cloned().unwrap_or(json!({})),
+                }));
+                self.client_write(client_id, ok_response(request_id, reply));
                 self.broadcast_authenticated(event("agentQuotasChanged", json!({})));
             }
             Err(error) => {
@@ -425,7 +421,8 @@ impl ServerActor {
                 self.agent_quota_cache =
                     Some((Instant::now(), environment_signature, merged.clone()));
                 self.schedule_quota_threshold_check();
-                self.client_write(client_id, ok_response(request_id, merged));
+                let reply = self.with_quota_forecasts(merged);
+                self.client_write(client_id, ok_response(request_id, reply));
                 self.broadcast_authenticated(event("agentQuotasChanged", json!({})));
             }
             Err(error) => {
@@ -476,6 +473,7 @@ impl ServerActor {
                 }
                 self.note_quota_pace(&fresh);
                 self.schedule_quota_threshold_check();
+                let reply = self.with_quota_forecasts(reply);
                 self.client_write(client_id, ok_response(request_id, reply));
                 self.broadcast_authenticated(event("agentQuotasChanged", json!({})));
             }
@@ -516,7 +514,8 @@ impl ServerActor {
                         );
                     }
                 }
-                self.client_write(client_id, ok_response(request_id, payload));
+                let reply = self.with_quota_forecasts(payload);
+                self.client_write(client_id, ok_response(request_id, reply));
                 self.broadcast_authenticated(event("agentQuotasChanged", json!({})));
             }
             Err(error) => {

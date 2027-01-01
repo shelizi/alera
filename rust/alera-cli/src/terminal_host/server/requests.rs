@@ -1359,6 +1359,10 @@ impl ServerActor {
             "workbenchViewPrefs.update" => {
                 self.update_workbench_view_prefs(client_id, payload).await
             }
+            "agentQuota.history" => {
+                self.require_auth(client_id)?;
+                self.quota_history(payload)
+            }
             "agentActivity.list"
             | "agentActivity.markRead"
             | "agentActivity.markUnread"
