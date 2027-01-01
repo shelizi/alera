@@ -6,6 +6,7 @@
 //! Both are served the same way, from the delivery cursor the host keeps per
 //! client, so neither costs a replay of the whole scrollback.
 
+use super::terminal_traffic_tally::{self as traffic, TerminalTraffic};
 use super::*;
 use crate::terminal_host::client_budget::RELAY_RAW_SNAPSHOT_BYTES;
 use crate::terminal_host::relay_send_window::RELAY_OUTPUT_PIECE_BYTES;
@@ -23,8 +24,9 @@ impl ServerActor {
             let data = bytes::Bytes::from(data);
             // Keep the common single-client path allocation-free beyond its
             // raw frame. Only broadcasts need the shared wire caches.
+            let bytes = data.len();
             if clients.len() == 1 {
-                self.send_terminal_output(
+                let sent = self.send_terminal_output(
                     session_id,
                     clients[0],
                     ClientFrame::Output {
@@ -32,6 +34,9 @@ impl ServerActor {
                         data,
                     },
                 );
+                if sent {
+                    self.note_traffic(TerminalTraffic::Live, clients[0], bytes);
+                }
             } else {
                 let frame =
                     std::sync::Arc::new(crate::terminal_host::frame_codec::SharedOutputFrame::new(
@@ -39,11 +44,14 @@ impl ServerActor {
                         data,
                     ));
                 for client_id in clients {
-                    self.send_terminal_output(
+                    let sent = self.send_terminal_output(
                         session_id,
                         client_id,
                         ClientFrame::SharedOutput(frame.clone()),
                     );
+                    if sent {
+                        self.note_traffic(TerminalTraffic::Live, client_id, bytes);
+                    }
                 }
             }
         }
@@ -136,6 +144,7 @@ impl ServerActor {
         let Some(data) = missed else {
             return self.resend_output_snapshot(session_id, client_id);
         };
+        let bytes = data.len();
         let accepted = data.is_empty()
             || self.send_terminal_output(
                 session_id,
@@ -146,6 +155,9 @@ impl ServerActor {
                 },
             );
         if accepted {
+            if bytes > 0 {
+                self.note_traffic(TerminalTraffic::Delta, client_id, bytes);
+            }
             if let Some(session) = self.sessions.get_mut(session_id) {
                 session.set_output_paused(client_id, false);
             }
@@ -153,6 +165,17 @@ impl ServerActor {
         // When it was not accepted the client stays paused and keeps its
         // cursor, and the resync timer the failed send armed asks it to retry.
         json!({ "delta": true, "resumed": accepted })
+    }
+
+    pub(super) fn note_traffic(&self, kind: TerminalTraffic, client_id: u64, bytes: usize) {
+        traffic::note(kind, bytes, self.is_relay_client(client_id));
+    }
+
+    /// Counts the snapshot a reply carries, when it carries one.
+    pub(super) fn note_snapshot(&self, client_id: u64, reply: &Value) {
+        if let Some(snapshot) = reply.get("snapshotBase64").and_then(Value::as_str) {
+            self.note_traffic(TerminalTraffic::Snapshot, client_id, snapshot.len());
+        }
     }
 
     fn is_relay_client(&self, client_id: u64) -> bool {
@@ -202,6 +225,7 @@ impl ServerActor {
             let piece = session
                 .buffer
                 .slice_range(start, start + length.min(RELAY_OUTPUT_PIECE_BYTES));
+            let bytes = piece.len();
             let frame = ClientFrame::Output {
                 session_id: session_id.to_string(),
                 data: piece.into(),
@@ -209,6 +233,7 @@ impl ServerActor {
             if !self.send_terminal_output(session_id, client_id, frame) {
                 return Some(false);
             }
+            self.note_traffic(TerminalTraffic::Delta, client_id, bytes);
         }
     }
 
@@ -237,6 +262,7 @@ impl ServerActor {
         session.set_delivered_output_cursor(client_id, end_cursor);
         let mut payload = session.restore_payload(restore_bytes);
         payload["delta"] = json!(false);
+        self.note_snapshot(client_id, &payload);
         payload
     }
 

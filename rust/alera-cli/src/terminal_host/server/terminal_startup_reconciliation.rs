@@ -1,9 +1,12 @@
 //! What a starting Host does with the terminal tabs it finds: it takes over
 //! every terminal that is still running, then starts the ones that ask for it.
 
+use std::time::Instant;
+
 use alera_core::runtime::WorkspaceTabRecord;
 use serde_json::Value;
 
+use super::terminal_restore_times::RestoreTimes;
 use super::terminal_spawn::{spawns_on_create, TerminalSpawnPersistence};
 use super::terminal_startup_commands::{
     tab_agent_type, terminal_session_id, user_agent_recovery_allowed,
@@ -25,15 +28,18 @@ pub(super) struct RestoredTerminals {
     pub(super) started: usize,
     pub(super) failed: usize,
     pub(super) unreached: usize,
+    pub(super) times: RestoreTimes,
 }
 
 impl ServerActor {
     pub(super) async fn restore_terminals_at_startup(&mut self) -> RestoredTerminals {
         let mut restored = RestoredTerminals::default();
-        let workspaces = match TerminalSpawnPersistence::new(&self.runtime_store)
+        let listing = Instant::now();
+        let listed = TerminalSpawnPersistence::new(&self.runtime_store)
             .list_workspaces()
-            .await
-        {
+            .await;
+        restored.times.query.add(listing.elapsed());
+        let workspaces = match listed {
             Ok(workspaces) => workspaces,
             Err(error) => {
                 tracing::error!("failed to list workspaces for terminal reconciliation: {error}");
@@ -42,10 +48,12 @@ impl ServerActor {
         };
         let mut unreached = Vec::new();
         for workspace in workspaces {
-            let tabs = match TerminalSpawnPersistence::new(&self.runtime_store)
+            let listing = Instant::now();
+            let listed = TerminalSpawnPersistence::new(&self.runtime_store)
                 .list_tabs(&workspace.id)
-                .await
-            {
+                .await;
+            restored.times.query.add(listing.elapsed());
+            let tabs = match listed {
                 Ok(tabs) => tabs,
                 Err(error) => {
                     tracing::error!(
@@ -56,22 +64,27 @@ impl ServerActor {
                 }
             };
             for tab in tabs.into_iter().filter(|tab| tab.kind == "terminal") {
+                let attempt = Instant::now();
                 match self.reconnect_surviving_terminal(&tab).await {
                     Reconnection::Connected => {
+                        restored.times.reconnected.add(attempt.elapsed());
                         restored.reconnected += 1;
                         continue;
                     }
                     Reconnection::Unreached => {
+                        restored.times.failed.add(attempt.elapsed());
                         unreached.push(tab);
                         continue;
                     }
-                    Reconnection::NoWorker => {}
+                    Reconnection::NoWorker => restored.times.absent.add(attempt.elapsed()),
                 }
                 // Only a client may start the shell of any other tab.
                 if !spawns_on_create(&tab) {
                     continue;
                 }
+                let attempt = Instant::now();
                 if let Err(error) = self.ensure_spawn_on_create_terminal(&tab).await {
+                    restored.times.failed.add(attempt.elapsed());
                     restored.failed += 1;
                     tracing::error!(
                         "failed to restore spawn-on-create terminal {}: {}",
@@ -135,12 +148,16 @@ impl ServerActor {
                         .await;
                     self.terminate_sessions_for_tab(&tab.id).await;
                 } else {
+                    restored.times.started.add(attempt.elapsed());
                     restored.started += 1;
                 }
             }
         }
         for tab in unreached {
-            match self.reconnect_surviving_terminal(&tab).await {
+            let attempt = Instant::now();
+            let reconnection = self.reconnect_surviving_terminal(&tab).await;
+            restored.times.retried.add(attempt.elapsed());
+            match reconnection {
                 // Opening the tab tries again. Removing it would leave a
                 // running shell that nothing shows any more.
                 Reconnection::Unreached => {

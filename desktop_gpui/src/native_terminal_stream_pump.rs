@@ -2,6 +2,13 @@ use super::*;
 
 impl Workbench {
     pub(super) fn pump_native_terminal_stream(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(counts) = self.terminal_pump_tally.begin(Instant::now()) {
+            native_diagnostics::record_counts(
+                native_diagnostics::Level::Info,
+                "terminal.pump",
+                &counts,
+            );
+        }
         let osc52_target = if self.native_settings.terminal_allow_osc52_clipboard
             && !self.native_osc52_busy
             && self.native_settings_error.is_none()
@@ -199,6 +206,7 @@ impl Workbench {
             stream.ensure_observing_with_cursor(session_id, workspace_id, tab_id, cursor);
         }
         let updates = stream.poll_updates();
+        let update_count = updates.len();
         #[cfg(debug_assertions)]
         let isolated_update_count = updates.len();
         let parse_started = Instant::now();
@@ -402,6 +410,8 @@ impl Workbench {
                 }
             }
         }
+        self.terminal_pump_tally
+            .processed(update_count, parsed_bytes);
         if let Some(stream) = self.terminal_stream.as_mut() {
             stream.note_ui_parse(parsed_bytes, parse_started.elapsed());
         }
@@ -547,6 +557,7 @@ impl Workbench {
                     .is_some_and(|wait| wait.is_zero())
         {
             self.terminal_poll_cadence.record_paint(now);
+            self.terminal_pump_tally.painted();
             if repaint {
                 cx.notify();
             } else {
