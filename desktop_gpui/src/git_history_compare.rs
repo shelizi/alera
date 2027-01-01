@@ -116,18 +116,7 @@ pub fn compare_git_refs(
     head_ref: &str,
     scope: Option<&str>,
 ) -> Result<String, String> {
-    fn valid_ref(name: &str) -> bool {
-        !name.is_empty()
-            && name.len() <= 128
-            && !name.starts_with('-')
-            && !name.contains("..")
-            && !name.contains("@{")
-            && !name.ends_with(['.', '/'])
-            && name
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"/._-".contains(&c))
-    }
-    if !valid_ref(base_ref) || !valid_ref(head_ref) {
+    if !alera_core::git::is_mcp_git_ref(base_ref) || !alera_core::git::is_mcp_git_ref(head_ref) {
         return Err("Invalid Git comparison ref".into());
     }
     let repo = repo_in(workspace)?;

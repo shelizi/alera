@@ -1256,17 +1256,7 @@ fn validate_relative_path(value: &str) -> HostResult<String> {
 }
 
 fn validate_git_ref(value: &str) -> HostResult<String> {
-    if value.is_empty()
-        || value.len() > 128
-        || value.starts_with('-')
-        || value.contains("..")
-        || value.contains("@{")
-        || value.ends_with('.')
-        || value.ends_with('/')
-        || !value
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"/._-".contains(&c))
-    {
+    if !alera_core::git::is_mcp_git_ref(value) {
         return Err(HostError::format("Invalid Git ref."));
     }
     Ok(value.to_string())

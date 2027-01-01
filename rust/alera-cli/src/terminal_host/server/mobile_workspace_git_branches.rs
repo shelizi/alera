@@ -6,7 +6,7 @@ use super::{
     HostResult, MobileWorkspaceFileOperation,
 };
 use alera_core::runtime::{RuntimeStore, Workspace, WorkspaceStatus};
-use git2::{Branch, BranchType, ErrorCode, Oid, Repository, RepositoryState};
+use git2::{BranchType, ErrorCode, Oid, Repository, RepositoryState};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use super::mobile_workspace_git_ref_scan::CommitPeels;
@@ -22,15 +22,7 @@ fn git_error(_: git2::Error) -> HostError {
 }
 
 pub(super) fn valid_name(name: &str) -> HostResult<()> {
-    if name.is_empty()
-        || name.len() > 240
-        || name.trim() != name
-        || name.starts_with('-')
-        || name.starts_with("refs/")
-        || name == "HEAD"
-        || name.chars().any(char::is_control)
-        || !Branch::name_is_valid(name).map_err(git_error)?
-    {
+    if !alera_core::git::is_local_branch_name(name) {
         return Err(HostError::format("Invalid local branch name"));
     }
     Ok(())

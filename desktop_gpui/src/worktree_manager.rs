@@ -512,63 +512,56 @@ fn unquote_git_path(value: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Map a validated branch name to a single path segment. `+` can never appear
-/// in a validated branch name, so the encoding is injective: `a/b` and `a--b`
-/// or `a+b` can never claim the same folder.
+/// Longer folder names are cut, which leaves room below Windows path limits.
+const MAX_FOLDER_BYTES: usize = 80;
+
+/// Map a validated branch name to a single path segment. `/` becomes `+`, and
+/// `+` itself, the escape mark and what Windows refuses in a file name are
+/// escaped, so two branches never claim the same folder.
 fn worktree_folder_name(branch: &str) -> String {
-    branch.replace('/', "+")
+    let mut folder = String::new();
+    for character in branch.chars() {
+        match character {
+            '/' => folder.push('+'),
+            '+' | '%' | '<' | '>' | ':' | '"' | '\\' | '|' | '?' | '*' => {
+                folder.push_str(&format!("%{:02X}", u32::from(character)));
+            }
+            _ => folder.push(character),
+        }
+    }
+    if folder.len() <= MAX_FOLDER_BYTES {
+        return folder;
+    }
+    let mut end = MAX_FOLDER_BYTES - 16;
+    while !folder.is_char_boundary(end) {
+        end -= 1;
+    }
+    folder.truncate(end);
+    // `%~` is never written by the escapes above.
+    let digest = git2::Oid::hash_object(git2::ObjectType::Blob, branch.as_bytes())
+        .map(|oid| oid.to_string())
+        .unwrap_or_default();
+    format!("{folder}%~{}", digest.get(..12).unwrap_or_default())
 }
 
 fn is_windows_device_name(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or(name);
-    matches!(
-        stem.to_ascii_uppercase().as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
-    )
+    let stem = name.split('.').next().unwrap_or(name).to_uppercase();
+    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
+        return true;
+    }
+    stem.strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|port| {
+            matches!(
+                port,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
 }
 
 pub(crate) fn validate_branch(name: &str) -> io::Result<()> {
-    let valid = !name.is_empty()
-        && name.len() <= 80
-        && name != "@"
-        && !name.starts_with('-')
-        && !name.starts_with('/')
-        && !name.ends_with('/')
-        && !name.ends_with('.')
-        && !name.contains("..")
-        && !name.contains("//")
-        && !name.contains("@{")
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))
-        && name.split('/').all(|segment| {
-            !segment.is_empty() && !segment.starts_with('.') && !segment.ends_with(".lock")
-        });
-    if !valid {
-        return Err(invalid(
-            "Use a simple branch name, e.g. feature/native-editor",
-        ));
+    if !alera_core::git::is_local_branch_name(name) {
+        return Err(invalid("This name is not valid in Git."));
     }
     Ok(())
 }
@@ -938,6 +931,35 @@ mod tests {
         let dashed = manager.create("feature--shared").unwrap();
         assert_ne!(nested, dashed);
         assert_eq!(manager.list().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_branch_in_any_script_gets_a_folder_inside_the_managed_one() {
+        let (_dir, manager) = initialized_repo();
+        let managed = manager.root().join(".worktrees");
+        for branch in ["功能/登入畫面", "feature/a+b", "feature/a/b"] {
+            let created = manager.create(branch).unwrap();
+            assert_eq!(created.parent(), Some(managed.as_path()), "{branch}");
+            let linked = git2::Repository::discover(&created).unwrap();
+            assert_eq!(linked.head().unwrap().shorthand().unwrap(), branch);
+        }
+        assert_eq!(manager.list().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn folder_names_stay_distinct_short_and_single() {
+        assert_eq!(worktree_folder_name("feature/shared"), "feature+shared");
+        assert_eq!(worktree_folder_name("a+b"), "a%2Bb");
+        assert_eq!(worktree_folder_name("a<b>|\""), "a%3Cb%3E%7C%22");
+        let first = "長".repeat(60);
+        let second = format!("{first}x");
+        let cut = worktree_folder_name(&first);
+        assert!(cut.len() <= MAX_FOLDER_BYTES, "{cut}");
+        assert_ne!(cut, worktree_folder_name(&second));
+        for name in ["con", "COM¹.txt", "conout$"] {
+            assert!(is_windows_device_name(name), "{name}");
+        }
+        assert!(!is_windows_device_name("console"));
     }
 
     #[test]

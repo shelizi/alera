@@ -518,7 +518,7 @@ async fn resolve_workspace_path(
             .and_then(|value| value.to_str())
             .unwrap_or(&project.name),
     )?;
-    let workspace_slug = slugify(display_name)?;
+    let workspace_slug = workspace_folder_slug(display_name)?;
     Ok(PathBuf::from(root)
         .join(format!("{project_slug}-{}", project.id))
         .join(workspace_slug)
@@ -541,6 +541,20 @@ fn default_workspace_root() -> String {
         .join("workspaces")
         .to_string_lossy()
         .to_string()
+}
+
+/// [slugify] keeps ASCII only, so a name in another script would leave nothing,
+/// or the same folder for two branches. Such a name also gets a digest.
+pub(crate) fn workspace_folder_slug(name: &str) -> Result<String> {
+    if !name.chars().any(|c| !c.is_ascii() && c.is_alphanumeric()) {
+        return slugify(name);
+    }
+    let digest = git2::Oid::hash_object(git2::ObjectType::Blob, name.as_bytes())?.to_string();
+    let digest = &digest[..8];
+    Ok(match slugify(name) {
+        Ok(slug) => format!("{slug}-{digest}"),
+        Err(_) => format!("workspace-{digest}"),
+    })
 }
 
 pub(crate) fn slugify(input: &str) -> Result<String> {

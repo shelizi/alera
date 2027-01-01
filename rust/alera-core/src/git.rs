@@ -13,6 +13,7 @@ mod acceptance_check;
 mod acceptance_risk_scan;
 mod archive_operations;
 mod branch_extended_operations;
+mod branch_names;
 mod branch_operations;
 #[cfg(test)]
 #[path = "git_branch_tests.rs"]
@@ -50,6 +51,7 @@ pub use archive_operations::{create_archive, GitArchiveFormat};
 pub use branch_extended_operations::{
     checkout_remote_branch, create_branch_at_commit, rename_branch,
 };
+pub use branch_names::{is_local_branch_name, is_mcp_git_ref};
 pub use branch_operations::{
     branch_exists, checkout_branch, create_and_checkout_branch, delete_branch,
     is_valid_branch_name, list_branches,
