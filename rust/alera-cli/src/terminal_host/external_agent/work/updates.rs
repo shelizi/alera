@@ -36,7 +36,11 @@ fn question(arguments: &Map<String, Value>) -> Result<String, ExternalError> {
 }
 
 /// The words of the Agent first, then what git shows, cut to what is stored.
-pub(super) fn report_text(summary: &str, checks: Option<&str>, changes: &ExternalChanges) -> String {
+pub(super) fn report_text(
+    summary: &str,
+    checks: Option<&str>,
+    changes: &ExternalChanges,
+) -> String {
     let mut report = summary.to_owned();
     if let Some(checks) = checks {
         report.push_str("\n\nChecks: ");

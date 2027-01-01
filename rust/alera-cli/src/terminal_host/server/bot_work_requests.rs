@@ -291,7 +291,7 @@ impl ServerActor {
         value["requirements"] = json!(requirements_view(&all, include_full_requirements));
         value["link"] = json!(self.link_of_work(id).await?);
         value["progress"] = json!(self.progress(&item).await?);
-        if let Some(mut external) = self.external_view(&item).await.map_err(stored)? {
+        if let Some(mut external) = self.external_work_view(&item).await.map_err(stored)? {
             let messages = self.runtime_store.external_messages(id).await;
             external["messages"] = messages
                 .map_err(stored)?
@@ -474,7 +474,7 @@ impl ServerActor {
         let quota_pauses = store.bot_quota_pauses(bot).await?;
         let mut listed = serde_json::to_value(&assignments)?;
         for (index, item) in assignments.iter().enumerate() {
-            if let Some(external) = self.external_view(item).await? {
+            if let Some(external) = self.external_work_view(item).await? {
                 listed[index]["external"] = external;
             }
         }

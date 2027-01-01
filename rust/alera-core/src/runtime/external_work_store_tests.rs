@@ -2,7 +2,9 @@ use super::super::bot_assignment_store_tests::{id, new, start, store};
 use super::super::bot_wake_store::BotWakeCause;
 use super::claims::{trim_history, ExternalCaller};
 use super::*;
-use crate::runtime::{BotAssignmentEvent, BotAssignmentState as State};
+use crate::runtime::{
+    BotAssignmentEvent, BotAssignmentState as State, ExternalAgentChoice, ExternalProject,
+};
 use chrono::Duration;
 use ExternalRefusal as No;
 
@@ -15,18 +17,37 @@ const OTHER: ExternalCaller<'static> = ExternalCaller {
     grant_id: "grant-2",
 };
 
-/// The access tables as the specification has them. Another part creates them.
+/// The access the user of this computer opened, with one Agent.
 async fn open(store: &RuntimeStore) {
-    for statement in [
-        "CREATE TABLE IF NOT EXISTS externalSettings (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS externalProjects (projectId TEXT PRIMARY KEY, allowWrite INTEGER NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS externalAgents (agentId TEXT PRIMARY KEY, displayName TEXT NOT NULL, maxConcurrent INTEGER NOT NULL DEFAULT 1, createdAt TEXT NOT NULL, revokedAt TEXT)",
-        "INSERT OR REPLACE INTO externalSettings(id,enabled) VALUES(1,1)",
-        "INSERT OR REPLACE INTO externalProjects(projectId,allowWrite) VALUES('project',1)",
-        "INSERT OR REPLACE INTO externalAgents(agentId,displayName,createdAt) VALUES('dot','Dot','2026-12-01T00:00:00Z')",
-    ] {
-        sqlx::query(statement).execute(store.pool()).await.unwrap();
-    }
+    let project = ExternalProject {
+        project_id: "project".into(),
+        allow_write: true,
+    };
+    let revision = store.external_settings().await.unwrap().revision;
+    store
+        .set_external_access(revision, true, &[project], &[], start())
+        .await
+        .unwrap()
+        .unwrap();
+    store
+        .see_external_grant("grant-1", "Dot", true, start())
+        .await
+        .unwrap();
+    let agent = ExternalAgentChoice::New {
+        agent_id: "dot".into(),
+        display_name: "Dot".into(),
+    };
+    store
+        .confirm_external_grant("grant-1", agent, start())
+        .await
+        .unwrap();
+}
+
+async fn places(store: &RuntimeStore, places: u32) {
+    store
+        .update_external_agent("dot", None, Some(places))
+        .await
+        .unwrap();
 }
 
 fn external(n: u32) -> NewBotAssignment {
@@ -89,7 +110,10 @@ async fn a_success_renews_the_lease_and_a_day_after_it_ran_out_the_work_is_lost(
     let early = start() + Duration::minutes(day - 1);
     assert!(!store.abandon_external_work(&item.id, early).await.unwrap());
     // The same Agent may claim it again until then.
-    assert_eq!(claim(&store, number, "two", 100).await.state, State::Running);
+    assert_eq!(
+        claim(&store, number, "two", 100).await.state,
+        State::Running
+    );
     assert_eq!(used(&store, "one", 101).await, Some(No::ClaimInvalid));
     let late = start() + Duration::minutes(130 + 24 * 60);
     assert!(store.abandon_external_work(&item.id, late).await.unwrap());
@@ -132,9 +156,11 @@ async fn another_agent_finds_no_work_and_a_replaced_grant_has_no_claim() {
     };
     let replaced = store.use_external_claim(newer, "one", start()).await;
     assert_eq!(replaced.unwrap().err(), Some(No::ClaimInvalid));
-    store.end_external_claims("dot", start()).await.unwrap();
-    assert_eq!(used(&store, "one", 1).await, Some(No::ClaimInvalid));
-    assert_eq!(claim(&store, number, "two", 2).await.state, State::Running);
+    // The work stays, and the Agent claims it again with its new grant.
+    let again = store
+        .claim_external_work(newer, number, "two", start())
+        .await;
+    assert_eq!(again.unwrap().unwrap().assignment.state, State::Running);
 }
 
 #[tokio::test]
@@ -219,7 +245,7 @@ async fn feedback_opens_a_report_again_and_a_failure_ends_the_work() {
 #[tokio::test]
 async fn dispatch_needs_a_shared_project_a_fresh_worktree_and_a_free_place() {
     let (_dir, store) = store().await;
-    // Without the access tables nothing is shared.
+    // Until the user opens it, nothing is shared.
     let refused = dispatch(&store, 1).await.unwrap_err();
     assert_eq!(refused.to_string(), EXTERNAL_UNAVAILABLE);
     open(&store).await;
@@ -231,19 +257,16 @@ async fn dispatch_needs_a_shared_project_a_fresh_worktree_and_a_free_place() {
     dispatch(&store, 3).await.unwrap();
     let full = dispatch(&store, 4).await.unwrap_err();
     assert_eq!(full.to_string(), EXTERNAL_BUSY);
-    sqlx::query("UPDATE externalAgents SET maxConcurrent=2")
-        .execute(store.pool())
-        .await
-        .unwrap();
+    places(&store, 2).await;
     let second = dispatch(&store, 4).await.unwrap();
-    assert_eq!(dispatch(&store, 5).await.unwrap_err().to_string(), EXTERNAL_BUSY);
+    assert_eq!(
+        dispatch(&store, 5).await.unwrap_err().to_string(),
+        EXTERNAL_BUSY
+    );
     // Two at a time keep claims of their own, and lowering stops neither.
     claim(&store, second - 1, "first", 0).await;
     claim(&store, second, "second", 0).await;
-    sqlx::query("UPDATE externalAgents SET maxConcurrent=1")
-        .execute(store.pool())
-        .await
-        .unwrap();
+    places(&store, 1).await;
     assert_eq!(used(&store, "first", 1).await, None);
     assert_eq!(used(&store, "second", 1).await, None);
     sqlx::query("DELETE FROM externalProjects")

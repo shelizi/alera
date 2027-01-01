@@ -400,8 +400,10 @@ async fn advance_leaving(
     ) || (matches!(event, BotAssignmentEvent::ExternalClaimed)
         && item.state == State::Preparing);
     // Only an external Agent says itself that its work failed.
-    let gave_up = matches!(event, BotAssignmentEvent::ExternalReported { failed: true, .. })
-        && item.state == State::Running;
+    let gave_up = matches!(
+        event,
+        BotAssignmentEvent::ExternalReported { failed: true, .. }
+    ) && item.state == State::Running;
     if !(item.state.may_become(next) || gave_up)
         || (next == State::Running && start != (item.state == State::Preparing))
     {

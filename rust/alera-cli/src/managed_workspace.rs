@@ -326,14 +326,20 @@ pub async fn create_managed_workspace(
 /// Nothing ran and nothing was copied here, so an external Agent may work in
 /// it.
 async fn record_unprepared_worktree(store: &RuntimeStore, workspace: &Workspace) {
-    let recorded: Result<()> = async {
+    // The repository is closed before the await, which it may not cross.
+    let head = || -> Result<String> {
         let repository = git2::Repository::open(&workspace.path)?;
-        let head = repository.head()?.peel_to_commit()?.id().to_string();
-        store
-            .record_external_worktree(&workspace.instance_id, &head, Utc::now())
-            .await
-    }
-    .await;
+        let commit = repository.head()?.peel_to_commit()?;
+        Ok(commit.id().to_string())
+    };
+    let recorded = match head() {
+        Ok(head) => {
+            store
+                .record_external_worktree(&workspace.instance_id, &head, Utc::now())
+                .await
+        }
+        Err(error) => Err(error),
+    };
     if let Err(error) = recorded {
         tracing::warn!("a worktree without setup was not recorded: {error:#}");
     }

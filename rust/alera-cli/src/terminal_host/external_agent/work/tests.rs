@@ -1,8 +1,9 @@
 use std::collections::BTreeSet;
 
 use alera_core::runtime::{
-    BotAssignmentState, ManagementBot, NewBotAssignment, Project, ProjectKind, RuntimeStore,
-    Workspace, WorkspaceKind, WorkspaceStatus, EXTERNAL_AGENT_TYPE,
+    BotAssignmentState, ExternalAgentChoice, ExternalProject, ManagementBot, NewBotAssignment,
+    Project, ProjectKind, RuntimeStore, Workspace, WorkspaceKind, WorkspaceStatus,
+    EXTERNAL_AGENT_TYPE,
 };
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Map, Value};
@@ -112,10 +113,30 @@ async fn fixture() -> Fixture {
         })
         .await
         .unwrap();
+    let shared = ExternalProject {
+        project_id: "project".into(),
+        allow_write: true,
+    };
     store
-        .open_external_access_for_test(&[("dot", 1), ("other", 1)], &[("project", true)])
+        .set_external_access(0, true, &[shared], &[], start())
         .await
+        .unwrap()
         .unwrap();
+    for name in ["dot", "other"] {
+        let grant = format!("grant-{name}");
+        store
+            .see_external_grant(&grant, name, true, start())
+            .await
+            .unwrap();
+        let agent = ExternalAgentChoice::New {
+            agent_id: name.into(),
+            display_name: name.into(),
+        };
+        store
+            .confirm_external_grant(&grant, agent, start())
+            .await
+            .unwrap();
+    }
     store
         .record_external_worktree("instance", &base, start())
         .await
@@ -259,6 +280,10 @@ async fn limits_are_counted_in_bytes() {
         )
         .await;
     assert_eq!(report["refused"], "too_large");
-    let long = report_text(&"a".repeat(3000), Some(&"字".repeat(800)), &Default::default());
+    let long = report_text(
+        &"a".repeat(3000),
+        Some(&"字".repeat(800)),
+        &Default::default(),
+    );
     assert!(long.len() <= 4096);
 }

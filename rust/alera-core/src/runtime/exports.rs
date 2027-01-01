@@ -173,10 +173,10 @@ pub use super::external_secret_files::{is_secret_file_name, tracked_secret_files
 
 // external_work_store
 pub use super::external_work_store::{
-    external_changes, take_external_work_changes, ExternalAgentRecord, ExternalCaller,
-    ExternalChanges, ExternalClaimed, ExternalCommit, ExternalMessage, ExternalRefusal,
-    ExternalUse, ExternalWork, EXTERNAL_AGENT_TYPE, EXTERNAL_BUSY, EXTERNAL_NEEDS_FRESH_WORKTREE,
-    EXTERNAL_NOT_SHARED, EXTERNAL_PROFILE_PREFIX, EXTERNAL_UNAVAILABLE, MAX_RISK_PATHS,
+    external_changes, take_external_work_changes, ExternalCaller, ExternalChanges, ExternalClaimed,
+    ExternalCommit, ExternalMessage, ExternalRefusal, ExternalUse, ExternalWork,
+    EXTERNAL_AGENT_TYPE, EXTERNAL_BUSY, EXTERNAL_NEEDS_FRESH_WORKTREE, EXTERNAL_NOT_SHARED,
+    EXTERNAL_PROFILE_PREFIX, EXTERNAL_UNAVAILABLE, MAX_RISK_PATHS,
 };
 
 // connector_store

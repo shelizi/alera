@@ -8,8 +8,7 @@ use crate::terminal_host::external_agent::worktree_lock;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
     external_changes, take_external_work_changes, BotAssignment, BotAssignmentState,
-    ExternalMessage, ExternalWork, NewBotAssignment, EXTERNAL_AGENT_TYPE,
-    EXTERNAL_PROFILE_PREFIX,
+    ExternalMessage, ExternalWork, NewBotAssignment, EXTERNAL_AGENT_TYPE, EXTERNAL_PROFILE_PREFIX,
 };
 use anyhow::Result;
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
@@ -74,7 +73,11 @@ impl ServerActor {
         if !self.tool_caller(generation).await?.leads() {
             return Ok(Vec::new());
         }
-        let agents = self.runtime_store.external_agents().await.map_err(stored)?;
+        let agents = self
+            .runtime_store
+            .available_external_agents()
+            .await
+            .map_err(stored)?;
         Ok(agents
             .into_iter()
             .map(|agent| {
@@ -105,13 +108,19 @@ impl ServerActor {
             ));
         }
         let workspace = self.management_workspace_target(workspace_id).await?;
-        let agents = self.runtime_store.external_agents().await.map_err(stored)?;
+        let agents = self
+            .runtime_store
+            .available_external_agents()
+            .await
+            .map_err(stored)?;
         let record = agents
             .into_iter()
             .find(|record| record.agent_id == agent)
-            .ok_or_else(|| HostError::state(refusal(&anyhow::anyhow!(
-                alera_core::runtime::EXTERNAL_UNAVAILABLE
-            ))))?;
+            .ok_or_else(|| {
+                HostError::state(refusal(&anyhow::anyhow!(
+                    alera_core::runtime::EXTERNAL_UNAVAILABLE
+                )))
+            })?;
         let chat = self
             .management_agent
             .mcp_session_owner(generation)
@@ -226,8 +235,10 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         self.notice_bot_work(&item.bot_id);
-        Ok(json!({"kind":"messageQueued","assignmentId":item.id,"messageKind":kind,
-            "note":"Stored, and the external Agent has not read it yet. It reads it at its next call or when it claims the work again. Alera tells you when it asks or reports, so end your turn."}))
+        Ok(
+            json!({"kind":"messageQueued","assignmentId":item.id,"messageKind":kind,
+            "note":"Stored, and the external Agent has not read it yet. It reads it at its next call or when it claims the work again. Alera tells you when it asks or reports, so end your turn."}),
+        )
     }
 
     /// Held while work is ended, so that no write is in the middle of it. The
@@ -260,7 +271,7 @@ impl ServerActor {
     }
 
     /// The `external` object of an assignment, for apps and the lead.
-    pub(super) async fn external_view(&self, item: &BotAssignment) -> Result<Option<Value>> {
+    pub(super) async fn external_work_view(&self, item: &BotAssignment) -> Result<Option<Value>> {
         if !item.is_external() {
             return Ok(None);
         }

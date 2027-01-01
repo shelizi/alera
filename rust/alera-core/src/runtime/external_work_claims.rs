@@ -114,8 +114,7 @@ async fn holder(
     let work = work_of(connection, &assignment)
         .await?
         .context("External work not found")?;
-    if work.agent_id != caller.agent_id || work.claim_grant_id.as_deref() != Some(caller.grant_id)
-    {
+    if work.agent_id != caller.agent_id || work.claim_grant_id.as_deref() != Some(caller.grant_id) {
         return Ok(Err(No::ClaimInvalid));
     }
     let Some(item) = find(connection, &assignment).await? else {
@@ -178,12 +177,13 @@ impl RuntimeStore {
         use BotAssignmentState as State;
         use ExternalRefusal as No;
         let mut tx = self.begin_write().await?;
-        let found: Option<String> =
-            sqlx::query_scalar("SELECT assignmentId FROM externalWork WHERE number=? AND agentId=?")
-                .bind(number)
-                .bind(caller.agent_id)
-                .fetch_optional(&mut *tx)
-                .await?;
+        let found: Option<String> = sqlx::query_scalar(
+            "SELECT assignmentId FROM externalWork WHERE number=? AND agentId=?",
+        )
+        .bind(number)
+        .bind(caller.agent_id)
+        .fetch_optional(&mut *tx)
+        .await?;
         let Some(id) = found else {
             return Ok(Err(No::NoSuchWork));
         };
@@ -323,18 +323,6 @@ impl RuntimeStore {
         tx.commit().await?;
         note_change(&item.bot_id);
         Ok(Ok(item))
-    }
-
-    /// Ends the claims of an Agent, when it is revoked or its grant is
-    /// replaced. The caller holds the lock of each worktree it writes to. The
-    /// work stays and can be claimed again.
-    pub async fn end_external_claims(&self, agent: &str, now: DateTime<Utc>) -> Result<()> {
-        sqlx::query("UPDATE externalWork SET claimHash=NULL,claimGrantId=NULL,leaseExpiresAt=CASE WHEN leaseExpiresAt IS NULL THEN NULL ELSE min(leaseExpiresAt,?) END WHERE agentId=? AND claimHash IS NOT NULL")
-            .bind(format_timestamp(now))
-            .bind(agent)
-            .execute(self.pool())
-            .await?;
-        Ok(())
     }
 
     /// Marks work as lost whose lease ran out a day ago and that was not

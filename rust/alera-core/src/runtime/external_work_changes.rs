@@ -32,7 +32,9 @@ pub struct ExternalChanges {
 
 fn is_risky(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
-    BUILD_FILES.iter().any(|file| name.eq_ignore_ascii_case(file))
+    BUILD_FILES
+        .iter()
+        .any(|file| name.eq_ignore_ascii_case(file))
         || SCRIPT_ENDINGS
             .iter()
             .any(|ending| name.to_ascii_lowercase().ends_with(ending))
@@ -51,7 +53,12 @@ pub fn external_changes(worktree: &Path, base_commit: &str) -> Result<ExternalCh
         let commit = repository.find_commit(id?)?;
         commits.push(ExternalCommit {
             id: commit.id().to_string(),
-            subject: commit.summary().ok().flatten().unwrap_or_default().to_owned(),
+            subject: commit
+                .summary()
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+                .to_owned(),
         });
     }
     let mut status = StatusOptions::new();

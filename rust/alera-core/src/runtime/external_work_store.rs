@@ -2,6 +2,7 @@
 //! may use and what may be read of the access the user opened.
 use super::{
     bot_assignment_models::{BotAssignment, NewBotAssignment},
+    external_access_store::{ExternalAgent, MAX_EXTERNAL_AGENT_CONCURRENT},
     store::{format_timestamp, parse_timestamp},
     RuntimeStore,
 };
@@ -112,13 +113,6 @@ pub struct ExternalMessage {
     pub read: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExternalAgentRecord {
-    pub agent_id: String,
-    pub display_name: String,
-    pub max_concurrent: i64,
-}
-
 fn time(row: &SqliteRow, name: &str) -> Result<Option<DateTime<Utc>>> {
     Ok(row
         .try_get::<Option<String>, _>(name)?
@@ -199,22 +193,10 @@ async fn add_message(
     Ok(())
 }
 
-// The tables below belong to the access settings. They are only read here,
-// and a database without them shares nothing.
-
-async fn has_access_tables(connection: &mut SqliteConnection) -> Result<bool> {
-    let found: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('externalSettings','externalProjects','externalAgents')",
-    )
-    .fetch_one(connection)
-    .await?;
-    Ok(found == 3)
-}
+// The checks below read the tables of `external_access_store` inside the
+// transaction that depends on them.
 
 async fn enabled(connection: &mut SqliteConnection) -> Result<bool> {
-    if !has_access_tables(connection).await? {
-        return Ok(false);
-    }
     let on: Option<bool> = sqlx::query_scalar("SELECT enabled FROM externalSettings WHERE id=1")
         .fetch_optional(connection)
         .await?;
@@ -222,10 +204,7 @@ async fn enabled(connection: &mut SqliteConnection) -> Result<bool> {
 }
 
 /// Whether the project allows changes, or None when it is not shared.
-async fn shared_project(
-    connection: &mut SqliteConnection,
-    project: &str,
-) -> Result<Option<bool>> {
+async fn shared_project(connection: &mut SqliteConnection, project: &str) -> Result<Option<bool>> {
     if !enabled(connection).await? {
         return Ok(None);
     }
@@ -237,22 +216,19 @@ async fn shared_project(
     )
 }
 
-async fn agents(connection: &mut SqliteConnection) -> Result<Vec<ExternalAgentRecord>> {
+/// How much work at once an Agent may have, or None when it cannot be given
+/// any.
+async fn places_of(connection: &mut SqliteConnection, agent: &str) -> Result<Option<i64>> {
     if !enabled(connection).await? {
-        return Ok(Vec::new());
+        return Ok(None);
     }
-    sqlx::query("SELECT agentId,displayName,maxConcurrent FROM externalAgents WHERE revokedAt IS NULL ORDER BY createdAt,agentId")
-        .fetch_all(connection)
-        .await?
-        .iter()
-        .map(|row| {
-            Ok(ExternalAgentRecord {
-                agent_id: row.try_get("agentId")?,
-                display_name: row.try_get("displayName")?,
-                max_concurrent: row.try_get("maxConcurrent")?,
-            })
-        })
-        .collect()
+    let places: Option<i64> = sqlx::query_scalar(
+        "SELECT maxConcurrent FROM externalAgents WHERE agentId=? AND revokedAt IS NULL",
+    )
+    .bind(agent)
+    .fetch_optional(connection)
+    .await?;
+    Ok(places.map(|places| places.clamp(1, i64::from(MAX_EXTERNAL_AGENT_CONCURRENT))))
 }
 
 /// Everything that must hold before work is stored for an external Agent.
@@ -262,11 +238,7 @@ async fn refuse_external(
     project: &str,
     instance: &str,
 ) -> Result<()> {
-    let Some(record) = agents(connection)
-        .await?
-        .into_iter()
-        .find(|record| record.agent_id == agent)
-    else {
+    let Some(places) = places_of(connection, agent).await? else {
         bail!(EXTERNAL_UNAVAILABLE);
     };
     if shared_project(connection, project).await?.is_none() {
@@ -286,7 +258,7 @@ async fn refuse_external(
     .bind(format!("{EXTERNAL_PROFILE_PREFIX}{agent}"))
     .fetch_one(connection)
     .await?;
-    if under_way >= record.max_concurrent.clamp(1, 4) {
+    if under_way >= places {
         bail!(EXTERNAL_BUSY);
     }
     Ok(())
@@ -308,26 +280,23 @@ pub(super) async fn record_external_assignment(
         &new.workspace_instance_id,
     )
     .await?;
-    let base: String = sqlx::query_scalar(
-        "SELECT baseCommit FROM externalWorktrees WHERE workspaceInstanceId=?",
-    )
-    .bind(&new.workspace_instance_id)
-    .fetch_one(&mut *connection)
-    .await?;
+    let base: String =
+        sqlx::query_scalar("SELECT baseCommit FROM externalWorktrees WHERE workspaceInstanceId=?")
+            .bind(&new.workspace_instance_id)
+            .fetch_one(&mut *connection)
+            .await?;
     let branch: Option<String> = sqlx::query_scalar("SELECT branch FROM workspaces WHERE id=?")
         .bind(&new.workspace_id)
         .fetch_optional(&mut *connection)
         .await?
         .flatten();
-    sqlx::query(
-        "INSERT INTO externalWork(assignmentId,agentId,baseCommit,branch) VALUES(?,?,?,?)",
-    )
-    .bind(&new.id)
-    .bind(agent)
-    .bind(base)
-    .bind(branch.unwrap_or_default())
-    .execute(connection)
-    .await?;
+    sqlx::query("INSERT INTO externalWork(assignmentId,agentId,baseCommit,branch) VALUES(?,?,?,?)")
+        .bind(&new.id)
+        .bind(agent)
+        .bind(base)
+        .bind(branch.unwrap_or_default())
+        .execute(connection)
+        .await?;
     Ok(())
 }
 
@@ -362,50 +331,14 @@ impl RuntimeStore {
         Ok(())
     }
 
-    /// Stands in for the access settings in tests, which another part stores.
-    #[doc(hidden)]
-    pub async fn open_external_access_for_test(
-        &self,
-        agents: &[(&str, i64)],
-        projects: &[(&str, bool)],
-    ) -> Result<()> {
-        for statement in [
-            "CREATE TABLE IF NOT EXISTS externalSettings (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL)",
-            "CREATE TABLE IF NOT EXISTS externalProjects (projectId TEXT PRIMARY KEY, allowWrite INTEGER NOT NULL)",
-            "CREATE TABLE IF NOT EXISTS externalAgents (agentId TEXT PRIMARY KEY, displayName TEXT NOT NULL, maxConcurrent INTEGER NOT NULL DEFAULT 1, createdAt TEXT NOT NULL, revokedAt TEXT)",
-            "INSERT OR REPLACE INTO externalSettings(id,enabled) VALUES(1,1)",
-            "DELETE FROM externalProjects",
-            "DELETE FROM externalAgents",
-        ] {
-            sqlx::query(statement).execute(self.pool()).await?;
-        }
-        for (agent, places) in agents {
-            sqlx::query("INSERT INTO externalAgents(agentId,displayName,maxConcurrent,createdAt) VALUES(?1,?1,?2,'2026-12-01T00:00:00Z')")
-                .bind(agent)
-                .bind(places)
-                .execute(self.pool())
-                .await?;
-        }
-        for (project, allow_write) in projects {
-            sqlx::query("INSERT INTO externalProjects(projectId,allowWrite) VALUES(?,?)")
-                .bind(project)
-                .bind(allow_write)
-                .execute(self.pool())
-                .await?;
-        }
-        Ok(())
-    }
-
     /// Agents that can be given work now.
-    pub async fn external_agents(&self) -> Result<Vec<ExternalAgentRecord>> {
-        let mut connection = self.pool().acquire().await?;
-        agents(&mut connection).await
-    }
-
-    /// Whether the project allows changes, or None when it is not shared.
-    pub async fn external_project(&self, project: &str) -> Result<Option<bool>> {
-        let mut connection = self.pool().acquire().await?;
-        shared_project(&mut connection, project).await
+    pub async fn available_external_agents(&self) -> Result<Vec<ExternalAgent>> {
+        if !self.external_settings().await?.enabled {
+            return Ok(Vec::new());
+        }
+        let mut agents = self.external_agents().await?;
+        agents.retain(|agent| !agent.revoked);
+        Ok(agents)
     }
 
     /// Lets a proposal be refused early. Storing the work checks again.
@@ -480,7 +413,11 @@ impl RuntimeStore {
         Ok(kind)
     }
 
-    pub async fn note_external_unclaimed(&self, assignment: &str, now: DateTime<Utc>) -> Result<()> {
+    pub async fn note_external_unclaimed(
+        &self,
+        assignment: &str,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
         sqlx::query("UPDATE externalWork SET notifiedUnclaimedAt=? WHERE assignmentId=?")
             .bind(format_timestamp(now))
             .bind(assignment)
