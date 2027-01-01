@@ -321,7 +321,7 @@ TLS certificate or client source allowlist is correct. Check them separately.
 
 The proxy can serve the web app of `web_app/` from the same origin as the API, behind the same source allowlist. It is off by default: without the overlay below, every path outside the API is a 404. Read "Security limits" in `web_app/readme.md` first. The page needs HTTPS in the browser, which both options above provide, and Chrome 133, Firefox 130, Safari 17 or later.
 
-Build the app on a machine with Flutter, from the same revision as the server image, and copy the contents of `build/web` to `private-web/` beside the Compose files. The files hold no secrets and must be readable by UID 65532. Set `version` to the version you deploy. The script passes the parameters that Settings shows as Version and that let an open page notice a newer build, and fails when `version.json` has no build time; "Build for a server" in `web_app/readme.md` explains them and has the commands without the script. Node is needed for it.
+Build the app on a machine with Flutter, from the same revision as the server image, and copy the contents of `build/web` to `private-web/` beside the Compose files. The files hold no secrets and must be readable by UID 65532. Set `version` to the version you deploy. The script passes the parameters that Settings shows as Version and that let an open page notice a newer build, builds the WebAssembly and the JavaScript version, and fails when one of them or the build time in `version.json` is missing; "Build for a server" in `web_app/readme.md` explains them and has the commands without the script. Node is needed for it.
 
 ```sh
 version=1.33.0

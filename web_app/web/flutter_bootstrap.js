@@ -5,8 +5,23 @@
 
 (function () {
   const params = new URLSearchParams(window.location.search);
-  // The only renderer override accepted from the URL is the JavaScript one.
-  const renderer = params.get('renderer') === 'canvaskit' ? 'canvaskit' : undefined;
+  // The only renderer a user can ask for is the JavaScript one. The choice is
+  // kept in this browser until ?renderer=auto, because an installed app has no
+  // address bar to type it again. `fallback` marks the reload this script makes
+  // after a failed start, which is not a choice and is not kept.
+  const CHOICE_KEY = 'alera.web.renderer';
+  const asked = params.get('renderer');
+  const fallenBack = params.has('fallback');
+  let kept = false;
+  try {
+    if (asked === 'auto') {
+      window.localStorage.removeItem(CHOICE_KEY);
+    } else if (asked === 'canvaskit' && !fallenBack) {
+      window.localStorage.setItem(CHOICE_KEY, 'canvaskit');
+    }
+    kept = window.localStorage.getItem(CHOICE_KEY) === 'canvaskit';
+  } catch (error) {}
+  const renderer = asked === 'canvaskit' || kept ? 'canvaskit' : undefined;
 
   // No service worker keeps files of this app, so a reload always gets what the
   // server has. One that an older build registered is taken away.
@@ -62,65 +77,108 @@
     failed = true;
     notice();
   };
+
+  // The loader picks the WebAssembly build on capable browsers and does not
+  // fall back when that fails, which leaves a blank page. Load the page again
+  // with the JavaScript renderer forced through the URL. A page that already
+  // forces it never does so again, so this cannot loop. Only errors lead here,
+  // never the time a load takes.
+  const builds = (_flutter.buildConfig && _flutter.buildConfig.builds) || [];
+  const canFallBack =
+    renderer === undefined &&
+    builds.some((build) => build.compileTarget === 'dart2wasm');
+  let leaving = false;
+  const broke = (error) => {
+    if (started || leaving) return;
+    console.error('Alera failed to load:', error);
+    if (!canFallBack) {
+      fail();
+      return;
+    }
+    leaving = true;
+    const url = new URL(window.location.href);
+    url.searchParams.set('renderer', 'canvaskit');
+    url.searchParams.set('fallback', '1');
+    window.location.replace(url.href);
+  };
+
+  // The renderer swallows a .wasm file it cannot download or link and then
+  // waits for it forever, so the failure is only visible here.
+  const webAssembly = window.WebAssembly || {};
+  const originals = {};
+  for (const name of ['compile', 'compileStreaming', 'instantiate', 'instantiateStreaming']) {
+    const original = webAssembly[name];
+    if (!original) continue;
+    originals[name] = original;
+    webAssembly[name] = (...args) =>
+      original.apply(webAssembly, args).catch((error) => {
+        broke(error);
+        throw error;
+      });
+  }
+  // A trap of the WebAssembly code on the way to the first frame is the end of
+  // it. An uncaught Dart error may not be, so that one only counts when no
+  // frame follows. Files of two deployments mixed together end up there.
+  const isA = (error, name) => Boolean(webAssembly[name]) && error instanceof webAssembly[name];
+  let doubt;
+  const judge = (error) => {
+    if (['CompileError', 'LinkError', 'RuntimeError'].some((name) => isA(error, name))) {
+      broke(error);
+    } else if (canFallBack && isA(error, 'Exception') && !doubt) {
+      doubt = window.setTimeout(() => broke(error), 10000);
+    }
+  };
+  const onError = (event) => {
+    // A script that cannot be loaded never ends the loader's wait either.
+    const script = event.target;
+    if (script instanceof HTMLScriptElement) {
+      broke(new Error(`Cannot load ${script.src}`));
+    } else {
+      judge(event.error);
+    }
+  };
+  const onRejection = (event) => judge(event.reason);
+  // Capturing, because the error of a script element does not bubble.
+  window.addEventListener('error', onError, true);
+  window.addEventListener('unhandledrejection', onRejection);
+
   const slow = window.setTimeout(notice, 45000);
   window.addEventListener('flutter-first-frame', () => {
     started = true;
     window.clearTimeout(slow);
+    window.clearTimeout(doubt);
+    window.removeEventListener('error', onError, true);
+    window.removeEventListener('unhandledrejection', onRejection);
+    Object.assign(webAssembly, originals);
     const box = document.getElementById('alera-reload');
     if (box) box.remove();
+    // So that the next reload tries the WebAssembly build again.
+    if (fallenBack) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('renderer');
+      url.searchParams.delete('fallback');
+      window.history.replaceState(window.history.state, '', url.href);
+    }
   });
 
-  const loaded = Promise.resolve(
+  const config = {
+    renderer: renderer,
+    // Without COOP/COEP, skwasm runs single-threaded; the loader warns
+    // about that once, which is expected for this deployment.
+    suppressMultithreadingWarning: true,
+  };
+  Promise.resolve(
     _flutter.loader.load({
-      config: {
-        renderer: renderer,
-        // Without COOP/COEP, skwasm runs single-threaded; the loader warns
-        // about that once, which is expected for this deployment.
-        suppressMultithreadingWarning: true,
+      config: config,
+      // The default does not wait for these two, so their errors would be lost.
+      onEntrypointLoaded: async (engineInitializer) => {
+        try {
+          const appRunner = await engineInitializer.initializeEngine(config);
+          await appRunner.runApp();
+        } catch (error) {
+          broke(error);
+        }
       },
     })
-  );
-
-  const builds = (_flutter.buildConfig && _flutter.buildConfig.builds) || [];
-  if (!builds.some((build) => build.compileTarget === 'dart2wasm')) {
-    // A JavaScript-only build has no other renderer to fall back to.
-    loaded.catch((error) => {
-      console.error('Alera failed to load:', error);
-      fail();
-    });
-    return;
-  }
-
-  // The loader picks the wasm build on capable browsers but does not fall
-  // back when it fails, which leaves a blank page. Retry once with the
-  // JavaScript renderer forced through the URL. The renderer parameter
-  // itself stops a second attempt after the reload; the sessionStorage flag
-  // is a second guard for the same purpose. Storage can be unavailable, in
-  // which case the parameter alone still prevents a loop.
-  const RETRY_KEY = 'alera.web.loadRetry';
-  let retried = false;
-  try {
-    retried = window.sessionStorage.getItem(RETRY_KEY) === '1';
-  } catch (error) {}
-
-  loaded.then(
-    () => {
-      try {
-        window.sessionStorage.removeItem(RETRY_KEY);
-      } catch (error) {}
-    },
-    (error) => {
-      console.error('Alera failed to load:', error);
-      if (renderer === 'canvaskit' || retried) {
-        fail();
-        return;
-      }
-      try {
-        window.sessionStorage.setItem(RETRY_KEY, '1');
-      } catch (storageError) {}
-      const url = new URL(window.location.href);
-      url.searchParams.set('renderer', 'canvaskit');
-      window.location.replace(url.href);
-    }
-  );
+  ).catch(broke);
 })();
