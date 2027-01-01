@@ -10,6 +10,7 @@ import 'package:alera_web/src/features/quotas/presentation/quotas_page.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -136,6 +137,51 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Updated 31 seconds ago'), findsOneWidget);
 
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an account name is not translated', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          agentQuotasProvider.overrideWithBuild(
+            (_, _) async => [
+              QuotaSnapshot.fromJson({
+                'provider': 'opencode',
+                'accountId': 'go',
+                'displayName': 'OpenCode',
+                'status': 'unavailable',
+                'updatedAt': 0,
+                'windows': <Object?>[],
+                'buckets': <Object?>[],
+                'amounts': <Object?>[],
+              }),
+            ],
+          ),
+          workbenchLayoutStoreProvider.overrideWithValue(_Layouts()),
+        ],
+        child: const MaterialApp(
+          locale: Locale.fromSubtags(
+            languageCode: 'zh',
+            scriptCode: 'Hant',
+            countryCode: 'TW',
+          ),
+          supportedLocales: [
+            Locale.fromSubtags(
+              languageCode: 'zh',
+              scriptCode: 'Hant',
+              countryCode: 'TW',
+            ),
+          ],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(body: QuotaCard(runtimeId: 'host')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining(' - Go'), findsOneWidget);
+    expect(find.textContaining('前往'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }

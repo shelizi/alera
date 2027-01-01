@@ -160,7 +160,10 @@ class const _Summary({
               size: compact ? AleraTokens.iconSm : AleraWebTokens.iconMd,
             ),
             if (account case final account?)
-              Tr(account, style: mono(small, AleraTokens.foregroundMuted)),
+              Text(
+                quotaAccountText(context, account),
+                style: mono(small, AleraTokens.foregroundMuted),
+              ),
             if (readings.isEmpty)
               Text(
                 'n/a',

@@ -215,7 +215,9 @@ class _AccountState extends ConsumerState<_Account> {
             QuotaIcon(snapshot.provider),
             Expanded(
               child: Text(
-                account == null ? name : '$name - ${context.tr(account)}',
+                account == null
+                    ? name
+                    : '$name - ${quotaAccountText(context, account)}',
                 overflow: .ellipsis,
                 style: text.titleSmall,
               ),
@@ -354,3 +356,8 @@ String? _quotaUpdatedAtLabel(
     {'hours': '$hours'},
   );
 }
+
+/// An account is named by the user or the provider (OpenCode's Go and Zen), so
+/// only the name this app gives is translated.
+String quotaAccountText(BuildContext context, String account) =>
+    account == 'Default' ? context.tr(account) : account;
