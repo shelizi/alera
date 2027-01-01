@@ -71,10 +71,17 @@ enum ManagementEntryKind {
   /// As high with and without buttons, so an answer that becomes a message
   /// stays where it is.
   static BoxConstraints heading(bool touch) =>
+      BoxConstraints(minHeight: touch ? 40 : 24);
+
+  /// A message that shows as one line.
+  static BoxConstraints line(bool touch) =>
       BoxConstraints(minHeight: touch ? 32 : 24);
 
   /// Inside of [decoration].
-  static const padding = EdgeInsets.fromLTRB(10, 8, 10, 8);
+  static EdgeInsets padding(bool touch) => touch
+      // The buttons of the heading bring their own room above the words.
+      ? const EdgeInsets.fromLTRB(8, 2, 8, 6)
+      : const EdgeInsets.fromLTRB(10, 8, 10, 8);
 
   Color? tint(ColorScheme colors) => switch (this) {
     mine => ManagementColors.mine,
