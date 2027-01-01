@@ -330,3 +330,18 @@ async fn a_grant_has_four_calls_at_once() {
     assert_eq!(code_of(&fifth), "runtime_busy");
     waiting.abort_all();
 }
+
+#[tokio::test]
+async fn what_the_computer_does_not_allow_is_a_tool_result() {
+    let e = Endpoint::start().await;
+    let (token, _) = e.fixture.grant("write").await;
+    let (account, store) = (e.fixture.account, &e.fixture.store);
+    for (access, tool) in [(McpAccess::Read, "commit"), (McpAccess::Off, "work_list")] {
+        store.device(account, "pc", access).await;
+        let result = e.result(&token, &call(tool, json!({}))).await;
+        assert_eq!(code_of(&result), "access_denied", "{tool}");
+    }
+    // Other methods keep the HTTP refusal.
+    let list = request("tools/list", json!({}));
+    assert_eq!(e.send(&token, &[], &list).await.status(), 403);
+}

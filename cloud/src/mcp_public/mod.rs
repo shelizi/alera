@@ -63,7 +63,7 @@ async fn endpoint(
 }
 
 /// A refused `tools/call` also answers with a tool result: ChatGPT starts its
-/// sign-in from `_meta`, and shows the limits to the model.
+/// sign-in from `_meta`, and shows limits and policy to the model.
 fn denial(
     server: &ExternalOAuth,
     headers: &HeaderMap,
@@ -93,7 +93,9 @@ fn denial(
         ),
         Denied::RateLimited => return reply(call::failed(errors::RATE_LIMITED)).into_response(),
         Denied::Busy => return reply(call::failed(errors::RUNTIME_BUSY)).into_response(),
-        Denied::AccessDenied | Denied::Unavailable => return server.refusal(denied),
+        // Signing in again would not change what the computer allows.
+        Denied::AccessDenied => return reply(call::failed(errors::ACCESS_DENIED)).into_response(),
+        Denied::Unavailable => return server.refusal(denied),
     };
     let challenge = server.challenge(denied);
     let mut detailed = challenge.clone();
