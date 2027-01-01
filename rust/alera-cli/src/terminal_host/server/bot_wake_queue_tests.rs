@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use super::bot_worker_dispatch_tests::Fixture;
+use super::ServerCommand;
 use alera_core::runtime::{BotAssignmentEvent, NewBotAssignment};
 use chrono::{DateTime, Duration, Utc};
 use serde_json::Value;
@@ -298,4 +299,26 @@ async fn timer_reminder_emits_management_session_changed_without_content() {
     );
     assert!(!seen[0].to_string().contains("Secret reminder body"));
     assert!(!seen[0].to_string().contains("Private reminder title"));
+}
+
+#[tokio::test]
+async fn a_change_during_a_look_queues_another_and_only_one() {
+    let mut fixture = waking().await;
+    let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
+    fixture.actor.inbox = inbox;
+    // A look queued in the inbox that was replaced never begins.
+    fixture.actor.bot_wakes.tick.began();
+    let bot = fixture.bot.clone();
+    let mut looks = move || {
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter(|command| matches!(command, ServerCommand::BotWakeTick))
+            .count()
+    };
+    fixture.actor.notice_bot_work(&bot);
+    fixture.actor.notice_bot_work(&bot);
+    assert_eq!(looks(), 1);
+    // The look begins. Whether it or a later change asks, one more is queued.
+    tick(&mut fixture, Utc::now()).await;
+    fixture.actor.notice_bot_work(&bot);
+    assert_eq!(looks(), 1);
 }

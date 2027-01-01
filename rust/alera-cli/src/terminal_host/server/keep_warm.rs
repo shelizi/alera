@@ -259,7 +259,7 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         self.notice_room(None);
-        let _ = self.inbox.send(ServerCommand::BotWakeTick);
+        self.ask_for_bot_wake_tick();
         Ok(json!({"saved":true}))
     }
 
@@ -275,7 +275,7 @@ impl ServerActor {
         let new = chat.is_some_and(|chat| !warm.known.contains_key(chat));
         let nothing = warm.known.is_empty() && chat.is_none();
         if self.bot_wakes.enabled && (new || !nothing && !warm.known.values().all(fresh)) {
-            let _ = self.inbox.send(ServerCommand::BotWakeTick);
+            self.ask_for_bot_wake_tick();
         }
     }
 

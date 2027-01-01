@@ -9,7 +9,7 @@ default = []
 # The async spawn helper, for crates that only need `child_process`.
 async-process = ["dep:tokio"]
 language-navigation = ["dep:notify", "dep:url"]
-runtime = ["async-process", "dep:anyhow", "dep:chrono", "dep:chrono-tz", "dep:sqlx", "dep:thiserror", "dep:url", "tokio/sync"]
+runtime = ["async-process", "dep:anyhow", "dep:chrono", "dep:chrono-tz", "dep:sqlx", "dep:thiserror", "dep:url", "tokio/rt", "tokio/sync"]
 
 [dependencies]
 anyhow = { version = "1.0.104", optional = true }

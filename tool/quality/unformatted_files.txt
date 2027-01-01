@@ -145,7 +145,6 @@ rust/alera-cli/src/terminal_host/server/automation_dispatch.rs
 rust/alera-cli/src/terminal_host/server/automation_dispatch_execution.rs
 rust/alera-cli/src/terminal_host/server/automation_manual_execution.rs
 rust/alera-cli/src/terminal_host/server/bot_followed_agents.rs
-rust/alera-cli/src/terminal_host/server/bot_wake_queue.rs
 rust/alera-cli/src/terminal_host/server/bot_work_requests.rs
 rust/alera-cli/src/terminal_host/server/bot_work_requests_tests.rs
 rust/alera-cli/src/terminal_host/server/bot_worker_background_tests.rs
@@ -243,7 +242,6 @@ rust/alera-cli/src/terminal_host/server/runtime_mutation_requests.rs
 rust/alera-cli/src/terminal_host/server/runtime_mutations.rs
 rust/alera-cli/src/terminal_host/server/server_mobile_gateway_tests.rs
 rust/alera-cli/src/terminal_host/server/server_orchestration_tests.rs
-rust/alera-cli/src/terminal_host/server/server_runner.rs
 rust/alera-cli/src/terminal_host/server/server_ssh_bootstrap_tests.rs
 rust/alera-cli/src/terminal_host/server/session_termination.rs
 rust/alera-cli/src/terminal_host/server/session_termination_tests.rs

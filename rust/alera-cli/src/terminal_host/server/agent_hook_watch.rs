@@ -1,6 +1,6 @@
 //! Without its hooks an Agent goes on, but nobody hears when it finishes.
 //! While Claude runs in a Terminal, hooks that something removed come back.
-use super::{ServerActor, ServerCommand};
+use super::ServerActor;
 use crate::agent_status::claude_hooks_are_missing;
 use chrono::{DateTime, Duration, Utc};
 
@@ -12,7 +12,7 @@ impl ServerActor {
         let waits = self.bot_wakes.hooks_looked_at;
         let watched = waits.is_some_and(|at| Utc::now() - at < LOOK_EVERY * 2);
         if agent == "claude" && self.bot_wakes.enabled && !watched {
-            let _ = self.inbox.send(ServerCommand::BotWakeTick);
+            self.ask_for_bot_wake_tick();
         }
     }
 

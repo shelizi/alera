@@ -125,6 +125,8 @@ async fn a_used_up_limit_keeps_reports_until_it_is_raised() {
 
     let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
     fixture.actor.inbox = inbox;
+    // A look queued in the inbox that was replaced never begins.
+    fixture.actor.bot_wakes.tick.began();
     set(&mut fixture, json!(100)).await.unwrap();
     let mut looks = false;
     while let Ok(command) = commands.try_recv() {

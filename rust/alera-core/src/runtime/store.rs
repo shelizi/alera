@@ -89,7 +89,10 @@ pub struct SshTargetBootstrapStateUpdate<'a> {
 
 /// [`RuntimeStore::begin_write`] for a migration, which only has the pool.
 pub(super) async fn begin_write_on(pool: &SqlitePool) -> Result<Transaction<'static, Sqlite>> {
-    Ok(pool.begin_with("BEGIN IMMEDIATE").await?)
+    let started = std::time::Instant::now();
+    let begun = pool.begin_with("BEGIN IMMEDIATE").await;
+    super::write_wait::add_write_wait(started.elapsed());
+    Ok(begun?)
 }
 
 impl RuntimeStore {

@@ -4,7 +4,7 @@ use super::bot_chat_delivery::waits_for_user;
 use super::bot_wake_message::line;
 use super::bot_work_requests::stored;
 use super::room_requests::parse;
-use super::{ServerActor, ServerCommand};
+use super::ServerActor;
 use crate::management_room_mcp::message_link;
 use crate::terminal_host::host_error::HostResult;
 use alera_core::runtime::{BotAssignment, LONG_RUNNING_AFTER_MINUTES};
@@ -240,7 +240,7 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         self.notice_room(None);
-        let _ = self.inbox.send(ServerCommand::BotWakeTick);
+        self.ask_for_bot_wake_tick();
         Ok(json!({"saved":true}))
     }
 
