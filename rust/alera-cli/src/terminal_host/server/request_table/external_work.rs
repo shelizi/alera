@@ -1,4 +1,5 @@
 //! Work of external Agents.
-use super::Request;
+use super::super::request_route_policy::LOCAL;
+use super::{request, Request};
 
-pub(super) const REQUESTS: &[Request] = &[];
+pub(super) const REQUESTS: &[Request] = &[request("external.dispatchNow", LOCAL)];

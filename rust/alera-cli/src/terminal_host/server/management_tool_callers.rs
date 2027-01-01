@@ -10,7 +10,7 @@ use serde_json::Value;
 
 impl ServerActor {
     /// `None` is a program without a saved conversation.
-    async fn kind_of_chat(&self, chat: Option<&str>) -> HostResult<Caller> {
+    pub(super) async fn kind_of_chat(&self, chat: Option<&str>) -> HostResult<Caller> {
         let Some(bot) = self.bot_of_chat(chat).await? else {
             return Ok(Caller::Plain);
         };

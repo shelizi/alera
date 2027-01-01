@@ -291,6 +291,18 @@ impl ServerActor {
         value["requirements"] = json!(requirements_view(&all, include_full_requirements));
         value["link"] = json!(self.link_of_work(id).await?);
         value["progress"] = json!(self.progress(&item).await?);
+        if let Some(mut external) = self.external_work_view(&item).await.map_err(stored)? {
+            let messages = self.runtime_store.external_messages(id).await;
+            external["messages"] = messages
+                .map_err(stored)?
+                .iter()
+                .map(|message| {
+                    json!({"from":message.author,"kind":message.kind,"text":message.text,
+                        "at":message.created_at,"read":message.read})
+                })
+                .collect();
+            value["external"] = external;
+        }
         if let Some(pause) = self
             .runtime_store
             .bot_quota_pause(id)
@@ -460,8 +472,14 @@ impl ServerActor {
             .filter(|wake| wake.bot_id == bot)
             .collect();
         let quota_pauses = store.bot_quota_pauses(bot).await?;
+        let mut listed = serde_json::to_value(&assignments)?;
+        for (index, item) in assignments.iter().enumerate() {
+            if let Some(external) = self.external_work_view(item).await? {
+                listed[index]["external"] = external;
+            }
+        }
         Ok(
-            json!({"botId":bot,"assignments":assignments,"waitingNotices":waiting,
+            json!({"botId":bot,"assignments":listed,"waitingNotices":waiting,
             "quotaPauses":quota_pauses,
             "dispatch":store.bot_dispatch_state(bot).await?,
             "maxWorkers":store.bot_worker_limit().await?,"maxWakesADay":store.bot_wakes_a_day().await?,
@@ -496,6 +514,10 @@ impl ServerActor {
             self.notice_bot_work(&item.bot_id);
             return Ok(item.bot_id);
         }
+        let _held = match item.is_external() {
+            true => self.external_write_lock(&item).await?,
+            false => None,
+        };
         if let Some(session) = item.session_id.as_deref() {
             let same = self.sessions.get(session).is_some_and(|live| {
                 live.running() && Some(live.instance_id()) == item.session_instance
@@ -558,7 +580,7 @@ impl ServerActor {
         }
         for item in store.open_bot_assignments().await? {
             // It has no Terminal. Its messages say how far it is.
-            if item.is_of_a_bot() {
+            if item.is_of_a_bot() || item.is_external() {
                 continue;
             }
             let live = item

@@ -120,12 +120,15 @@ impl ServerActor {
                 self.runtime_store.list_workspace_tabs(workspace).await.map_err(|_|HostError::state("Tab inventory unavailable."))?
                     .into_iter().filter_map(|v|serde_json::to_value(v).ok()).collect()
             }
-            InventoryKind::AgentProfiles=>super::dispatch_profiles::dispatch_profiles(&self.runtime_store).await?
+            InventoryKind::AgentProfiles=>{
+                let external=self.external_profiles(generation).await?;
+                super::dispatch_profiles::dispatch_profiles(&self.runtime_store).await?
                 .into_iter().map(|p|{
                     let (model,efforts)=super::worker_choices::launch_choices(&p);
                     json!({"id":p.id,"name":p.name,"agentType":p.agent_type,"launchMode":p.launch_mode,"revision":p.revision,
                         "saved":super::dispatch_profiles::is_saved(&p),"choosesModel":model,"efforts":efforts})
-                }).collect(),
+                }).chain(external).collect()
+            }
             InventoryKind::Terminals=>{
                 self.sessions.iter().map(|(handle,session)|{
                     let presence=self.agent_presence.get(handle);
