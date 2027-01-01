@@ -41,6 +41,8 @@ pub(super) enum BotChatEvent {
     OpenMessage(String),
     /// A command that the user wants to see run.
     RunCommand(String),
+    /// The settings that pair other computers.
+    PairComputers,
     /// A web link opened with the platform modifier rather than the default browser.
     OpenWebPreview(String),
 }
@@ -205,6 +207,13 @@ impl Workbench {
                 self.review_editor_change(edit_id.clone(), proposal.clone(), cx)
             }
             BotChatEvent::RunCommand(command) => self.run_chat_command(command, cx),
+            BotChatEvent::PairComputers => {
+                if let Err(code) = self.show_native_settings_section("peerAccess", cx) {
+                    self.model
+                        .set_status(format!("Native settings unavailable: {code}"));
+                    cx.notify();
+                }
+            }
             BotChatEvent::OpenWebPreview(url) => {
                 self.open_web_preview_url(url, self.mixed_panes.focused_pane(), cx);
             }

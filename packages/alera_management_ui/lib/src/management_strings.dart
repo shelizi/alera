@@ -1871,6 +1871,7 @@ const managementStrings = <String, List<String>>{
   'Owl': ['貓頭鷹', '猫头鹰', 'フクロウ'],
   'PTY instance: {id}': ['PTY 實例：{id}', 'PTY 实例：{id}', 'PTY インスタンス：{id}'],
   'Paid': ['付費', '付费', '有料'],
+  'Pair Another Computer…': ['配對其他電腦…', '配对其他电脑…', '別のコンピューターとペアリング…'],
   'Paired mobile management access': [
     '已配對手機管理權限',
     '已配对手机管理权限',

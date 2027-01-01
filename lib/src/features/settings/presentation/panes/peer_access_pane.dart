@@ -10,6 +10,7 @@ import 'package:alera/src/features/peer_access/application/peer_access_providers
 import 'package:alera/src/features/peer_access/domain/peer_access_status.dart';
 import 'package:alera/src/features/settings/presentation/panes/peer_access_dialogs.dart';
 import 'package:alera/src/features/settings/presentation/panes/peer_access_sections.dart';
+import 'package:alera/src/features/settings/presentation/panes/peer_hosts_group.dart';
 import 'package:alera/src/features/settings/presentation/rows/settings_rows.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:flutter/material.dart';
@@ -409,6 +410,14 @@ class _PeerAccessSettingsPaneState
                 ),
                 const SizedBox(height: AleraTokens.space12),
               ],
+              KeyedSubtree(
+                key: widget.groupKeys['hosts'],
+                child: PeerHostsGroup(
+                  cloudEnabled: status.cloudEnabled,
+                  signedIn: status.signedIn,
+                ),
+              ),
+              const SizedBox(height: AleraTokens.space16),
               KeyedSubtree(
                 key: widget.groupKeys['access'],
                 child: _buildAccessGroup(context, status, draft),

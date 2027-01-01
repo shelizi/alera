@@ -681,7 +681,20 @@ impl NativeManagementPanel {
 
     fn room_completions(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let (_, items, selected) = self.room_completion(cx)?;
-        Some(self.room_completion_rows(&items, selected, cx))
+        let rows = self.room_completion_rows(&items, selected, cx);
+        if !(items.iter().any(|item| item.project) && self.lacks_other_computers()) {
+            return Some(rows);
+        }
+        let pair = self.pair_computers_button("management-room-pair", cx);
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .child(div().w_full().child(rows))
+                .child(pair)
+                .into_any_element(),
+        )
     }
 
     fn room_composer(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {

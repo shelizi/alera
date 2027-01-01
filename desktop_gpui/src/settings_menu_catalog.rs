@@ -535,6 +535,9 @@ pub const SECTIONS: &[SettingsSection] = &[
         description: "Accept work from other Alera computers on your account.",
         nav_group: SettingsNavGroup::Resources, show_group_chips: true,
         groups: &[
+            group!("Computers You Can Give Work To", "Other computers of your account. On each one, turn on Accept Work From Other Computers and choose a project first." => [
+                row!("Computers You Can Give Work To", "Pair with another computer of your account.", Action),
+            ]),
             group!("Access From Other Computers", "Accept work from other Alera computers on your account." => [
                 row!("Access From Other Computers", "Accept work from other Alera computers on your account.", Toggle),
             ]),
@@ -784,6 +787,11 @@ mod shared_row_tests {
                 "mobileDevices",
                 "Paired Devices",
                 SettingsOperationalAction::ManageLocalMobile,
+            ),
+            (
+                "peerAccess",
+                "Computers You Can Give Work To",
+                SettingsOperationalAction::ManagePeerAccess,
             ),
             (
                 "peerAccess",
@@ -1233,7 +1241,8 @@ pub fn settings_operational_action(
         ) => Some(SettingsOperationalAction::ManageLocalMobile),
         (
             "peerAccess",
-            "Access From Other Computers"
+            "Computers You Can Give Work To"
+            | "Access From Other Computers"
             | "Allowed Agents"
             | "Pairing Requests"
             | "Approved Computers"

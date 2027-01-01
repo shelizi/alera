@@ -420,6 +420,11 @@ _version: 2
   zh-TW: "顯示由託管 Git Repository 支援之工作區的精簡檢閱與 CI 狀態。"
   zh-CN: "显示由托管 Git Repository 支持之工作区的精简审阅与 CI 状态。"
   ja: "ホスティングされた Git Repository に紐づくワークスペースのレビュー状況と CI 状態をコンパクトに表示します。"
+"Computers You Can Give Work To":
+  en: "Computers You Can Give Work To"
+  zh-TW: "可派工的電腦"
+  zh-CN: "可派工的电脑"
+  ja: "作業を依頼できるコンピューター"
 "Configuration Sync":
   en: "Configuration Sync"
   zh-TW: "設定同步"
@@ -1195,6 +1200,11 @@ _version: 2
   zh-TW: "其他電腦"
   zh-CN: "其他电脑"
   ja: "ほかのコンピューター"
+"Other computers of your account. On each one, turn on Accept Work From Other Computers and choose a project first.":
+  en: "Other computers of your account. On each one, turn on Accept Work From Other Computers and choose a project first."
+  zh-TW: "同一帳號的其他電腦。請先在那台電腦開啟「接受來自其他電腦的派工」並勾選專案。"
+  zh-CN: "同一账号的其他电脑。请先在那台电脑开启“接受来自其他电脑的派工”并勾选项目。"
+  ja: "同じアカウントのほかのコンピューターです。先にそれぞれで「ほかのコンピューターからの作業を受け入れる」をオンにし、プロジェクトを選んでください。"
 "Output Refresh FPS":
   en: "Output Refresh FPS"
   zh-TW: "輸出更新 FPS"
@@ -1215,6 +1225,11 @@ _version: 2
   zh-TW: "配對並管理行動版輔助應用程式。"
   zh-CN: "配对并管理移动版辅助应用程序。"
   ja: "モバイル版コンパニオンアプリをペアリングして管理します。"
+"Pair with another computer of your account.":
+  en: "Pair with another computer of your account."
+  zh-TW: "與同一帳號的另一台電腦配對。"
+  zh-CN: "与同一账号的另一台电脑配对。"
+  ja: "同じアカウントの別のコンピューターとペアリングします。"
 "Paired Devices":
   en: "Paired Devices"
   zh-TW: "已配對裝置"

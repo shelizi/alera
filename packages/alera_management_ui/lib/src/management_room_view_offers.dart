@@ -4,6 +4,12 @@
 part of 'management_room_view.dart';
 
 extension _RoomViewOffers on _ManagementRoomViewState {
+  /// Null once there is a computer to choose.
+  VoidCallback? get _pairComputers =>
+      widget.otherComputers && _rooms.loaded && _rooms.peers.isEmpty
+      ? widget.onPairComputers
+      : null;
+
   void _offer() {
     final target = _to.target ?? _rooms.leadTarget;
     _commands.update(

@@ -266,6 +266,10 @@ impl NativeManagementPanel {
                     .children(rows),
             )
             .children(nothing)
+            .children(
+                (list == ProjectList::Room && self.lacks_other_computers())
+                    .then(|| self.pair_computers_button("management-project-pair", cx)),
+            )
     }
 }
 

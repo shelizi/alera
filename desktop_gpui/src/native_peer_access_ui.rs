@@ -10,6 +10,8 @@ use alera_gpui_desktop::workbench_toast::ToastTone;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "native_settings_peer_hosts_ui.rs"]
+mod hosts_ui;
 #[path = "native_settings_peer_access_ui.rs"]
 mod settings_ui;
 
@@ -99,6 +101,7 @@ pub(super) struct PeerAccessUi {
     pub(super) audit_error: String,
     pub(super) max_concurrent_input: Entity<QuickOpenInput>,
     pub(super) daily_limit_input: Entity<QuickOpenInput>,
+    pub(super) hosts: hosts_ui::PeerHostsUi,
 }
 
 impl PeerAccessUi {
@@ -126,6 +129,7 @@ impl PeerAccessUi {
             audit_error: String::new(),
             max_concurrent_input,
             daily_limit_input,
+            hosts: Default::default(),
         }
     }
 
@@ -238,8 +242,12 @@ impl Workbench {
                 state.busy = false;
                 match result {
                     Ok(value) => {
+                        let can_pair = value["cloudEnabled"] == true && value["signedIn"] == true;
                         state.install_snapshot(value, false, cx);
                         state.status_message.clear();
+                        if can_pair {
+                            view.refresh_peer_hosts(cx);
+                        }
                     }
                     Err(error) => {
                         state.snapshot = None;

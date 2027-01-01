@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera/src/features/peer_access/domain/peer_access_status.dart';
+import 'package:alera/src/features/peer_access/domain/peer_host.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_change_coalescer.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_snapshot_stream.dart';
@@ -115,6 +116,39 @@ class RuntimePeerAccessRepository(
     );
     return PeerAccessMutationResult.fromJson(_mapFromPayload(payload));
   }
+
+  // The asking side. Connecting and looking cross the relay, which takes
+  // longer than a request the Host answers by itself.
+  Future<PeerHostList> hosts() async =>
+      PeerHostList.fromJson(await _peerHosts('peerHosts.list'));
+
+  Future<PeerPairingAsk> connect(String runtimeId) async =>
+      PeerPairingAsk.fromJson(
+        await _peerHosts('peerHosts.connect', {'runtimeId': runtimeId}),
+      );
+
+  Future<void> confirm(PeerPairingAsk ask, {required bool agreed}) async {
+    await _peerHosts('peerHosts.confirm', {
+      'requestId': ask.requestId,
+      'code': ask.code,
+      'agreed': agreed,
+    });
+  }
+
+  Future<PeerHostLook> look(String runtimeId) async => PeerHostLook.fromJson(
+    await _peerHosts('peerHosts.refresh', {'runtimeId': runtimeId}),
+  );
+
+  Future<void> forgetHost(String runtimeId) async {
+    await _peerHosts('peerHosts.forget', {'runtimeId': runtimeId});
+  }
+
+  Future<Map<String, Object?>> _peerHosts(
+    String request, [
+    Map<String, Object?> payload = const <String, Object?>{},
+  ]) async => _mapFromPayload(
+    await _client.runtimeRequest(request, payload, const Duration(seconds: 70)),
+  );
 }
 
 Map<String, Object?> _mapFromPayload(Object? payload) {

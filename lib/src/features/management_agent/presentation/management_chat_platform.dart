@@ -38,6 +38,7 @@ ManagementChatPlatform managementDesktopChatPlatform(
   void Function(String sessionId, String title)? openChat,
   VoidCallback? openRoom,
   VoidCallback? onWorkerShown,
+  VoidCallback? pairComputers,
   ManagementChatIdentity? identity,
   bool besideEditor = false,
 }) => ManagementChatPlatform(
@@ -97,6 +98,7 @@ ManagementChatPlatform managementDesktopChatPlatform(
   roomChanges: managementRoomChanges(ref.read(runtimeHostClientProvider)),
   agentChanges: managementAgentChanges(ref.read(runtimeHostClientProvider)),
   openRoom: openRoom,
+  pairComputers: pairComputers,
   openWorker: (worker) async {
     final shown = await openManagementWorker(ref, worker);
     if (shown) onWorkerShown?.call();
