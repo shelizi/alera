@@ -14,10 +14,16 @@ extension _PanelState on _ManagementAgentPanelState {
       (_touch && widget.onToggleSize != null || widget.leading != null) &&
       MediaQuery.sizeOf(context).width < _twoPaneWidth;
 
-  bool get _canControl =>
-      widget.connected &&
-      widget.active &&
-      (!_mobile || widget.mobileAccess!['canControl'] == true);
+  /// Whether this person may write at all, reachable Host or not. The composer
+  /// and what was loaded stay while only the latter is missing.
+  bool get _mayWrite => !_mobile || widget.mobileAccess!['canControl'] == true;
+  bool get _linked => widget.connected && widget.active;
+  bool get _canControl => _linked && _mayWrite;
+  bool get _mayReview =>
+      _mayWrite && (!_mobile || widget.mobileAccess!['canReview'] == true);
+
+  /// What was read last still shows as it was while the Host is unreachable.
+  bool get _shown => _fresh || !_linked;
 
   bool get _canReview =>
       _canControl && (!_mobile || widget.mobileAccess!['canReview'] == true);

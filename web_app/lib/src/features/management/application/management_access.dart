@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_mobile/management_client.dart';
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
 import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/application/web_account_session.dart';
@@ -50,13 +51,10 @@ class ManagementDrafts {
   /// The group chat page. A chat open there and in Bots has one draft.
   late final room = ManagementSessionMemory.beside(bots)..selectedRoom = '';
 
-  /// The unsent text of the group chat and of [chats].
-  Map<String, Object?> textsOf(Iterable<String> chats) => {
+  /// The unsent text of the group chat and of every conversation.
+  Map<String, Object?> get texts => {
     'room': bots.roomDraft,
-    'chats': {
-      for (final chat in chats)
-        if (bots.draft(chat) case final text when text.isNotEmpty) chat: text,
-    },
+    'chats': bots.unsentTexts,
   };
 
   void restoreTexts(Object saved) {
@@ -94,7 +92,17 @@ ManagementDrafts managementDrafts(Ref ref, String runtimeId) {
   final drafts = ManagementDrafts(
     places: _PagePlaces(ref.read(pageStateStoreProvider), runtimeId),
   );
+  final work = ref.read(pageWorkProvider);
+  final store = ref.read(pageStateStoreProvider);
+  drafts.bots.keepWaitingIn(_PageWaiting(store, runtimeId), owner: runtimeId);
   ref
+    // Also the Hosts that were left: their drafts must survive a reload too.
+    ..onDispose(
+      work.keeper(() => store.write('messages/$runtimeId', drafts.texts)),
+    )
+    ..onDispose(work.watch(() => drafts.bots.hasUnsentText, lost: false))
+    ..onDispose(work.watch(() => drafts.bots.hasUnsentWork))
+    ..onDispose(drafts.bots.stopKeepingWaiting)
     ..onDispose(drafts.places.clear)
     ..onDispose(drafts.clear);
   ref.watch(pageStateStoreProvider).restore('messages/$runtimeId', (saved) {
@@ -295,14 +303,40 @@ class ManagementAccess extends _$ManagementAccess {
         type.startsWith(prefix) &&
         mobileManagementAllows(_access, type.substring(prefix.length));
     if (!allowed()) {
-      throw StateError(
+      throw ManagementUnanswered(
         'Management session is not authorized on this connection',
       );
     }
-    final result = await client!.request(type, payload, timeout);
+    final Object? result;
+    try {
+      result = await client!.request(type, payload, timeout);
+    } catch (error, stack) {
+      Error.throwWithStackTrace(mobileManagementFailure(error), stack);
+    }
     if (!allowed()) {
-      throw StateError('Management request outcome requires verification');
+      throw ManagementUnanswered(
+        'Management request outcome requires verification',
+      );
     }
     return result;
+  }
+}
+
+/// Messages waiting for the Host, kept over a reload of the page. Signing out
+/// clears them with everything else that the page keeps.
+class _PageWaiting implements ManagementPlaceStore {
+  _PageWaiting(this._store, String runtimeId) : _key = 'waiting/$runtimeId';
+
+  final PageStateStore _store;
+  final String _key;
+
+  @override
+  String? load() => _store.restore(_key, (saved) => saved as String);
+
+  @override
+  void save(String value) {
+    if (_store.keep(_key, value)) return;
+    _store.keep(_key, managementWaitingWithoutFiles(value));
+    throw ManagementFilesNotKept();
   }
 }

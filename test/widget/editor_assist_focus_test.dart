@@ -106,5 +106,11 @@ void main() {
     expect(prompt, findsNothing);
     expect(editor.focusNode!.hasPrimaryFocus, isTrue);
     await tester.pumpWidget(const SizedBox());
+    // The editor loads fonts in real time, and the notice of the engine about
+    // them asks for one more frame.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 500)),
+    );
+    await settle(tester);
   }, skip: !canRun);
 }

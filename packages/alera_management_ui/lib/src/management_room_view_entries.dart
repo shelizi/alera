@@ -62,7 +62,7 @@ extension _RoomViewEntries on _ManagementRoomViewState {
     bool report,
     bool belowReport,
   ) {
-    final control = widget.canControl;
+    final control = _mayWrite;
     final worker = _rooms.worker(message.assignmentId);
     final state = worker?.state;
     final told = message.target?.bot == false
@@ -136,18 +136,19 @@ extension _RoomViewEntries on _ManagementRoomViewState {
               told?.activity != ManagementWorkerActivity.waiting
           ? () => unawaited(_rooms.sendNow(message))
           : null,
-      cancel:
-          control &&
-              !held &&
-              (message.isAny(const {ManagementRoomDelivery.queued}) ||
-                  // Its files are still on their way.
-                  further &&
-                      message.isAny(const {ManagementRoomDelivery.sending}) &&
-                      (there?.remote?.files.any(
-                            (file) =>
-                                file.active && file.messageId == message.id,
-                          ) ??
-                          false))
+      cancel: control && message.outbound.state == 'waiting'
+          ? () => _rooms.discard(message)
+          : control &&
+                !held &&
+                (message.isAny(const {ManagementRoomDelivery.queued}) ||
+                    // Its files are still on their way.
+                    further &&
+                        message.isAny(const {ManagementRoomDelivery.sending}) &&
+                        (there?.remote?.files.any(
+                              (file) =>
+                                  file.active && file.messageId == message.id,
+                            ) ??
+                            false))
           ? () => unawaited(_rooms.cancel(message))
           : null,
       retry:
@@ -158,21 +159,23 @@ extension _RoomViewEntries on _ManagementRoomViewState {
                   _rooms.isReachable(target?.id))
           ? () => unawaited(_rooms.retry(message))
           : null,
-      again:
-          control &&
-              !further &&
-              message.from == null &&
-              _mine(message) &&
-              message.delivery == ManagementRoomDelivery.failed &&
-              _rooms.peers.isNotEmpty &&
-              (_rooms.remoteTask(message.id) != null ||
-                  _rooms.worker(message.id)?.remote != null)
+      again: control && message.outbound.state == 'waiting'
+          ? () => _editWaiting(message.id)
+          : control &&
+                !further &&
+                message.from == null &&
+                _mine(message) &&
+                message.delivery == ManagementRoomDelivery.failed &&
+                _rooms.peers.isNotEmpty &&
+                (_rooms.remoteTask(message.id) != null ||
+                    _rooms.worker(message.id)?.remote != null)
           ? () => unawaited(_sendElsewhereAgain(message))
           : null,
-      discard:
-          control &&
-              outgoing &&
-              message.delivery == ManagementRoomDelivery.failed
+      discard: message.outbound.state == 'notAllowed' && outgoing
+          ? () => _rooms.discard(message)
+          : control &&
+                outgoing &&
+                message.delivery == ManagementRoomDelivery.failed
           ? () => _rooms.discard(message)
           : null,
       openChat: stuck && chat != null && widget.onOpenChat != null
@@ -262,14 +265,11 @@ extension _RoomViewEntries on _ManagementRoomViewState {
       showRelations: _rooms.showsRelations && !_rooms.isOutgoing(message)
           ? () => _showRelations(message.id)
           : null,
-      takeBack: widget.canControl && _takesBack(message)
+      takeBack: _mayWrite && _takesBack(message)
           ? () => unawaited(_rooms.takeBack(message))
           : null,
       pinned: _rooms.isPinned(message.id),
-      pin:
-          widget.canControl &&
-              _rooms.offers('pins') &&
-              !_rooms.isOutgoing(message)
+      pin: _mayWrite && _rooms.offers('pins') && !_rooms.isOutgoing(message)
           ? () => unawaited(
               _rooms.pin(message.id, pinned: !_rooms.isPinned(message.id)),
             )
@@ -303,6 +303,8 @@ extension _RoomViewEntries on _ManagementRoomViewState {
             _ => null,
           },
           ownAnswers: _rooms.offers('ownAnswers'),
+          answerWaits: _rooms.answerWaits(message.id),
+          onCancelAnswer: () => _rooms.cancelAnswer(message.id),
           projectName: _rooms.showsAll
               ? _rooms.ofProject(message.projectId)?.name
               : null,

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
+import 'package:alera_web/src/features/version/application/web_update.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
@@ -475,6 +477,12 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       }
     });
     final connection = ref.watch(hostConnectionProvider(_host.id));
+    // A Host is often back because everything was updated.
+    ref.listen(hostConnectionProvider(_host.id), (previous, next) {
+      if (previous?.hasError == true && !next.isLoading && !next.hasError) {
+        unawaited(ref.read(webUpdateProvider.notifier).check());
+      }
+    });
     final place = ref.watch(workbenchPlaceControllerProvider);
     final catalog = ref.watch(hostCatalogProvider(_host.id));
     final view = ref.watch(currentWorkbenchViewProvider);
@@ -903,7 +911,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     }
     if (_kept == null || !identical(_areaOf?.$1, client)) {
       _kept?.dispose();
-      _kept = KeptTerminals(client: client);
+      _kept = KeptTerminals(client: client, work: ref.read(pageWorkProvider));
     }
     if (_areaOf != (client, workspace.id)) {
       _areaOf = (client, workspace.id);

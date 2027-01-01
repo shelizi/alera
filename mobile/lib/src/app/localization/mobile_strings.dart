@@ -5007,6 +5007,11 @@ const mobileStrings = <String, List<String>>{
   ],
   'Off': ['關閉', '关闭', 'オフ'],
   'Offer expired': ['配對邀請已過期', '配对邀请已过期', 'オファーの有効期限切れ'],
+  'Offline. Showing what was loaded before.': [
+    '離線中，顯示的是先前載入的內容。',
+    '离线中，显示的是之前加载的内容。',
+    'オフラインです。前に読み込んだ内容を表示しています。',
+  ],
   'On Success': ['成功時', '成功时', '成功時'],
   'On this host': ['在此主機', '在此主机', 'このホスト'],
   'On this phone': ['此手機的設定', '此手机的设置', 'この端末の設定'],

@@ -156,6 +156,28 @@ void main() {
     });
   }
 
+  testWidgets('offline the entrances stay and only acting waits', (
+    tester,
+  ) async {
+    rooms.extra = {...rooms.extra, 'liveReplies': false};
+    await open(tester);
+    await tester.tap(_button);
+    await settle(tester);
+    await tester.pumpWidget(rooms.panel(connected: false));
+    await settle(tester);
+    expect(_button, findsOneWidget);
+    final add = tester.widget<FilledButton>(
+      find.descendant(of: _row('one'), matching: find.byType(FilledButton)),
+    );
+    expect(add.onPressed, isNull);
+    final replies = find.byKey(const Key('management-room-replies'));
+    expect(replies, findsOneWidget);
+    await tester.tap(replies);
+    await tester.pumpAndSettle();
+    expect(find.text('Show Everything Live'), findsNothing);
+    await close(tester);
+  });
+
   testWidgets('a phone that may only read adds nothing', (tester) async {
     await open(tester, readOnly: true);
     await tester.tap(_button);

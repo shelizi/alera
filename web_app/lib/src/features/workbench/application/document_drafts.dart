@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/version/application/page_work.dart';
 import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
@@ -82,6 +83,9 @@ class DocumentDrafts extends _$DocumentDrafts {
     ref.listen(webAccountControllerProvider, (_, session) {
       if (session == null) state = const {};
     });
+    ref.onDispose(
+      ref.read(pageWorkProvider).watch(() => hasUnsaved, lost: false),
+    );
     return ref.watch(pageStateStoreProvider).restore(_kept, (saved) {
           return {
             for (final draft in (saved as List).cast<Map<String, Object?>>())

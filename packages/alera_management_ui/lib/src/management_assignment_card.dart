@@ -2,6 +2,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_colors.dart';
+import 'management_link_scope.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
 import 'management_transcript_line.dart';
@@ -232,7 +233,12 @@ class ManagementAssignmentCard extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           minimumSize: const Size(0, 28),
                         ),
-                        onPressed: action,
+                        // A reply is only written, so it works offline.
+                        onPressed:
+                            label == 'Stop' &&
+                                ManagementLinkScope.offlineOf(context)
+                            ? null
+                            : action,
                         child: ManagementText(label),
                       ),
                 ],

@@ -1,3 +1,5 @@
+import 'management_close_question.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -133,6 +135,25 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Seconds between looks while answers take too long.
   static const _tryAgainAfter = [2, 5, 10, 20];
   Timer? _tryAgain;
+
+  /// Sends again what got no answer while the link still looks there.
+  Timer? _sendAgain;
+  int _unanswered = 0;
+
+  /// Whether [error] leaves open what the Host would say.
+  bool _noAnswer(Object error) =>
+      error is ManagementUnanswered ||
+      error is TimeoutException ||
+      _offline && managementHostReason(error) == null;
+
+  /// With the link lost, what waits leaves when it is back. It may also be the
+  /// error that comes first, or a link that never shows as lost.
+  void _sendLater() {
+    if (_disposed || _sendAgain?.isActive == true) return;
+    final wait =
+        _tryAgainAfter[math.min(_unanswered++, _tryAgainAfter.length - 1)];
+    _sendAgain = Timer(Duration(seconds: wait), _sendWaiting);
+  }
 
   /// Answers in a row that took too long. They are counted apart, because the
   /// rooms may be answered while the messages never are.
@@ -510,10 +531,152 @@ class ManagementRoomsController extends ChangeNotifier {
       (_worktree == null || message.workspaceId == _worktree);
 
   /// Shares what is on its way with whoever keeps it while this is closed.
-  void keepOutgoing(List<ManagementRoomOutgoing> outgoing) {
-    if (identical(outgoing, _outgoing)) return;
-    outgoing.addAll(_outgoing);
-    _outgoing = outgoing;
+  /// [kept] is told when it has to be written down again, and [ready] ends once
+  /// what an earlier start left is there.
+  void keepOutgoing(
+    List<ManagementRoomOutgoing> outgoing, {
+    Map<String, ManagementWaitingAnswer>? answers,
+    Future<bool> Function()? kept,
+    Future<void>? ready,
+  }) {
+    _writeDown = kept;
+    if (answers != null && !identical(answers, _answers)) {
+      answers.addAll(_answers);
+      _answers = answers;
+    }
+    if (!identical(outgoing, _outgoing)) {
+      outgoing.addAll(_outgoing);
+      _outgoing = outgoing;
+    }
+    if (ready == null) return;
+    unawaited(
+      ready.then((_) {
+        if (_disposed) return;
+        for (final each in _outgoing) {
+          each
+            ..offline = _offline
+            ..forbidden = _forbidden;
+        }
+        _notify();
+        _sendWaiting();
+      }),
+    );
+  }
+
+  Future<bool> Function()? _writeDown;
+  bool _toldFiles = false;
+  bool _offline = false;
+  bool _forbidden = false;
+  bool get offline => _offline;
+
+  Map<String, ManagementWaitingAnswer> _answers = {};
+
+  /// Whether the answer to a question waits for the Host or is on its way.
+  bool answerWaits(String question) => _answers.containsKey(question);
+
+  /// Takes back an answer that has not left, so it can be changed.
+  void cancelAnswer(String question) {
+    if (_answers.remove(question) == null) return;
+    _keepWaiting();
+    _notify();
+  }
+
+  /// Why an answer that waited was not sent after all.
+  String? get answerNotice => _answerNotice;
+  String? _answerNotice;
+
+  void forgetAnswerNotice() {
+    _answerNotice = null;
+    _notify();
+  }
+
+  /// Those in [_line] or on their way now.
+  final _sending = <String>{};
+
+  void _keepWaiting() => unawaited(
+    _writeDown?.call().then((leftOut) {
+      if (leftOut && !_toldFiles && !_disposed) {
+        _answerNotice = 'No room to keep the files of waiting messages. A reload loses them.';
+        _notify();
+      }
+      _toldFiles = leftOut;
+    }),
+  );
+
+  /// Whether the Host cannot be asked, and whether the user may not write. In
+  /// both cases messages wait here; once neither holds they leave.
+  void hold({required bool offline, required bool forbidden}) {
+    if (offline == _offline && forbidden == _forbidden) return;
+    final back = (_offline || _forbidden) && !offline && !forbidden;
+    _offline = offline;
+    _forbidden = forbidden;
+    for (final each in _outgoing) {
+      each
+        ..offline = offline
+        ..forbidden = forbidden;
+    }
+    _notify();
+    if (back) _sendWaiting();
+  }
+
+  /// What waits goes out in the order in which it was written: first what the
+  /// Host may already have, with the same ID, then the rest, joined where the
+  /// readers are the same.
+  void _sendWaiting() {
+    if (_disposed || _offline || _forbidden) return;
+    for (final answer in [..._answers.values]) {
+      if (_sending.add(answer.id)) {
+        _line = _line.then(
+          (_) =>
+              _sendAnswer(answer)
+                  .whenComplete(() => _sending.remove(answer.id)),
+        );
+      }
+    }
+    if (_state == null) return;
+    final next = <ManagementRoomOutgoing>[];
+    var together = <ManagementRoomOutgoing>[];
+    void join() {
+      next.addAll(managementMergeWaiting(together, () => const Uuid().v4()));
+      together = [];
+    }
+
+    final send = <ManagementRoomOutgoing>[];
+    for (final each in _outgoing) {
+      if (each.waiting && !_sending.contains(each.id)) {
+        together.add(each);
+        continue;
+      }
+      join();
+      next.add(each);
+    }
+    join();
+    for (final each in next) {
+      if ((each.waiting || each.unconfirmed) && !_sending.contains(each.id)) {
+        send.add(each);
+      }
+    }
+    if (send.isEmpty) return;
+    _outgoing
+      ..clear()
+      ..addAll(next);
+    for (final each in send) {
+      // Its ID is fixed from here on, whatever happens to the app.
+      each
+        ..waiting = false
+        ..unconfirmed = true;
+    }
+    _keepWaiting();
+    send.forEach(_send);
+  }
+
+  /// Sends what waits where no group chat is shown, and tells why an answer
+  /// was not sent after all.
+  Future<String?> flushAnswers() async {
+    await _loadRooms();
+    _sendWaiting();
+    await _line;
+    return _answerNotice;
   }
 
   /// Whether it has not reached the Host.
@@ -773,6 +936,8 @@ class ManagementRoomsController extends ChangeNotifier {
           open('');
         }
         _notify();
+        // Those of an earlier start waited for the group chat to be known.
+        _sendWaiting();
       } while (_roomsAgain && !_disposed);
     } on ParallelWaitError catch (error) {
       _roomsKnown = false;
@@ -868,10 +1033,12 @@ class ManagementRoomsController extends ChangeNotifier {
           final last = page.messages.lastOrNull?.sequence ?? 0;
           final newer = _messages.where((message) => message.sequence > last);
           _messages = [...older, ...?between, ...page.messages, ...newer];
+          final waited = _outgoing.length;
           _outgoing.removeWhere(
             (outgoing) =>
                 page.messages.any((message) => message.id == outgoing.id),
           );
+          final arrived = _outgoing.length < waited;
           if (older.isEmpty) _hasMore = page.hasMore;
           _workers = {
             ..._workers,
@@ -884,6 +1051,7 @@ class ManagementRoomsController extends ChangeNotifier {
           _forgetSentNow();
           _loaded = true;
           _pageFrom = asked;
+          if (arrived) _keepWaiting();
         } on TimeoutException {
           _slowMessages++;
           _tryAgainLater();
@@ -1318,6 +1486,11 @@ class ManagementRoomsController extends ChangeNotifier {
             : managementIsRemoteProject(_project))) {
       open('');
     }
+    // An Agent is only started or added while the Host is there to do it.
+    if ((_offline || _forbidden) &&
+        (_forbidden || startIn != null || remote != null || join != null)) {
+      return false;
+    }
     final worker = target == null || target.bot ? null : _workers[target.id];
     final answered = message(replyTo);
     final outgoing = ManagementRoomOutgoing(
@@ -1344,13 +1517,22 @@ class ManagementRoomsController extends ChangeNotifier {
     _outgoing.add(outgoing);
     _posted.add(outgoing.id);
     lastSent = outgoing.id;
-    _send(outgoing);
+    if (_offline) {
+      outgoing
+        ..waiting = true
+        ..offline = true;
+      _keepWaiting();
+      _notify();
+    } else {
+      _send(outgoing);
+    }
     return true;
   }
 
   /// One after the other, so the Host stores them in this order. A start takes
   /// long and holds up nothing.
   void _send(ManagementRoomOutgoing outgoing) {
+    _sending.add(outgoing.id);
     _lost.remove(outgoing.id);
     outgoing.problem = null;
     _error = null;
@@ -1360,14 +1542,18 @@ class ManagementRoomsController extends ChangeNotifier {
         target != null && !target.bot && worker(target.id)?.remote != null
         ? target.id
         : null;
+    Future<void> deliver() =>
+        _deliver(outgoing)
+            .whenComplete(() => _sending.remove(outgoing.id))
+            .whenComplete(_keepWaiting);
     if (outgoing.startIn != null || outgoing.remote != null) {
-      unawaited(_deliver(outgoing));
+      unawaited(deliver());
     } else if (elsewhere != null) {
       _workLines[elsewhere] = (_workLines[elsewhere] ?? Future.value()).then(
-        (_) => _deliver(outgoing),
+        (_) => deliver(),
       );
     } else {
-      _line = _line.then((_) => _deliver(outgoing));
+      _line = _line.then((_) => deliver());
     }
   }
 
@@ -1389,6 +1575,13 @@ class ManagementRoomsController extends ChangeNotifier {
   }
 
   Future<void> _deliver(ManagementRoomOutgoing outgoing) async {
+    // The link went while it waited for its turn.
+    if ((_offline || _forbidden) && outgoing.isPlain) {
+      outgoing.waiting = !outgoing.unconfirmed;
+      return _notify();
+    }
+    // Taken back before its turn came.
+    if (!_outgoing.contains(outgoing)) return;
     final startIn = outgoing.startIn;
     // Also one that waited while the Host was changed.
     final leftOut = _leftOut(
@@ -1402,7 +1595,14 @@ class ManagementRoomsController extends ChangeNotifier {
     }
     try {
       await _upload(outgoing);
-    } catch (_) {
+    } catch (error) {
+      if (outgoing.isPlain && _noAnswer(error)) {
+        outgoing
+          ..waiting = true
+          ..unconfirmed = false;
+        _sendLater();
+        return _notify();
+      }
       outgoing.problem = 'The files could not be sent. Try again.';
       return _notify();
     }
@@ -1427,6 +1627,11 @@ class ManagementRoomsController extends ChangeNotifier {
         worker(id)?.remote != null ? id : null,
       _ => null,
     };
+    if (outgoing.isPlain) {
+      // Written down before it leaves, so a restart cannot send it twice.
+      outgoing.unconfirmed = true;
+      _keepWaiting();
+    }
     try {
       final remote = outgoing.remote;
       Future<ManagementRoomMessage?> post(bool confirmed) =>
@@ -1493,12 +1698,21 @@ class ManagementRoomsController extends ChangeNotifier {
         ]..sort((a, b) => a.sequence.compareTo(b.sequence));
       }
       _outgoing.remove(outgoing);
+      _unanswered = 0;
       if (!_disposed && _project != null) unawaited(_loadMessages());
     } on _NotConfirmed {
       // The words stay, and Retry asks again.
+      outgoing.unconfirmed = false;
       outgoing.problem =
           'Not sent. Someone on the other computer is in charge of this work.';
     } catch (error) {
+      // Without an answer of the Host it is not known whether it arrived.
+      outgoing.unconfirmed =
+          outgoing.isPlain && (_offline || managementHostReason(error) == null);
+      if (outgoing.isPlain && _noAnswer(error)) {
+        _sendLater();
+        return _notify();
+      }
       outgoing.problem = elsewhere != null
           ? managementHostReason(error) ?? 'The message could not be sent to the other computer. Try again.'
           : outgoing.remote != null
@@ -1513,9 +1727,23 @@ class ManagementRoomsController extends ChangeNotifier {
     _notify();
   }
 
+  /// Takes a message that was never handed to the Host out of the queue, to
+  /// be written again. Null once it may have left.
+  ManagementRoomOutgoing? takeWaiting(String id) {
+    final taken = _outgoing
+        .where((each) => each.id == id && each.waiting && !each.unconfirmed)
+        .firstOrNull;
+    if (taken == null) return null;
+    _outgoing.remove(taken);
+    _keepWaiting();
+    _notify();
+    return taken;
+  }
+
   /// Drops a message that could not be sent.
   void discard(ManagementRoomMessage message) {
     _outgoing.removeWhere((outgoing) => outgoing.id == message.id);
+    _keepWaiting();
     _notify();
   }
 
@@ -1556,20 +1784,99 @@ class ManagementRoomsController extends ChangeNotifier {
     if (_error == failed.error) _error = null;
   }
 
+  /// False while it has not reached the Host. Offline it waits and then leaves
+  /// by itself, unless it agrees to an action, which needs the Host now.
   Future<bool> answer(
     ManagementRoomMessage message,
     List<List<int>> choices, [
     List<String?> own = const [],
-  ]) => _act(
-    () => client.answerRoomQuestion(
+  ]) async {
+    final ManagementWaitingAnswer answer = (
       id: const Uuid().v4(),
       questionId: message.id,
       choices: choices,
       own: own,
-    ),
-    'The answer could not be sent. The question may be closed.',
-    reasons: true,
-  );
+    );
+    final queues = !managementNeedsHostNow(message.question);
+    if (queues && (_offline || _forbidden)) {
+      if (_forbidden) return false;
+      _answers[message.id] = answer;
+      _keepWaiting();
+      _notify();
+      return false;
+    }
+    var waits = false;
+    final sent = await _act(
+      () async {
+        try {
+          await _postAnswer(answer);
+        } catch (error) {
+          if (!queues || !_noAnswer(error)) rethrow;
+          // It may have arrived, which is looked up before it is sent again.
+          waits = true;
+          _answers[message.id] = answer;
+          _keepWaiting();
+          _sendLater();
+        }
+      },
+      'The answer could not be sent. The question may be closed.',
+      reasons: true,
+    );
+    return sent && !waits;
+  }
+
+  Future<void> _postAnswer(ManagementWaitingAnswer answer) =>
+      client.answerRoomQuestion(
+        id: answer.id,
+        questionId: answer.questionId,
+        choices: answer.choices,
+        own: answer.own,
+      );
+
+  /// Looks first whether the question is still asked: it may have been
+  /// answered, withdrawn or replaced meanwhile.
+  Future<void> _sendAnswer(ManagementWaitingAnswer answer) async {
+    final question = answer.questionId;
+    if (_disposed || _offline || _forbidden) return;
+    if (_answers[question]?.id != answer.id) return;
+    String? notice;
+    try {
+      final asked = showsRelations ? (await look(question))?.question : null;
+      if (showsRelations && (asked == null || !asked.open)) {
+        // It arrived before, and only the reply was lost.
+        if (asked?.answeredBy?.id != answer.id) {
+          notice = switch (asked == null
+              ? ManagementRoomQuestionState.closed
+              : ManagementRoomQuestionState.of(asked)) {
+            ManagementRoomQuestionState.answered =>
+              'The question was already answered. Your answer was not sent.',
+            ManagementRoomQuestionState.withdrawn =>
+              'The question was withdrawn. Your answer was not sent.',
+            ManagementRoomQuestionState.replaced => 'The question was replaced by a new one. Your answer was not sent.',
+            _ => 'The question is closed. Your answer was not sent.',
+          };
+        }
+      } else {
+        // Taken back while it was looked up.
+        if (_answers[question]?.id != answer.id) return;
+        await _postAnswer(answer);
+      }
+    } catch (error) {
+      // Without a word of the Host it stays and is tried after the next
+      // reconnect.
+      notice = managementHostReason(error);
+      if (notice == null) return _sendLater();
+    }
+    if (_disposed) return;
+    _answers.remove(question);
+    if (notice != null) {
+      _answerNotice = notice;
+      onLost?.call();
+    }
+    _keepWaiting();
+    refresh();
+    _notify();
+  }
 
   /// Everything that waits for the user, whatever project is shown.
   List<ManagementRoomMessage> get questions => _state?.questions ?? const [];
@@ -2066,6 +2373,7 @@ class ManagementRoomsController extends ChangeNotifier {
     _leadAgain?.cancel();
     _finishedAgain?.cancel();
     _tryAgain?.cancel();
+    _sendAgain?.cancel();
     unawaited(_changes.cancel());
     openAgents.dispose();
     super.dispose();

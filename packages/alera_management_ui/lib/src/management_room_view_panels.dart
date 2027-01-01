@@ -74,7 +74,7 @@ extension _RoomViewPanels on _ManagementRoomViewState {
               {'title': waitTitle},
             );
           },
-          itemTrailing: widget.canControl
+          itemTrailing: _mayWrite
               ? (index, _) {
                   final todo = todos[index];
                   final done = todo.status == .completed;
@@ -110,32 +110,34 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                   );
                   // Four buttons of a finger's size would leave the title
                   // no room on a phone.
-                  return Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: widget.touch
-                        ? [
-                            toggle,
-                            _moreTodoActions(context, todo.id, [
-                              ...others,
-                              delete,
-                            ]),
-                          ]
-                        : [
-                            for (final other in others)
+                  return ManagementOfflineHold(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: widget.touch
+                          ? [
+                              toggle,
+                              _moreTodoActions(context, todo.id, [
+                                ...others,
+                                delete,
+                              ]),
+                            ]
+                          : [
+                              for (final other in others)
+                                action(
+                                  other.key,
+                                  other.icon,
+                                  other.label,
+                                  other.run,
+                                ),
+                              toggle,
                               action(
-                                other.key,
-                                other.icon,
-                                other.label,
-                                other.run,
+                                delete.key,
+                                delete.icon,
+                                delete.label,
+                                delete.run,
                               ),
-                            toggle,
-                            action(
-                              delete.key,
-                              delete.icon,
-                              delete.label,
-                              delete.run,
-                            ),
-                          ],
+                            ],
+                    ),
                   );
                 }
               : null,
@@ -202,32 +204,38 @@ extension _RoomViewPanels on _ManagementRoomViewState {
 
   /// Always in sight, whatever is shown.
   Widget? _approval() {
-    if (!widget.canControl || !widget.canDecide) return null;
+    if (!_mayWrite || !widget.canDecide) return null;
     final asked = _rooms.asked;
     if (asked == null) return null;
     final key = ValueKey('management-approval-${asked.key}');
     if (asked.lead case final lead?) {
       final approval = lead.approval!;
-      return ManagementLeadApprovalCard(
-        key: key,
-        name: lead.name,
-        approval: approval,
-        count: asked.count,
-        touch: widget.touch,
-        onAnswer: (option) => unawaited(_rooms.decideLead(approval, option)),
+      return ManagementOfflineHold(
+        reason: 'Connect to the host to answer this approval.',
+        child: ManagementLeadApprovalCard(
+          key: key,
+          name: lead.name,
+          approval: approval,
+          count: asked.count,
+          touch: widget.touch,
+          onAnswer: (option) => unawaited(_rooms.decideLead(approval, option)),
+        ),
       );
     }
     final item = asked.worker!;
-    return ManagementRoomApprovalCard(
-      key: key,
-      item: item,
-      approval: item.approval!,
-      count: asked.count,
-      touch: widget.touch,
-      onAnswer: (allow) => unawaited(_rooms.decide(item, allow: allow)),
-      onOpen: item.tabId == null || widget.openWorker == null
-          ? null
-          : () => unawaited(_openWorker(item)),
+    return ManagementOfflineHold(
+      reason: 'Connect to the host to answer this approval.',
+      child: ManagementRoomApprovalCard(
+        key: key,
+        item: item,
+        approval: item.approval!,
+        count: asked.count,
+        touch: widget.touch,
+        onAnswer: (allow) => unawaited(_rooms.decide(item, allow: allow)),
+        onOpen: item.tabId == null || widget.openWorker == null
+            ? null
+            : () => unawaited(_openWorker(item)),
+      ),
     );
   }
 
@@ -379,9 +387,11 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                 Icons.group_add_outlined,
                 'Agents in the Chat',
               ),
-            if (_rooms.showsLive case final live? when widget.canControl)
+            // It stays where it is while the Host is unreachable.
+            if (_rooms.showsLive case final live? when _mayWrite)
               PopupMenuButton<VoidCallback>(
                 key: const Key('management-room-replies'),
+                enabled: widget.canControl,
                 tooltip: managementText(context, 'How Replies Appear'),
                 onSelected: (change) => change(),
                 itemBuilder: (context) => [

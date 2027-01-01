@@ -89,7 +89,7 @@ extension _RoomViewWork on _ManagementRoomViewState {
           _rooms.worker(message.assignmentId)?.workspaceName ?? '',
         ),
         open: () => unawaited(_goTo(message.id)),
-        card: widget.canControl
+        card: _mayWrite
             ? (context) => ManagementRoomQuestionCard(
                 key: ValueKey('management-waiting-card-${message.id}'),
                 asked: message.question!,
@@ -99,6 +99,8 @@ extension _RoomViewWork on _ManagementRoomViewState {
                 ),
                 ownAnswers: _rooms.offers('ownAnswers'),
                 touch: widget.touch,
+                waiting: _rooms.answerWaits(message.id),
+                onCancelWaiting: () => _rooms.cancelAnswer(message.id),
                 onAnswer: (choices, own) => _answer(message, choices, own),
                 onResolveBotCreation: message.question!.botCreation == null
                     ? null
@@ -155,14 +157,13 @@ extension _RoomViewWork on _ManagementRoomViewState {
 
   /// A worker with what can be done with it, in the list and on the board.
   ManagementRoomWork _work(ManagementAssignment item) {
-    final decide =
-        widget.canControl && widget.canDecide && !_rooms.isChanging(item.id);
+    final decide = _mayWrite && widget.canDecide && !_rooms.isChanging(item.id);
     return ManagementRoomWork.worker(item, (
       // A Bot has no Terminal to close, so its work can be stopped here.
       stop:
           (item.workerBotId != null || item.remote?.stopping == false) &&
               item.state.active &&
-              widget.canControl &&
+              _mayWrite &&
               (widget.canDecide || _rooms.offers('stopWork'))
           ? () => unawaited(_stopWork(item))
           : null,

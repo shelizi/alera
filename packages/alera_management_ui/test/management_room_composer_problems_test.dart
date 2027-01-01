@@ -311,8 +311,8 @@ void main() {
     await retry(tester);
     expect(tried, hasLength(1));
     expect(find.text(_retryFiles), findsOneWidget);
+    // Its arrival was never confirmed, so it leaves again by itself.
     await _offers(tester, rooms, const ['attachments']);
-    await retry(tester);
     expect(tried.last['attachments'], tried.first['attachments']);
     expect(tried, hasLength(2));
     await close(tester);
