@@ -220,6 +220,9 @@ impl ServerActor {
             };
             return Ok(access_answer(&stored.preferences, &agents));
         }
+        if matches!(method, "externalAccess" | "disableExternalAccess") {
+            return self.handle_mobile_external(method, payload).await;
+        }
         if method == "roomNotices" {
             return self.room_notices_for(client_id, payload).await;
         }

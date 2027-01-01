@@ -66,7 +66,10 @@ impl ServerActor {
                 active_title_jobs: None,
             },
             DeferredReadRoute::TabPinList
-                if payload.get("includeTitleGeneration").and_then(Value::as_bool) == Some(true) =>
+                if payload
+                    .get("includeTitleGeneration")
+                    .and_then(Value::as_bool)
+                    == Some(true) =>
             {
                 DeferredReadActorSnapshot {
                     builtin_mcp_diagnostics: None,
@@ -95,14 +98,16 @@ impl ServerActor {
                 .await;
             }
             Some(EarlyDeferredRoute::AccountCloud) => {
-                return self.try_start_account_request(
-                    client_id,
-                    request_id,
-                    request_type,
-                    payload,
-                ).await;
+                return self
+                    .try_start_account_request(client_id, request_id, request_type, payload)
+                    .await;
             }
             None => {}
+        }
+        if super::external_requests::is_external_request(request_type) {
+            Box::pin(self.handle_external_request(client_id, request_id, request_type, payload))
+                .await?;
+            return Ok(true);
         }
         if super::peer_access_requests::is_peer_request(request_type) {
             Box::pin(self.handle_peer_request(client_id, request_id, request_type, payload))
@@ -114,21 +119,29 @@ impl ServerActor {
             Box::pin(self.check_early_tool_use(payload)).await?;
         }
         if request_type == "managementMcp.call" && payload["tool"] == "alera.list_agent_quotas" {
-            self.start_list_agent_quotas(client_id, request_id, payload).await?;
+            self.start_list_agent_quotas(client_id, request_id, payload)
+                .await?;
             return Ok(true);
         }
-        if request_type == "managementMcp.call" && payload["tool"] == "alera.search_agent_sessions" {
-            self.start_management_history_search(client_id, request_id, payload).await?;
-            return Ok(true);
-        }
-        if request_type == "managementMcp.call"
-            && payload["tool"].as_str().is_some_and(crate::management_work_mcp::is_lookup)
+        if request_type == "managementMcp.call" && payload["tool"] == "alera.search_agent_sessions"
         {
-            self.start_management_lookup(client_id, request_id, payload).await?;
+            self.start_management_history_search(client_id, request_id, payload)
+                .await?;
             return Ok(true);
         }
         if request_type == "managementMcp.call"
-            && payload["tool"].as_str().is_some_and(crate::management_work_mcp::is_merge_work)
+            && payload["tool"]
+                .as_str()
+                .is_some_and(crate::management_work_mcp::is_lookup)
+        {
+            self.start_management_lookup(client_id, request_id, payload)
+                .await?;
+            return Ok(true);
+        }
+        if request_type == "managementMcp.call"
+            && payload["tool"]
+                .as_str()
+                .is_some_and(crate::management_work_mcp::is_merge_work)
         {
             Box::pin(self.start_merge_tool(client_id, request_id, payload)).await?;
             return Ok(true);
@@ -148,7 +161,8 @@ impl ServerActor {
                     payload["capability"].as_str(),
                 ) {
                     (Some(generation), Some(token)) => {
-                        self.management_agent.authorize_mcp(generation, token, false)
+                        self.management_agent
+                            .authorize_mcp(generation, token, false)
                             && self.calling_bot(generation).await.is_ok()
                             && self
                                 .runtime_store
@@ -158,9 +172,9 @@ impl ServerActor {
                             && payload["arguments"]["handle"]
                                 .as_str()
                                 .is_some_and(|handle| {
-                                    self.sessions
-                                        .get(handle)
-                                        .is_some_and(crate::terminal_host::session::Session::running)
+                                    self.sessions.get(handle).is_some_and(
+                                        crate::terminal_host::session::Session::running,
+                                    )
                                 })
                     }
                     _ => false,
@@ -194,7 +208,9 @@ impl ServerActor {
             request_type,
             "managementAgent.roomAgentModels" | "mobile.management.roomAgentModels"
         ) {
-            let models = self.room_agent_models(client_id, request_type, payload).await?;
+            let models = self
+                .room_agent_models(client_id, request_type, payload)
+                .await?;
             self.start_deferred_request(client_id, request_id, request_type, models)?;
             return Ok(true);
         }
@@ -202,7 +218,9 @@ impl ServerActor {
             request_type,
             "managementAgent.remoteAgentModels" | "mobile.management.remoteAgentModels"
         ) {
-            let models = self.remote_agent_models(client_id, request_type, payload).await?;
+            let models = self
+                .remote_agent_models(client_id, request_type, payload)
+                .await?;
             self.start_deferred_request(client_id, request_id, request_type, models)?;
             return Ok(true);
         }
@@ -261,7 +279,9 @@ impl ServerActor {
             request_type,
             "managementAgent.attachmentContent" | "mobile.management.attachmentContent"
         ) {
-            let part = self.attachment_part(client_id, request_type, payload).await?;
+            let part = self
+                .attachment_part(client_id, request_type, payload)
+                .await?;
             self.start_deferred_request(client_id, request_id, request_type, part)?;
             return Ok(true);
         }
@@ -273,11 +293,19 @@ impl ServerActor {
                 .await?;
             return Ok(true);
         }
-        if request_type=="terminal.attach"
-            && self.try_start_portable_attach(client_id,request_id,payload).await? {
+        if request_type == "terminal.attach"
+            && self
+                .try_start_portable_attach(client_id, request_id, payload)
+                .await?
+        {
             return Ok(true);
         }
-        if matches!(request_type, "mobile.agentHistory.search" | "mobile.agentHistory.preview" | "mobile.agentHistory.locate") {
+        if matches!(
+            request_type,
+            "mobile.agentHistory.search"
+                | "mobile.agentHistory.preview"
+                | "mobile.agentHistory.locate"
+        ) {
             self.require_auth(client_id)?;
             self.require_request_allowed(client_id, request_type)?;
             self.start_mobile_history_read(client_id, request_id, request_type, payload)?;
@@ -388,15 +416,19 @@ impl ServerActor {
                         true
                     }
                     AiTextOperation::NativeSpeechMessage => {
-                        self.start_native_speech_message(client_id,request_id,payload)?;
+                        self.start_native_speech_message(client_id, request_id, payload)?;
                         true
                     }
                     AiTextOperation::DiscoverModels => {
-                        self.start_ai_assist_model_diagnostic(client_id, request_id, payload, false)?;
+                        self.start_ai_assist_model_diagnostic(
+                            client_id, request_id, payload, false,
+                        )?;
                         true
                     }
                     AiTextOperation::TestSummaryModel => {
-                        self.start_ai_assist_model_diagnostic(client_id, request_id, payload, true)?;
+                        self.start_ai_assist_model_diagnostic(
+                            client_id, request_id, payload, true,
+                        )?;
                         true
                     }
                 },
@@ -407,7 +439,8 @@ impl ServerActor {
                         true
                     }
                     AiDictationOperation::NativeRemoteTranscribe => {
-                        self.start_native_remote_dictation(client_id,request_id,payload).await?;
+                        self.start_native_remote_dictation(client_id, request_id, payload)
+                            .await?;
                         true
                     }
                     AiDictationOperation::MobileTranscribe => {

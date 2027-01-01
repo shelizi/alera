@@ -1,6 +1,7 @@
 //! Connection-owned Remote MCP multiplexing. Dropping the link drops every
 //! in-flight read future; only a trusted relay owner supplies configuration.
 use super::{
+    external_agent::{ExternalDispatcher, IncomingCall},
     relay_runtime_auth::GrantVerifier,
     relay_wire,
     remote_mcp_catalog::CatalogError,
@@ -14,18 +15,24 @@ use futures_util::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::HashMap, future::Future, path::PathBuf, pin::Pin, time::Duration};
+use std::{
+    collections::HashMap, future::Future, path::PathBuf, pin::Pin, sync::Arc, time::Duration,
+};
 use tokio::sync::watch;
 
 pub(super) const MCP_CLIENT_ID: &str = "~mcp";
 const MAX_IN_FLIGHT: usize = 4;
-const MAX_CALL_BYTES: usize = 32 * 1024;
+const MAX_CALL_BYTES: usize = 256 * 1024;
+const MAX_EXTERNAL_RESULT_BYTES: usize = 256 * 1024;
+const MAX_EXTERNAL_TIMEOUT_MS: u64 = 30_000;
 const MAX_RESULT_FRAME_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone)]
 pub(super) struct McpRelayConfig {
     pub(super) runtime_dir: PathBuf,
     pub(super) access: watch::Receiver<McpAccess>,
+    /// Answers version 2 calls. It checks the settings of each call itself.
+    pub(super) external: Option<Arc<ExternalDispatcher>>,
 }
 
 #[derive(Deserialize)]
@@ -40,6 +47,15 @@ enum Incoming {
         arguments: Value,
         #[serde(default, rename = "timeoutMs")]
         timeout_ms: Option<u64>,
+        #[serde(default)]
+        v: Option<u8>,
+        #[serde(default, rename = "argumentsJson")]
+        arguments_json: Option<String>,
+    },
+    #[serde(rename = "mcp.revoke")]
+    Revoke {
+        #[serde(rename = "grantId")]
+        grant_id: String,
     },
     #[serde(rename = "mcp.cancel")]
     Cancel { id: String },
@@ -118,7 +134,7 @@ fn failure(error: ExecuteError) -> Failure {
 }
 
 type Outcome = Result<Value, Failure>;
-type PendingCall = Pin<Box<dyn Future<Output = (String, Outcome)> + Send>>;
+type PendingCall = Pin<Box<dyn Future<Output = (String, anyhow::Result<Vec<u8>>)> + Send>>;
 
 pub(super) struct McpLink {
     config: Option<McpRelayConfig>,
@@ -174,12 +190,20 @@ impl McpLink {
                 }
                 Ok(None)
             }
+            Incoming::Revoke { grant_id } => {
+                if let Some(external) = self.external().filter(|_| valid_id(&grant_id)) {
+                    tokio::spawn(async move { external.revoke_grant(&grant_id).await });
+                }
+                Ok(None)
+            }
             Incoming::Call {
                 id,
                 grant,
                 tool,
                 arguments,
                 timeout_ms,
+                v,
+                arguments_json,
             } => {
                 if !valid_id(&id) {
                     return Ok(None);
@@ -195,6 +219,9 @@ impl McpLink {
                     || timeout_ms.is_some_and(|v| v == 0 || v > 600_000)
                 {
                     return Ok(Some(result_frame(&id, Err(INVALID))?));
+                }
+                if v == Some(2) {
+                    return self.start_external(id, grant, tool, arguments_json, timeout_ms);
                 }
                 let Some(mut config) = self
                     .config
@@ -232,7 +259,8 @@ impl McpLink {
                         }
                     };
                     let outcome = Abortable::new(call, registration).await.unwrap_or(Err(CANCELLED));
-                    (id, outcome)
+                    let frame = result_frame(&id, outcome);
+                    (id, frame)
                 }));
                 Ok(None)
             }
@@ -240,11 +268,63 @@ impl McpLink {
     }
 
     pub(super) async fn next_result(&mut self) -> anyhow::Result<Option<Vec<u8>>> {
-        let Some((id, outcome)) = self.calls.next().await else {
+        let Some((id, frame)) = self.calls.next().await else {
             return Ok(None);
         };
         self.pending.remove(&id);
-        Ok(Some(result_frame(&id, outcome)?))
+        Ok(Some(frame?))
+    }
+
+    fn external(&self) -> Option<Arc<ExternalDispatcher>> {
+        self.config.as_ref()?.external.clone()
+    }
+
+    fn start_external(
+        &mut self,
+        id: String,
+        grant: String,
+        tool: String,
+        arguments_json: Option<String>,
+        timeout_ms: Option<u64>,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
+        let Some(external) = self.external() else {
+            return Ok(Some(result_frame(&id, Err(DISABLED))?));
+        };
+        let Some(arguments_json) = arguments_json else {
+            return Ok(Some(result_frame(&id, Err(INVALID))?));
+        };
+        if self.pending.len() >= MAX_IN_FLIGHT {
+            return Ok(Some(result_frame(&id, Err(BUSY))?));
+        }
+        let (abort, registration) = AbortHandle::new_pair();
+        self.pending.insert(id.clone(), abort);
+        let call = IncomingCall {
+            call_id: id.clone(),
+            account_id: self.account_id.clone(),
+            runtime_id: self.runtime_id.clone(),
+            grant,
+            tool,
+            arguments_json,
+        };
+        let verifier = self.verifier.clone();
+        let timeout = timeout_ms
+            .unwrap_or(MAX_EXTERNAL_TIMEOUT_MS)
+            .min(MAX_EXTERNAL_TIMEOUT_MS);
+        // Dropping or aborting this stops a read. A change goes on in the
+        // task the dispatcher started.
+        self.calls.push(Box::pin(async move {
+            let call = tokio::time::timeout(
+                Duration::from_millis(timeout),
+                external.call(call, verifier),
+            );
+            let frame = match Abortable::new(call, registration).await {
+                Err(_) => result_frame(&id, Err(CANCELLED)),
+                Ok(Err(_)) => result_frame(&id, Err(TIMEOUT)),
+                Ok(Ok(outcome)) => external_frame(&id, outcome),
+            };
+            (id, frame)
+        }));
+        Ok(None)
     }
 }
 
@@ -257,6 +337,41 @@ fn readable_call_id(payload: &[u8]) -> Option<String> {
     }
     let header = serde_json::from_slice::<Header>(payload).ok()?;
     (header.kind == "mcp.call" && valid_id(&header.id)).then_some(header.id)
+}
+
+/// An error is a code and its fixed sentence. One that names written paths is
+/// sent as a failed tool result, so that the paths are not lost.
+fn external_frame(
+    id: &str,
+    outcome: Result<Value, super::external_agent::ExternalError>,
+) -> anyhow::Result<Vec<u8>> {
+    match outcome {
+        Ok(result) if result.to_string().len() > MAX_EXTERNAL_RESULT_BYTES => result_frame(
+            id,
+            Err(Failure {
+                code: "too_large",
+                message: "The result is too large.",
+            }),
+        ),
+        Ok(result) => result_frame(id, Ok(result)),
+        Err(error) if error.applied.is_empty() => result_frame(
+            id,
+            Err(Failure {
+                code: error.code.as_str(),
+                message: error.code.message(),
+            }),
+        ),
+        Err(error) => {
+            let content = error.to_json();
+            let message = json!({
+                "type": "mcp.result", "id": id, "result": {
+                    "content": [{"type":"text","text": content.to_string()}],
+                    "structuredContent": content, "isError": true
+                }
+            });
+            relay_wire::wrap(MCP_CLIENT_ID, &serde_json::to_vec(&message)?)
+        }
+    }
 }
 
 fn result_frame(id: &str, outcome: Outcome) -> anyhow::Result<Vec<u8>> {

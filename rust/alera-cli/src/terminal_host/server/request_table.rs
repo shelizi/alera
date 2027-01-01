@@ -331,8 +331,9 @@ pub(crate) fn desktop_request(method: &str) -> Option<&'static DesktopRequest> {
 
 /// `method` comes without [`MANAGEMENT_PREFIX`].
 pub(super) fn find_management_request(method: &str) -> Option<&'static ManagementRequest> {
-    management::REQUESTS
-        .iter()
+    SECTIONS
+        .into_iter()
+        .flatten()
         .find(|request| request.name.strip_prefix(MANAGEMENT_PREFIX) == Some(method))?
         .management
         .as_ref()
@@ -431,7 +432,16 @@ mod tests {
             .filter(|request| request.desktop.is_none())
             .filter_map(|request| request.name.strip_prefix(MANAGEMENT_PREFIX))
             .collect();
-        assert_eq!(only_phone, ["access", "leadTodos", "roomNotices"]);
+        assert_eq!(
+            only_phone,
+            [
+                "access",
+                "leadTodos",
+                "roomNotices",
+                "disableExternalAccess",
+                "externalAccess"
+            ]
+        );
     }
 
     #[test]

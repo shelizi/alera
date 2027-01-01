@@ -25,6 +25,14 @@ pub enum ServerCommand {
         generation: u64,
         payload: Value,
     },
+    /// A connection of an external Agent waits, or access changed.
+    ExternalAccessChanged,
+    /// The answer to a revocation, once the changes that had begun are done.
+    ExternalReply {
+        client_id: u64,
+        request_id: i64,
+        result: Value,
+    },
     /// Another computer asks to connect.
     PeerAccessChanged,
     PeerPoll,
