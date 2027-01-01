@@ -32,7 +32,11 @@ impl ExternalToolHandler for WorkTools {
 }
 
 impl ClaimCheck for WorkTools {
-    fn claim<'a>(&'a self, _claim_id: &'a str) -> ExternalFuture<'a, Claim> {
+    fn claim<'a>(
+        &'a self,
+        _context: &'a CallContext,
+        _claim_id: &'a str,
+    ) -> ExternalFuture<'a, Claim> {
         Box::pin(async { Err(ErrorCode::ClaimInvalid.into()) })
     }
 }

@@ -66,6 +66,7 @@ pub(super) enum ErrorCode {
     RateLimited,
     Timeout,
     HostOutdated,
+    CallGrantInvalid,
     ExternalDisabled,
     AccessDenied,
     AgentUnconfirmed,
@@ -123,6 +124,7 @@ impl ErrorCode {
                 "The call timed out. Send a change again with the same requestId.",
             ),
             Self::HostOutdated => ("host_outdated", "The computer needs a newer Alera."),
+            Self::CallGrantInvalid => ("call_grant_invalid", "The call could not be verified."),
             Self::ExternalDisabled => ("external_disabled", "External Agents are turned off."),
             Self::AccessDenied => ("access_denied", "Access is not allowed."),
             Self::AgentUnconfirmed => (
@@ -218,7 +220,12 @@ pub(super) struct Claim {
 }
 
 pub(super) trait ClaimCheck: Send + Sync {
-    fn claim<'a>(&'a self, claim_id: &'a str) -> ExternalFuture<'a, Claim>;
+    /// Refuses a claim of another Agent or of a grant that was replaced.
+    fn claim<'a>(
+        &'a self,
+        context: &'a CallContext,
+        claim_id: &'a str,
+    ) -> ExternalFuture<'a, Claim>;
 }
 
 static WORKTREE_LOCKS: LazyLock<Mutex<HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>> =
