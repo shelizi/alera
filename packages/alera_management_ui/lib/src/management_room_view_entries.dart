@@ -133,6 +133,8 @@ extension _RoomViewEntries on _ManagementRoomViewState {
               !target.bot &&
               // A Bot reads it after what it does now.
               told?.workerBotId == null &&
+              // An external Agent reads it when it calls next.
+              told?.external == null &&
               told?.activity != ManagementWorkerActivity.waiting
           ? () => unawaited(_rooms.sendNow(message))
           : null,
@@ -241,6 +243,18 @@ extension _RoomViewEntries on _ManagementRoomViewState {
         final id? when !belowReport => () => unawaited(_openLink(id)),
         _ => null,
       },
+      // The Host takes this from the desktop app on this computer only.
+      dispatchNow:
+          control &&
+              newest &&
+              !_rooms.client.isRemote &&
+              worker?.external != null &&
+              (state == ManagementAssignmentState.preparing ||
+                  state == ManagementAssignmentState.running ||
+                  state == ManagementAssignmentState.needsInput ||
+                  state == ManagementAssignmentState.reported)
+          ? () => _rooms.client.dispatchExternalNow(worker.id)
+          : null,
     );
   }
 

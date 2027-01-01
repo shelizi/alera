@@ -141,3 +141,24 @@ const List<SettingsSearchEntry> peerAccessSearchEntries = <SettingsSearchEntry>[
     groupId: 'audit',
   ),
 ];
+
+const List<SettingsSearchEntry> externalAgentSearchEntries =
+    <SettingsSearchEntry>[
+      SettingsSearchEntry(
+        title: 'External Agents',
+        description: 'Agents outside this computer, such as Dot.',
+        keywords: <String>['dot', 'chatgpt', 'mcp', 'external', 'connect'],
+        groupId: 'external',
+      ),
+      SettingsSearchEntry(
+        title: 'Shared Projects',
+        description: 'No project is shared until you choose it here.',
+        keywords: <String>['project', 'read only', 'write', 'permission'],
+        groupId: 'projects',
+      ),
+      SettingsSearchEntry(
+        title: 'Slack Wake And Notices',
+        keywords: <String>['slack', 'token', 'webhook', 'notice', 'wake'],
+        groupId: 'slack',
+      ),
+    ];

@@ -203,6 +203,7 @@ Future<_TerminalHostConnection> _openHostConnection(
       supportsWorkspaceSections: control.supportsWorkspaceSections,
       supportsConfigurationSync: control.supportsConfigurationSync,
       supportsLeadSettingsSync: control.supportsLeadSettingsSync,
+      supportsExternalAgents: control.supportsExternalAgents,
     );
   }
   final socket = await Socket.connect(
@@ -221,5 +222,6 @@ Future<_TerminalHostConnection> _openHostConnection(
     supportsWorkspaceSections: control.supportsWorkspaceSections,
     supportsConfigurationSync: control.supportsConfigurationSync,
     supportsLeadSettingsSync: control.supportsLeadSettingsSync,
+    supportsExternalAgents: control.supportsExternalAgents,
   );
 }

@@ -104,10 +104,20 @@
     "取消",
     "キャンセル"
   ],
+  "Changed build or script files, check them before running: {files}": [
+    "改到建置或腳本的檔案，執行前請先看過：{files}",
+    "改到构建或脚本的文件，运行前请先看过：{files}",
+    "ビルドやスクリプトのファイルが変更されています。実行前に確認してください：{files}"
+  ],
   "Check Silent Agents After Minutes": [
     "Agent 幾分鐘沒動靜時確認",
     "Agent 几分钟没动静时确认",
     "応答がない Agent を確認するまでの分数"
+  ],
+  "Claimed": [
+    "已領取",
+    "已领取",
+    "受け取り済み"
   ],
   "Clear": [
     "清除",
@@ -154,6 +164,11 @@
     "已复制",
     "コピーしました"
   ],
+  "Copied, Paste It To The Agent": [
+    "已複製，請貼給對方",
+    "已复制，请贴给对方",
+    "コピーしました。相手に貼り付けてください"
+  ],
   "Copy": [
     "複製",
     "复制",
@@ -163,6 +178,11 @@
     "全部複製",
     "全部复制",
     "すべてコピー"
+  ],
+  "Could Not Copy": [
+    "無法複製",
+    "无法复制",
+    "コピーできませんでした"
   ],
   "Create": [
     "建立",
@@ -193,6 +213,11 @@
     "捨棄",
     "放弃",
     "破棄"
+  ],
+  "Dispatch Now": [
+    "立刻派",
+    "立刻派",
+    "今すぐ依頼"
   ],
   "Done": [
     "完成",
@@ -654,6 +679,11 @@
     "已停止",
     "停止済み"
   ],
+  "Taken back if there is no activity for {minutes} min.": [
+    "{minutes} 分鐘內沒動靜會收回。",
+    "{minutes} 分钟内没动静会收回。",
+    "{minutes} 分間動きがないと回収されます。"
+  ],
   "Tells the lead when an Agent works without a sign of life. Keeping caches alive does not change this.": [
     "Agent 正在工作卻沒有動靜時通知組長，不受保溫影響。",
     "Agent 正在工作却没有动静时通知组长，不受保温影响。",
@@ -783,6 +813,11 @@
     "其餘內容太長，無法顯示。",
     "其余内容太长，无法显示。",
     "残りは長すぎるため表示できません。"
+  ],
+  "The wake message may not have arrived. Use Dispatch Now.": [
+    "叫醒訊息可能沒送到，請用「立刻派」。",
+    "唤醒消息可能没送到，请用“立刻派”。",
+    "呼び出しが届いていない可能性があります。「今すぐ依頼」を使ってください。"
   ],
   "The work could not be marked as done. Its state may have changed.": [
     "無法標記完成，狀態可能已改變。",
@@ -924,6 +959,11 @@
     "可撤销发送",
     "送信の取り消し"
   ],
+  "Unread by the Agent: {count}": [
+    "對方未讀：{count}",
+    "对方未读：{count}",
+    "相手の未読：{count}"
+  ],
   "Unstaged": [
     "未暫存",
     "未暂存",
@@ -943,6 +983,11 @@
     "檢視變更",
     "查看更改",
     "変更を表示"
+  ],
+  "Waiting To Be Claimed": [
+    "等待領取",
+    "等待领取",
+    "受け取り待ち"
   ],
   "Waiting for Review ({count})": [
     "待驗收（{count}）",

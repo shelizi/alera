@@ -71,7 +71,46 @@ Future<void> _show(
   await settle(tester);
 }
 
+class _External extends Rooms {
+  @override
+  List<Map<String, Object?>> get work => [
+    {
+      ...super.work.single,
+      'tabId': null,
+      'agentType': 'external',
+      'external': {
+        'number': 7,
+        'agentName': 'Dot',
+        'riskPaths': ['package.json'],
+      },
+    },
+  ];
+}
+
 void main() {
+  testWidgets('a card of an external Agent offers no Terminal', (tester) async {
+    final rooms = _External()
+      ..unread = 0
+      ..state = 'running'
+      ..say(
+        'Working.',
+        more: {
+          'author': 'worker',
+          'authorId': worker,
+          'authorName': 'Dot',
+          'event': 'running',
+          'assignmentId': worker,
+        },
+      );
+    await _show(tester, rooms, 360);
+    expect(find.byType(ManagementOpenAgentButton), findsNothing);
+    expect(find.textContaining('#7'), findsOneWidget);
+    expect(find.textContaining('package.json'), findsOneWidget);
+    // A phone cannot ask the Host for the sentence.
+    expect(find.text('Dispatch Now'), findsNothing);
+    await close(tester);
+  });
+
   // An overflow fails a test by itself.
   for (final width in const [360.0, 390.0, 480.0]) {
     testWidgets('a narrow card leads with its title at $width', (tester) async {

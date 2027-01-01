@@ -168,6 +168,13 @@ class _FakeFileSelectorPlatform(final List<Object?> responses)
   }
 }
 
+class const _FakeCapabilityClient(final bool externalAgents)
+    implements RuntimeHostCapabilityClient {
+  @override
+  Future<bool> supportsRuntimeCapability(String capability) async =>
+      externalAgents && capability == 'externalAgentsV1';
+}
+
 class const _DirectoryRequest({
   required final String? initialDirectory,
   required final String? confirmButtonText,

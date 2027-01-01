@@ -1,4 +1,5 @@
 import 'management_cache.dart';
+import 'management_external_work.dart';
 import 'management_remote_work.dart';
 import 'management_session_cache.dart';
 
@@ -94,6 +95,7 @@ class ManagementAssignment {
     this.remote,
     this.from,
     this.peerControl,
+    this.external,
     this.stateName = '',
   });
 
@@ -169,6 +171,7 @@ class ManagementAssignment {
       remote: remote,
       from: json['from'] as String?,
       peerControl: ManagementPeerControl.fromJson(json['peerControl']),
+      external: ManagementExternalWork.fromJson(json['external']),
       stateName: text('state'),
     );
   }
@@ -210,6 +213,9 @@ class ManagementAssignment {
 
   /// Null for work of this computer, and from an older Host.
   final ManagementPeerControl? peerControl;
+
+  /// Null for work of an Agent in a Terminal, and from an older Host.
+  final ManagementExternalWork? external;
 
   final String id;
   final String title;

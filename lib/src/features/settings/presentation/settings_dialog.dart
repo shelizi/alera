@@ -5,6 +5,7 @@ import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/layout/alera_dialog.dart';
 import 'package:alera/src/features/account/presentation/account_settings_pane.dart';
+import 'package:alera/src/features/external_agents/presentation/external_agents_pane.dart';
 import 'package:alera/src/features/keyboard/presentation/keyboard_settings_pane.dart';
 import 'package:alera/src/features/settings/infra/system_font_service.dart';
 import 'package:alera/src/features/settings/presentation/account_settings_search_entries.dart';
@@ -62,10 +63,25 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   String _activeSectionId = 'application';
   late List<String> _fontSuggestions = fallbackTerminalFontFamilies();
 
+  /// Whether the Host can serve external Agents.
+  bool _externalAgents = false;
+
+  Future<void> _probeExternalAgents() async {
+    try {
+      final supported = await ref
+          .read(runtimeHostCapabilityClientProvider)
+          .supportsRuntimeCapability('externalAgentsV1');
+      if (mounted && supported) setState(() => _externalAgents = true);
+    } catch (_) {
+      // Without a Host there is no such page.
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _activeSectionId = widget.initialSectionId;
+    _probeExternalAgents();
     _searchController.addListener(() {
       final next = _searchController.text.trim().toLowerCase();
       if (next != _query) {
@@ -232,6 +248,16 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       SettingsGroupSpec(id: 'pairing', title: 'Pairing Requests'),
       SettingsGroupSpec(id: 'sources', title: 'Approved Computers'),
       SettingsGroupSpec(id: 'audit', title: 'Recent Activity'),
+    ];
+
+    const externalAgentGroups = <SettingsGroupSpec>[
+      SettingsGroupSpec(id: 'external', title: 'External Agents'),
+      SettingsGroupSpec(id: 'pending', title: 'Waiting For Confirmation'),
+      SettingsGroupSpec(id: 'agents', title: 'Connected Agents'),
+      SettingsGroupSpec(id: 'projects', title: 'Shared Projects'),
+      SettingsGroupSpec(id: 'advanced', title: 'Advanced'),
+      SettingsGroupSpec(id: 'texts', title: 'Text For Dot'),
+      SettingsGroupSpec(id: 'slack', title: 'Slack Wake And Notices'),
     ];
 
     final sections = <SettingsSectionData>[
@@ -416,6 +442,19 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
           groupKeys: _paneKeys('peerAccess', peerAccessGroups),
         ),
       ),
+      if (_externalAgents)
+        SettingsSectionData(
+          id: 'externalAgents',
+          title: 'External Agents',
+          description: 'Agents outside this computer, such as Dot.',
+          icon: AleraIcons.agent,
+          entries: externalAgentSearchEntries,
+          groups: externalAgentGroups,
+          navGroup: .resources,
+          builder: (_) => ExternalAgentsSettingsPane(
+            groupKeys: _paneKeys('externalAgents', externalAgentGroups),
+          ),
+        ),
       SettingsSectionData(
         id: 'remoteHosts',
         title: 'Remote Hosts',

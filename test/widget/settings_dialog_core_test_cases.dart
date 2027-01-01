@@ -225,6 +225,23 @@ void _registerSettingsDialogCoreTests() {
     expect(afterDy, lessThan(screenHeight));
   });
 
+  testWidgets('lists external Agents only for a Host that serves them', (
+    tester,
+  ) async {
+    // Tall, so that the sidebar builds every section.
+    const surface = Size(1200, 1600);
+    await _pumpSettingsDialog(tester, surfaceSize: surface);
+    expect(find.text('External Agents'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pumpSettingsDialog(
+      tester,
+      surfaceSize: surface,
+      externalAgents: true,
+    );
+    expect(find.text('External Agents'), findsOneWidget);
+  });
+
   testWidgets('hidden star control shrinks away', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
