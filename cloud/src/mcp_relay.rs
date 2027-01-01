@@ -31,7 +31,10 @@ use uuid::Uuid;
 const CLIENT: &[u8] = b"~mcp";
 const MAX_RUNTIME_LINKS: usize = 256;
 const MAX_PENDING_PER_LINK: usize = 4;
-const MAX_OUTBOUND: usize = 8;
+/// Kept free for revocations while calls are in flight.
+const REVOCATION_SLOTS: usize = 4;
+/// Every pending call, its cancellation and the revocations.
+const MAX_OUTBOUND: usize = 2 * MAX_PENDING_PER_LINK + REVOCATION_SLOTS;
 const MAX_SEEN: usize = 8192;
 const MAX_CALL_FRAME: usize = 256 * 1024;
 const MAX_RESULT_FRAME: usize = 1024 * 1024;
@@ -381,7 +384,10 @@ impl McpRelay {
         if !link.access.allows(claim.access()) {
             return Err(RelayError::AccessDenied);
         }
-        if link.pending.len() >= MAX_PENDING_PER_LINK {
+        // Beside this frame there has to be room to cancel every pending call,
+        // this one included, so that a cancellation can always be sent.
+        let reserved = link.pending.len() + 1 + REVOCATION_SLOTS;
+        if link.pending.len() >= MAX_PENDING_PER_LINK || link.tx.capacity() <= reserved {
             return Err(RelayError::Busy);
         }
         let timeout_ms = timeout_ms
@@ -444,11 +450,11 @@ impl McpRelay {
             return;
         }
         let frame = encode_frame(&json!({"type":"mcp.cancel","id":call}), MAX_CALL_FRAME);
-        // Cancellation may not be silently discarded. If backpressure
-        // prevents delivery, retire this link and let the runtime's socket
-        // lifetime cancel its calls. Never grow an unbounded queue.
-        if !frame.is_ok_and(|frame| link.tx.try_send(frame).is_ok()) {
-            state.links.remove(key);
+        // `begin` kept room for this. Should it fail anyway, only this call is
+        // given up: the socket also carries the user's phones and browsers, and
+        // the computer ends the call at its own deadline.
+        if let Ok(frame) = frame {
+            let _ = link.tx.try_send(frame);
         }
     }
 }

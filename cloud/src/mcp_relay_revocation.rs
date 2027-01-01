@@ -1,9 +1,7 @@
 //! Telling a connected computer that a grant ended. It answers `mcp.revoked`
 //! after storing that. Without the answer the frame is sent again on the next
 //! connection.
-use super::{
-    encode_frame, McpRelay, RuntimeKey, RuntimeLink, CLIENT, MAX_CALL_FRAME, MAX_OUTBOUND,
-};
+use super::{encode_frame, McpRelay, RuntimeKey, RuntimeLink, CLIENT, MAX_CALL_FRAME};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashMap;
@@ -41,8 +39,8 @@ impl McpRelay {
             Some(false) => return false,
             None => {}
         }
-        // Leave room for calls and their cancellations.
-        if link.tx.capacity() > MAX_OUTBOUND / 2 && link.tx.try_send(frame).is_ok() {
+        // The room for cancelling the pending calls stays theirs.
+        if link.tx.capacity() > link.pending.len() && link.tx.try_send(frame).is_ok() {
             link.revocations.insert(grant, false);
         }
         false

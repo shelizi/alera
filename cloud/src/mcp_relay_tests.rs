@@ -334,7 +334,7 @@ async fn gateway_timeout_and_dropped_caller_deliver_cancel_and_ignore_late_resul
 }
 
 #[tokio::test]
-async fn gateway_bounded_queue_retires_socket_if_cancellation_cannot_be_delivered() {
+async fn gateway_full_queue_refuses_calls_and_keeps_the_connection() {
     let tokens = service();
     let relay = McpRelay::new(tokens.clone());
     let account = Uuid::new_v4();
@@ -355,23 +355,36 @@ async fn gateway_bounded_queue_retires_socket_if_cancellation_cannot_be_delivere
         relay.begin(&token, "{}", 15000),
         Err(RelayError::Busy)
     ));
-    drop(pending); // 4 call + 4 cancel frames now fill the bounded queue.
-    assert_eq!(link.rx.len(), MAX_OUTBOUND);
-    assert!(matches!(
-        relay.begin(&token, "{}", 15000),
-        Err(RelayError::Busy)
-    ));
-    // Drain exactly one frame and refill the queue with a new call; the
-    // cancellation cannot fit and must close the connection.
-    assert_eq!(receive(&mut link).await["type"], "mcp.call");
-    let pending = relay.begin(&token, "{}", 15000).unwrap();
+    // Every cancellation fits behind its call, and revocations still go out.
     drop(pending);
-    assert!(link.next_frame().await.is_none());
+    assert_eq!(link.rx.len(), 2 * MAX_PENDING_PER_LINK);
+    assert!(!relay.revoke(account, "runtime", Uuid::new_v4()));
+    assert_eq!(link.rx.len(), 2 * MAX_PENDING_PER_LINK + 1);
+    // While nothing is read, more calls are refused instead of queued.
+    for _ in 0..MAX_OUTBOUND {
+        let (_, token) = call(&tokens, account, "runtime", McpToolAccess::Read).await;
+        assert!(matches!(
+            relay.begin(&token, "{}", 15000),
+            Err(RelayError::Busy)
+        ));
+    }
+    assert!(relay.test_connection_id(account, "runtime").is_some());
+    while link.rx.try_recv().is_ok() {}
+
+    // Even a cancellation that finds no room gives up only its own call.
     let (_, token) = call(&tokens, account, "runtime", McpToolAccess::Read).await;
-    assert!(matches!(
-        relay.begin(&token, "{}", 1000),
-        Err(RelayError::Offline)
-    ));
+    let pending = relay.begin(&token, "{}", 15000).unwrap();
+    {
+        let state = relay.0.state.lock().unwrap();
+        let connection = state.links.get(&link.key).unwrap();
+        while connection.tx.try_send(Vec::new()).is_ok() {}
+    }
+    drop(pending);
+    assert!(relay.test_connection_id(account, "runtime").is_some());
+    while link.rx.try_recv().is_ok() {}
+    let (id, token) = call(&tokens, account, "runtime", McpToolAccess::Read).await;
+    let _next = relay.begin(&token, "{}", 15000).unwrap();
+    assert_eq!(receive(&mut link).await["id"], id.to_string());
 }
 
 #[tokio::test]
