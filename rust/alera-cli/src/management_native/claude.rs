@@ -961,7 +961,11 @@ impl Translator for Claude {
             Some("system") if !helper && message["subtype"] == "compact_boundary" => {
                 // Stream messages and stored transcripts spell these differently.
                 let about = &message["compact_metadata"];
-                let about = if about.is_null() { &message["compactMetadata"] } else { about };
+                let about = if about.is_null() {
+                    &message["compactMetadata"]
+                } else {
+                    about
+                };
                 let pre = about["pre_tokens"].as_u64().or(about["preTokens"].as_u64());
                 let update = json!({"sessionUpdate":super::COMPACTED,
                     "manual":about["trigger"] == "manual","preTokens":pre});

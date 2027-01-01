@@ -463,8 +463,8 @@ impl ServerActor {
                 bot.lead = payload["leadAsksFirst"].as_bool();
                 if bot.lead.is_some() {
                     let rules = self.runtime_store.lead_rules(&bot.bot_id, false).await;
-                    let rules = rules
-                        .map_err(|_| HostError::state("The rules could not be read."))?;
+                    let rules =
+                        rules.map_err(|_| HostError::state("The rules could not be read."))?;
                     bot.rules = rules
                         .iter()
                         .map(|rule| {
