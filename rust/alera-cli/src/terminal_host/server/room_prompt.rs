@@ -34,7 +34,9 @@ pub(super) fn marked_lines(text: &str) -> String {
 }
 
 fn name(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control()).collect()
+    text.chars()
+        .filter(|c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'))
+        .collect()
 }
 
 /// What a message is about.
