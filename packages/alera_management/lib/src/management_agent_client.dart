@@ -231,6 +231,13 @@ class ManagementAgentClient {
     'provider': provider,
   }, const Duration(seconds: 30));
 
+  /// Marks [id] as an editor assistant and sets whether those act without
+  /// asking. An older Host refuses it, and then they ask as before.
+  Future<ManagementJson> editorAssistant({String? id, bool? autoAllow}) =>
+      request('editorAssistant', {
+        'managementSessionId': ?id,
+        'autoAllow': ?autoAllow,
+      });
   Future<ManagementJson> status(String id) =>
       request('sessionStatus', {'managementSessionId': id});
   Future<ManagementJson> start(String id) =>

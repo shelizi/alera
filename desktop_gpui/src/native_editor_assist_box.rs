@@ -1,8 +1,9 @@
 //! The prompt box next to the cursor, and the change drawn in the code until it
 //! is accepted or discarded. The document stays as it is before that.
 use super::*;
+use crate::native_management_agent_ui::assist_permission_card;
 use crate::quick_open_ui::QuickOpenInput;
-use alera_gpui_desktop::editor_assist::{edit_insertion, edit_place, edit_reply};
+use alera_gpui_desktop::editor_assist::edit_reply;
 use alera_gpui_desktop::native_i18n::UiLocale;
 use gpui::{point, Bounds, Pixels};
 use gpui_kit::component::input::RangeDecorationCollection;
@@ -10,24 +11,42 @@ use std::rc::Rc;
 
 #[path = "native_editor_assist_geometry.rs"]
 mod geometry;
+#[path = "native_editor_assist_header.rs"]
+mod header;
 #[path = "native_editor_assist_panel.rs"]
 mod panel;
+#[path = "native_editor_assist_review.rs"]
+mod review;
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 struct Shown {
     edit_id: String,
     proposal: Arc<str>,
+    /// `None` when the proposal does not fit the file.
+    review: Option<Arc<EditReview>>,
+    current: usize,
+    /// Changes with every change of the above.
+    step: u64,
+}
+
+impl PartialEq for Shown {
+    fn eq(&self, other: &Self) -> bool {
+        self.step == other.step && self.edit_id == other.edit_id
+    }
 }
 
 /// A reason of its own, since the file is open and only its tab is another.
 const REOPENED: &str =
     "The file was opened again, so this change cannot be applied directly. You can copy it.";
 
-/// Where a shown change goes now, or why it cannot be applied.
+/// Where the shown changes go now, or why they cannot be applied.
 struct Placed {
-    place: Option<(usize, usize)>,
+    /// The line of each change that waits, when it has one.
+    lines: Vec<Option<usize>>,
     refused: Option<&'static str>,
 }
+
+const NO_FIT: &str = "The answer does not fit this file, so nothing was changed.";
 
 pub(crate) struct AssistBox {
     view: gpui::WeakEntity<Workbench>,
@@ -38,6 +57,10 @@ pub(crate) struct AssistBox {
     locale: UiLocale,
     input: gpui::Entity<QuickOpenInput>,
     shown: Option<Shown>,
+    step: u64,
+    /// The list of what was done without asking.
+    done_open: bool,
+    _keys: gpui::Subscription,
     seen_reply: u64,
     /// The model for the next request only.
     model: Option<String>,
@@ -78,6 +101,13 @@ impl AssistBox {
         .detach();
         cx.observe_in(&editor, window, |_, _, _, cx| cx.notify())
             .detach();
+        if let Some(words) = cx.default_global::<AssistHub>().drafts.remove(&tab_id) {
+            input.update(cx, |input, cx| input.set_query(&words, cx));
+        }
+        let this = cx.weak_entity();
+        let keys = cx.intercept_keystrokes(move |event, window, cx| {
+            let _ = this.update(cx, |this, cx| this.intercept(&event.keystroke, window, cx));
+        });
         Self {
             view,
             editor: editor.downgrade(),
@@ -87,6 +117,9 @@ impl AssistBox {
             locale,
             input,
             shown: None,
+            step: 0,
+            done_open: false,
+            _keys: keys,
             seen_reply: 0,
             model: None,
             models_open: false,
@@ -126,8 +159,7 @@ impl AssistBox {
                 if let Some(target) = cx.default_global::<AssistHub>().target(&edit_id) {
                     self.anchor = (target.start, target.end);
                 }
-                let proposal = proposal.into();
-                self.shown = Some(Shown { edit_id, proposal });
+                self.shown = Some(self.shown_change(edit_id, proposal, cx));
             }
             // A box that was closed while the answer came shows its change now.
             None => self.take_reply(cx),
@@ -158,12 +190,15 @@ impl AssistBox {
             return;
         };
         self.anchor = (target.start, target.end);
-        let proposal = proposal.into();
-        self.shown = Some(Shown { edit_id, proposal });
+        self.shown = Some(self.shown_change(edit_id, proposal, cx));
     }
 
     /// A change belongs to one file of one tab and is shown nowhere else.
     fn placed(&self, editor: &NativeEditor, cx: &gpui::App) -> Placed {
+        let refuse = |refused| Placed {
+            lines: Vec::new(),
+            refused: Some(refused),
+        };
         let target = self.shown.as_ref().and_then(|shown| {
             cx.try_global::<AssistHub>()
                 .and_then(|hub| hub.target(&shown.edit_id))
@@ -174,29 +209,31 @@ impl AssistBox {
                 .is_some_and(|(front, path)| front == self.instance && path == target.path)
         });
         let Some(target) = here else {
-            return Placed {
-                place: None,
-                refused: Some("Open the file this change belongs to."),
-            };
+            return refuse("Open the file this change belongs to.");
         };
         if target.tab_id != self.tab_id {
-            return Placed {
-                place: None,
-                refused: Some(REOPENED),
-            };
+            return refuse(REOPENED);
         }
-        let place = edit_place(&target.text, target.start, target.end, editor.assist_text());
-        let refused = if !editor.assist_can_change() {
-            Some("This file is too large to apply a change to.")
-        } else if place.is_none() {
-            Some("The file changed where this belongs, so it was not applied.")
-        } else {
-            None
+        let Some(shown) = &self.shown else {
+            return refuse(NO_FIT);
         };
-        Placed {
-            place: place.filter(|_| refused.is_none()),
-            refused,
+        let Some(review) = &shown.review else {
+            return refuse(NO_FIT);
+        };
+        if !editor.assist_can_change() {
+            return refuse("This file is too large to apply a change to.");
         }
+        let text = editor.assist_text();
+        let lines: Vec<Option<usize>> = (0..review.hunks.len())
+            .map(|index| review.line_in(text, index))
+            .collect();
+        let refused = lines
+            .get(shown.current)
+            .copied()
+            .flatten()
+            .is_none()
+            .then_some("The file changed where this belongs, so it was not applied.");
+        Placed { lines, refused }
     }
 
     fn clear_marks(&mut self, cx: &mut Context<Self>) {
@@ -258,38 +295,15 @@ impl AssistBox {
         input.update(cx, |input, cx| input.set_query("", cx));
     }
 
-    fn discard(&mut self, cx: &mut Context<Self>) {
-        if let Some(shown) = self.shown.take() {
-            cx.default_global::<AssistHub>()
-                .handled
-                .insert(shown.edit_id);
-            self.clear_marks(cx);
-            cx.notify();
-        }
-    }
-
-    fn accept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(shown), Some(editor)) = (self.shown.clone(), self.editor.upgrade()) else {
-            return;
-        };
-        let Some((start, end)) = self.placed(editor.read(cx), cx).place else {
-            return;
-        };
-        let inserted = edit_insertion(editor.read(cx).assist_text(), start, end, &shown.proposal);
-        self.clear_marks(cx);
-        if editor.update(cx, |editor, cx| {
-            editor.assist_apply(start, end, &inserted, window, cx)
-        }) {
-            cx.default_global::<AssistHub>()
-                .handled
-                .insert(shown.edit_id);
-            self.shown = None;
-            self.close(window, cx);
-        }
-    }
-
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_marks(cx);
+        let words = self.input.read(cx).query().to_owned();
+        let drafts = &mut cx.default_global::<AssistHub>().drafts;
+        if words.is_empty() {
+            drafts.remove(&self.tab_id);
+        } else {
+            drafts.insert(self.tab_id.clone(), words);
+        }
         if let Some(editor) = self.editor.upgrade() {
             editor.update(cx, |editor, cx| {
                 editor.set_assist_box(None, cx);

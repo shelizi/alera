@@ -106,6 +106,7 @@ pub(super) struct State {
     pub(super) discarded: bool,
     pub(super) pending: Vec<Permission>,
     pub(super) tool_reviews: ToolReviewCache,
+    pub(super) unasked: super::editor_assistant::Unasked,
     pub(super) actions: ActionBook,
     pub(super) reported: updates::Reported,
     pub(super) images: bool,
@@ -169,6 +170,7 @@ impl State {
             discarded: false,
             pending: Vec::new(),
             tool_reviews: ToolReviewCache::default(),
+            unasked: Default::default(),
             actions: ActionBook::default(),
             reported: updates::Reported::default(),
             images: false,
@@ -233,6 +235,7 @@ impl State {
             "mcpConnected": self.phase.active() && self.phase != Phase::Stopping && self.mcp_discovered,
         });
         self.report(&mut status);
+        self.report_unasked(&mut status);
         status
     }
 

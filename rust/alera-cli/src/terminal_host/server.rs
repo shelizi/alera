@@ -177,6 +177,7 @@ mod managed_workspace_requests;
 mod management_access_desk;
 mod management_action_requests;
 mod management_agent_requests;
+mod editor_assistant;
 mod management_bot_requests;
 mod management_branch_requests;
 mod management_change_notices;

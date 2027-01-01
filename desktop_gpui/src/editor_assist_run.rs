@@ -57,9 +57,19 @@ impl AssistMemory {
     }
 }
 
+/// What the Agent asks for and what was allowed without asking.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AssistLive {
+    pub generation: String,
+    pub turn: Option<String>,
+    /// The requests that still wait for an answer.
+    pub permissions: Vec<Value>,
+    pub allowed_unasked: Vec<Value>,
+}
+
 pub enum AssistProgress {
     Conversation(String),
-    NeedsApproval(bool),
+    Live(AssistLive),
     Models {
         offered: Vec<(String, String)>,
         current: String,
@@ -108,10 +118,16 @@ impl Run<'_> {
         loop {
             let live = self.status(id)?["live"].clone();
             self.check()?;
-            let asks = live["permissions"]
-                .as_array()
-                .is_some_and(|all| !all.is_empty());
-            (self.report)(AssistProgress::NeedsApproval(asks));
+            let turn = live["turnId"].as_str().map(str::to_owned);
+            let list = |key: &str| live[key].as_array().cloned().unwrap_or_default();
+            let mut permissions = list("permissions");
+            permissions.retain(|one| turn.is_some() && one["submitted"] != true);
+            (self.report)(AssistProgress::Live(AssistLive {
+                generation: live["generation"].as_str().unwrap_or_default().to_owned(),
+                permissions,
+                allowed_unasked: list("allowedUnasked"),
+                turn,
+            }));
             if !during.contains(&live["phase"].as_str().unwrap_or_default()) {
                 return Ok(live);
             }
@@ -337,6 +353,9 @@ impl Run<'_> {
 
         let key = conversation_sent_key(id, generation);
         let text = self.compose(&job.words, job.context, &key);
+        // Marks it for the Host, which decides whether it may act unasked. An
+        // older Host does not know the request.
+        let _ = (self.relay)("editorAssistant", json!({"managementSessionId":id}));
         let turn = match self.call(
             "prompt",
             json!({"managementSessionId":id,"generation":generation,"text":text}),

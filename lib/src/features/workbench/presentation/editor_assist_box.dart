@@ -1,5 +1,9 @@
 import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
+
+import 'dart:async';
+
 import 'package:alera/src/features/editor_assist/application/editor_assist_runner.dart';
+import 'package:alera/src/features/editor_assist/presentation/editor_assist_allowed_list.dart';
 import 'package:alera/src/features/management_agent/application/management_editor_context_source.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera_management/alera_management.dart';
@@ -16,14 +20,18 @@ class EditorAssistBox extends StatefulWidget {
     required this.runner,
     required this.settings,
     required this.source,
-    required this.applicable,
-    required this.apply,
+    required this.onAcceptAll,
+    required this.onDiscardAll,
+    required this.onStep,
     required this.onProposal,
     required this.onClose,
     required this.onOpenChat,
     required this.focusNode,
     this.target,
     this.proposal,
+    this.problem,
+    this.changes = 0,
+    this.change = 0,
   });
 
   final String tabId;
@@ -40,8 +48,14 @@ class EditorAssistBox extends StatefulWidget {
   final String? proposal;
 
   /// Why [proposal] cannot be applied, or null when it can.
-  final String? applicable;
-  final bool Function(EditorEditTarget target, String proposal) apply;
+  final String? problem;
+
+  /// How many changes wait in the code, and the one the shortcuts act on.
+  final int changes;
+  final int change;
+  final VoidCallback onAcceptAll;
+  final VoidCallback onDiscardAll;
+  final ValueChanged<int> onStep;
   final void Function(EditorEditTarget target, String? proposal) onProposal;
   final VoidCallback onClose;
   final void Function(String sessionId) onOpenChat;
@@ -63,6 +77,8 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
   void initState() {
     super.initState();
     widget.runner.addListener(_runnerChanged);
+    _words.text = widget.runner.drafts[widget.tabId] ?? '';
+    _words.addListener(_keepDraft);
     // A change opened from the chat is not replaced by the last reply.
     if (widget.proposal != null) _seenReply = _reply;
     // A box that was closed while the answer came shows its change now.
@@ -75,6 +91,8 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
     _words.dispose();
     super.dispose();
   }
+
+  void _keepDraft() => widget.runner.drafts[widget.tabId] = _words.text;
 
   /// The reply of this tab. Another tab of the worktree never shows it.
   String? get _reply =>
@@ -157,19 +175,11 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
   }
 
   void _discard() {
-    final target = widget.target;
-    if (target == null || widget.proposal == null) return;
-    if (_editId case final id?) widget.runner.discarded.add(id);
-    widget.onProposal(target, null);
+    if (widget.proposal != null) widget.onDiscardAll();
   }
 
   void _accept() {
-    final (target, proposal) = (widget.target, widget.proposal);
-    if (target == null || proposal == null || widget.applicable != null) return;
-    if (widget.apply(target, proposal)) {
-      if (_editId case final id?) widget.runner.discarded.add(id);
-      widget.onClose();
-    }
+    if (widget.proposal != null && widget.changes > 0) widget.onAcceptAll();
   }
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
@@ -199,9 +209,52 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
     return KeyEventResult.handled;
   }
 
+  /// What the box is doing, in one glance.
+  (String, IconData, Color) _state(ColorScheme colors) {
+    final runner = widget.runner;
+    if (runner.needsApproval) {
+      return ('Needs Your Permission', Icons.lock_outline, colors.tertiary);
+    }
+    if (runner.busy) return ('Working', Icons.autorenew, colors.primary);
+    if (runner.error != null) {
+      return ('Failed', Icons.error_outline, colors.error);
+    }
+    if (widget.proposal != null) {
+      return ('Review Changes', Icons.difference_outlined, colors.primary);
+    }
+    if (runner.waiting.isNotEmpty) {
+      return ('Queued', Icons.schedule, colors.onSurfaceVariant);
+    }
+    return _reply != null
+        ? ('Done', Icons.check_circle_outline, colors.primary)
+        : ('Editor Assistant', Icons.auto_awesome, colors.onSurfaceVariant);
+  }
+
+  List<Widget> _permissionCards() {
+    final runner = widget.runner;
+    final (scope, turn) = (runner.askingScope, runner.askingTurn);
+    if (scope == null || turn == null) return const [];
+    return [
+      for (final one in runner.permissions)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: buildManagementPermissionCard(
+            permission: one,
+            scope: scope,
+            turn: turn,
+            enabled: !runner.answering('${one['key']}'),
+            touch: false,
+            onAnswer: (scope, turn, key, option) =>
+                unawaited(runner.answer(scope, turn, key, option)),
+          ),
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final runner = widget.runner;
     final attached = widget.source.attached;
     final answer = switch (_reply) {
@@ -212,150 +265,213 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
     final model = _model ?? runner.model ?? _choice.model;
     String text(String source, [Map<String, String>? values]) =>
         managementText(context, source, values ?? const {});
-    Widget note(String value) => Padding(
+    Widget note(String value, [Color? color]) => Padding(
       padding: const EdgeInsets.only(top: 6),
-      child: Text(value, style: theme.textTheme.bodySmall),
+      child: Text(
+        value,
+        style: theme.textTheme.bodySmall?.copyWith(color: color),
+      ),
     );
     Widget action(String label, VoidCallback onPressed) =>
         TextButton(onPressed: onPressed, child: Text(text(label)));
+    Widget small(String tooltip, IconData icon, VoidCallback onPressed) =>
+        IconButton(
+          tooltip: text(tooltip),
+          iconSize: 14,
+          visualDensity: VisualDensity.compact,
+          onPressed: onPressed,
+          icon: Icon(icon),
+        );
     final proposal = widget.proposal;
+    final (state, icon, color) = _state(colors);
+    final modelLabel = model == null
+        ? null
+        : ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 140),
+            child: Text(
+              model,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall,
+            ),
+          );
     return Material(
       elevation: 8,
       borderRadius: BorderRadius.circular(10),
-      color: theme.colorScheme.surfaceContainerHigh,
+      color: colors.surfaceContainerHigh,
       child: Padding(
         padding: const EdgeInsets.all(10),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (attached != null)
-                ManagementEditorContextCard(
-                  attached,
-                  onRemove: widget.source.dismiss,
-                  onAttachSecret: attached.secret && attached.selection.isEmpty
-                      ? () => setState(widget.source.attachSecret)
-                      : null,
-                ),
-              Focus(
-                onKeyEvent: _key,
-                child: TextField(
-                  controller: _words,
-                  focusNode: widget.focusNode,
-                  minLines: 1,
-                  maxLines: 5,
-                  style: theme.textTheme.bodyMedium,
-                  decoration: InputDecoration(
-                    hintText: text('Ask about this file or describe a change'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 16, color: color),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    text(state),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(color: color),
                   ),
+                ),
+                if (runner.models.isNotEmpty)
+                  PopupMenuButton<String>(
+                    tooltip: text('Model for This Time'),
+                    onSelected: (value) => setState(() => _model = value),
+                    itemBuilder: (_) => [
+                      for (final one in runner.models)
+                        PopupMenuItem(value: one.value, child: Text(one.name)),
+                    ],
+                    child: modelLabel,
+                  )
+                else
+                  ?modelLabel,
+                small('Close', Icons.close, widget.onClose),
+              ],
+            ),
+            if (runner.busy) const LinearProgressIndicator(),
+            // What can grow scrolls, so the buttons stay in reach.
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (attached != null)
+                      ManagementEditorContextCard(
+                        attached,
+                        onRemove: widget.source.dismiss,
+                        onAttachSecret:
+                            attached.secret && attached.selection.isEmpty
+                            ? () => setState(widget.source.attachSecret)
+                            : null,
+                      ),
+                    Focus(
+                      onKeyEvent: _key,
+                      child: TextField(
+                        controller: _words,
+                        focusNode: widget.focusNode,
+                        minLines: 1,
+                        maxLines: 5,
+                        style: theme.textTheme.bodyMedium,
+                        decoration: InputDecoration(
+                          hintText: text(
+                            'Ask about this file or describe a change',
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (runner.waiting.isNotEmpty)
+                      note(text('Waiting for the Current Request')),
+                    for (final (index, request) in runner.waiting.indexed)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              request.words,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                          small(
+                            'Cancel',
+                            Icons.close,
+                            () => runner.cancelWaiting(index),
+                          ),
+                        ],
+                      ),
+                    ..._permissionCards(),
+                    if (runner.allowedUnasked.isNotEmpty)
+                      EditorAssistAllowedList(runner.allowedUnasked),
+                    if (runner.error case final error?)
+                      note(text(error), colors.error),
+                    if (runner.missingModel case final missing?)
+                      note(
+                        text(
+                          'The model {model} is not offered here, so {actual} '
+                          'is used.',
+                          {'model': missing, 'actual': runner.model ?? ''},
+                        ),
+                      ),
+                    if (answer != null && answer.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: SelectableText(
+                          answer,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                    if (proposal != null)
+                      if (widget.problem case final reason?)
+                        note(text(reason), colors.error),
+                  ],
                 ),
               ),
-              if (runner.waiting.isNotEmpty)
-                note(text('Waiting for the Current Request')),
-              for (final (index, request) in runner.waiting.indexed)
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        request.words,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: text('Cancel'),
-                      iconSize: 14,
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => runner.cancelWaiting(index),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-              if (runner.busy) ...[
-                const SizedBox(height: 6),
-                const LinearProgressIndicator(),
-              ],
-              if (runner.needsApproval)
-                note(
-                  text('The Agent asks for approval. Answer it in the chat.'),
-                ),
-              if (runner.error case final error?) note(text(error)),
-              if (runner.missingModel case final missing?)
-                note(
-                  text(
-                    'The model {model} is not offered here, so {actual} is used.',
-                    {'model': missing, 'actual': runner.model ?? ''},
-                  ),
-                ),
-              if (answer != null && answer.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 200),
-                    child: SingleChildScrollView(
-                      child: SelectableText(
-                        answer,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                  ),
-                ),
-              if (proposal != null)
-                if (widget.applicable case final reason?) note(text(reason)),
-              Wrap(
-                spacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
+            ),
+            if (proposal != null && widget.changes > 1)
+              Row(
                 children: [
-                  if (runner.models.isNotEmpty)
-                    PopupMenuButton<String>(
-                      tooltip: text('Model for This Time'),
-                      onSelected: (value) => setState(() => _model = value),
-                      itemBuilder: (_) => [
-                        for (final one in runner.models)
-                          PopupMenuItem(
-                            value: one.value,
-                            child: Text(one.name),
-                          ),
-                      ],
-                      child: Text(
-                        model ?? '',
-                        style: theme.textTheme.labelSmall,
-                      ),
-                    )
-                  else if (model != null)
-                    Text(model, style: theme.textTheme.labelSmall),
-                  if (proposal != null) ...[
-                    if (widget.applicable == null)
-                      action('Accept', _accept)
-                    else
-                      action(
-                        'Copy',
-                        () => Clipboard.setData(ClipboardData(text: proposal)),
-                      ),
-                    action('Discard', () {
-                      _discard();
-                      // The click took the keyboard from the box.
-                      widget.focusNode.requestFocus();
+                  small(
+                    'Previous Change',
+                    Icons.keyboard_arrow_up,
+                    () => widget.onStep(-1),
+                  ),
+                  Text(
+                    text('{index} of {count}', {
+                      'index': '${widget.change + 1}',
+                      'count': '${widget.changes}',
                     }),
-                  ],
-                  if (runner.busy) action('Cancel', runner.cancelCurrent),
-                  if (runner.sessionId case final id?)
-                    action('Open in Chat', () {
-                      widget.source.want(id, _editId);
-                      widget.onOpenChat(id);
-                    }),
-                  action('Clear and Start Over', () {
-                    _discard();
-                    runner.startOver();
-                    widget.focusNode.requestFocus();
-                  }),
-                  action('Close', widget.onClose),
+                    style: theme.textTheme.labelSmall,
+                  ),
+                  small(
+                    'Next Change',
+                    Icons.keyboard_arrow_down,
+                    () => widget.onStep(1),
+                  ),
                 ],
               ),
-            ],
-          ),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (proposal != null) ...[
+                  if (widget.changes > 0)
+                    FilledButton(
+                      onPressed: widget.problem == null ? _accept : null,
+                      child: Text(
+                        text(widget.changes > 1 ? 'Accept All' : 'Accept'),
+                      ),
+                    ),
+                  if (widget.problem != null)
+                    action(
+                      'Copy',
+                      () => Clipboard.setData(ClipboardData(text: proposal)),
+                    ),
+                  action(widget.changes > 1 ? 'Discard All' : 'Discard', () {
+                    _discard();
+                    // The click took the keyboard from the box.
+                    widget.focusNode.requestFocus();
+                  }),
+                ],
+                if (runner.busy) action('Cancel', runner.cancelCurrent),
+                if (runner.sessionId case final id?)
+                  action('Open in Chat', () {
+                    widget.source.want(id, _editId);
+                    widget.onOpenChat(id);
+                  }),
+                action('Clear and Start Over', () {
+                  _discard();
+                  runner.startOver();
+                  widget.focusNode.requestFocus();
+                }),
+              ],
+            ),
+          ],
         ),
       ),
     );

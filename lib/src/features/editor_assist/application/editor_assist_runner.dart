@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:flutter/foundation.dart';
@@ -60,6 +61,23 @@ class EditorAssistRunner extends ChangeNotifier {
   final waiting = <EditorAssistRequest>[];
   EditorAssistRequest? current;
   bool needsApproval = false;
+
+  /// What the Agent waits to be allowed, and the turn that asks.
+  List<ManagementJson> permissions = const [];
+  ManagementScope? askingScope;
+  String? askingTurn;
+  final _answered = <String>{};
+
+  /// What the Host allowed by itself for the latest request.
+  List<ManagementJson> allowedUnasked = const [];
+
+  /// The changes of a proposal that still wait, by its edit ID, so a box
+  /// that is opened again goes on where it was.
+  final reviews = <String, ManagementEditReview>{};
+
+  /// Words typed but not sent, per tab.
+  final drafts = <String, String>{};
+
   String? sessionId;
   String? reply;
 
@@ -127,7 +145,7 @@ class EditorAssistRunner extends ChangeNotifier {
     _run++;
     _turn = null;
     current = null;
-    needsApproval = false;
+    _forgetQuestions();
     _changed();
     if (scope == null || turn == null) return;
     try {
@@ -180,6 +198,7 @@ class EditorAssistRunner extends ChangeNotifier {
     final request = current = waiting.removeAt(0);
     final run = ++_run;
     reply = error = missingModel = null;
+    allowedUnasked = const [];
     _changed();
     try {
       final answer = await _send(request, run);
@@ -192,10 +211,57 @@ class EditorAssistRunner extends ChangeNotifier {
       error = failure is StateError ? failure.message : '$failure';
     }
     current = null;
-    needsApproval = false;
+    _forgetQuestions();
     _turn = null;
     _changed();
     await _next();
+  }
+
+  void _forgetQuestions() {
+    needsApproval = false;
+    permissions = const [];
+    askingScope = askingTurn = null;
+    _answered.clear();
+  }
+
+  /// Whether the answer to [key] is on its way.
+  bool answering(String key) => _answered.contains(key);
+
+  /// Sends the choice of the user, once. A question that was answered in the
+  /// chat in the meantime is refused by the Host and gone at the next look.
+  Future<void> answer(
+    ManagementScope scope,
+    String turn,
+    String key,
+    String? option,
+  ) async {
+    if (!_answered.add(key)) return;
+    _changed();
+    try {
+      await client.permission(scope, turn, key, option);
+    } catch (_) {
+      // Still there at the next look means it can be pressed again.
+      _answered.remove(key);
+      _changed();
+    }
+  }
+
+  void _look(String id, ManagementJson live) {
+    final asks = managementItems(live['permissions']);
+    final done = managementItems(live['allowedUnasked']);
+    final waits = asks.any((one) => one['submitted'] != true);
+    final same =
+        waits == needsApproval &&
+        jsonEncode(asks) == jsonEncode(permissions) &&
+        (done.isEmpty || jsonEncode(done) == jsonEncode(allowedUnasked));
+    if (same) return;
+    needsApproval = waits;
+    permissions = asks;
+    if (done.isNotEmpty) allowedUnasked = done;
+    final (generation, turn) = (live['generation'], live['turnId']);
+    askingScope = generation is String ? ManagementScope(id, generation) : null;
+    askingTurn = turn is String ? turn : null;
+    _changed();
   }
 
   /// The first conversation of this worktree that is not archived. The ids
@@ -258,6 +324,12 @@ class EditorAssistRunner extends ChangeNotifier {
     }
     check();
     sessionId = id;
+    try {
+      await client.editorAssistant(id: id);
+    } catch (_) {
+      // An older Host asks for each request.
+    }
+    check();
     // A turn that was started in the chat comes first.
     var status = await _wait(id, run, const {
       'starting',
@@ -396,11 +468,7 @@ class EditorAssistRunner extends ChangeNotifier {
       final live = managementJson((await client.status(id))['live']);
       if (abandoned()) unawaited(cancelAll());
       if (run != _run) throw StateError('Cancelled');
-      final asks = (live['permissions'] as List?)?.isNotEmpty == true;
-      if (asks != needsApproval) {
-        needsApproval = asks;
-        _changed();
-      }
+      _look(id, live);
       if (!during.contains(live['phase'])) return live;
       await Future<void>.delayed(const Duration(milliseconds: 400));
     }

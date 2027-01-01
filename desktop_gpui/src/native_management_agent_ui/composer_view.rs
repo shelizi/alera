@@ -107,6 +107,7 @@ impl NativeManagementPanel {
             .pt_1()
             .pb_3();
         let permission = self.permission_card(local, cx);
+        content = content.children(self.unasked_chip());
         if local.unknown_prompt {
             let target = id.to_owned();
             content = content.child(

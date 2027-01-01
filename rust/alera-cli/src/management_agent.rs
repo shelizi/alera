@@ -38,6 +38,7 @@ mod conversation;
 mod drive;
 #[cfg(test)]
 mod drive_tests;
+mod editor_assistant;
 #[cfg(test)]
 mod ending_tests;
 pub(crate) mod handoff;

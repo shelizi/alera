@@ -4,7 +4,7 @@ use super::*;
 use alera_gpui_desktop::editor_assist::edit_ask;
 use alera_gpui_desktop::editor_assist_queue::{AssistOutcome, AssistQueue};
 use alera_gpui_desktop::editor_assist_run::{
-    run_assist, start_over, AssistChoice, AssistFailure, AssistJob, AssistProgress,
+    run_assist, start_over, AssistChoice, AssistFailure, AssistJob, AssistLive, AssistProgress,
 };
 
 pub(super) struct AssistRequest {
@@ -39,7 +39,9 @@ pub(crate) struct AssistSession {
     pub(super) memory: Arc<AssistMemory>,
     pub(super) queue: AssistQueue<AssistRequest>,
     pub(super) running: Option<Running>,
-    pub(crate) needs_approval: bool,
+    pub(crate) live: AssistLive,
+    /// Requests answered here, so one is never sent twice.
+    pub(crate) answered: HashSet<String>,
     pub(crate) conversation: Option<String>,
     pub(crate) error: Option<String>,
     pub(crate) missing_model: Option<String>,
@@ -55,6 +57,59 @@ impl AssistSession {
         self.running
             .as_ref()
             .is_some_and(|running| !running.cancelled.load(Ordering::SeqCst))
+    }
+
+    /// The request of the Agent that waits for an answer.
+    pub(crate) fn open_permission(&self) -> Option<&serde_json::Value> {
+        self.live.permissions.iter().find(|one| {
+            let key = one["key"].as_str().unwrap_or_default();
+            !self.answered.contains(key)
+        })
+    }
+
+    pub(crate) fn answer_permission(
+        &mut self,
+        key: String,
+        option: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(conversation), Some(turn)) = (self.conversation.clone(), &self.live.turn) else {
+            return;
+        };
+        if !self.answered.insert(key.clone()) {
+            return;
+        }
+        let payload = serde_json::json!({"managementSessionId":conversation,
+            "generation":self.live.generation,"turnId":turn,"permissionKey":key,
+            "optionId":option});
+        let relay = self.relay.clone();
+        cx.notify();
+        cx.spawn(async move |session, cx| {
+            let sent = cx
+                .background_spawn(async move { relay.request("permission", payload) })
+                .await;
+            if let Err(error) = sent {
+                let _ = session.update(cx, |session, cx| {
+                    session.answered.remove(&key);
+                    session.error = Some(error.to_string());
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn tab_waits(&self, tab_id: &str) -> bool {
+        self.queue.waiting().any(|request| request.tab_id == tab_id)
+    }
+
+    /// Whether the running request is the one of `tab_id`.
+    pub(crate) fn runs_for(&self, tab_id: &str) -> bool {
+        self.busy()
+            && self
+                .running
+                .as_ref()
+                .is_some_and(|running| running.tab_id == tab_id)
     }
 
     pub(crate) fn waiting_words(&self) -> Vec<String> {
@@ -74,7 +129,7 @@ impl AssistSession {
         if let Some(running) = &self.running {
             running.cancelled.store(true, Ordering::SeqCst);
         }
-        self.needs_approval = false;
+        self.live.permissions.clear();
         cx.notify();
     }
 
@@ -136,6 +191,8 @@ impl AssistSession {
             cancelled: cancelled.clone(),
         });
         (self.error, self.missing_model) = (None, None);
+        self.live = AssistLive::default();
+        self.answered.clear();
         self.since = Instant::now();
         let (events, received) = async_channel::unbounded();
         let (relay, bridge, memory) =
@@ -198,7 +255,7 @@ impl AssistSession {
         match event {
             Event::Progress(_) if cancelled => return,
             Event::Progress(AssistProgress::Conversation(id)) => self.conversation = Some(id),
-            Event::Progress(AssistProgress::NeedsApproval(asks)) => self.needs_approval = asks,
+            Event::Progress(AssistProgress::Live(live)) => self.live = live,
             Event::Progress(AssistProgress::Models {
                 offered,
                 current,
@@ -222,7 +279,7 @@ impl AssistSession {
                     _ => AssistOutcome::Stopped,
                 };
                 self.running = None;
-                self.needs_approval = false;
+                self.live.permissions.clear();
                 if self.queue.finish(tab_id, outcome) {
                     self.archive(cx);
                 } else {

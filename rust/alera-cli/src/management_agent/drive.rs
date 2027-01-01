@@ -240,6 +240,12 @@ pub(super) async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                                 .is_ok_and(|prefs|prefs.preferences.mcp_auto_approve),
                             None=>true,
                         };
+                        // Read each time, so switching it off counts at once.
+                        let editor_asks=match persistence {
+                            Some(p)=>p.store.get_metadata("editorAssistant.asks").await
+                                .ok().map(|value|value.as_deref()==Some("1")),
+                            None=>None,
+                        };
                         let mut automatic=None;
                         let cancel_reason={
                             let mut s=state(shared);
@@ -253,6 +259,11 @@ pub(super) async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                                 let choice=if auto_approve && s.mcp_token.is_some() {
                                     management_permission_review::management_auto_allow_once(&params,&review)
                                 } else { None };
+                                let unasked = if choice.is_none() && editor_asks == Some(false) {
+                                    s.allow_once_unasked(&params,&review)
+                                } else { None };
+                                if unasked.is_some() { s.note_unasked(&review); }
+                                let choice = choice.or(unasked);
                                 if let Some(option)=choice.as_ref() {
                                     automatic=Some((s.turn.clone().expect("checked live turn"),key.clone(),option.clone()));
                                 }

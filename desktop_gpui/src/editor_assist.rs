@@ -7,13 +7,18 @@
 /// words as `managementEditAsk` of the classic app.
 pub fn edit_ask(edit_id: &str, instructions: &str) -> String {
     let mut ask = format!(
-        "If the user wants the file in the editor changed, answer with one fenced \
-         block of at least four backticks, longer than any line of backticks in \
-         it, tagged alera-edit:{edit_id}, that holds the replacement for the \
-         selection, or the text to insert at the cursor when nothing is selected. \
-         The editor shows it as a difference and writes it only when the user \
-         accepts, so do not edit that file yourself. Questions, other files and \
-         other work are handled as usual."
+        "This is the editor assistant. Never change the file named here with a \
+         tool or a command: do not edit, write or patch it. To change it, answer \
+         with one fenced block of at least four backticks, longer than any line of \
+         backticks in it, tagged alera-edit:{edit_id}. It holds either the \
+         replacement for the selection (the text to insert at the cursor when \
+         nothing is selected), or, to change other places or more than the \
+         selection, or when selectionTruncated is true, one or more parts written \
+         as a line <<<<<<< SEARCH, the current lines exactly as they are and often \
+         enough to occur once, a line =======, the new lines, and a line \
+         >>>>>>> REPLACE. The editor shows the change in the code and writes it \
+         only when the user accepts. Questions, other files and commands are \
+         handled as usual."
     );
     if !instructions.is_empty() {
         ask.push('\n');
@@ -120,70 +125,6 @@ fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 
-fn line_start(text: &[u16], at: usize) -> usize {
-    text[..at]
-        .iter()
-        .rposition(|unit| *unit == NEWLINE)
-        .map_or(0, |found| found + 1)
-}
-
-fn line_end(text: &[u16], at: usize) -> usize {
-    text[at..]
-        .iter()
-        .position(|unit| *unit == NEWLINE)
-        .map_or(text.len(), |found| at + found)
-}
-
-/// Where the text from `start` to `end` of `captured` is in `current`, or `None`
-/// when that cannot be told for certain.
-pub fn edit_place(
-    captured: &str,
-    start: usize,
-    end: usize,
-    current: &str,
-) -> Option<(usize, usize)> {
-    if current == captured {
-        return Some((start, end));
-    }
-    let captured = units(captured);
-    if start >= end || end > captured.len() {
-        return None;
-    }
-    let mut from = line_start(&captured, start);
-    let mut to = line_end(&captured, end);
-    for _ in 0..3 {
-        if from > 0 {
-            from = line_start(&captured, from - 1);
-        }
-        if to < captured.len() {
-            to = line_end(&captured, to + 1);
-        }
-    }
-    let anchor = &captured[from..to];
-    let current = units(current);
-    let mut found = None;
-    for (at, window) in current.windows(anchor.len().max(1)).enumerate() {
-        if window != anchor {
-            continue;
-        }
-        // Whole lines only, or a short file matches inside of one.
-        let after = at + anchor.len();
-        let whole = (at == 0 || current[at - 1] == NEWLINE)
-            && (after == current.len()
-                || anchor.ends_with(&[NEWLINE])
-                || current[after] == NEWLINE
-                || current[after] == RETURN);
-        if !whole {
-            continue;
-        }
-        if found.is_some() {
-            return None;
-        }
-        found = Some(at);
-    }
-    found.map(|at| (at + start - from, at + end - from))
-}
-
 /// What goes into `text` for a proposal that replaces `start` to `end`.
 pub fn edit_insertion(text: &str, start: usize, end: usize, proposal: &str) -> String {
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -204,60 +145,6 @@ pub fn edit_insertion(text: &str, start: usize, end: usize, proposal: &str) -> S
         inserted + newline
     } else {
         inserted
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EditLines {
-    /// The first line that goes, or before which the new ones appear, counted
-    /// from 0.
-    pub line: usize,
-    pub removed: Vec<String>,
-    pub added: Vec<String>,
-}
-
-fn split_lines(block: &[u16]) -> Vec<String> {
-    if block.is_empty() {
-        return Vec::new();
-    }
-    let block = block.strip_suffix(&[NEWLINE]).unwrap_or(block);
-    String::from_utf16_lossy(block)
-        .split('\n')
-        .map(|line| line.replace('\r', ""))
-        .collect()
-}
-
-/// The lines that go and come when `inserted` replaces `start` to `end`.
-pub fn edit_lines(text: &str, start: usize, end: usize, inserted: &str) -> EditLines {
-    let text = units(text);
-    let end = end.min(text.len());
-    let start = start.min(end);
-    let from = line_start(&text, start);
-    let to = if end > start && text[end - 1] == NEWLINE {
-        end
-    } else {
-        (line_end(&text, end) + 1).min(text.len())
-    };
-    let before = split_lines(&text[from..to]);
-    let mut changed = text[from..start].to_vec();
-    changed.extend(inserted.encode_utf16());
-    changed.extend_from_slice(&text[end..to]);
-    let after = split_lines(&changed);
-    let same = before
-        .iter()
-        .zip(&after)
-        .take_while(|(one, other)| one == other)
-        .count();
-    let tail = before[same..]
-        .iter()
-        .rev()
-        .zip(after[same..].iter().rev())
-        .take_while(|(one, other)| one == other)
-        .count();
-    EditLines {
-        line: text[..from].iter().filter(|unit| **unit == NEWLINE).count() + same,
-        removed: before[same..before.len() - tail].to_vec(),
-        added: after[same..after.len() - tail].to_vec(),
     }
 }
 
@@ -310,25 +197,6 @@ mod tests {
     }
 
     #[test]
-    fn places_match_the_classic_app() {
-        for case in cases("placement.json") {
-            let place = edit_place(
-                text(&case, "captured"),
-                number(&case, "start"),
-                number(&case, "end"),
-                text(&case, "current"),
-            );
-            let expected = case["place"].as_array().map(|pair| {
-                (
-                    pair[0].as_u64().unwrap() as usize,
-                    pair[1].as_u64().unwrap() as usize,
-                )
-            });
-            assert_eq!(place, expected, "{case}");
-        }
-    }
-
-    #[test]
     fn insertions_match_the_classic_app() {
         for case in cases("replacement.json") {
             let inserted = edit_insertion(
@@ -338,29 +206,6 @@ mod tests {
                 text(&case, "proposal"),
             );
             assert_eq!(inserted, text(&case, "inserted"), "{case}");
-        }
-    }
-
-    #[test]
-    fn changed_lines_match_the_classic_app() {
-        let strings = |value: &Value| -> Vec<String> {
-            value
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|line| line.as_str().unwrap().to_owned())
-                .collect()
-        };
-        for case in cases("lines.json") {
-            let lines = edit_lines(
-                text(&case, "text"),
-                number(&case, "start"),
-                number(&case, "end"),
-                text(&case, "inserted"),
-            );
-            assert_eq!(lines.line, number(&case, "line"), "{case}");
-            assert_eq!(lines.removed, strings(&case["removed"]), "{case}");
-            assert_eq!(lines.added, strings(&case["added"]), "{case}");
         }
     }
 
@@ -387,7 +232,7 @@ mod tests {
 
     #[test]
     fn the_request_names_its_block_and_carries_the_instructions() {
-        assert!(edit_ask("1a2b3c4d", "").contains("tagged alera-edit:1a2b3c4d, that holds"));
+        assert!(edit_ask("1a2b3c4d", "").contains("tagged alera-edit:1a2b3c4d. It holds"));
         assert!(edit_ask("a", "Keep it short.").ends_with("as usual.\nKeep it short."));
     }
 }

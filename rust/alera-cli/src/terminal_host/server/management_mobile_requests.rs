@@ -250,6 +250,12 @@ impl ServerActor {
         // What it has is compared with what a phone may see.
         let (payload, have) = super::room_updates::take_have(method, payload);
         let payload = &payload;
+        // What a phone says joins no turn that acts without asking.
+        if method == "prompt" {
+            if let Some(generation) = payload["generation"].as_str() {
+                self.management_agent.ask_again(generation);
+            }
+        }
         let mut result = self
             .dispatch_management_agent(&format!("managementAgent.{method}"), payload)
             .await?;

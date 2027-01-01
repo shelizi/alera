@@ -134,6 +134,8 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   Offset? _lastSecondaryTapGlobalPosition;
   _EditorAssistOpen? _assist;
   final _assistFocus = FocusNode();
+  late final OnKeyEventCallback _assistKeys = _assistShortcut;
+  bool _assistLarge = false;
 
   /// The text that the shown difference was drawn over.
   String? _assistDrawn;
@@ -222,6 +224,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
       },
     );
     _controller.addListener(_handleControllerChanged);
+    FocusManager.instance.addEarlyKeyEventHandler(_assistKeys);
     _document = _editorSessions.documentFor(widget.tab.id);
     final editorSettings = ref.read(settingsControllerProvider).editor;
     _autosave = EditorAutosaveController(
@@ -354,6 +357,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     _undoController.dispose();
     _controller.dispose();
     _verticalScrollController.dispose();
+    FocusManager.instance.removeEarlyKeyEventHandler(_assistKeys);
     _assistEdits.dispose();
     _assistFocus.dispose();
     _horizontalScrollController.dispose();

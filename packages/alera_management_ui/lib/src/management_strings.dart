@@ -2521,11 +2521,6 @@ const managementStrings = <String, List<String>>{
         '仅测试已保存的适配器，未验证创建会话、登录或发送消息。',
         '保存済みアダプターのみをテストします。会話作成、ログイン、プロンプト送信は未検証です。',
       ],
-  'The Agent asks for approval. Answer it in the chat.': [
-    'Agent 要求批准，請到聊天室回覆。',
-    'Agent 请求批准，请到聊天室回复。',
-    'Agent が承認を求めています。チャットで回答してください。',
-  ],
   'The Agent could not be added. It may be closed.': [
     '無法納入這個 Agent，它可能已經關閉。',
     '无法纳入这个 Agent，它可能已经关闭。',
@@ -4762,5 +4757,34 @@ const managementStrings = <String, List<String>>{
     '{title} 等 {count} 項',
     '{title} 等 {count} 项',
     '{title} ほか（全 {count} 件）',
+  ],
+  'Needs Your Permission': ['等待你允許', '等待你允许', '許可が必要です'],
+  'Review Changes': ['檢視變更', '查看更改', '変更を確認'],
+  'Accept All': ['全部接受', '全部接受', 'すべて適用'],
+  'Discard All': ['全部捨棄', '全部舍弃', 'すべて破棄'],
+  'Next Change': ['下一處變更', '下一处更改', '次の変更'],
+  'Previous Change': ['上一處變更', '上一处更改', '前の変更'],
+  '{index} of {count}': [
+    '第 {index} 處，共 {count} 處',
+    '第 {index} 处，共 {count} 处',
+    '{count} 件中 {index} 件目',
+  ],
+  'Done Without Asking ({count})': [
+    '未詢問即執行（{count}）',
+    '未询问即执行（{count}）',
+    '確認なしで実行（{count}）',
+  ],
+  'Without Asking': ['免允許', '免允许', '確認なし'],
+  'Do Not Ask Each Time': ['不用逐次允許', '无需逐次允许', '毎回確認しない'],
+  'While this is on, the editor assistant changes files and runs commands without asking first.':
+      [
+        '開啟時，編輯器小助手會直接修改檔案和執行指令，不再先詢問。',
+        '开启时，编辑器小助手会直接修改文件和执行命令，不再先询问。',
+        'オンの間、エディターアシスタントは確認せずにファイルを変更し、コマンドを実行します。',
+      ],
+  'The answer does not fit this file, so nothing was changed.': [
+    '回覆的內容對不上這個檔案，所以沒有變更任何東西。',
+    '回复的内容对不上这个文件，所以没有更改任何内容。',
+    '回答がこのファイルに合わないため、何も変更していません。',
   ],
 };

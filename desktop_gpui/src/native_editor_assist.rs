@@ -1,6 +1,7 @@
 //! Ctrl+I: the prompt box next to the cursor and the requests of each worktree,
 //! which all go into the worktree's editor assistant conversation.
 use super::*;
+use alera_gpui_desktop::editor_assist_hunks::EditReview;
 use alera_gpui_desktop::editor_assist_run::AssistMemory;
 use alera_gpui_desktop::editor_chat_context::EditorChatContext;
 use alera_gpui_desktop::management_runtime_bridge::ManagementRelay;
@@ -42,6 +43,10 @@ pub(crate) struct AssistHub {
     targets: VecDeque<(String, Arc<AssistTarget>)>,
     /// Changes that were discarded or applied, which a box does not show again.
     handled: HashSet<String>,
+    /// Words that were not sent when a box was closed, per tab.
+    drafts: HashMap<String, String>,
+    /// What still waits of a change that was accepted or discarded in part.
+    reviews: HashMap<String, Arc<EditReview>>,
 }
 
 impl Global for AssistHub {}
@@ -86,7 +91,8 @@ impl Workbench {
             memory: Arc::new(AssistMemory::app()),
             queue: Default::default(),
             running: None,
-            needs_approval: false,
+            live: Default::default(),
+            answered: Default::default(),
             conversation: None,
             error: None,
             missing_model: None,
@@ -314,7 +320,9 @@ impl Workbench {
         let Some(window) = self.main_window_handle() else {
             return;
         };
-        cx.default_global::<AssistHub>().handled.remove(&edit_id);
+        let hub = cx.default_global::<AssistHub>();
+        hub.handled.remove(&edit_id);
+        hub.reviews.remove(&edit_id);
         cx.spawn(async move |view, cx| {
             let opened = window.update(cx, |_, window, cx| {
                 view.update(cx, |view, cx| {
