@@ -100,6 +100,7 @@ pub mod management_center;
 pub mod management_chat_places;
 pub mod management_citations;
 pub mod management_floating;
+pub mod management_fresh_chat;
 pub mod management_markdown;
 pub mod management_reminder;
 pub mod management_remote_results;

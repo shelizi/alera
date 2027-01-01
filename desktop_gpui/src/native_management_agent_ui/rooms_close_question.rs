@@ -157,6 +157,7 @@ pub(super) fn host_words(locale: UiLocale, said: &str) -> String {
         "The lead switched because its quota ran out."
             | "The lead returned to its first choice after quota recovery."
             | "No lead Agent is available. Messages are queued until quota recovers."
+            | "The lead started a new conversation."
             | "The other computer could not start the Agent."
             | "The task text cannot be given to this Agent."
             | "This Bot could not get the new tools of Alera. It goes on in the same conversation with its earlier ones."

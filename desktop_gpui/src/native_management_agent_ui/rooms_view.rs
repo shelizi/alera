@@ -138,6 +138,7 @@ impl NativeManagementPanel {
                 (None, RoomPanel::Messages) => self.room_messages(cx),
             })
             .children(self.closing_question(cx))
+            .children(self.fresh_chat_card(cx))
             .children(self.left_behind(cx))
             .children(self.room_approval(cx))
             .children(self.lead_missing_note(cx).filter(|_| error.is_none()))

@@ -3,6 +3,7 @@ use crate::management_bot_work::{Assignment, AssignmentState};
 use crate::management_cache::{Cache, KeepWarm};
 use crate::management_center::{ManagementAttachment, ManagementFileChange};
 use crate::management_citations::{Citation, CitationState};
+use crate::management_fresh_chat::FreshChat;
 use crate::management_remote_work::{RemotePeer, RemoteRoom, RemoteRoomStart};
 use crate::management_room_accepted::AcceptedOnCards;
 use crate::management_room_agents::RoomAgent;
@@ -307,6 +308,8 @@ pub struct RoomLead {
     /// The request it waits for, with everything that belongs to it.
     pub approval: Value,
     pub cache: Option<Cache>,
+    /// None for an older Host.
+    pub fresh_chat: Option<FreshChat>,
 }
 
 impl RoomLead {
@@ -332,6 +335,7 @@ impl RoomLead {
             usage: value["usage"].clone(),
             approval: value["approval"].clone(),
             cache: Cache::read(&value["cache"]),
+            fresh_chat: FreshChat::read(&value["freshChat"]),
         })
     }
 }

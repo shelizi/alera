@@ -1,0 +1,122 @@
+{
+  "After compaction it still holds {percent}% of what it began with.": [
+    "壓縮後仍佔用起始量的 {percent}%。",
+    "压缩后仍占用起始量的 {percent}%。",
+    "圧縮後も開始時の {percent}% を使用しています。"
+  ],
+  "Agreed. Alera renews it once the context is nearly full.": [
+    "已同意，等快滿時由 Alera 換新對話。",
+    "已同意，等快满时由 Alera 换新对话。",
+    "同意済みです。コンテキストが満杯に近づくと Alera が更新します。"
+  ],
+  "Ask First": [
+    "先提醒我",
+    "先提醒我",
+    "先に確認"
+  ],
+  "Compactions Before It Is Due": [
+    "壓縮幾次後該換",
+    "压缩几次后该换",
+    "更新が必要になる圧縮回数"
+  ],
+  "Compactions so far: {count}": [
+    "目前已壓縮：{count} 次",
+    "目前已压缩：{count} 次",
+    "これまでの圧縮回数：{count}"
+  ],
+  "Growth After Compaction (%)": [
+    "壓縮後佔用達起始的 (%)",
+    "压缩后占用达起始的 (%)",
+    "圧縮後の使用量の比率 (%)"
+  ],
+  "It waits for: {reasons}": [
+    "還在等：{reasons}",
+    "还在等：{reasons}",
+    "待機中：{reasons}"
+  ],
+  "Nearly Full at (%)": [
+    "快滿的門檻 (%)",
+    "快满的门槛 (%)",
+    "満杯とみなす割合 (%)"
+  ],
+  "Never Renew": [
+    "關閉",
+    "关闭",
+    "更新しない"
+  ],
+  "Renew Automatically": [
+    "自動換",
+    "自动换",
+    "自動で更新"
+  ],
+  "Renew Now": [
+    "現在就換",
+    "现在就换",
+    "今すぐ更新"
+  ],
+  "Renew the Lead's Conversation": [
+    "組長換新對話",
+    "组长换新对话",
+    "リーダーの会話を更新"
+  ],
+  "The conversation of the lead could not be renewed. Try again.": [
+    "組長的對話沒有換成，請再試一次。",
+    "组长的对话没有换成，请再试一次。",
+    "リーダーの会話を更新できませんでした。もう一度お試しください。"
+  ],
+  "The lead goes on in a new conversation of its Agent in the same chat. Your rules and the open work are passed on.": [
+    "組長會在同一個聊天改用 Agent 的新對話，你的規則和未完成的工作會帶過去。",
+    "组长会在同一个聊天改用 Agent 的新对话，你的规则和未完成的工作会带过去。",
+    "リーダーは同じチャットのまま Agent の新しい会話に移ります。ルールと未完了の作業は引き継がれます。"
+  ],
+  "The lead started a new conversation.": [
+    "組長已換新對話",
+    "组长已换新对话",
+    "リーダーが新しい会話を始めました"
+  ],
+  "This conversation was compacted {count} times.": [
+    "這個對話已壓縮 {count} 次。",
+    "这个对话已压缩 {count} 次。",
+    "この会話は {count} 回圧縮されました。"
+  ],
+  "Withdraw Agreement": [
+    "取消同意",
+    "取消同意",
+    "同意を取り消す"
+  ],
+  "a nearly full context": [
+    "context 快滿",
+    "context 快满",
+    "コンテキストが満杯に近づくこと"
+  ],
+  "an approval": [
+    "核准",
+    "批准",
+    "承認"
+  ],
+  "messages that are on their way": [
+    "訊息送達",
+    "消息送达",
+    "送信中のメッセージの到着"
+  ],
+  "ten quiet minutes after your message": [
+    "你最後一則訊息滿 10 分鐘",
+    "你最后一条消息满 10 分钟",
+    "最後のメッセージから 10 分"
+  ],
+  "the lead to finish its work": [
+    "組長做完手上的事",
+    "组长做完手上的事",
+    "リーダーの作業の完了"
+  ],
+  "the next day": [
+    "隔天（一天最多自動換一次）",
+    "隔天（一天最多自动换一次）",
+    "翌日（自動更新は 1 日 1 回まで）"
+  ],
+  "unchecked reports": [
+    "回報檢查完",
+    "回报检查完",
+    "未確認の報告の確認"
+  ]
+}

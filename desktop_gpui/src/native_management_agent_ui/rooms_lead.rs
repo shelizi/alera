@@ -504,6 +504,7 @@ impl NativeManagementPanel {
             .children(lead_order)
             .children(order)
             .children(checks)
+            .children(self.fresh_chat_settings(cx))
     }
 }
 

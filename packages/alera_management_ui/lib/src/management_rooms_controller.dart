@@ -412,6 +412,17 @@ class ManagementRoomsController extends ChangeNotifier {
     return answer;
   }
 
+  /// A choice or button about the lead's new conversation. The Host takes them
+  /// as options of the lead.
+  Future<bool> setFreshChat(String what, String value) => _act(
+    () async {
+      await client.setRoomLeadOption('freshChat.$what', value);
+      await _loadRooms();
+    },
+    'The conversation of the lead could not be renewed. Try again.',
+    reasons: true,
+  );
+
   /// The caller explains a failure, because it still holds what was entered.
   /// [workerLimit] is null when it stays as it is, and 0 for no limit.
   /// [dispatchOrder] is null when it stays as it is.

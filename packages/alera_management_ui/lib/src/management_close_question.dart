@@ -112,6 +112,7 @@ String managementHostWords(BuildContext context, String said) {
   final reason = text.split('\n').first;
   if (const {
     'The lead switched because its quota ran out.',
+    'The lead started a new conversation.',
     'The lead returned to its first choice after quota recovery.',
     'No lead Agent is available. Messages are queued until quota recovers.',
     'This Bot could not get the new tools of Alera. It goes on in the same conversation with its earlier ones.',

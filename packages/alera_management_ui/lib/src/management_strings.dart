@@ -195,6 +195,11 @@ const managementStrings = <String, List<String>>{
     'チャットに追加して送信：{name}',
   ],
   'Affects: {text}': ['影響：{text}', '影响：{text}', '影響：{text}'],
+  'After compaction it still holds {percent}% of what it began with.': [
+    '壓縮後仍佔用起始量的 {percent}%。',
+    '压缩后仍占用起始量的 {percent}%。',
+    '圧縮後も開始時の {percent}% を使用しています。',
+  ],
   'Agent': ['Agent', '代理', 'エージェント'],
   'Agent Default': ['Agent 預設值', '代理默认', 'Agent の既定'],
   'Agent Report Format': ['Agent 回報格式', 'Agent 回报格式', 'Agent の報告形式'],
@@ -227,6 +232,11 @@ const managementStrings = <String, List<String>>{
   'Agent: {value}': ['Agent：{value}', 'Agent：{value}', 'Agent：{value}'],
   'Agents in the Chat': ['納入聊天室的 Agent', '纳入聊天室的 Agent', 'チャットに参加するエージェント'],
   'Agree': ['同意', '同意', '同意する'],
+  'Agreed. Alera renews it once the context is nearly full.': [
+    '已同意，等快滿時由 Alera 換新對話。',
+    '已同意，等快满时由 Alera 换新对话。',
+    '同意済みです。コンテキストが満杯に近づくと Alera が更新します。',
+  ],
   'Alera MCP direct use: Off': [
     'Alera MCP 直接使用：關閉',
     'Alera MCP 直接使用：关闭',
@@ -383,6 +393,7 @@ const managementStrings = <String, List<String>>{
   'As Set There': ['照對面設定', '照对面设置', '相手の設定のまま'],
   'Ask AI': ['詢問 AI', '询问 AI', 'AI に質問'],
   'Ask Before Starting Workers': ['派工前先問我', '派工前先问我', 'ワーカー開始前に確認'],
+  'Ask First': ['先提醒我', '先提醒我', '先に確認'],
   'Ask Management Agent...': ['詢問管理代理…', '询问管理代理…', '管理エージェントに質問…'],
   'Ask Management Agent…': ['詢問管理代理…', '询问管理代理…', '管理エージェントに質問…'],
   'Ask about projects, Agents, settings, or opening a Terminal.': [
@@ -610,6 +621,12 @@ const managementStrings = <String, List<String>>{
   'Collapse': ['收合', '收起', '折りたたむ'],
   'Compact': ['縮小', '缩小', '縮小'],
   'Compact panel': ['縮小面板', '缩小面板', 'パネルを縮小'],
+  'Compactions Before It Is Due': ['壓縮幾次後該換', '压缩几次后该换', '更新が必要になる圧縮回数'],
+  'Compactions so far: {count}': [
+    '目前已壓縮：{count} 次',
+    '目前已压缩：{count} 次',
+    'これまでの圧縮回数：{count}',
+  ],
   'Compare the documentation with the current code and suggest updates where they no longer match.':
       [
         '比對文件與目前程式碼，並對不一致的地方提出更新建議。',
@@ -1057,6 +1074,11 @@ const managementStrings = <String, List<String>>{
   'Go to Your Answer': ['前往你的回覆', '前往你的回复', '自分の回答へ移動'],
   'Group Chat': ['群組聊天室', '群组聊天室', 'グループチャット'],
   'Group Chat Reminder': ['群組對話提醒', '群组对话提醒', 'グループチャット通知'],
+  'Growth After Compaction (%)': [
+    '壓縮後佔用達起始的 (%)',
+    '压缩后占用达起始的 (%)',
+    '圧縮後の使用量の比率 (%)',
+  ],
   'Hand Back': ['交還', '交还', '返す'],
   'Happened at {time}, while this computer was not connected.': [
     '發生於 {time}，當時這台電腦離線。',
@@ -1186,6 +1208,11 @@ const managementStrings = <String, List<String>>{
     '它正在終端機等待回答。',
     '它正在终端等待回答。',
     'ターミナルで回答を待っています。',
+  ],
+  'It waits for: {reasons}': [
+    '還在等：{reasons}',
+    '还在等：{reasons}',
+    '待機中：{reasons}',
   ],
   'Its Agent gets your message. {computer} stays in charge.': [
     'Agent 會收到你的訊息，負責方仍是 {computer}。',
@@ -1393,8 +1420,10 @@ const managementStrings = <String, List<String>>{
     '原生会话轮次：{status}（未验证成功）',
     'ネイティブターン：{status}（成功未検証）',
   ],
+  'Nearly Full at (%)': ['快滿的門檻 (%)', '快满的门槛 (%)', '満杯とみなす割合 (%)'],
   'Needs You': ['需要你處理', '需要你处理', '要対応'],
   'Needs an Answer': ['需要回答', '需要回答', '回答待ち'],
+  'Never Renew': ['關閉', '关闭', '更新しない'],
   'New Bot': ['新增 Bot', '新建 Bot', 'Bot を追加'],
   'New Chat': ['新對話', '新对话', '新しいチャット'],
   'New Messages': ['有新訊息', '有新消息', '新着メッセージ'],
@@ -1957,6 +1986,9 @@ const managementStrings = <String, List<String>>{
   'Rename': ['重新命名', '重命名', '名前を変更'],
   'Rename Chat': ['重新命名對話', '重命名对话', 'チャットの名前を変更'],
   'Rename session': ['重新命名對話', '重命名会话', 'セッション名を変更'],
+  'Renew Automatically': ['自動換', '自动换', '自動で更新'],
+  'Renew Now': ['現在就換', '现在就换', '今すぐ更新'],
+  'Renew the Lead\'s Conversation': ['組長換新對話', '组长换新对话', 'リーダーの会話を更新'],
   'Reopen': ['重新開啟', '重新打开', '再開'],
   'Repeat': ['重複', '重复', '繰り返し'],
   'Reply': ['回覆', '回复', '返信'],
@@ -2686,6 +2718,11 @@ const managementStrings = <String, List<String>>{
         '执行工作的电脑无法确认它的 Agent 有没有模型 {model}。请查看它的 Terminal。',
         '作業を行うコンピューターは、その Agent にモデル {model} があるか確認できませんでした。その Terminal を確認してください。',
       ],
+  'The conversation of the lead could not be renewed. Try again.': [
+    '組長的對話沒有換成，請再試一次。',
+    '组长的对话没有换成，请再试一次。',
+    'リーダーの会話を更新できませんでした。もう一度お試しください。',
+  ],
   'The conversation stays in the history and can be opened again.': [
     '對話會留在歷史記錄中，之後可以重新開啟。',
     '对话会留在历史记录中，之后可以重新打开。',
@@ -2803,6 +2840,12 @@ const managementStrings = <String, List<String>>{
         '没有指定对象的消息都会交给组长。你仍然可以用 @ 直接找其他人。',
         '宛先のないメッセージはすべてリーダーに届きます。@ でほかの相手に直接送ることもできます。',
       ],
+  'The lead goes on in a new conversation of its Agent in the same chat. Your rules and the open work are passed on.':
+      [
+        '組長會在同一個聊天改用 Agent 的新對話，你的規則和未完成的工作會帶過去。',
+        '组长会在同一个聊天改用 Agent 的新对话，你的规则和未完成的工作会带过去。',
+        'リーダーは同じチャットのまま Agent の新しい会話に移ります。ルールと未完了の作業は引き継がれます。',
+      ],
   'The lead of the group chat always stays.': [
     '群組聊天的組長會一直保留。',
     '群组聊天的组长会一直保留。',
@@ -2833,6 +2876,11 @@ const managementStrings = <String, List<String>>{
     '額度已恢復，組長已切回第一順位。',
     '额度已恢复，组长已切回第一顺位。',
     '利用枠が回復したためリーダーを第一候補に戻しました。',
+  ],
+  'The lead started a new conversation.': [
+    '組長已換新對話',
+    '组长已换新对话',
+    'リーダーが新しい会話を始めました',
   ],
   'The lead switched because its quota ran out.': [
     '組長額度已用完，已切換 Agent。',
@@ -3615,6 +3663,11 @@ const managementStrings = <String, List<String>>{
     '这段对话已在另一个标签页打开。',
     'この会話はすでに別のタブで開かれています。',
   ],
+  'This conversation was compacted {count} times.': [
+    '這個對話已壓縮 {count} 次。',
+    '这个对话已压缩 {count} 次。',
+    'この会話は {count} 回圧縮されました。',
+  ],
   'This file can run as a program, so it is not opened here. It can be found on the computer of this chat.':
       [
         '這個檔案可以當程式執行，因此不在這裡開啟。可以在這個聊天所在的電腦上找到它。',
@@ -4028,6 +4081,7 @@ const managementStrings = <String, List<String>>{
         '未完了の作業がある間、キャッシュが切れる直前に Alera が Agent に状況を確認します。止まった作業に気付き、トークンも節約できます。',
       ],
   'Who It Is and What It Does': ['它是誰，負責什麼', '它是谁，负责什么', '役割と担当する仕事'],
+  'Withdraw Agreement': ['取消同意', '取消同意', '同意を取り消す'],
   'Withdrawn by {name}: {reason}': [
     '{name} 已註銷：{reason}',
     '{name} 已撤销：{reason}',
@@ -4134,10 +4188,12 @@ const managementStrings = <String, List<String>>{
   'Your Own Answer': ['你的答案', '你的答案', '自分の回答'],
   'Zoom In': ['放大', '放大', '拡大'],
   'Zoom Out': ['縮小', '缩小', '縮小'],
+  'a nearly full context': ['context 快滿', 'context 快满', 'コンテキストが満杯に近づくこと'],
   'adapter not found': ['找不到介接器', '找不到适配器', 'アダプターが見つかりません'],
   'agentMessage': ['代理指令', '代理指令', 'エージェントへの指示'],
   'allow_always': ['永久允許', '永久允许', '常に許可'],
   'allow_once': ['允許一次', '允许一次', '一度だけ許可'],
+  'an approval': ['核准', '批准', '承認'],
   'applied': ['已套用', '已应用', '適用済み'],
   'approved': ['已核准', '已批准', '承認済み'],
   'archived': ['已封存', '已归档', 'アーカイブ済み'],
@@ -4163,6 +4219,7 @@ const managementStrings = <String, List<String>>{
   'interrupted': ['已中斷', '已中断', '中断'],
   'max_tokens': ['達到 token 上限', '达到 token 上限', 'トークン上限'],
   'max_turn_requests': ['達到輪次請求上限', '达到轮次请求上限', 'ターン要求上限'],
+  'messages that are on their way': ['訊息送達', '消息送达', '送信中のメッセージの到着'],
   'model {model}': ['模型 {model}', '模型 {model}', 'モデル {model}'],
   'move': ['移動', '移动', '移動'],
   'nonzero exit': ['非零結束碼', '非零退出码', '非ゼロ終了'],
@@ -4191,13 +4248,21 @@ const managementStrings = <String, List<String>>{
   'status': ['狀態', '状态', '状態'],
   'supported': ['支援', '支持', '対応'],
   'switch_mode': ['切換模式', '切换模式', 'モード切替'],
+  'ten quiet minutes after your message': [
+    '你最後一則訊息滿 10 分鐘',
+    '你最后一条消息满 10 分钟',
+    '最後のメッセージから 10 分',
+  ],
   'terminal': ['終端機', '终端', 'ターミナル'],
   'terminalInput': ['終端機輸入', '终端输入', 'ターミナル入力'],
   'text': ['文字', '文本', 'テキスト'],
+  'the lead to finish its work': ['組長做完手上的事', '组长做完手上的事', 'リーダーの作業の完了'],
+  'the next day': ['隔天（一天最多自動換一次）', '隔天（一天最多自动换一次）', '翌日（自動更新は 1 日 1 回まで）'],
   'the other computer': ['另一台電腦', '另一台电脑', '相手のコンピューター'],
   'think': ['思考', '思考', '思考'],
   'turnEnded': ['輪次已結束', '轮次已结束', 'ターン終了'],
   'uncertain': ['結果未知', '结果未知', '結果不明'],
+  'unchecked reports': ['回報檢查完', '回报检查完', '未確認の報告の確認'],
   'vs {base}': ['與 {base} 比較', '与 {base} 比较', '{base} と比較'],
   '{agent} cannot be started with a chosen model.': [
     '{agent} 無法指定模型啟動。',

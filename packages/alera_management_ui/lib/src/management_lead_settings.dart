@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'management_check_settings.dart';
 import 'management_dispatch_order_editor.dart';
+import 'management_lead_fresh_chat.dart';
 import 'management_localizations.dart';
 import 'management_rooms_controller.dart';
 
@@ -327,6 +328,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                 loadModels: (agent) =>
                     widget.rooms.client.roomAgentModels('installed:$agent'),
               ),
+            ManagementFreshChatSettings(rooms: widget.rooms),
             if (widget.rooms.wakesADay != null || widget.rooms.keepWarm != null)
               Align(
                 alignment: AlignmentDirectional.centerStart,

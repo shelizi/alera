@@ -43,3 +43,7 @@ Settings are only read. Checked against official documentation on 2027-01-01.
 | Pi | `compaction.*` in `~/.pi/agent/settings.json` | On, 16K below the window | `compaction_start`/`compaction_end`, which Alera does not read |
 
 Only Claude Code and Codex report compactions to Alera, so only for them can it become due. For the others **Renew Now** still works.
+
+## Apps
+
+Desktop (GPUI and Classic), phone and web show the choices in the lead's settings and a card in the group chat from the time it is due, both with the reason and with what it still waits for. They send `setRoomLeadOption` with a `freshChat.` option, and show nothing with a Host that does not report `freshChat`.
