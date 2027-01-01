@@ -6,7 +6,14 @@
 pub fn is_secret_file_name(name: &str) -> bool {
     let name = name.trim().to_ascii_lowercase();
     let kind = name.rsplit_once('.').map_or("", |(_, kind)| kind);
-    name.ends_with(".env")
+    // Settings of .NET and Azure Functions, and what Terraform and Kubernetes
+    // keep their access in.
+    (name.starts_with("appsettings.") && name.ends_with(".json") && name != "appsettings.json")
+        || name.ends_with(".tfstate")
+        || name.ends_with(".tfstate.backup")
+        || name.ends_with(".kubeconfig")
+        || matches!(name.as_str(), "local.settings.json" | "kubeconfig")
+        || name.ends_with(".env")
         || name.contains(".env.")
         || matches!(
             name.as_str(),
