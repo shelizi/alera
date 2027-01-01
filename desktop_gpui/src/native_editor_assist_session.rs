@@ -185,6 +185,7 @@ impl AssistSession {
             (self.relay.clone(), self.bridge.clone(), self.memory.clone());
         let (workspace_id, title) = (self.workspace_id.clone(), self.title.clone());
         let mut restore_draft = Some(request.restore_draft);
+        let (tab_id, edit_id) = (request.tab_id, request.edit_id.clone());
         std::thread::spawn(move || {
             let (choice, instructions) = configured_choice(&bridge, request.model);
             let mut context = request.context;
@@ -210,7 +211,6 @@ impl AssistSession {
             );
             let _ = events.send_blocking(Event::Done(result));
         });
-        let (tab_id, edit_id) = (request.tab_id, request.edit_id.clone());
         cx.spawn(async move |session, cx| {
             while let Ok(event) = received.recv().await {
                 let done = matches!(event, Event::Done(_));
