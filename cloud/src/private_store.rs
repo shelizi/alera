@@ -80,7 +80,7 @@ pub(super) async fn sqlite_overview(
 }
 
 #[async_trait]
-pub(crate) trait PrivateStore:
+pub(super) trait PrivateStore:
     CredentialRepository
     + crate::external_oauth::OAuthStore
     + super::migration::MigrationSource

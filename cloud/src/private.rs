@@ -82,8 +82,7 @@ mod supervisor;
 mod supervisor_profile;
 #[path = "private_supervisor_recovery.rs"]
 mod supervisor_recovery;
-// The tests of external applications reset a password through it.
-pub(crate) use storage::PrivateStore;
+use storage::PrivateStore;
 
 const HELP: &str = "alera-cloud private init
 alera-cloud private serve
@@ -849,6 +848,16 @@ async fn run_with_store<S: PrivateStore>(
     result
 }
 
+/// A password reset ends the grants of external applications, which their tests show.
+#[cfg(test)]
+pub(crate) async fn reset_password_for_test(
+    store: &crate::sqlite_store::SqliteStore,
+    account: Uuid,
+    salt: &[u8],
+    hash: &[u8],
+) -> anyhow::Result<()> {
+    store.reset_local_password(account, salt, hash).await
+}
 #[cfg(test)]
 #[path = "private_tests.rs"]
 mod tests;
