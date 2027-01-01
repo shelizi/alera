@@ -55,4 +55,4 @@ final class RepositoryBrowserOpenerProvider
 }
 
 String _$repositoryBrowserOpenerHash() =>
-    r'912bce554bddb784c8c7fdf91c434b25d8b37603';
+    r'638b838708fb947936bb1d34a155b1ad061da986';

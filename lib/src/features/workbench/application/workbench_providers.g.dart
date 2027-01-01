@@ -647,7 +647,7 @@ final class WorktreeSetupRunnerProvider
 }
 
 String _$worktreeSetupRunnerHash() =>
-    r'742cf23dff3e2a22adbe0a22b7dd37c0dcf66411';
+    r'1ae540638203f6aaec8251d270d020dcf8291fca';
 
 @ProviderFor(editorSessionRegistry)
 final editorSessionRegistryProvider = EditorSessionRegistryProvider._();

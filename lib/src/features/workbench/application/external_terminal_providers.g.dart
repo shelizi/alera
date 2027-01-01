@@ -55,4 +55,4 @@ final class ExternalTerminalLauncherProvider
 }
 
 String _$externalTerminalLauncherHash() =>
-    r'7d58e399669a6dd40bd6c9beb1661f88c65b4276';
+    r'32c3e1e7cf89de858b95ac507df4f90648359033';

@@ -132,7 +132,7 @@ final class ExternalEditorLauncherForProvider
 }
 
 String _$externalEditorLauncherForHash() =>
-    r'05c137beb3feb42cdebf064bff8f2276fb135082';
+    r'f009566c92866dc7706c2e0de13c4892548ea6b2';
 
 final class ExternalEditorLauncherForFamily extends $Family
     with $FunctionalFamilyOverride<ExternalEditorLauncher, ExternalEditorKind> {

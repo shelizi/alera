@@ -55,7 +55,7 @@ final class WorkspaceFolderOpenerProvider
 }
 
 String _$workspaceFolderOpenerHash() =>
-    r'9fab54d625cfe82b2b0bd97279fffbdb1a5bdc95';
+    r'7f3e810d1b8ce57a267edeabf17cf05355859efa';
 
 @ProviderFor(projectService)
 final projectServiceProvider = ProjectServiceProvider._();
