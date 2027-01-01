@@ -1,4 +1,5 @@
 import 'package:alera/src/features/agent_quota/domain/agent_quota.dart';
+import 'package:alera/src/features/agent_quota/domain/agent_quota_forecast.dart';
 import 'package:flutter/widgets.dart';
 
 typedef AgentQuotaActionBuilder = Widget Function({
@@ -13,7 +14,20 @@ class const AgentQuotaInlineActions({
   final AgentQuotaActionBuilder? claudeTui,
   final AgentQuotaActionBuilder? accountSwitch,
   final AgentQuotaActionBuilder? apiEquivalentCost,
+  final Future<AgentQuotaHistory> Function(
+    String hostId,
+    AgentQuotaSnapshot snapshot,
+  )?
+  forecastHistory,
 }) {
+  Future<AgentQuotaHistory> Function()? historyLoader(
+    String hostId,
+    AgentQuotaSnapshot snapshot,
+  ) {
+    final load = forecastHistory;
+    return load == null ? null : () => load(hostId, snapshot);
+  }
+
   Widget buildAccountSwitch({
     required String hostId,
     required AgentQuotaSnapshot snapshot,

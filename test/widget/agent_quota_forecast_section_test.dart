@@ -1,0 +1,107 @@
+import 'package:alera/src/app/localization/alera_localizations.dart';
+import 'package:alera/src/app/theme/alera_dark_theme.dart';
+import 'package:alera/src/features/agent_quota/domain/agent_quota.dart';
+import 'package:alera/src/features/agent_quota/domain/agent_quota_forecast.dart';
+import 'package:alera/src/features/agent_quota/presentation/agent_quota_forecast_chart.dart';
+import 'package:alera/src/features/agent_quota/presentation/agent_quota_forecast_section.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('says each of the conclusions', (tester) async {
+    await _pump(tester, <String, Object?>{
+      'conclusion': 'runsOut',
+      'runsOutAt': 1_800_000_000_000,
+      'earlyByMs': const Duration(days: 3).inMilliseconds,
+    });
+    expect(find.textContaining('3 days before the reset'), findsOneWidget);
+
+    await _pump(tester, <String, Object?>{
+      'conclusion': 'enough',
+      'leftAtResetPercent': 20.2,
+    });
+    expect(
+      find.text('Enough until the reset, with about 20% left'),
+      findsOneWidget,
+    );
+
+    await _pump(tester, <String, Object?>{'conclusion': 'unknown'});
+    expect(find.text('Not enough data to estimate yet'), findsOneWidget);
+  });
+
+  testWidgets('shows nothing for an earlier Host', (tester) async {
+    await _pump(tester, null);
+    expect(tester.getSize(find.byType(AgentQuotaForecastSection)).height, 0);
+  });
+
+  testWidgets('reads the history only when opened, also when narrow', (
+    tester,
+  ) async {
+    var reads = 0;
+    await _pump(
+      tester,
+      <String, Object?>{'conclusion': 'enough', 'periodLabel': 'Weekly'},
+      width: 220,
+      loadHistory: () async {
+        reads++;
+        return AgentQuotaHistory.fromJson(<String, Object?>{
+          'from': 0,
+          'to': 100,
+          'points': <Object?>[
+            <String, Object?>{'at': 0, 'remainingPercent': 100},
+            <String, Object?>{'at': 50, 'remainingPercent': 60},
+          ],
+        });
+      },
+    );
+    expect(reads, 0);
+
+    await tester.tap(find.text('Enough at this pace'));
+    await tester.pumpAndSettle();
+
+    expect(reads, 1);
+    expect(find.byType(AgentQuotaForecastChart), findsOneWidget);
+    // Without a fixed reset there is no even use to compare with.
+    expect(find.text('Remaining'), findsOneWidget);
+    expect(find.textContaining('Resets'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+Future<void> _pump(
+  WidgetTester tester,
+  Map<String, Object?>? forecast, {
+  double width = 360,
+  Future<AgentQuotaHistory> Function()? loadHistory,
+}) {
+  return tester.pumpWidget(
+    MaterialApp(
+      supportedLocales: supportedAleraLocales,
+      localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+        AleraLocalizationsDelegate(),
+        ...GlobalMaterialLocalizations.delegates,
+      ],
+      theme: buildAleraDarkTheme(),
+      home: Scaffold(
+        body: SizedBox(
+          width: width,
+          child: SingleChildScrollView(
+            child: AgentQuotaForecastSection(
+              key: UniqueKey(),
+              loadHistory: loadHistory,
+              snapshot: AgentQuotaSnapshot.fromJson(<String, Object?>{
+                'provider': 'codex',
+                'accountId': 'default',
+                'displayName': 'Codex',
+                'status': 'ok',
+                'updatedAt': 1_800_000_000_000,
+                'forecast': ?forecast,
+              }),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
