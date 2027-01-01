@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'management_localizations.dart';
 import 'management_transcript_scroll.dart';
@@ -91,7 +92,16 @@ class _ManagementScrollTimeState extends State<ManagementScrollTime> {
     _timer?.cancel();
     _reader = false;
     _metrics = null;
-    _visible.value = false;
+    if (!_visible.value) return;
+    // The viewport reports a jump of its own while it lays out, and nothing may
+    // ask for another build then.
+    if (SchedulerBinding.instance.schedulerPhase != .persistentCallbacks) {
+      _visible.value = false;
+      return;
+    }
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _metrics == null) _visible.value = false;
+    });
   }
 
   bool _onScroll(ScrollNotification notification) {
