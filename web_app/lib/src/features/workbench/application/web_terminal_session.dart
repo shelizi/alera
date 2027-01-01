@@ -19,6 +19,10 @@ class WebTerminalSession({
   static const _scrollbackLines = 10000;
   static const _resizeDelay = Duration(milliseconds: 80);
 
+  /// How often an attach or a resume without an answer is asked again before
+  /// the user is asked to do it.
+  static const _unansweredRetries = 2;
+
   /// How long a terminal goes on after it was hidden. A short look at a chat
   /// then costs nothing, and a program that just started still gets answers to
   /// what it asks the terminal.
@@ -44,6 +48,7 @@ class WebTerminalSession({
 
   /// Whether the Host sends output here and takes what is typed.
   bool _attached = false;
+  int _unanswered = 0;
 
   /// Counts the times this was attached or released, so that an answer to an
   /// earlier one is told apart.
@@ -129,7 +134,12 @@ class WebTerminalSession({
       terminal.onResize = (cols, rows, _, _) => _resize(cols, rows);
       phase.value = WebTerminalPhase.ready;
       catchingUp.value = false;
+      _unanswered = 0;
       if (!_visible) _pauseSoon();
+    } on TimeoutException catch (failure) {
+      if (turn != _turn || _disposed) return;
+      if (++_unanswered > _unansweredRetries) return _fail(failure);
+      await _attach(turn, kept: kept);
     } on Object catch (failure) {
       if (turn == _turn) _fail(failure);
     }
@@ -216,8 +226,17 @@ class WebTerminalSession({
         } on Object catch (failure) {
           if (turn != _turn) continue;
           if (!pause) {
-            // Without the missed output the screen would be wrong for good.
-            _fail(failure);
+            // Without the missed output the screen would be wrong for good. A
+            // reply that got lost costs a new attach, and no click.
+            if (failure is TimeoutException &&
+                ++_unanswered <= _unansweredRetries) {
+              final visible = _visible;
+              release();
+              _visible = visible;
+              attach().ignore();
+            } else {
+              _fail(failure);
+            }
             return;
           }
           if (failure is! TimeoutException) {
@@ -302,6 +321,10 @@ class WebTerminalSession({
   void Function(Object, StackTrace) _failNow() {
     final turn = _turn;
     return (failure, stackTrace) {
+      // A late reply on a slow path says nothing about the terminal. A dead
+      // connection is noticed and replaced on its own, and what was typed is
+      // never sent twice: the screen shows whether it arrived.
+      if (failure is TimeoutException) return;
       if (turn == _turn) _fail(failure, stackTrace);
     };
   }
