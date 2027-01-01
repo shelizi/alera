@@ -21,6 +21,7 @@ mod search;
 #[cfg(test)]
 mod tests;
 mod worktree_view;
+mod write_guard;
 
 use gate::Gate;
 use path_rules::DenyList;

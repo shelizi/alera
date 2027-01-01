@@ -314,6 +314,26 @@ impl ServerActor {
         dunce::canonicalize(Path::new(&workspace.path)).ok()
     }
 
+    /// The build and script files that external work changed, read now.
+    pub(super) async fn external_risk_paths(&self, item: &BotAssignment) -> Vec<String> {
+        if !item.is_external() {
+            return Vec::new();
+        }
+        let Ok(Some(work)) = self.runtime_store.external_work(&item.id).await else {
+            return Vec::new();
+        };
+        let Some(worktree) = self.external_worktree(item).await else {
+            return Vec::new();
+        };
+        let base = work.base_commit;
+        tokio::task::spawn_blocking(move || external_changes(&worktree, &base))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .map(|changes| changes.risk_paths)
+            .unwrap_or_default()
+    }
+
     /// The `external` object of an assignment, for apps and the lead.
     pub(super) async fn external_work_view(&self, item: &BotAssignment) -> Result<Option<Value>> {
         if !item.is_external() {

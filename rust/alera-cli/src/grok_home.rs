@@ -83,6 +83,7 @@ fn path_launchers(environment: &BTreeMap<String, String>) -> Vec<PathBuf> {
         vec![String::new()]
     };
     std::env::split_paths(path)
+        .filter(|directory| directory.is_absolute())
         .flat_map(|directory| {
             extensions
                 .iter()

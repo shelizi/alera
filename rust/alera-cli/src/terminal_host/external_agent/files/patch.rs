@@ -15,6 +15,7 @@ use super::super::{ErrorCode, ExternalError};
 use super::gate::Gate;
 use super::path_rules::{self, DenyList};
 use super::worktree_view::{file_error, Found, WorktreeView};
+use super::write_guard::WriteGuard;
 
 const MAX_ARGUMENT_BYTES: usize = 192 * 1024;
 
@@ -90,6 +91,17 @@ pub(super) fn apply_patch(
 ) -> Result<Value, ExternalError> {
     let view = WorktreeView::open(worktree, denied)?;
     distinct(&arguments.changes)?;
+    // The whole batch is looked at together, and before anything is written.
+    let guard = WriteGuard::new(&view.repo, view.path());
+    let paths = arguments
+        .changes
+        .iter()
+        .map(Change::path)
+        .collect::<Vec<_>>();
+    for path in &paths {
+        path_rules::segments(path)?;
+        guard.check(path, &paths)?;
+    }
     let planned = arguments
         .changes
         .into_iter()

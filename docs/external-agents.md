@@ -20,6 +20,11 @@ Nothing is open until each of these is done:
 - Only the desktop app of that computer can open or widen access. A phone or web client can read it and turn it off. Another computer of the account has no access to it at all.
 - The lead proposes work only for a worktree created with `skipSetup`, so no setup script or copied file is in it, and you approve it like any other worker.
 - A project whose version control holds keys or credentials cannot be shared. Hidden files, files Git ignores, key and credential files, links and your own deny patterns are neither read nor written.
+- Hidden as access data too: `*.tfstate`, `*.kubeconfig`, `kubeconfig`, `appsettings.*.json` and `local.settings.json`. A tracked state file or kubeconfig also keeps the project from being shared.
+- Read but never written: Agent instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and the like, in any folder), Windows programs and scripts (`.cmd`, `.bat`, `.exe`, `.ps1`, `.vbs`, `.wsf` and the like; `.js` is source code), the folder `core.hooksPath` names, and any file that would put `HEAD`, `objects` and `refs` together in one folder.
+- Build settings may be changed. The lead is told to read the diff first and not to build, and the changed build and script files are named.
+- At most 4 calls run at once. A call that timed out or was cancelled keeps its place until its work ends. A `diff` stops after 10 seconds and says `truncated`.
+- The audit counts failed calls that are alike on one row, and keeps successful writes and commits apart from other calls.
 - A file with more than one name (a hard link) is neither read, searched, shown, changed nor committed, because one of its names may be outside the project. This includes files the project links on purpose. Its name still appears in the file list, and a diff only counts it as hidden.
 - A commit runs no hook. It is refused when the repository requires signing, is busy, or is not on the branch of the work.
 - An Agent has one work at a time by default, at most four, and one when its connector does not use subagents. Calls are limited for each Agent and recorded in an audit without file contents.

@@ -233,7 +233,14 @@ impl ServerActor {
             } else {
                 None
             };
+            let risk_paths = match wake.cause {
+                BotWakeCause::Reported | BotWakeCause::CheckRequested | BotWakeCause::Failed => {
+                    self.external_risk_paths(&assignment).await
+                }
+                _ => Vec::new(),
+            };
             updates.push(Update {
+                risk_paths,
                 assignment,
                 cause: wake.cause,
                 detail,

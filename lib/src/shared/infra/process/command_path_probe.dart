@@ -52,7 +52,9 @@ String? resolveCommandOnPath(
   final join = windows ? p.windows.join : p.posix.join;
   for (final segment in pathValue.split(windows ? ';' : ':')) {
     final directory = _cleanPathSegment(segment, windows: windows);
-    if (directory == null) {
+    // A relative folder would name one below the current directory.
+    final context = windows ? p.windows : p.posix;
+    if (directory == null || !context.isAbsolute(directory)) {
       continue;
     }
     for (final candidate in _candidateNames(

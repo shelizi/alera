@@ -242,7 +242,14 @@ fn resolve_from_path<F: Fn(&Path) -> bool>(
         } else {
             segment
         };
-        if segment.is_empty() {
+        // A relative folder would name one below the current directory.
+        let first = segment.as_bytes();
+        let absolute = if windows {
+            segment.starts_with(r"\\") || first.get(1) == Some(&b':')
+        } else {
+            segment.starts_with('/')
+        };
+        if !absolute {
             continue;
         }
         for candidate in &candidates {

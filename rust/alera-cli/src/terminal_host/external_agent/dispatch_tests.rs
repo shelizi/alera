@@ -380,3 +380,59 @@ async fn answer(link: &mut McpLink) -> Value {
         .unwrap();
     decode(&frame)
 }
+
+/// Every call waits until the test lets it go.
+struct Slow(Arc<tokio::sync::Semaphore>);
+
+impl ExternalToolHandler for Slow {
+    fn tools(&self) -> &'static [&'static str] {
+        &["work_list"]
+    }
+
+    fn call<'a>(
+        &'a self,
+        _context: &'a CallContext,
+        _tool: &'a str,
+        _arguments: &'a Map<String, Value>,
+    ) -> ExternalFuture<'a, Value> {
+        Box::pin(async move {
+            let _go = self.0.acquire().await;
+            Ok(json!({}))
+        })
+    }
+}
+
+#[tokio::test]
+async fn work_nobody_waits_for_still_takes_its_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+    let (inbox, _commands) = unbounded_channel();
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let dispatcher = Arc::new(ExternalDispatcher::with_parts(
+        store,
+        inbox,
+        vec![Arc::new(Slow(gate.clone()))],
+        Arc::new(OneClaim(true)),
+    ));
+    let call = || {
+        let context = CallContext {
+            agent_id: "agent".into(),
+            grant_id: "grant".into(),
+            access: ExternalAccess::Write,
+            now: chrono::Utc::now(),
+        };
+        dispatcher
+            .clone()
+            .execute(context, "work_list".into(), Map::new())
+    };
+    let soon = std::time::Duration::from_millis(50);
+    for _ in 0..RUNNING_CALLS {
+        assert!(tokio::time::timeout(soon, call()).await.is_err());
+    }
+    assert_eq!(call().await.unwrap_err().code, ErrorCode::RuntimeBusy);
+    gate.add_permits(RUNNING_CALLS + 1);
+    while dispatcher.slots.available_permits() < RUNNING_CALLS {
+        tokio::time::sleep(soon).await;
+    }
+    assert!(call().await.is_ok());
+}

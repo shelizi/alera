@@ -361,7 +361,10 @@ pub fn discover_language_servers(
         );
     }
     if let Some(path) = std::env::var_os("PATH") {
-        for directory in std::env::split_paths(&path).take(MAX_DIRS) {
+        for directory in std::env::split_paths(&path)
+            .filter(|directory| directory.is_absolute())
+            .take(MAX_DIRS)
+        {
             push_directory(&mut directories, directory, DiscoverySource::Path);
         }
     }

@@ -243,9 +243,13 @@ fn build_command(
     executable: &str,
     arguments: &[String],
     working_directory: Option<String>,
-    environment: Option<HashMap<String, String>>,
+    mut environment: Option<HashMap<String, String>>,
     include_parent_environment: bool,
 ) -> Command {
+    let of_the_user = environment.as_mut().is_some_and(|all| {
+        all.remove(alera_core::executable_search::USER_COMMAND)
+            .is_some()
+    });
     let path = background_command_environment_path(environment.as_ref());
     let mut command = alera_core::process_shell::windowless_async_shell_command(
         executable,
@@ -261,6 +265,11 @@ fn build_command(
     }
     if let Some(environment) = environment {
         command.envs(environment);
+    }
+    if of_the_user {
+        alera_core::executable_search::for_user_command(command.as_std_mut());
+    } else {
+        alera_core::executable_search::protect_command(command.as_std_mut());
     }
     // The shell does not necessarily exec the command it was given, so killing
     // the child alone can leave the real process running with the output pipes

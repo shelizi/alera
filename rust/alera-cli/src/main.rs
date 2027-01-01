@@ -155,6 +155,8 @@ use alera_core::chat_diagram::WORKER_ARGUMENT;
 const USAGE_EXIT_CODE: i32 = 64;
 
 fn main() {
+    // Before any child, and while there is only this thread.
+    alera_core::executable_search::forget_inherited_protection();
     if let Some(arguments) = agent_status::codex_terminal_wrapper_arguments() {
         std::process::exit(agent_status::run_codex_terminal_launcher(&arguments));
     }

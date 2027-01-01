@@ -52,68 +52,13 @@ pub fn windows_shell_invocation(executable: &str, arguments: &[String]) -> Shell
     }
     line.push('"');
     ShellInvocation::Windows {
-        program: "cmd.exe".to_string(),
+        program: crate::executable_search::system_command_shell(),
         raw_arguments: line,
     }
 }
 
-/// Resolves an executable on Windows by checking `PATHEXT` (`.COM;.EXE;.BAT;.CMD`)
-/// against the working directory, PATH, and standard user tool directories.
 #[cfg(windows)]
-pub fn resolve_windows_executable(
-    executable: &str,
-    working_directory: Option<&str>,
-    environment_path: Option<&str>,
-) -> String {
-    if executable.contains(['/', '\\']) {
-        return executable.to_string();
-    }
-    let extensions = if std::path::Path::new(executable).extension().is_some() {
-        vec![String::new()]
-    } else {
-        std::env::var("PATHEXT")
-            .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string())
-            .split(';')
-            .filter(|extension| !extension.is_empty())
-            .map(str::to_string)
-            .collect()
-    };
-    let mut directories = Vec::new();
-    if let Some(working_directory) = working_directory {
-        directories.push(std::path::PathBuf::from(working_directory));
-    } else if let Ok(current_directory) = std::env::current_dir() {
-        directories.push(current_directory);
-    }
-    if let Some(path) = environment_path {
-        directories.extend(std::env::split_paths(path));
-    } else if let Ok(path) = std::env::var("PATH") {
-        directories.extend(std::env::split_paths(&path));
-    }
-    // Fallback directories for user-level package managers (Scoop, npm, pnpm, Cargo)
-    // to handle tools installed mid-session before PATH propagation reaches the process.
-    if let Ok(user_profile) = std::env::var("USERPROFILE") {
-        let user_path = std::path::Path::new(&user_profile);
-        directories.push(user_path.join("scoop").join("shims"));
-        directories.push(user_path.join(".cargo").join("bin"));
-        directories.push(user_path.join(".local").join("bin"));
-    }
-    if let Ok(app_data) = std::env::var("APPDATA") {
-        directories.push(std::path::Path::new(&app_data).join("npm"));
-    }
-    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-        directories.push(std::path::Path::new(&local_app_data).join("pnpm"));
-    }
-
-    for directory in directories {
-        for extension in &extensions {
-            let candidate = directory.join(format!("{executable}{extension}"));
-            if candidate.is_file() {
-                return candidate.to_string_lossy().into_owned();
-            }
-        }
-    }
-    executable.to_string()
-}
+pub use crate::executable_search::resolve_windows_executable;
 
 // A resolved native executable needs no cmd.exe wrapper for a literal version
 // query. A hidden shell does not guarantee that a console grandchild remains
@@ -132,18 +77,19 @@ fn direct_native_version_probe(executable: &str, arguments: &[String]) -> bool {
 }
 
 /// Builds a windowless asynchronous command, using the shell when needed.
+/// `_working_directory` is never searched for the executable.
 #[cfg(feature = "async-process")]
 pub fn windowless_async_shell_command(
     executable: &str,
     arguments: &[String],
-    working_directory: Option<&str>,
+    _working_directory: Option<&str>,
     environment_path: Option<&str>,
 ) -> tokio::process::Command {
     #[cfg(windows)]
-    let resolved = resolve_windows_executable(executable, working_directory, environment_path);
+    let resolved = resolve_windows_executable(executable, environment_path);
     #[cfg(not(windows))]
     let resolved = {
-        let _ = (working_directory, environment_path);
+        let _ = environment_path;
         executable.to_string()
     };
 
@@ -183,14 +129,14 @@ pub fn windowless_async_shell_command(
 pub fn windowless_shell_command(
     executable: &str,
     arguments: &[String],
-    working_directory: Option<&str>,
+    _working_directory: Option<&str>,
     environment_path: Option<&str>,
 ) -> std::process::Command {
     #[cfg(windows)]
-    let resolved = resolve_windows_executable(executable, working_directory, environment_path);
+    let resolved = resolve_windows_executable(executable, environment_path);
     #[cfg(not(windows))]
     let resolved = {
-        let _ = (working_directory, environment_path);
+        let _ = environment_path;
         executable.to_string()
     };
 
@@ -314,11 +260,11 @@ mod windows_version_probe_tests {
         let version = vec!["--version".to_owned()];
         for executable in [r"C:\Agents\agy.cmd", r"C:\Agents\agy.BAT"] {
             let command = windowless_shell_command(executable, &version, None, None);
-            assert_eq!(command.get_program(), std::ffi::OsStr::new("cmd.exe"));
+            assert!(command.get_program().to_string_lossy().ends_with("cmd.exe"));
         }
         for arguments in [vec![], vec!["--version".into(), "--help".into()]] {
             let command = windowless_shell_command(r"C:\Agents\agy.exe", &arguments, None, None);
-            assert_eq!(command.get_program(), std::ffi::OsStr::new("cmd.exe"));
+            assert!(command.get_program().to_string_lossy().ends_with("cmd.exe"));
         }
         assert!(!direct_native_version_probe("agy.exe", &version));
     }
@@ -338,7 +284,11 @@ mod windows_version_probe_tests {
             vec![std::ffi::OsStr::new("--version")]
         );
         let shim = windowless_async_shell_command(r"C:\Agents\agy.cmd", &arguments, None, None);
-        assert_eq!(shim.as_std().get_program(), std::ffi::OsStr::new("cmd.exe"));
+        assert!(shim
+            .as_std()
+            .get_program()
+            .to_string_lossy()
+            .ends_with("cmd.exe"));
     }
 }
 

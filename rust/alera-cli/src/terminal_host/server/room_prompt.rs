@@ -20,15 +20,23 @@ pub(super) fn quoted(text: &str) -> String {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    // Every line is marked, so quoted text cannot pass for another part.
-    text[..end]
-        .lines()
+    marked_lines(&text[..end])
+}
+
+/// Every line is marked, so quoted text cannot pass for another part. A lone
+/// carriage return and the other characters that show as a new line count too.
+pub(super) fn marked_lines(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .trim_end_matches('\n')
+        .split(['\n', '\r', '\u{B}', '\u{C}', '\u{85}', '\u{2028}', '\u{2029}'])
         .map(|line| format!("> {line}\n"))
         .collect()
 }
 
 fn name(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control()).collect()
+    text.chars()
+        .filter(|c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'))
+        .collect()
 }
 
 /// What a message is about.

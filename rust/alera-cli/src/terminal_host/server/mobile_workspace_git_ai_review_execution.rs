@@ -325,7 +325,6 @@ fn executable(
     #[cfg(windows)]
     let resolved = PathBuf::from(alera_core::process_shell::resolve_windows_executable(
         &plan.binary,
-        cwd.to_str(),
         path,
     ));
     #[cfg(not(windows))]
@@ -578,6 +577,7 @@ pub(super) async fn generate(
         .current_dir(directory.path())
         .env_clear()
         .envs(environment);
+    alera_core::executable_search::protect_command(command.as_std_mut());
     let raw = run_process(command, plan.stdin_payload, timeout, cancel).await?;
     let output = if model.agent == "codex" {
         String::from_utf8(bounded_file(

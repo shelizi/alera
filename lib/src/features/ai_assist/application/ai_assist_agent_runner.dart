@@ -106,6 +106,8 @@ class CliAgentTaskRunner({
           environment: <String, String>{
             ...(plan.exactEnvironment ?? environment),
             if (plan.exactEnvironment == null) ...plan.environmentOverrides,
+            // The user's own command may run batch files of the project.
+            if (request.useCustomCommand) UserProcessRunner.marker: '1',
           },
           includeParentEnvironment: plan.exactEnvironment == null,
         );

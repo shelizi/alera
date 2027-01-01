@@ -8,7 +8,9 @@ use std::{
     time::SystemTime,
 };
 
-const EXTENSIONS: &[&str] = &["pem", "key", "pfx", "p12", "jks", "keystore", "ppk"];
+const EXTENSIONS: &[&str] = &[
+    "pem", "key", "pfx", "p12", "jks", "keystore", "ppk", "tfstate",
+];
 const PREFIXES: &[&str] = &["id_rsa", "id_ed25519", "credentials", "secrets"];
 const SHOWN: usize = 20;
 
@@ -16,6 +18,8 @@ pub fn is_secret_file_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     let extension = name.rsplit_once('.').map(|(_, extension)| extension);
     extension.is_some_and(|extension| EXTENSIONS.contains(&extension))
+        || name == "kubeconfig"
+        || name.ends_with(".tfstate.backup")
         || PREFIXES.iter().any(|prefix| name.starts_with(prefix))
 }
 

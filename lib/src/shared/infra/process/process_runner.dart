@@ -34,3 +34,41 @@ abstract interface class ProcessRunner {
     bool includeParentEnvironment = true,
   });
 }
+
+/// Runs what the user asked to have run or opened: setup commands, editors,
+/// terminals and folders. Alera's other commands skip the current directory
+/// when a program is looked for on Windows, which would break batch files that
+/// call their neighbours.
+class const UserProcessRunner(final ProcessRunner _inner)
+    implements ProcessRunner {
+  /// The Rust side takes this out before the child sees it.
+  static const String marker = 'ALERA_USER_COMMAND';
+
+  @override
+  Future<ProcessRunOutput> run(
+    String executable,
+    List<String> arguments, {
+    String? workingDirectory,
+    Map<String, String>? environment,
+  }) => _inner.run(
+    executable,
+    arguments,
+    workingDirectory: workingDirectory,
+    environment: <String, String>{...?environment, marker: '1'},
+  );
+
+  @override
+  Future<StartedProcess> start(
+    String executable,
+    List<String> arguments, {
+    String? workingDirectory,
+    Map<String, String>? environment,
+    bool includeParentEnvironment = true,
+  }) => _inner.start(
+    executable,
+    arguments,
+    workingDirectory: workingDirectory,
+    environment: <String, String>{...?environment, marker: '1'},
+    includeParentEnvironment: includeParentEnvironment,
+  );
+}

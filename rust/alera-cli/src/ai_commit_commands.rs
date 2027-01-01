@@ -614,6 +614,7 @@ async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
     for (key, value) in &plan.extra_env {
         environment.insert(key.clone(), value.clone());
     }
+    alera_core::executable_search::protect_command(command.as_std_mut());
     command
         .envs(environment)
         .stdin(if stdin_prompt.is_some() {

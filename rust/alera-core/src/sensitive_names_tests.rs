@@ -171,3 +171,18 @@ fn a_trailing_space_no_longer_hides_an_extension() {
     assert!(!secret_before("server.pem "));
     assert!(is_secret_file_name("server.pem "));
 }
+
+#[test]
+fn settings_and_state_files_with_access_data_are_secret() {
+    for name in [
+        "appsettings.Development.json",
+        "local.settings.json",
+        "prod.tfstate",
+        "terraform.tfstate.backup",
+        "KubeConfig",
+        "dev.kubeconfig",
+    ] {
+        assert!(is_secret_file_name(name), "{name}");
+    }
+    assert!(!is_secret_file_name("appsettings.json"));
+}

@@ -1,6 +1,7 @@
 import 'package:alera/src/features/workbench/application/repository_browser_opener.dart';
 import 'package:alera/src/shared/infra/git/git_providers.dart';
 import 'package:alera/src/shared/infra/process/process_providers.dart';
+import 'package:alera/src/shared/infra/process/process_runner.dart';
 import 'package:alera/src/shared/infra/uri/uri_providers.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -11,6 +12,6 @@ RepositoryBrowserOpener repositoryBrowserOpener(Ref ref) {
   return RepositoryBrowserOpener(
     gitBackend: ref.watch(gitBackendProvider),
     launcher: ref.watch(externalUriLauncherProvider),
-    processRunner: ref.watch(processRunnerProvider),
+    processRunner: UserProcessRunner(ref.watch(processRunnerProvider)),
   );
 }

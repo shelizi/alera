@@ -7,7 +7,18 @@ use serde::Serialize;
 use sqlx::{sqlite::SqliteRow, Row};
 
 const AUDIT_DAYS: i64 = 90;
-const AUDIT_ROWS: i64 = 10_000;
+/// Successful writes and commits, successful other calls and failed calls are
+/// kept apart, so that many calls of one kind never push out another.
+const AUDIT_BUCKETS: [(&str, i64); 3] = [
+    ("code = 'ok' AND tool IN ('apply_patch','commit')", 50_000),
+    (
+        "code = 'ok' AND tool NOT IN ('apply_patch','commit')",
+        8_000,
+    ),
+    ("code <> 'ok'", 2_000),
+];
+/// A failure like one of this long ago is counted on its row.
+const AUDIT_REPEAT_MINUTES: i64 = 60;
 const REQUEST_DAYS_AFTER_WORK: i64 = 7;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +48,9 @@ pub struct ExternalAuditEntry {
     pub assignment_id: Option<String>,
     pub path: Option<String>,
     pub code: String,
+    /// Failed calls alike are counted on one row, which keeps the first path.
+    pub repeats: i64,
+    pub last_at: Option<String>,
 }
 
 impl RuntimeStore {
@@ -132,6 +146,21 @@ impl RuntimeStore {
         entry: &ExternalAuditEntry,
         now: DateTime<Utc>,
     ) -> Result<()> {
+        if entry.code != "ok" {
+            let counted = sqlx::query("UPDATE externalAudit SET repeats = repeats + 1, lastAt = ? WHERE id = (SELECT MAX(id) FROM externalAudit WHERE agentId = ? AND grantId = ? AND tool = ? AND code = ? AND assignmentId IS ? AND COALESCE(lastAt, at) >= ?)")
+                .bind(format_timestamp(now))
+                .bind(&entry.agent_id)
+                .bind(&entry.grant_id)
+                .bind(&entry.tool)
+                .bind(&entry.code)
+                .bind(&entry.assignment_id)
+                .bind(format_timestamp(now - Duration::minutes(AUDIT_REPEAT_MINUTES)))
+                .execute(self.pool())
+                .await?;
+            if counted.rows_affected() > 0 {
+                return Ok(());
+            }
+        }
         sqlx::query("INSERT INTO externalAudit(at,agentId,grantId,tool,assignmentId,path,code) VALUES(?,?,?,?,?,?,?)")
             .bind(format_timestamp(now))
             .bind(&entry.agent_id)
@@ -142,11 +171,18 @@ impl RuntimeStore {
             .bind(&entry.code)
             .execute(self.pool())
             .await?;
-        sqlx::query("DELETE FROM externalAudit WHERE at < ? OR id <= (SELECT MAX(id) FROM externalAudit) - ?")
+        sqlx::query("DELETE FROM externalAudit WHERE COALESCE(lastAt, at) < ?")
             .bind(format_timestamp(now - Duration::days(AUDIT_DAYS)))
-            .bind(AUDIT_ROWS)
             .execute(self.pool())
             .await?;
+        for (bucket, rows) in AUDIT_BUCKETS {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "DELETE FROM externalAudit WHERE id IN (SELECT id FROM externalAudit WHERE {bucket} ORDER BY id DESC LIMIT -1 OFFSET ?)"
+            )))
+            .bind(rows)
+            .execute(self.pool())
+            .await?;
+        }
         Ok(())
     }
 
@@ -172,6 +208,8 @@ impl RuntimeStore {
                 assignment_id: row.get("assignmentId"),
                 path: row.get("path"),
                 code: row.get("code"),
+                repeats: row.get("repeats"),
+                last_at: row.get("lastAt"),
             })
             .collect())
     }

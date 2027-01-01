@@ -62,8 +62,15 @@ pub(crate) fn command_builder(
     #[cfg(not(test))]
     command.arg(BOOTSTRAP_ARGUMENT);
     command.env_clear();
+    // An environment taken over from a background command of Alera carries
+    // what was added for it, which a terminal must not have.
+    use alera_core::executable_search::{ADDED_BY_ALERA, NO_CURRENT_DIRECTORY};
+    let added = environment.contains_key(ADDED_BY_ALERA);
     for (key, value) in environment {
-        command.env(key, value);
+        let ours = key == ADDED_BY_ALERA || added && key.eq_ignore_ascii_case(NO_CURRENT_DIRECTORY);
+        if !ours {
+            command.env(key, value);
+        }
     }
     command.env(BOOTSTRAP_REQUEST_ENV, request);
     Ok(command)
@@ -94,13 +101,12 @@ fn run_inner() -> Result<i32, String> {
     // This process is already attached to ConPTY and its Job Object. The shell
     // must inherit both, so CREATE_NO_WINDOW from the normal command boundary
     // is intentionally not applicable here.
-    let resolved =
-        alera_core::process_shell::resolve_windows_executable(&request.shell, None, None);
+    let resolved = alera_core::process_shell::resolve_windows_executable(&request.shell, None);
     let is_batch =
         resolved.to_lowercase().ends_with(".cmd") || resolved.to_lowercase().ends_with(".bat");
     #[allow(clippy::disallowed_methods)]
     let mut command = if is_batch {
-        let mut cmd = Command::new("cmd.exe");
+        let mut cmd = Command::new(alera_core::executable_search::system_command_shell());
         cmd.args(["/c", &resolved]);
         cmd
     } else {

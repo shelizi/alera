@@ -778,7 +778,10 @@ impl LocalExternalFileLaunch {
         {
             return Err("External editor launch target changed; try again".into());
         }
-        let mut child = alera_core::child_process::windowless_command(&self.executable)
+        let mut command = alera_core::child_process::windowless_command(&self.executable);
+        // The user's editor, whose terminals inherit its environment.
+        alera_core::executable_search::for_user_command(&mut command);
+        let mut child = command
             .args(&self.arguments)
             .current_dir(&self.workspace)
             .stdin(std::process::Stdio::null())

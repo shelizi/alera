@@ -3,6 +3,7 @@ import 'package:alera/src/features/external_editor/domain/external_editor_spec.d
 import 'package:alera/src/features/external_editor/infra/cli_external_editor_launcher.dart';
 import 'package:alera/src/features/settings/application/settings_controller.dart';
 import 'package:alera/src/shared/infra/process/process_providers.dart';
+import 'package:alera/src/shared/infra/process/process_runner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -37,7 +38,7 @@ ExternalEditorLauncher externalEditorLauncherFor(
   final spec = externalEditorSpecs[kind]!;
   return CliExternalEditorLauncher(
     spec: spec,
-    processRunner: ref.watch(processRunnerProvider),
+    processRunner: UserProcessRunner(ref.watch(processRunnerProvider)),
     commandReader: () => editorConfig.executablePath,
     workspaceModeReader: () => editorConfig.workspaceMode,
   );

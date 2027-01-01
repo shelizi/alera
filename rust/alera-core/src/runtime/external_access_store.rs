@@ -176,6 +176,10 @@ impl RuntimeStore {
         for statement in SCHEMA {
             sqlx::query(*statement).execute(self.pool()).await?;
         }
+        self.ensure_column("externalAudit", "repeats", "INTEGER NOT NULL DEFAULT 1")
+            .await?;
+        self.ensure_column("externalAudit", "lastAt", "TEXT")
+            .await?;
         Ok(())
     }
 

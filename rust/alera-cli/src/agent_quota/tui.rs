@@ -274,6 +274,11 @@ fn windows_tui_command_builder(
             environment
         }
     };
+    // A background command of Alera, unlike the terminals of the user.
+    let mut environment = environment;
+    environment
+        .entry(alera_core::executable_search::NO_CURRENT_DIRECTORY.to_string())
+        .or_insert_with(|| "1".to_string());
     let working_directory = std::env::current_dir()
         .context("Could not determine quota TUI working directory")?
         .to_string_lossy()
@@ -296,6 +301,9 @@ fn windows_tui_launches_through_alera_bootstrap_instead_of_cmd() {
             .expect("quota PTY process job");
     let builder = windows_tui_command_builder(&process_job, "agy", &[], None, BTreeMap::new())
         .expect("quota TUI command builder");
+    assert!(builder
+        .get_env(alera_core::executable_search::NO_CURRENT_DIRECTORY)
+        .is_some());
     let argv = builder.get_argv();
 
     assert_eq!(
@@ -627,4 +635,21 @@ fn title_case_words(value: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn a_terminal_gets_no_protection_that_alera_added() {
+    use alera_core::executable_search::{ADDED_BY_ALERA, NO_CURRENT_DIRECTORY};
+    let job = crate::terminal_host::session::windows_process_job::WindowsProcessJob::create()
+        .expect("terminal process job");
+    let mut environment = BTreeMap::new();
+    for key in [NO_CURRENT_DIRECTORY, ADDED_BY_ALERA] {
+        environment.insert(key.to_string(), "1".to_string());
+    }
+    let builder = job
+        .bootstrap_command("cmd.exe", &[], r"C:\", &environment)
+        .expect("terminal command");
+    assert!(builder.get_env(NO_CURRENT_DIRECTORY).is_none());
+    assert!(builder.get_env(ADDED_BY_ALERA).is_none());
 }

@@ -615,6 +615,16 @@ impl ServerActor {
         let peer_launch_shell = default_launch.launch.shell.clone();
         #[cfg(test)]
         let peer_launch_arguments = default_launch.launch.arguments.clone();
+        #[cfg(windows)]
+        let (typed_path, typed_folder) = (
+            default_launch
+                .launch
+                .environment
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
+                .map(|(_, value)| value.clone()),
+            std::path::PathBuf::from(&launch_directory),
+        );
         self.start_new_terminal_session(
             session_id.clone(),
             workspace.id,
@@ -781,6 +791,16 @@ impl ServerActor {
         if let Some(session) = self.sessions.get_mut(&session_id) {
             session.agent_identity.resumed = descriptor.filter(|_| resumes).map(|item| item.id);
         }
+        // Also before it goes into a script, which cmd runs from the project.
+        #[cfg(windows)]
+        let command = command.map(|command| {
+            crate::terminal_host::orchestration::typed_agent_command::with_resolved_agent(
+                command,
+                &default_launch.interactive_shell,
+                typed_path.as_deref(),
+                &typed_folder,
+            )
+        });
         let command = match (prompt_arguments, command) {
             (Some((AgentInitialDeliveryMechanismV1::StdinScript, prompt)), Some(command)) => {
                 Some(self.stdin_prompt_command(&session_id, &command, prompt))
