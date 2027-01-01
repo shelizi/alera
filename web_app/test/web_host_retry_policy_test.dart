@@ -41,6 +41,25 @@ void main() {
     expect(policy.shouldRetry(offline), isFalse);
   });
 
+  test('a working Host link that ends in a protocol error is opened again', () {
+    const rejected = RelayCryptoException('Relay authorization was rejected.');
+    final policy = WebHostRetryPolicy()
+      ..connected()
+      ..connectionLost(rejected);
+
+    expect(policy.shouldRetry(rejected), isTrue);
+    expect(policy.shouldRetry(StateError('The Host is starting.')), isTrue);
+  });
+
+  test('a first connection refused for its protocol waits for the user', () {
+    expect(
+      WebHostRetryPolicy().shouldRetry(
+        const RelayCryptoException('Relay authorization was rejected.'),
+      ),
+      isFalse,
+    );
+  });
+
   test('a relay refusal is not treated as a temporary offline Host', () {
     final policy = WebHostRetryPolicy()
       ..connected()

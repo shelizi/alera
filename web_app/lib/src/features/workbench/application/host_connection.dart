@@ -65,6 +65,8 @@ class HostConnection extends _$HostConnection {
     final stable = Timer(_stableAfter, () => _failures = 0);
     final failures = client.connectionFailures.listen((failure) {
       final (error, stackTrace) = failure;
+      // Or it would forget the failures while this one is still being retried.
+      stable.cancel();
       _retryPolicy.connectionLost(error);
       state = AsyncError(error, stackTrace ?? StackTrace.current);
       if (_retryPolicy.shouldRetry(error)) _scheduleRetry(error);
