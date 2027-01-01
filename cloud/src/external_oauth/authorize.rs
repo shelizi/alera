@@ -379,7 +379,8 @@ async fn approve(
     let value = |name: &str| form.get(name).map_or("", String::as_str);
     let write = match value("access") {
         "read" => false,
-        "write" => true,
+        // Never more than the application asked for; it has to ask again.
+        "write" if request.write_requested != 0 => true,
         _ => return problem(StatusCode::BAD_REQUEST, "Choose what to allow."),
     };
     let code = random_secret("aac_");

@@ -170,14 +170,15 @@ pub(super) fn consent(view: Consent<'_>) -> Response {
                 escape(&computer.name)
             ));
         }
-        let (read, write) = if view.write_requested {
-            ("", " checked")
+        // Only what was asked for can be given.
+        let choices = if view.write_requested {
+            "<label><input type=\"radio\" name=\"access\" value=\"read\"> Read only</label><label><input type=\"radio\" name=\"access\" value=\"write\" checked> Read and write</label>"
         } else {
-            (" checked", "")
+            "<label><input type=\"radio\" name=\"access\" value=\"read\" checked> Read only</label>"
         };
-        body.push_str(&format!(
-            "</select></label><label><input type=\"radio\" name=\"access\" value=\"read\"{read}> Read only</label><label><input type=\"radio\" name=\"access\" value=\"write\"{write}> Read and write</label><p class=\"note\">Alera on that computer still decides which projects it may touch.</p><button name=\"action\" value=\"approve\">Allow</button>"
-        ));
+        body.push_str("</select></label>");
+        body.push_str(choices);
+        body.push_str("<p class=\"note\">Alera on that computer still decides which projects it may touch.</p><button name=\"action\" value=\"approve\">Allow</button>");
     }
     body.push_str("<button name=\"action\" value=\"deny\" formnovalidate>Deny</button></form>");
     if !view.grants.is_empty() {

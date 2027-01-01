@@ -150,7 +150,15 @@ impl<S: TestStore> Fixture<S> {
 
     /// The cookie and the fields of the sign-in page.
     pub(super) async fn start_request(&self) -> (String, String, String) {
-        let response = self.http.get(self.authorize_url(&[])).send().await.unwrap();
+        self.start_request_with(&[]).await
+    }
+
+    pub(super) async fn start_request_with(
+        &self,
+        changes: &[(&str, Option<&str>)],
+    ) -> (String, String, String) {
+        let url = self.authorize_url(changes);
+        let response = self.http.get(url).send().await.unwrap();
         assert_eq!(response.status(), 200);
         let headers = response.headers().clone();
         assert_eq!(headers[header::X_FRAME_OPTIONS], "DENY");

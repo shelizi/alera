@@ -10,6 +10,8 @@ use crate::{
 use axum::http::header;
 use std::sync::Mutex;
 
+#[path = "tests_consent.rs"]
+mod consent;
 #[path = "tests_fixture.rs"]
 mod fixture;
 #[path = "tests_storage.rs"]
