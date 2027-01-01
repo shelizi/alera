@@ -125,9 +125,11 @@ pub fn commit_external_changes(
     }
     let signature = repo.signature()?;
     let oid = repo.commit(None, &signature, &signature, message, &tree, &[&head])?;
+    // Before the branch moves: an error then always means nothing was
+    // committed, and a retry finds the same paths staged and in its scope.
+    index.write()?;
     transaction.set_target(&reference, oid, Some(&signature), "commit: external agent")?;
     transaction.commit()?;
-    index.write()?;
     Ok(ExternalCommit {
         commit: oid.to_string(),
         files: chosen.len(),

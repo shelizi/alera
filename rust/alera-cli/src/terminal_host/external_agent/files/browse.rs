@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::super::{ErrorCode, ExternalError};
@@ -92,6 +92,7 @@ pub(super) fn read_file(
     let limit = arguments.limit.unwrap_or(500).clamp(1, 2000);
     let mut content = String::new();
     let mut next = first.min(lines.len());
+    let mut truncated = false;
     while next < lines.len() && next - first < limit {
         let line = lines[next];
         if content.len() + line.len() > MAX_CONTENT_BYTES {
@@ -99,6 +100,7 @@ pub(super) fn read_file(
             if content.is_empty() {
                 content.push_str(&line[..line.floor_char_boundary(MAX_CONTENT_BYTES)]);
                 next += 1;
+                truncated = true;
             }
             break;
         }
@@ -110,6 +112,10 @@ pub(super) fn read_file(
         "sha256": hex::encode(Sha256::digest(text.as_bytes())),
         "totalLines": lines.len(),
     });
+    // The rest of a cut line cannot be read.
+    if truncated {
+        result["truncated"] = json!(true);
+    }
     if next < lines.len() {
         result["nextOffset"] = json!(next + 1);
     }

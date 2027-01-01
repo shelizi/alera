@@ -3,16 +3,17 @@
 use std::path::Path;
 
 use alera_core::workspace_files::{
-    MAX_REMOTE_EDIT_BYTES, create_workspace_directory_from_root, create_workspace_text_from_root,
+    create_workspace_directory_from_root, create_workspace_text_from_root,
     move_workspace_text_to_trash, open_workspace_text_trash, write_workspace_text_from_root,
+    MAX_REMOTE_EDIT_BYTES,
 };
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::super::{ErrorCode, ExternalError};
 use super::path_rules::{self, DenyList};
-use super::worktree_view::{Found, WorktreeView, file_error};
+use super::worktree_view::{file_error, Found, WorktreeView};
 
 const MAX_ARGUMENT_BYTES: usize = 192 * 1024;
 

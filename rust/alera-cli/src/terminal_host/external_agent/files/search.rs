@@ -7,7 +7,7 @@ use alera_core::workspace_files::MAX_REMOTE_READ_BYTES;
 use globset::{GlobBuilder, GlobMatcher};
 use regex::RegexBuilder;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::super::{ErrorCode, ExternalError};
 use super::path_rules::DenyList;
@@ -78,12 +78,18 @@ pub(super) fn search_text(
             break;
         }
         if entry.is_directory {
-            pending.extend(reversed(view.entries(&entry.path)?));
+            match view.entries(&entry.path) {
+                Ok(entries) => pending.extend(reversed(entries)),
+                // One unreadable folder leaves the rest of the search usable.
+                Err(_) => truncated = true,
+            }
             continue;
         }
-        if entry.size > MAX_REMOTE_READ_BYTES
-            || glob.as_ref().is_some_and(|glob| !glob.accepts(&entry.path))
-        {
+        if glob.as_ref().is_some_and(|glob| !glob.accepts(&entry.path)) {
+            continue;
+        }
+        if entry.size > MAX_REMOTE_READ_BYTES {
+            truncated = true;
             continue;
         }
         files += 1;

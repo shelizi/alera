@@ -8,6 +8,21 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use super::super::ErrorCode;
 
 const MAX_PATH_BYTES: usize = 1024;
+/// Words that source code is often named after.
+const CODE_WORDS: [&str; 3] = ["token", "secret", "password"];
+const DATA_KINDS: [&str; 11] = [
+    "json",
+    "yaml",
+    "yml",
+    "toml",
+    "ini",
+    "cfg",
+    "conf",
+    "properties",
+    "xml",
+    "csv",
+    "txt",
+];
 
 /// The rules that need to know whether the path is a folder, and those the
 /// user added. `segments` holds the rules of every single name.
@@ -45,7 +60,7 @@ impl DenyList {
     /// Asked about a path that already passed `segments`.
     pub(super) fn hides(&self, path: &str, is_directory: bool) -> bool {
         let name = path.rsplit('/').next().unwrap_or(path);
-        (!is_directory && is_secret_file_name(name))
+        (!is_directory && is_denied_file(name))
             || path.split('/').any(|segment| self.names.is_match(segment))
             || path
                 .match_indices('/')
@@ -53,6 +68,26 @@ impl DenyList {
                 .chain([path])
                 .any(|prefix| self.paths.is_match(prefix))
     }
+}
+
+/// The shared rule of secret names, except that `CODE_WORDS` only count for
+/// settings, data and files without an extension.
+fn is_denied_file(name: &str) -> bool {
+    if !is_secret_file_name(name) {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    let is_data = lower
+        .rsplit_once('.')
+        .is_none_or(|(_, kind)| DATA_KINDS.contains(&kind));
+    if is_data {
+        return true;
+    }
+    // `#` cannot join the rest of the name into another word of the rule.
+    let rest = CODE_WORDS
+        .iter()
+        .fold(lower, |rest, word| rest.replace(word, "#"));
+    is_secret_file_name(&rest)
 }
 
 /// The segments of an allowed path, relative to the worktree root.
@@ -134,8 +169,17 @@ mod tests {
         let globs = ["*.Private".to_owned(), "docs/internal".to_owned()];
         let list = DenyList::new(&globs).unwrap();
         for path in [
-            "src/tokenizer.rs",
+            "client_secret_x.json",
+            "api_token.txt",
+            "config/password.yaml",
+            "deploy/token",
+            "auth.token.properties",
             "prod.env",
+            "token.env.ts",
+            "netrc",
+            "git-credentials",
+            "apikey.rs",
+            "keys.asc",
             "a.db",
             "notes.private",
             "x.PRIVATE/a.txt",
@@ -143,7 +187,15 @@ mod tests {
         ] {
             assert!(list.hides(path, false), "{path}");
         }
-        for path in ["src/main.rs", "docs/internals.md", "other/docs/internal"] {
+        for path in [
+            "src/main.rs",
+            "src/tokenizer.rs",
+            "lib/password_reset.dart",
+            "src/secret_store.rs",
+            "notes/my-secret.md",
+            "docs/internals.md",
+            "other/docs/internal",
+        ] {
             assert!(!list.hides(path, false), "{path}");
         }
         assert!(!list.hides("tokens", true));

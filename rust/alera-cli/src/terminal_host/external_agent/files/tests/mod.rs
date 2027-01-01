@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use alera_core::runtime::RuntimeStore;
 use chrono::Utc;
 use git2::{Repository, Signature};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::super::{

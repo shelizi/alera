@@ -3,7 +3,7 @@ use std::fs;
 use chrono::Utc;
 use serde_json::json;
 
-use super::super::search::{SearchLimits, search_text};
+use super::super::search::{search_text, SearchLimits};
 use super::*;
 
 #[tokio::test]
@@ -126,11 +126,9 @@ async fn assert_link_is_refused(fixture: &Fixture, path: &str) {
         .call("list_files", json!({ "depth": 3 }))
         .await
         .unwrap();
-    assert!(
-        !paths(&listed["entries"])
-            .iter()
-            .any(|entry| entry.starts_with(path))
-    );
+    assert!(!paths(&listed["entries"])
+        .iter()
+        .any(|entry| entry.starts_with(path)));
     let found = fixture
         .call("search_text", json!({ "query": "needle" }))
         .await
@@ -195,6 +193,15 @@ async fn reading_pages_by_line_and_bounds_the_file() {
     assert_eq!(page["totalLines"], 3);
     assert_eq!(page["nextOffset"], 3);
     assert_eq!(page["sha256"], sha("one\r\ntwo\nthree"));
+
+    fixture.write("wide.txt", &format!("{}\nnext\n", "x".repeat(70_000)));
+    let cut = fixture
+        .call("read_file", json!({ "path": "wide.txt" }))
+        .await
+        .unwrap();
+    assert_eq!(cut["truncated"], true);
+    assert_eq!(cut["nextOffset"], 2);
+    assert!(page.get("truncated").is_none());
 
     fixture.write("big.txt", &"x".repeat(256 * 1024 + 1));
     assert_eq!(
@@ -274,4 +281,44 @@ async fn searching_stops_at_its_limits() {
             .await,
         ErrorCode::InvalidArguments
     );
+}
+
+#[tokio::test]
+async fn skipping_a_large_file_marks_the_search_as_partial() {
+    let fixture = Fixture::new().await;
+    fixture.write("big.txt", &"needle\n".repeat(40_000));
+    let found = fixture
+        .call("search_text", json!({ "query": "needle" }))
+        .await
+        .unwrap();
+    assert_eq!(found["truncated"], true);
+    assert_eq!(paths(&found["matches"]), ["kept.log"]);
+    // A file the glob leaves out was never wanted.
+    let named = fixture
+        .call("search_text", json!({ "query": "needle", "glob": "*.log" }))
+        .await
+        .unwrap();
+    assert_eq!(named["truncated"], false);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_unreadable_folder_does_not_fail_the_search() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new().await;
+    fixture.write("locked/a.txt", "needle");
+    let locked = fixture.worktree.join("locked");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    // Nothing is unreadable for root.
+    let refused = fs::read_dir(&locked).is_err();
+    let found = fixture
+        .call("search_text", json!({ "query": "needle" }))
+        .await;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    if refused {
+        let found = found.unwrap();
+        assert_eq!(found["truncated"], true);
+        assert_eq!(paths(&found["matches"]), ["kept.log"]);
+    }
 }

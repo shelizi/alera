@@ -2,17 +2,20 @@
 
 use std::path::Path;
 
-use alera_core::git::{ExternalCommitError, commit_external_changes};
+use alera_core::git::{commit_external_changes, ExternalCommitError};
 use alera_core::workspace_files::MAX_REMOTE_READ_BYTES;
 use git2::{Delta, DiffOptions, FileMode, Oid, Patch};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::super::{ErrorCode, ExternalError};
 use super::path_rules::{self, DenyList};
-use super::worktree_view::{Found, WorktreeView, git_error};
+use super::worktree_view::{git_error, Found, WorktreeView};
 
 const MAX_FILES: usize = 500;
+/// Both are sizes as JSON, and together with the rest of a result they stay
+/// within 256 KiB.
+const FILE_LIST_BYTES: usize = 126 * 1024;
 const PATCH_PAGE_BYTES: usize = 128 * 1024;
 
 #[derive(Deserialize)]
@@ -74,6 +77,9 @@ pub(super) fn diff(
     let mut patch = String::new();
     let mut position = 0;
     let mut more = false;
+    let mut listed_bytes = 0;
+    let mut used = 0;
+    let mut truncated = false;
     for (index, delta) in diff.deltas().enumerate() {
         let file = match delta.status() {
             Delta::Deleted => delta.old_file(),
@@ -95,14 +101,15 @@ pub(super) fn diff(
             hidden += 1;
             continue;
         };
-        if files.len() == MAX_FILES {
+        if truncated || files.len() == MAX_FILES {
+            truncated = true;
             continue;
         }
         let Some(mut one) = Patch::from_diff(&diff, index).map_err(git_error)? else {
             continue;
         };
         let (_, added, removed) = one.line_stats().map_err(git_error)?;
-        files.push(json!({
+        let listed = json!({
             "path": path,
             "status": match delta.status() {
                 Delta::Added | Delta::Untracked => "added",
@@ -111,11 +118,17 @@ pub(super) fn diff(
             },
             "added": added,
             "removed": removed,
-        }));
+        });
+        listed_bytes += listed.to_string().len() + 1;
+        if listed_bytes > FILE_LIST_BYTES {
+            truncated = true;
+            continue;
+        }
+        files.push(listed);
         if !more {
             let text = one.to_buf().map_err(git_error)?;
             let text = String::from_utf8_lossy(&text);
-            more = !append_page(&mut patch, &text, position, from);
+            more = !append_page(&mut patch, &mut used, &text, position, from);
             position += text.len();
         }
     }
@@ -126,6 +139,9 @@ pub(super) fn diff(
         "patch": patch,
         "hiddenFiles": hidden,
     });
+    if truncated {
+        result["truncated"] = json!(true);
+    }
     if more {
         result["nextCursor"] =
             json!((from + result["patch"].as_str().map_or(0, str::len)).to_string());
@@ -135,18 +151,35 @@ pub(super) fn diff(
 
 /// Adds the part of `text`, which starts at `position` of the whole patch,
 /// that belongs to the page starting at `from`. False when the page is full.
-fn append_page(page: &mut String, text: &str, position: usize, from: usize) -> bool {
+/// `used` is the size of the page as JSON.
+fn append_page(
+    page: &mut String,
+    used: &mut usize,
+    text: &str,
+    position: usize,
+    from: usize,
+) -> bool {
     if position + text.len() <= from {
         return true;
     }
-    let rest = &text[text.ceil_char_boundary(from.saturating_sub(position))..];
-    let room = PATCH_PAGE_BYTES - page.len();
-    if rest.len() <= room {
-        page.push_str(rest);
-        return true;
+    for character in text[text.ceil_char_boundary(from.saturating_sub(position))..].chars() {
+        let size = json_bytes(character);
+        if *used + size > PATCH_PAGE_BYTES {
+            return false;
+        }
+        *used += size;
+        page.push(character);
     }
-    page.push_str(&rest[..rest.floor_char_boundary(room)]);
-    false
+    true
+}
+
+/// How many bytes a character takes inside a JSON string.
+fn json_bytes(character: char) -> usize {
+    match character {
+        '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+        '\0'..='\u{1f}' => 6,
+        _ => character.len_utf8(),
+    }
 }
 
 /// A changed path may be shown or committed. Git already left out what it

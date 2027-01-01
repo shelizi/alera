@@ -8,8 +8,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use super::{
-    CallContext, Claim, ClaimCheck, ErrorCode, ExternalAccess, ExternalError, ExternalFuture,
-    ExternalToolHandler, worktree_lock,
+    worktree_lock, CallContext, Claim, ClaimCheck, ErrorCode, ExternalAccess, ExternalError,
+    ExternalFuture, ExternalToolHandler,
 };
 
 mod browse;

@@ -147,3 +147,22 @@ async fn diff_pages_and_leaves_denied_files_out() {
     assert_eq!(paths(&one["files"]), ["src/main.rs"]);
     assert_eq!(one["hiddenFiles"], 0);
 }
+
+#[tokio::test]
+async fn a_large_diff_is_cut_and_says_so() {
+    let fixture = Fixture::new().await;
+    for number in 0..501 {
+        // Quotes and backslashes take more room as JSON.
+        fixture.write(&format!("many/{number:03}.txt"), &"\"\\\n".repeat(200));
+    }
+    let result = fixture.call("diff", json!({})).await.unwrap();
+    assert_eq!(result["truncated"], true);
+    assert_eq!(result["files"].as_array().unwrap().len(), 500);
+    assert!(result.to_string().len() <= 256 * 1024);
+
+    let one = fixture
+        .call("diff", json!({ "path": "many/000.txt" }))
+        .await
+        .unwrap();
+    assert!(one.get("truncated").is_none());
+}

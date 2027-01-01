@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use alera_core::git::is_filesystem_link;
 use alera_core::workspace_files::{
-    MAX_REMOTE_READ_BYTES, WorkspaceFileError, WorkspaceFileErrorKind, WorkspaceFileRoot,
-    open_workspace_file_root, read_workspace_text_snapshot_from_root,
+    open_workspace_file_root, read_workspace_text_snapshot_from_root, WorkspaceFileError,
+    WorkspaceFileErrorKind, WorkspaceFileRoot, MAX_REMOTE_READ_BYTES,
 };
 use git2::Repository;
 
