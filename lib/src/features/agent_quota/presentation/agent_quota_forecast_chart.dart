@@ -12,7 +12,13 @@ String quotaForecastDate(DateTime at) {
   return '${local.month}/${local.day} ${two(local.hour)}:${two(local.minute)}';
 }
 
-/// What was left over the week, beside the line of even use where the quota
+String quotaForecastTime(DateTime at) {
+  final local = at.toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${two(local.hour)}:${two(local.minute)}';
+}
+
+/// What was left of one limit, beside the line of even use where the quota
 /// has a fixed reset.
 class const AgentQuotaForecastChart({
   super.key,

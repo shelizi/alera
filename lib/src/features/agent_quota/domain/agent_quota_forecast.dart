@@ -5,6 +5,12 @@ enum AgentQuotaConclusion { runsOut, enough, usedUp, unknown }
 class const AgentQuotaForecast({
   required final AgentQuotaConclusion conclusion,
   required final String periodLabel,
+
+  /// A limit of five hours or a day, told with times of day.
+  final bool short = false,
+
+  /// The limit of the account that ends first.
+  final bool soonest = false,
   final DateTime? runsOutAt,
   final Duration? earlyBy,
   final double? leftAtResetPercent,
@@ -23,6 +29,8 @@ class const AgentQuotaForecast({
         orElse: () => AgentQuotaConclusion.unknown,
       ),
       periodLabel: json['periodLabel'] as String? ?? '',
+      short: json['short'] == true,
+      soonest: json['soonest'] == true,
       runsOutAt: runsOutAt is int
           ? DateTime.fromMillisecondsSinceEpoch(runsOutAt, isUtc: true)
           : null,

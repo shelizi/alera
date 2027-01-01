@@ -73,9 +73,9 @@ class const AgentQuotaStatusBar({super.key, final Widget? trailing})
       claudeTui: _buildClaudeTui,
       accountSwitch: _buildAccountSwitch,
       apiEquivalentCost: _buildApiEquivalentCost,
-      forecastHistory: (hostId, snapshot) => ref
+      forecastHistory: (hostId, snapshot, forecast) => ref
           .read(agentQuotaServiceProvider)
-          .fetchHistory(hostId: hostId, snapshot: snapshot),
+          .fetchHistory(hostId: hostId, snapshot: snapshot, forecast: forecast),
     );
 
     if (state != null) {

@@ -107,6 +107,7 @@ class const AgentQuotaSnapshot({
   final String? scope,
   final List<AgentQuotaAmount> amounts = const <AgentQuotaAmount>[],
   final AgentQuotaForecast? forecast,
+  final List<AgentQuotaForecast> shortForecasts = const <AgentQuotaForecast>[],
 }) {
   factory fromJson(Map<String, Object?> json) {
     return AgentQuotaSnapshot._fromJson(
@@ -156,6 +157,12 @@ class const AgentQuotaSnapshot({
         ),
         _ => null,
       },
+      shortForecasts: <AgentQuotaForecast>[
+        if (json['shortForecasts'] case final List<Object?> items)
+          for (final item in items)
+            if (item is Map)
+              AgentQuotaForecast.fromJson(Map<String, Object?>.from(item)),
+      ],
     );
   }
 

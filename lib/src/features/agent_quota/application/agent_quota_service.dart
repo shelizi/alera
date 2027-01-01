@@ -84,10 +84,10 @@ class AgentQuotaService(
   Future<AgentQuotaHistory> fetchHistory({
     required String hostId,
     required AgentQuotaSnapshot snapshot,
+    required AgentQuotaForecast forecast,
   }) async {
-    final forecast = snapshot.forecast;
     final runtime = _runtimeClient;
-    if (hostId != 'local' || runtime == null || forecast == null) {
+    if (hostId != 'local' || runtime == null) {
       return AgentQuotaHistory.fromJson(const <String, Object?>{});
     }
     return AgentQuotaHistory.fromJson(

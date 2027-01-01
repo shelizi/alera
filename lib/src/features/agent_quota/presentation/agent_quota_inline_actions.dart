@@ -17,15 +17,14 @@ class const AgentQuotaInlineActions({
   final Future<AgentQuotaHistory> Function(
     String hostId,
     AgentQuotaSnapshot snapshot,
+    AgentQuotaForecast forecast,
   )?
   forecastHistory,
 }) {
-  Future<AgentQuotaHistory> Function()? historyLoader(
-    String hostId,
-    AgentQuotaSnapshot snapshot,
-  ) {
+  Future<AgentQuotaHistory> Function(AgentQuotaForecast forecast)?
+  historyLoader(String hostId, AgentQuotaSnapshot snapshot) {
     final load = forecastHistory;
-    return load == null ? null : () => load(hostId, snapshot);
+    return load == null ? null : (forecast) => load(hostId, snapshot, forecast);
   }
 
   Widget buildAccountSwitch({

@@ -30,6 +30,28 @@ void main() {
     expect(find.text('Not enough data to estimate yet'), findsOneWidget);
   });
 
+  testWidgets('gives a five-hour limit its own line and marks the first', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      <String, Object?>{'conclusion': 'enough', 'periodLabel': 'Weekly'},
+      shortForecasts: <Object?>[
+        <String, Object?>{
+          'conclusion': 'runsOut',
+          'periodLabel': '5 Hour',
+          'short': true,
+          'soonest': true,
+          'runsOutAt': 1_800_000_000_000,
+          'earlyByMs': const Duration(minutes: 40).inMilliseconds,
+        },
+      ],
+    );
+    expect(find.textContaining('Runs Out First · 5 Hour: '), findsOneWidget);
+    expect(find.textContaining('40 minutes before the reset'), findsOneWidget);
+    expect(find.text('Weekly: Enough at this pace'), findsOneWidget);
+  });
+
   testWidgets('shows nothing for an earlier Host', (tester) async {
     await _pump(tester, null);
     expect(tester.getSize(find.byType(AgentQuotaForecastSection)).height, 0);
@@ -43,7 +65,7 @@ void main() {
       tester,
       <String, Object?>{'conclusion': 'enough', 'periodLabel': 'Weekly'},
       width: 220,
-      loadHistory: () async {
+      loadHistory: (_) async {
         reads++;
         return AgentQuotaHistory.fromJson(<String, Object?>{
           'from': 0,
@@ -73,7 +95,8 @@ Future<void> _pump(
   WidgetTester tester,
   Map<String, Object?>? forecast, {
   double width = 360,
-  Future<AgentQuotaHistory> Function()? loadHistory,
+  List<Object?>? shortForecasts,
+  Future<AgentQuotaHistory> Function(AgentQuotaForecast forecast)? loadHistory,
 }) {
   return tester.pumpWidget(
     MaterialApp(
@@ -97,6 +120,7 @@ Future<void> _pump(
                 'status': 'ok',
                 'updatedAt': 1_800_000_000_000,
                 'forecast': ?forecast,
+                'shortForecasts': ?shortForecasts,
               }),
             ),
           ),

@@ -5,40 +5,72 @@ import 'package:alera/src/features/agent_quota/domain/agent_quota_forecast.dart'
 import 'package:alera/src/features/agent_quota/presentation/agent_quota_forecast_chart.dart';
 import 'package:flutter/material.dart';
 
-/// The forecast below one quota: a line, and its details once it is opened.
-/// A quota without a forecast, as from an earlier Host, shows nothing.
+/// The forecasts of one account: a line for each limit, and its details once
+/// it is opened. Nothing for a quota without them, as from an earlier Host.
 class const AgentQuotaForecastSection({
   super.key,
   required final AgentQuotaSnapshot snapshot,
 
   /// Read only when the details are opened. Null where there is no history.
-  final Future<AgentQuotaHistory> Function()? loadHistory,
+  final Future<AgentQuotaHistory> Function(AgentQuotaForecast forecast)?
+  loadHistory,
 
   /// How long ago the quota was read, for places that do not say it already.
   final String? updatedAt,
-}) extends StatefulWidget {
+}) extends StatelessWidget {
   @override
-  State<AgentQuotaForecastSection> createState() =>
-      _AgentQuotaForecastSectionState();
+  Widget build(BuildContext context) {
+    final forecasts = <AgentQuotaForecast>[
+      ...snapshot.shortForecasts,
+      ?snapshot.forecast,
+    ];
+    if (snapshot.status != AgentQuotaStatus.ok || forecasts.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: .stretch,
+      children: <Widget>[
+        for (final forecast in forecasts)
+          _ForecastLine(
+            key: ValueKey<String>(forecast.periodLabel),
+            forecast: forecast,
+            named: forecasts.length > 1 || forecast.short,
+            loadHistory: loadHistory,
+            updatedAt: updatedAt,
+          ),
+      ],
+    );
+  }
 }
 
-class _AgentQuotaForecastSectionState extends State<AgentQuotaForecastSection> {
+class const _ForecastLine({
+  super.key,
+  required final AgentQuotaForecast forecast,
+
+  /// Whether the line says which limit it is about.
+  required final bool named,
+  final Future<AgentQuotaHistory> Function(AgentQuotaForecast forecast)?
+  loadHistory,
+  final String? updatedAt,
+}) extends StatefulWidget {
+  @override
+  State<_ForecastLine> createState() => _ForecastLineState();
+}
+
+class _ForecastLineState extends State<_ForecastLine> {
   var _open = false;
   Future<AgentQuotaHistory>? _history;
 
   void _toggle() {
     setState(() {
       _open = !_open;
-      _history = _open ? widget.loadHistory?.call() : null;
+      _history = _open ? widget.loadHistory?.call(widget.forecast) : null;
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final forecast = widget.snapshot.forecast;
-    if (forecast == null || widget.snapshot.status != AgentQuotaStatus.ok) {
-      return const SizedBox.shrink();
-    }
+    final forecast = widget.forecast;
     final small = Theme.of(context).textTheme.bodySmall
         ?.copyWith(fontSize: 11, color: AleraTokens.foregroundMuted);
     final faint = small?.copyWith(color: AleraTokens.foregroundFaint);
@@ -57,7 +89,7 @@ class _AgentQuotaForecastSectionState extends State<AgentQuotaForecastSection> {
                 behavior: HitTestBehavior.opaque,
                 onTap: _toggle,
                 child: Text(
-                  quotaForecastConclusion(context, forecast),
+                  quotaForecastLine(context, forecast, named: widget.named),
                   style: forecast.isWarning
                       ? small?.copyWith(color: AleraTokens.warning)
                       : small,
@@ -99,6 +131,18 @@ class _AgentQuotaForecastSectionState extends State<AgentQuotaForecastSection> {
   }
 }
 
+/// The line of one limit, named where the account has more than one.
+String quotaForecastLine(
+  BuildContext context,
+  AgentQuotaForecast forecast, {
+  required bool named,
+}) {
+  var text = quotaForecastConclusion(context, forecast);
+  if (named) text = '${forecast.periodLabel}: $text';
+  if (forecast.soonest) text = '${context.tr('Runs Out First')} · $text';
+  return text;
+}
+
 String quotaForecastConclusion(
   BuildContext context,
   AgentQuotaForecast forecast,
@@ -111,13 +155,13 @@ String quotaForecastConclusion(
       context.trTemplate(
         'At this pace it runs out around {date}, {span} before the reset',
         <String, String>{
-          'date': quotaForecastDate(runsOutAt),
-          'span': _span(context, earlyBy),
+          'date': _when(forecast, runsOutAt),
+          'span': _span(context, earlyBy, short: forecast.short),
         },
       ),
     AgentQuotaConclusion.runsOut when runsOutAt != null => context.trTemplate(
       'At this pace it runs out around {date}',
-      <String, String>{'date': quotaForecastDate(runsOutAt)},
+      <String, String>{'date': _when(forecast, runsOutAt)},
     ),
     AgentQuotaConclusion.enough when left != null => context.trTemplate(
       'Enough until the reset, with about {percent}% left',
@@ -189,11 +233,14 @@ List<String> _workLines(BuildContext context, AgentQuotaWork work) {
   ];
 }
 
-String _span(BuildContext context, Duration span) {
+String _when(AgentQuotaForecast forecast, DateTime at) =>
+    forecast.short ? quotaForecastTime(at) : quotaForecastDate(at);
+
+String _span(BuildContext context, Duration span, {required bool short}) {
   final minutes = span.inMinutes;
   final (one, many, count) = minutes >= 48 * 60
       ? ('1 day', '{count} days', (minutes / (24 * 60)).round())
-      : minutes >= 60
+      : minutes >= (short ? 120 : 60)
       ? ('1 hour', '{count} hours', (minutes / 60).round())
       : ('1 minute', '{count} minutes', minutes < 1 ? 1 : minutes);
   return context.trTemplate(count == 1 ? one : many, <String, String>{
