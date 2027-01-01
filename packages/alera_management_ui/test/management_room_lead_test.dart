@@ -400,6 +400,44 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('the line about a missing lead wraps on a narrow phone', (
+    tester,
+  ) async {
+    const none = 'No Agent is ready to use. Install and sign in to one first.';
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(360, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final rooms = Rooms()
+      ..extra = const {
+        'features': ['ensureLead', 'recheckLead'],
+        'leadMissing': {
+          'looking': false,
+          'problems': [
+            {'provider': 'claude', 'problem': 'missing', 'command': 'get'},
+          ],
+        },
+      };
+    rooms.host.answers['ensureRoomLead'] = (_) => {'lead': null};
+    rooms.host.memory.selectedRoom = '';
+    await tester.pumpWidget(
+      rooms.panel(expanded: false, phone: true, width: 360, height: 640),
+    );
+    await settle(tester);
+
+    expect(tester.takeException(), isNull);
+    final message = tester.getRect(find.text(none));
+    final button = tester.getRect(
+      find.byKey(const Key('management-lead-check')),
+    );
+    expect(message.width, greaterThan(300));
+    expect(button.top, greaterThanOrEqualTo(message.bottom));
+    expect(button.right, lessThanOrEqualTo(360));
+    await close(tester);
+  });
+
   testWidgets('a missing lead is looked for again at once', (tester) async {
     const none = 'Checked again. No Agent is ready yet.';
     final check = find.byKey(const Key('management-lead-check'));
