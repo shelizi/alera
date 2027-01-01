@@ -8,6 +8,7 @@ use super::{
 use anyhow::{bail, Result};
 use chrono::{DateTime, Utc};
 use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 pub const QUOTA_THRESHOLDS: [i64; 4] = [75, 50, 25, 10];
@@ -154,6 +155,46 @@ impl ThresholdStep {
 }
 
 impl RuntimeStore {
+    /// Which of the readings would change what is saved, with one query for
+    /// all of them. A period that appears again after a change counts as a
+    /// change, because it is compared with what the earlier one leaves.
+    pub async fn changing_quota_thresholds(
+        &self,
+        checks: &[QuotaThresholdCheck],
+    ) -> Result<Vec<bool>> {
+        if checks.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<(String, String, String, String, Option<i64>, i64)> = sqlx::query_as(
+            "SELECT agent, accountKey, periodLabel, resetKey, lowestAlertedThreshold, cycle FROM quotaThresholdState",
+        )
+        .fetch_all(self.pool())
+        .await?;
+        let saved: HashMap<(String, String, String), SavedThreshold> = rows
+            .into_iter()
+            .map(|(agent, account, label, reset, threshold, cycle)| {
+                ((agent, account, label), (reset, threshold, cycle))
+            })
+            .collect();
+        let mut changed = HashSet::new();
+        Ok(checks
+            .iter()
+            .map(|check| {
+                let key = (
+                    check.agent.clone(),
+                    check.account_key.clone(),
+                    check.period_label.clone(),
+                );
+                let changes =
+                    changed.contains(&key) || ThresholdStep::after(saved.get(&key), check).changes;
+                if changes {
+                    changed.insert(key);
+                }
+                changes
+            })
+            .collect())
+    }
+
     /// Updates threshold tracking for one period and queues an alert only when
     /// a lower threshold than previously alerted for this cycle is crossed.
     /// Jumping across multiple thresholds queues only the lowest one.

@@ -1,7 +1,9 @@
 //! Tells the lead when an Agent has quota again. A period counts as reset only
 //! after a new reading shows it, which may be before the stated time. `bot_quota_recovery.rs` is about something
 //! else: it lets a worker that stopped at its quota go on.
-use super::bot_quota_thresholds::{format_remaining_percent, format_reset_time};
+use super::bot_quota_thresholds::{
+    format_remaining_percent, format_reset_time, QuotaReminderInput,
+};
 use super::bot_wake_message::line;
 use super::host_service_agent_quota::AGENT_QUOTA_CACHE_TTL;
 use super::ServerActor;
@@ -271,20 +273,26 @@ impl ServerActor {
         Some(now - Duration::from_std(at.elapsed()).ok()?)
     }
 
-    /// Follows the periods through their resets and queues what the lead has
-    /// to hear. It only looks at the readings that are there. Returns when to
-    /// look again if a reset is waited for that no reading will show.
+    #[cfg(test)]
     pub(super) async fn evaluate_quota_recoveries(
         &self,
         now: DateTime<Utc>,
     ) -> Result<Option<DateTime<Utc>>> {
-        let Some((lead, chat)) = self.quota_reminder_target().await? else {
-            return Ok(None);
-        };
-        let view = self
-            .cached_quota_view()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        match self.quota_reminder_input().await? {
+            Some(input) => self.evaluate_quota_recoveries_from(&input, now).await,
+            None => Ok(None),
+        }
+    }
+
+    /// Follows the periods through their resets and queues what the lead has
+    /// to hear. It only looks at the readings that are there. Returns when to
+    /// look again if a reset is waited for that no reading will show.
+    pub(super) async fn evaluate_quota_recoveries_from(
+        &self,
+        input: &QuotaReminderInput,
+        now: DateTime<Utc>,
+    ) -> Result<Option<DateTime<Utc>>> {
+        let QuotaReminderInput { lead, chat, view } = input;
         let rows = view["agents"]
             .as_array()
             .map(Vec::as_slice)
@@ -312,14 +320,14 @@ impl ServerActor {
                     .await?;
             }
             queued += self
-                .follow_quota_row(agent, row, row_read_at, &watches, (&lead, &chat), now)
+                .follow_quota_row(agent, row, row_read_at, &watches, (lead, chat), now)
                 .await?;
         }
         let (told, next) = self
-            .tell_unread_quota_resets(rows, &watches, read_at, (&lead, &chat), now)
+            .tell_unread_quota_resets(rows, &watches, read_at, (lead, chat), now)
             .await?;
         if queued + told > 0 {
-            self.notice_bot_work(&lead);
+            self.notice_bot_work(lead);
         }
         Ok(next)
     }

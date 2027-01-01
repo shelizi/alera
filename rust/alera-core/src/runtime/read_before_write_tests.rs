@@ -74,6 +74,38 @@ async fn an_unchanged_quota_reading_takes_no_lock() {
 }
 
 #[tokio::test]
+async fn one_read_names_the_quota_readings_that_change_something() {
+    let (_dir, store) = store().await;
+    let check = |period: &str, remaining_percent| QuotaThresholdCheck {
+        agent: "codex".into(),
+        account_key: "default".into(),
+        period_label: period.into(),
+        reset_key: "1".into(),
+        remaining_percent,
+    };
+    store
+        .record_quota_threshold_crossing(
+            &check("Week", 40.0),
+            "bot",
+            "chat",
+            |_| "low".into(),
+            start(),
+        )
+        .await
+        .unwrap();
+    // Told already, a lower threshold, a period not seen before, and the
+    // second reading of it, which is compared with what the first one leaves.
+    let checks = [
+        check("Week", 40.0),
+        check("Week", 5.0),
+        check("5 Hour", 90.0),
+        check("5 Hour", 90.0),
+    ];
+    let changing = unblocked(&store, store.changing_quota_thresholds(&checks)).await;
+    assert_eq!(changing, [false, true, true, true]);
+}
+
+#[tokio::test]
 async fn reminders_that_change_nothing_take_no_lock() {
     let (_dir, store) = store().await;
     let add = || {

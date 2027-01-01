@@ -2,7 +2,9 @@
 //! reset. The figures are the plan that `alera.list_agent_quotas` shows, and
 //! the reminder goes out with the others about quotas.
 use super::bot_quota_recovered::account_of;
-use super::bot_quota_thresholds::{format_remaining_percent, format_reset_time};
+use super::bot_quota_thresholds::{
+    format_remaining_percent, format_reset_time, QuotaReminderInput,
+};
 use super::bot_wake_message::line;
 use super::ServerActor;
 use crate::agent_quota::is_weekly_period;
@@ -115,16 +117,22 @@ fn body(agent: &str, account: Option<&str>, row: &Value, week: &Value, plan: &Va
 }
 
 impl ServerActor {
+    #[cfg(test)]
+    pub(super) async fn evaluate_quota_use_up(&self, now: DateTime<Utc>) -> Result<usize> {
+        match self.quota_reminder_input().await? {
+            Some(input) => self.evaluate_quota_use_up_from(&input, now).await,
+            None => Ok(0),
+        }
+    }
+
     /// Queues what the lead should hear about weekly quotas. It only looks at
     /// the readings that are there.
-    pub(super) async fn evaluate_quota_use_up(&self, now: DateTime<Utc>) -> Result<usize> {
-        let Some((lead, chat)) = self.quota_reminder_target().await? else {
-            return Ok(0);
-        };
-        let view = self
-            .cached_quota_view()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+    pub(super) async fn evaluate_quota_use_up_from(
+        &self,
+        input: &QuotaReminderInput,
+        now: DateTime<Utc>,
+    ) -> Result<usize> {
+        let QuotaReminderInput { lead, chat, view } = input;
         let store = &self.runtime_store;
         let waiting = store.queued_quota_threshold_alerts().await?;
         let waiting = waiting.iter().any(|alert| alert.is_use_up());
@@ -162,8 +170,8 @@ impl ServerActor {
             }
             let body = body(agent, account.as_deref(), row, week, plan);
             let new = NewQuotaUseUp {
-                bot_id: &lead,
-                chat_id: &chat,
+                bot_id: lead,
+                chat_id: chat,
                 resets_at,
                 stage,
                 body: &body,
@@ -173,7 +181,7 @@ impl ServerActor {
             }
         }
         if queued > 0 {
-            self.notice_bot_work(&lead);
+            self.notice_bot_work(lead);
         }
         Ok(queued)
     }

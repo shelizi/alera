@@ -123,6 +123,14 @@ fn format_alert_body(
     )
 }
 
+/// What the quota checks of one tick work from. None of them changes it, so it
+/// is read once: every read keeps the Host from its other work.
+pub(super) struct QuotaReminderInput {
+    pub(super) lead: String,
+    pub(super) chat: String,
+    pub(super) view: Value,
+}
+
 impl ServerActor {
     /// Schedules an immediate wake tick after the quota cache changes so newly
     /// crossed thresholds do not wait for the next background timer.
@@ -151,29 +159,44 @@ impl ServerActor {
         Ok(chat.map(|chat| (lead_id, chat)))
     }
 
+    /// None without a lead to tell.
+    pub(super) async fn quota_reminder_input(&self) -> Result<Option<QuotaReminderInput>> {
+        let Some((lead, chat)) = self.quota_reminder_target().await? else {
+            return Ok(None);
+        };
+        let view = self
+            .cached_quota_view()
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        Ok(Some(QuotaReminderInput { lead, chat, view }))
+    }
+
+    #[cfg(test)]
+    pub(super) async fn evaluate_quota_thresholds(&self, now: DateTime<Utc>) -> Result<usize> {
+        match self.quota_reminder_input().await? {
+            Some(input) => self.evaluate_quota_thresholds_from(&input, now).await,
+            None => Ok(0),
+        }
+    }
+
     /// Checks the current cached quota reading (never stale or unread) against
     /// remaining-quota thresholds and queues alerts for the lead Bot.
-    pub(super) async fn evaluate_quota_thresholds(&self, now: DateTime<Utc>) -> Result<usize> {
+    async fn evaluate_quota_thresholds_from(
+        &self,
+        input: &QuotaReminderInput,
+        now: DateTime<Utc>,
+    ) -> Result<usize> {
         let Some((fetched_at, _, _)) = &self.agent_quota_cache else {
             return Ok(0);
         };
-        if fetched_at.elapsed() >= AGENT_QUOTA_CACHE_TTL {
+        if fetched_at.elapsed() >= AGENT_QUOTA_CACHE_TTL || input.view["stale"] == true {
             return Ok(0);
         }
-        let view = match self.cached_quota_view().await {
-            Ok(view) => view,
-            Err(_) => return Ok(0),
-        };
-        if view["stale"] == true {
-            return Ok(0);
-        }
-        let Some((lead_id, chat_id)) = self.quota_reminder_target().await? else {
+        let Some(rows) = input.view.get("agents").and_then(Value::as_array) else {
             return Ok(0);
         };
-        let Some(rows) = view.get("agents").and_then(Value::as_array) else {
-            return Ok(0);
-        };
-        let mut queued = 0;
+        let mut checks = Vec::new();
+        let mut readings = Vec::new();
         for row in rows {
             if row.get("status").and_then(Value::as_str) != Some("ok")
                 || row.get("estimated") == Some(&json!(true))
@@ -204,39 +227,51 @@ impl ServerActor {
                     .get("label")
                     .and_then(Value::as_str)
                     .unwrap_or("Quota");
-                let check = QuotaThresholdCheck {
+                checks.push(QuotaThresholdCheck {
                     agent: agent.to_owned(),
                     account_key: account_key.to_owned(),
                     period_label: label.to_owned(),
                     reset_key: reset_key_for_period(period),
                     remaining_percent: remaining,
-                };
-                let alert = self
-                    .runtime_store
-                    .record_quota_threshold_crossing(
-                        &check,
-                        &lead_id,
-                        &chat_id,
-                        |threshold| {
-                            format_alert_body(
-                                agent,
-                                account_opt,
-                                label,
-                                threshold,
-                                remaining,
-                                period,
-                            )
-                        },
-                        now,
-                    )
-                    .await?;
-                if alert.is_some() {
-                    queued += 1;
-                }
+                });
+                readings.push((account_opt, period));
+            }
+        }
+        // One read for all periods: most ticks change nothing.
+        let changing = self
+            .runtime_store
+            .changing_quota_thresholds(&checks)
+            .await?;
+        let mut queued = 0;
+        for ((check, (account_opt, period)), changes) in checks.iter().zip(readings).zip(changing) {
+            if !changes {
+                continue;
+            }
+            let alert = self
+                .runtime_store
+                .record_quota_threshold_crossing(
+                    check,
+                    &input.lead,
+                    &input.chat,
+                    |threshold| {
+                        format_alert_body(
+                            &check.agent,
+                            account_opt,
+                            &check.period_label,
+                            threshold,
+                            check.remaining_percent,
+                            period,
+                        )
+                    },
+                    now,
+                )
+                .await?;
+            if alert.is_some() {
+                queued += 1;
             }
         }
         if queued > 0 {
-            self.notice_bot_work(&lead_id);
+            self.notice_bot_work(&input.lead);
         }
         Ok(queued)
     }
@@ -248,18 +283,25 @@ impl ServerActor {
         now: DateTime<Utc>,
     ) -> Option<DateTime<Utc>> {
         self.save_quota_history().await;
-        if let Err(error) = self.evaluate_quota_thresholds(now).await {
-            tracing::warn!("quota thresholds could not be checked: {error}");
-        }
-        let reset_at = match self.evaluate_quota_recoveries(now).await {
-            Ok(next) => next,
+        let input = match self.quota_reminder_input().await {
+            Ok(input) => input,
             Err(error) => {
-                tracing::warn!("quota resets could not be checked: {error}");
+                tracing::warn!("quota reminders could not be prepared: {error}");
                 None
             }
         };
-        if let Err(error) = self.evaluate_quota_use_up(now).await {
-            tracing::warn!("weekly quotas could not be planned: {error}");
+        let mut reset_at = None;
+        if let Some(input) = &input {
+            if let Err(error) = self.evaluate_quota_thresholds_from(input, now).await {
+                tracing::warn!("quota thresholds could not be checked: {error}");
+            }
+            match self.evaluate_quota_recoveries_from(input, now).await {
+                Ok(next) => reset_at = next,
+                Err(error) => tracing::warn!("quota resets could not be checked: {error}"),
+            }
+            if let Err(error) = self.evaluate_quota_use_up_from(input, now).await {
+                tracing::warn!("weekly quotas could not be planned: {error}");
+            }
         }
         let refresh_at = self.maybe_refresh_quota_for_thresholds(now).await;
         refresh_at.into_iter().chain(reset_at).min()
