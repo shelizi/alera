@@ -840,6 +840,10 @@ impl RuntimeStore {
             .map(message)
             .collect::<Result<Vec<_>>>()?;
         messages.reverse();
+        self.read_tally.note(
+            "roomMessages.page",
+            messages.iter().map(|message| message.text.len()).sum(),
+        );
         Ok(messages)
     }
 

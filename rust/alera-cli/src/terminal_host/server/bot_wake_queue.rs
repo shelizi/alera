@@ -157,6 +157,7 @@ impl ServerActor {
             .time("underWay", self.runtime_store.has_bot_work_under_way())
             .await;
         self.bot_wakes.keeps_host = self.bot_wakes.sendable || working.unwrap_or(false);
+        self.log_store_reads();
         self.schedule_shutdown_if_idle();
         if let Some(timer) = self.bot_wakes.timer.take() {
             timer.abort();

@@ -36,6 +36,8 @@ const MAX_WORKSPACE_SCRATCH_BYTES: usize = 256 * 1024;
 pub struct RuntimeStore {
     pool: SqlitePool,
     pub(super) git_favorites_read_cache: super::git_favorites_store::FavoriteReadCache,
+    pub(super) assignment_reads: super::assignment_read_cache::AssignmentReads,
+    pub(super) read_tally: super::read_tally::ReadTally,
 }
 
 #[derive(Default)]
@@ -207,6 +209,8 @@ impl RuntimeStore {
         Ok(RuntimeStore {
             pool,
             git_favorites_read_cache: Default::default(),
+            assignment_reads: Default::default(),
+            read_tally: Default::default(),
         })
     }
 
@@ -243,6 +247,7 @@ impl RuntimeStore {
             .chain(super::bot_reminder_store::BOT_REMINDER_SCHEMA)
             .chain(super::lead_todo_store::LEAD_TODO_SCHEMA)
             .chain(super::agent_activity_store::AGENT_ACTIVITY_SCHEMA)
+            .chain(super::assignment_read_cache::ASSIGNMENT_CHANGE_SCHEMA)
         {
             sqlx::query(*statement).execute(&self.pool).await?;
         }
@@ -1329,6 +1334,12 @@ impl RuntimeStore {
         .bind(workspace_id)
         .fetch_all(&self.pool)
         .await?;
+        let bytes = rows
+            .iter()
+            .filter_map(|row| row.try_get::<&str, _>("payloadJson").ok())
+            .map(str::len)
+            .sum();
+        self.read_tally.note("workspaceTabs.ofWorkspace", bytes);
         rows.into_iter().map(tab_from_row).collect()
     }
 
