@@ -270,8 +270,11 @@ fn limit_memory_before_start(command: &mut std::process::Command) {
     }
 }
 
+/// The limit is set before the start here, so there is nothing to keep.
 #[cfg(unix)]
-fn limit_memory(_: &Child) {}
+fn limit_memory(_: &Child) -> Option<()> {
+    None
+}
 
 #[cfg(test)]
 mod tests {
