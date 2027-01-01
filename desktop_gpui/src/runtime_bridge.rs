@@ -189,9 +189,7 @@ pub fn cli_executable() -> io::Result<PathBuf> {
             let current = std::env::current_exe()?;
             current
                 .parent()
-                .ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::NotFound, "no executable directory")
-                })?
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no executable directory"))?
                 .join(if cfg!(windows) { "alera.exe" } else { "alera" })
         }
     };
