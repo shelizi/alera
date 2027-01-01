@@ -6,6 +6,19 @@ import 'package:flutter/material.dart';
 
 /// Opens and closes an [AnchoredCard] from outside of it.
 class AnchoredCardController extends OverlayPortalController {
+  int _holds = 0;
+
+  /// Keeps the card open while [menu] runs. A menu opened from the card is a
+  /// route of its own, so a click in it counts as a click outside of the card.
+  Future<void> holdOpen(Future<void> menu) async {
+    _holds++;
+    try {
+      await menu;
+    } finally {
+      _holds--;
+    }
+  }
+
   @override
   void show() {
     if (!isShowing) super.show();
@@ -77,7 +90,9 @@ class _AnchoredCardState extends State<AnchoredCard> {
   @override
   Widget build(BuildContext context) => TapRegion(
     groupId: this,
-    onTapOutside: (_) => _close(),
+    onTapOutside: (_) {
+      if (_portal._holds == 0) _close();
+    },
     child: OverlayPortal.overlayChildLayoutBuilder(
       controller: _portal,
       overlayChildBuilder: (context, anchor) => Positioned.fill(

@@ -4,10 +4,13 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/workspace_branches.dart';
 import 'package:alera_web/src/features/workbench/presentation/branch_control.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 final _oid = 'a' * 40;
 
@@ -81,6 +84,35 @@ class _FakeClient extends Fake implements MobileRuntimeClient {
   }) async {
     names++;
     return _names(['main', 'taken', 'topic'], ['origin/remote']);
+  }
+}
+
+class _FavoritesClient extends _FakeClient {
+  var favorites = const <String>[];
+
+  @override
+  bool get supportsProjectGitFavorites => true;
+  @override
+  bool get supportsWorkspaceGitIntegrate => false;
+  @override
+  Stream<MobileRuntimeEvent> get events => const Stream.empty();
+
+  MobileProjectBranchFavorites get _shared =>
+      .new(scopeKey: 'project', branches: favorites);
+
+  @override
+  Future<MobileProjectBranchFavorites> loadProjectGitFavorites(
+    String projectId,
+  ) async => _shared;
+
+  @override
+  Future<MobileProjectBranchFavorites> compareAndSetProjectGitFavorites({
+    required String projectId,
+    required MobileProjectBranchFavorites expected,
+    required List<String> value,
+  }) async {
+    favorites = value;
+    return _shared;
   }
 }
 
@@ -185,4 +217,95 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 6));
   });
+
+  for (final hold in [false, true]) {
+    testWidgets(
+      'favorites change without closing the list, ${hold ? 'held' : 'clicked'}',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = hold ? .android : .linux;
+        final client = _FavoritesClient()
+          ..catalog.complete(_catalog(['main', 'topic']));
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              hostConnectionProvider.overrideWithBuild((_, _) async => client),
+              workspaceSyncStateProvider.overrideWith((_, _) async => null),
+              hostCatalogProvider.overrideWith(
+                (_, _) async =>
+                    HostCatalog(projects: const [], workspaces: _workspaces),
+              ),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: Align(
+                  alignment: .bottomRight,
+                  child: BranchControl(
+                    runtimeId: 'host',
+                    workspace: _workspaces.first,
+                    onOpenWorkspace: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        Future<void> settle() async {
+          for (var i = 0; i < 8; i++) {
+            await tester.pump(const Duration(milliseconds: 60));
+          }
+        }
+
+        Future<void> openMenu() async {
+          if (hold) {
+            await tester.longPress(find.text('topic'));
+          } else {
+            await tester.tap(
+              find.text('topic'),
+              buttons: kSecondaryButton,
+              kind: PointerDeviceKind.mouse,
+            );
+          }
+          await settle();
+        }
+
+        await settle();
+        await tester.tap(find.text('main'));
+        await settle();
+
+        // Escape and a click elsewhere close the menu only.
+        await openMenu();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await settle();
+        expect(find.text('Add to Favorites'), findsNothing);
+        expect(find.text('topic'), findsOneWidget);
+        await openMenu();
+        await tester.tapAt(const Offset(4, 4));
+        await settle();
+        expect(find.text('Add to Favorites'), findsNothing);
+        expect(find.text('topic'), findsOneWidget);
+
+        await openMenu();
+        await tester.tap(find.text('Add to Favorites'));
+        await settle();
+        expect(client.favorites, ['topic']);
+        expect(find.byIcon(LucideIcons.star), findsOneWidget);
+
+        await openMenu();
+        await tester.tap(find.text('Remove From Favorites'));
+        await settle();
+        expect(client.favorites, isEmpty);
+        expect(find.byIcon(LucideIcons.star), findsNothing);
+        expect(find.text('topic'), findsOneWidget);
+
+        // With no menu open, a click elsewhere closes the list again.
+        await tester.tapAt(const Offset(4, 4));
+        await settle();
+        expect(find.text('topic'), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(minutes: 6));
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+  }
 }

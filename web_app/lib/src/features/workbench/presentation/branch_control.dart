@@ -76,6 +76,7 @@ class _BranchControlState extends ConsumerState<BranchControl> {
     favorites: favorites,
     run: _run,
     onOpen: (branch) => _open(actions, catalog, branch),
+    card: _card,
   );
 
   void _open(

@@ -201,10 +201,7 @@ class _BranchListState extends State<BranchList> {
     final commands = widget.busy ? null : widget.commands;
     final menu = commands == null
         ? null
-        : (Offset position) {
-            widget.onClose();
-            commands.showMenu(branch, position);
-          };
+        : (Offset position) => commands.showMenu(branch, position);
     return Tooltip(
       message: elsewhere
           ? context.tr('Open in {workspace}', {
