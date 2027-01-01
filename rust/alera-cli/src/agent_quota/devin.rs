@@ -292,17 +292,20 @@ fn push_devin_quota_window(
     reset_key: &str,
     window_minutes: i64,
 ) {
-    let Some(remaining_percent) = plan_status.get(remaining_key).and_then(numeric) else {
-        return;
-    };
-    if !remaining_percent.is_finite() {
-        return;
-    }
     let resets_at = plan_status
         .get(reset_key)
         .and_then(numeric)
         .filter(|value| value.is_finite() && *value > 0.0)
         .map(|value| normalize_timestamp_millis(value.round() as i64));
+    // The service leaves a percentage of zero out of its JSON. Without a reset
+    // time too, the plan has no such quota.
+    let remaining_percent = match plan_status.get(remaining_key) {
+        Some(value) => numeric(value).filter(|value| value.is_finite()),
+        None => resets_at.map(|_| 0.0),
+    };
+    let Some(remaining_percent) = remaining_percent else {
+        return;
+    };
     windows.push(QuotaWindow {
         label: label.to_string(),
         used_percent: (100.0 - remaining_percent).clamp(0.0, 100.0),
@@ -339,6 +342,50 @@ mod devin_tests {
         assert_eq!(windows[1].used_percent, 75.0);
         assert_eq!(windows[1].window_minutes, Some(WEEKLY_WINDOW_MINUTES));
         assert_eq!(windows[1].resets_at, Some(1_900_000_000_000));
+    }
+
+    #[test]
+    fn a_left_out_percentage_with_a_reset_time_is_used_up() {
+        let windows = parse_devin_quota_windows(&json!({
+            "userStatus": {
+                "planStatus": {
+                    "dailyQuotaRemainingPercent": 100,
+                    "dailyQuotaResetAtUnix": 1_800_000_000,
+                    "weeklyQuotaResetAtUnix": 1_900_000_000,
+                }
+            }
+        }))
+        .expect("Devin quota windows");
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].used_percent, 0.0);
+        assert_eq!(windows[1].label, "Weekly");
+        assert_eq!(windows[1].used_percent, 100.0);
+        assert_eq!(windows[1].resets_at, Some(1_900_000_000_000));
+
+        let windows = parse_devin_quota_windows(&json!({
+            "userStatus": {
+                "planStatus": { "dailyQuotaResetAtUnix": "1800000000" }
+            }
+        }))
+        .expect("a used up day");
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].label, "Daily");
+        assert_eq!(windows[0].used_percent, 100.0);
+    }
+
+    #[test]
+    fn a_quota_with_neither_field_is_not_shown() {
+        let windows = parse_devin_quota_windows(&json!({
+            "userStatus": {
+                "planStatus": {
+                    "dailyQuotaRemainingPercent": 40,
+                    "dailyQuotaResetAtUnix": 1_800_000_000,
+                }
+            }
+        }))
+        .expect("Devin quota windows");
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].label, "Daily");
     }
 
     #[test]
