@@ -306,3 +306,8 @@
 "host error"
 "runtime error"
 "client is"
+# The name of a product.
+"Slack"
+# The Host says these in English, and they are only compared with what it says.
+"Bad state: "
+": version control holds keys or credentials: "

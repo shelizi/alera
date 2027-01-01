@@ -123,6 +123,8 @@ impl Catalog {
             }
             let mut key = String::new();
             for line in std::fs::read_to_string(entry).unwrap().lines() {
+                // A key too long for a plain one is written with `? `.
+                let line = line.strip_prefix("? ").unwrap_or(line);
                 if line.starts_with('"') {
                     key = serde_json::from_str(line.trim_end().trim_end_matches(':')).unwrap();
                 } else if let Some((language, text)) = line.trim().split_once(": ") {

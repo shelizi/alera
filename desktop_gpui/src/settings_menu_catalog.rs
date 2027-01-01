@@ -710,7 +710,7 @@ mod shared_row_tests {
             totals.read_only += current.read_only;
             totals.unavailable += current.unavailable;
         }
-        assert_eq!(SECTIONS.len(), 16);
+        assert_eq!(SECTIONS.len(), 17);
         assert!(
             totals.editable >= 20,
             "Host-backed controls unexpectedly missing"
