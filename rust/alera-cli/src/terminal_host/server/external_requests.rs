@@ -248,7 +248,7 @@ impl ServerActor {
         Ok(())
     }
 
-    fn answer_external(
+    pub(super) fn answer_external(
         &self,
         client_id: u64,
         request_id: i64,

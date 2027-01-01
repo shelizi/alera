@@ -117,6 +117,7 @@ mod codex_resume_identity;
 mod codex_server_startup;
 mod configuration_requests;
 mod configuration_transfers;
+mod connector_requests;
 mod continued_bot_work_tests;
 mod coordinator_dispatch;
 mod coordinator_drift_probe_tests;

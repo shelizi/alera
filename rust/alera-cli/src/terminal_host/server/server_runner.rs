@@ -111,6 +111,14 @@ pub async fn run_terminal_host_server(
         inbox.clone(),
         automation_wake.clone(),
     );
+    crate::terminal_host::connectors::spawn(
+        runtime_store.clone(),
+        Arc::new(crate::terminal_host::connectors::SystemSecrets::new(
+            &runtime_dir,
+            account_push.service.runtime_id(),
+        )),
+        inbox.clone(),
+    );
     let session_names = crate::agent_status::SessionNames::default();
     if let Err(error) =
         start_hook_receiver(&runtime_dir, inbox.clone(), session_names.clone()).await
