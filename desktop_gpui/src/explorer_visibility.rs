@@ -800,7 +800,8 @@ mod tests {
                 .open(root.join("src/hidden-special.txt"))
                 .unwrap();
         }
-        #[cfg(unix)]
+        // APFS refuses a name that is not UTF-8, so no such file can exist there.
+        #[cfg(all(unix, not(target_os = "macos")))]
         {
             use std::os::unix::ffi::OsStringExt;
             fs::write(
@@ -809,6 +810,9 @@ mod tests {
                 "invalid name",
             )
             .unwrap();
+        }
+        #[cfg(unix)]
+        {
             if !root.join("src/alias.txt").exists() {
                 std::os::unix::fs::symlink(root.join("src/keep.rs"), root.join("src/alias.txt"))
                     .unwrap();
