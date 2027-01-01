@@ -75,7 +75,7 @@ impl Lane {
             Self::Api => (64, 600, 4),
             Self::OauthMetadata => (64, 600, 4),
             Self::OauthAuthorize => (16, 60, 2),
-            Self::OauthConsent => (12, 24, 2),
+            Self::OauthConsent => (8, 12, 2),
             Self::OauthToken => (40, 120, 2),
             Self::OauthRevoke => (32, 120, 2),
         }
