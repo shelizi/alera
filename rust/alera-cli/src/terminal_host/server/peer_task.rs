@@ -134,6 +134,53 @@ pub(super) fn capacity(c: &Catalog, (active, today): (i64, i64)) -> Result<(), &
     Ok(())
 }
 
+/// For a command that is already stored. It is answered only while what it asked
+/// is still allowed, and the same command never means a second task. A stop is
+/// not held back by either.
+pub(super) fn check_resend(
+    kind: &str,
+    catalog: Option<&Catalog>,
+    stored: &str,
+    payload: &Value,
+) -> Result<(), &'static str> {
+    if kind == "peer.stop" {
+        return Ok(());
+    }
+    let saved: Value = serde_json::from_str(stored).map_err(|_| "unavailable")?;
+    let catalog = catalog.ok_or("unavailable")?;
+    authorize(catalog, &task(saved.clone())?)?;
+    if kind == "peer.dispatch" && saved != *payload {
+        return Err("command_conflict");
+    }
+    Ok(())
+}
+
+/// Sent again by a computer that is approved again, after closed access had
+/// ended it while its files were on their way: nothing of it ever began here, so
+/// it starts like a new one.
+pub(super) fn starts_over(
+    kind: &str,
+    problem: Option<&str>,
+    stored: &str,
+    payload: &Value,
+) -> bool {
+    kind == "peer.dispatch"
+        && problem == Some("access_closed")
+        && serde_json::from_str::<Value>(stored).is_ok_and(|saved| saved == *payload)
+}
+
+/// For a command nothing is stored under. Only a new task goes on. "not_found"
+/// allows the source to send it again, so it is said only of work that never
+/// came, not of work kept for an earlier key (`rekeyed`).
+pub(super) fn check_unknown(kind: &str, rekeyed: bool) -> Result<(), &'static str> {
+    match (kind, rekeyed) {
+        ("peer.dispatch", false) => Ok(()),
+        ("peer.dispatch", true) => Err("command_conflict"),
+        (_, true) => Err("source_changed"),
+        (_, false) => Err("not_found"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,5 +296,73 @@ mod tests {
         assert_eq!(capacity(&c, (2, 3)), Err("busy"));
         assert_eq!(capacity(&c, (1, 20)), Err("daily_limit"));
         assert!(capacity(&c, (1, 19)).is_ok());
+    }
+
+    #[test]
+    fn a_stored_command_is_never_a_second_task_and_can_always_be_stopped() {
+        let mut c = Catalog::default();
+        c.projects.push(CatalogProject {
+            id: "p".into(),
+            name: String::new(),
+            worktrees: vec![CatalogWorktree {
+                id: "w".into(),
+                name: String::new(),
+            }],
+        });
+        c.profiles.push(CatalogProfile {
+            id: "a".into(),
+            name: String::new(),
+            agent_type: "codex".into(),
+        });
+        let sent = request();
+        let stored = sent.to_string();
+        let mut other = sent.clone();
+        other["text"] = json!("other");
+        for kind in ["peer.dispatch", "peer.events"] {
+            assert_eq!(check_resend(kind, Some(&c), &stored, &sent), Ok(()));
+            assert_eq!(
+                check_resend(kind, Some(&Catalog::default()), &stored, &sent),
+                Err("project_denied")
+            );
+            assert_eq!(check_resend(kind, None, &stored, &sent), Err("unavailable"));
+        }
+        assert_eq!(
+            check_resend("peer.dispatch", Some(&c), &stored, &other),
+            Err("command_conflict")
+        );
+        // What asks for events carries no task to compare.
+        assert_eq!(
+            check_resend("peer.events", Some(&c), &stored, &other),
+            Ok(())
+        );
+        assert_eq!(check_resend("peer.stop", None, "not json", &other), Ok(()));
+    }
+    #[test]
+    fn only_closed_access_lets_the_same_task_start_over() {
+        let sent = request();
+        let stored = sent.to_string();
+        let closed = Some("access_closed");
+        assert!(starts_over("peer.dispatch", closed, &stored, &sent));
+        assert!(!starts_over("peer.events", closed, &stored, &sent));
+        assert!(!starts_over(
+            "peer.dispatch",
+            Some("stopped"),
+            &stored,
+            &sent
+        ));
+        assert!(!starts_over("peer.dispatch", None, &stored, &sent));
+        assert!(!starts_over("peer.dispatch", closed, &stored, &request()));
+    }
+    #[test]
+    fn work_kept_for_an_earlier_key_is_not_called_unknown() {
+        assert_eq!(check_unknown("peer.dispatch", false), Ok(()));
+        assert_eq!(
+            check_unknown("peer.dispatch", true),
+            Err("command_conflict")
+        );
+        for kind in ["peer.events", "peer.stop"] {
+            assert_eq!(check_unknown(kind, true), Err("source_changed"));
+            assert_eq!(check_unknown(kind, false), Err("not_found"));
+        }
     }
 }

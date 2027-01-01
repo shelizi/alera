@@ -4,14 +4,14 @@ use super::peer_files::{
     is_secret_peer_file, sanitize_peer_filename, simulated_peer_file_path,
     PEER_FILES_PENDING_TTL_HOURS,
 };
-use super::peer_task::{authorize, capacity, task, AttachmentManifest, Task};
+use super::peer_task::{capacity, check_resend, AttachmentManifest, Task};
 use super::ServerActor;
 use crate::terminal_host::peer_access::{scope::Catalog, PeerIdentity};
 use alera_core::runtime::{
     NewPeerIncomingFile, NewPeerPendingDispatch, PeerIncomingFile, PeerPendingDispatch,
     RoomAttachment,
 };
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::Path;
@@ -193,54 +193,19 @@ impl ServerActor {
         payload: Value,
         mut pending: PeerPendingDispatch,
     ) -> Result<Value, &'static str> {
-        if kind != "peer.stop" {
-            let saved: Value = serde_json::from_str(&pending.body).map_err(|_| "unavailable")?;
-            let catalog = catalog.ok_or("unavailable")?;
-            authorize(catalog, &task(saved.clone())?)?;
-            if kind == "peer.dispatch" && saved != payload {
-                return Err("command_conflict");
-            }
-        }
+        check_resend(kind, catalog, &pending.body, &payload)?;
         let now = Utc::now();
         if pending.state == "waiting" && pending.expires_at <= now {
-            if let Ok(Some((assignment_id, _))) = self
-                .runtime_store
-                .end_peer_pending_dispatch(
-                    owner,
-                    command_id,
-                    "failed",
-                    Some("attachments_expired"),
-                    now,
-                )
-                .await
-            {
-                self.discard_peer_files(assignment_id);
-                self.notice_room(Some(&pending.project_id));
-            }
-            if let Ok(Some(updated)) = self
-                .runtime_store
-                .peer_pending_dispatch(owner, command_id)
-                .await
-            {
-                pending = updated;
-            }
+            let expired = "attachments_expired";
+            pending = self
+                .end_waiting_peer_dispatch(owner, command_id, ("failed", expired), pending, now)
+                .await;
         }
         if kind == "peer.stop" && pending.state == "waiting" {
-            if let Ok(Some((assignment_id, _))) = self
-                .runtime_store
-                .end_peer_pending_dispatch(owner, command_id, "cancelled", Some("stopped"), now)
-                .await
-            {
-                self.discard_peer_files(assignment_id);
-                self.notice_room(Some(&pending.project_id));
-            }
-            if let Ok(Some(updated)) = self
-                .runtime_store
-                .peer_pending_dispatch(owner, command_id)
-                .await
-            {
-                pending = updated;
-            }
+            let cancelled = ("cancelled", "stopped");
+            pending = self
+                .end_waiting_peer_dispatch(owner, command_id, cancelled, pending, now)
+                .await;
         }
         if let Some(catalog) = catalog.filter(|_| pending.state == "waiting") {
             // The reason of a refusal is in the answer below.
@@ -272,6 +237,34 @@ impl ServerActor {
             .await
             .map_err(|_| "unavailable")?;
         Ok(pending_reply(&pending, &files))
+    }
+
+    /// Ends a task that still waits for its files, drops them and gives what is
+    /// stored now. Where that fails, the next request tries again.
+    async fn end_waiting_peer_dispatch(
+        &mut self,
+        owner: &str,
+        command_id: &str,
+        (state, problem): (&str, &str),
+        pending: PeerPendingDispatch,
+        now: DateTime<Utc>,
+    ) -> PeerPendingDispatch {
+        if let Ok(Some((assignment_id, _))) = self
+            .runtime_store
+            .end_peer_pending_dispatch(owner, command_id, state, Some(problem), now)
+            .await
+        {
+            self.discard_peer_files(assignment_id);
+            self.notice_room(Some(&pending.project_id));
+        }
+        match self
+            .runtime_store
+            .peer_pending_dispatch(owner, command_id)
+            .await
+        {
+            Ok(Some(updated)) => updated,
+            _ => pending,
+        }
     }
 
     /// Starts the Agent as soon as every file is there and the limits allow it.

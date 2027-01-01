@@ -1,7 +1,9 @@
 use super::peer_files::{
     cleanup_orphan_peer_dirs, delete_peer_assignment_dir, PEER_FILES_RETENTION_DAYS,
 };
-use super::peer_task::{authorize, capacity, has_attachments, task};
+use super::peer_task::{
+    authorize, capacity, check_resend, check_unknown, has_attachments, starts_over, task,
+};
 use super::ServerActor;
 use crate::terminal_host::peer_access::{PeerIdentity, Standing};
 use alera_core::runtime::{PeerActor, PeerSourceState};
@@ -224,11 +226,7 @@ impl ServerActor {
                 .await
                 .map_err(|_| "unavailable")?
             {
-                // Sent again by a computer that is approved again: nothing of
-                // it ever began here, so it starts like a new one.
-                let again = kind == "peer.dispatch"
-                    && pending.problem.as_deref() == Some("access_closed")
-                    && serde_json::from_str::<Value>(&pending.body).is_ok_and(|it| it == payload);
+                let again = starts_over(kind, pending.problem.as_deref(), &pending.body, &payload);
                 if !again {
                     return self
                         .handle_pending_peer_request(
@@ -248,28 +246,14 @@ impl ServerActor {
             }
         }
         let assignment = if let Some((assignment, body)) = existing {
-            if kind != "peer.stop" {
-                let saved: Value = serde_json::from_str(&body).map_err(|_| "unavailable")?;
-                let catalog = catalog.as_ref().ok_or("unavailable")?;
-                authorize(catalog, &task(saved.clone())?)?;
-                if kind == "peer.dispatch" && saved != payload {
-                    return Err("command_conflict");
-                }
-            }
+            check_resend(kind, catalog.as_ref(), &body, &payload)?;
             assignment
         } else {
             let rekeyed = store
                 .peer_command_rekeyed(&peer.account_id, &peer.runtime_id, &peer.public_key, &id)
                 .await
                 .map_err(|_| "unavailable")?;
-            // "not_found" allows the source to send it again, so it is said
-            // only of work that never came.
-            match (kind, rekeyed) {
-                ("peer.dispatch", false) => {}
-                ("peer.dispatch", true) => return Err("command_conflict"),
-                (_, true) => return Err("source_changed"),
-                (_, false) => return Err("not_found"),
-            }
+            check_unknown(kind, rekeyed)?;
             let catalog = catalog.as_ref().ok_or("unavailable")?;
             let (account, runtime) = (&peer.account_id, &peer.runtime_id);
             let counts = store.peer_counts(account, runtime).await;
