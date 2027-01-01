@@ -15,7 +15,7 @@ import tempfile
 from threading import Thread
 import time
 import urllib.request
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 STACK = Path(__file__).with_name("local_stack.mjs")
 SIZE = 20 * 1024 * 1024
@@ -191,8 +191,8 @@ def fake_worker(folder):
     require(system.SetConsoleMode(handle, (mode.value | 0x200) & ~7), "could not set raw input")
     system.SetConsoleOutputCP(65001)
     sys.stdout.reconfigure(encoding="utf-8")
-    print("\x1b[2J\x1b[H\x1b[?25h\u203a Ask Codex to do anything\n? for shortcuts\x1b[1;3H",
-          end="", flush=True)
+    idle = "\x1b[2J\x1b[H\x1b[?25h\u203a Ask Codex to do anything\n? for shortcuts\x1b[1;3H"
+    print(idle, end="", flush=True)
     data = b""
     shown = False
     while True:
@@ -211,6 +211,10 @@ def fake_worker(folder):
                 with (folder / marker).open("ab") as receipt:
                     receipt.write(b"received\n")
                 print(f"\r\nFAKE received {marker}", flush=True)
+                # A real Agent shows its empty composer again, or nothing more
+                # can be typed into it.
+                time.sleep(0.5)
+                print(idle, end="", flush=True)
             data, shown = b"", False
 
 
@@ -256,9 +260,21 @@ def worker_seen(host, marker):
 def hook(host, work, event, payload):
     endpoint = (host.runtime / "agent-hooks" / "endpoint.cmd").read_text(encoding="utf-8")
     values = dict(re.findall(r"set (\w+)=(\S+)", endpoint))
+    # Only an Agent whose conversation the Host can verify takes a further
+    # message. For Codex that takes the transcript it names.
+    native = str(uuid5(NAMESPACE_URL, work["sessionId"]))
+    sessions = host.home / "worker" / "sessions" / "2027" / "01" / "01"
+    sessions.mkdir(parents=True, exist_ok=True)
+    transcript = sessions / f"rollout-2027-01-01T00-00-00-{native}.jsonl"
+    cwd = str(host.home / "sample-project")
+    if not transcript.exists():
+        meta = {"id": native, "session_id": native, "cwd": cwd}
+        transcript.write_text(json.dumps({"type": "session_meta", "payload": meta}) + "\n",
+                              encoding="utf-8")
     body = json.dumps({
         "terminalSessionId": work["sessionId"], "workspaceId": work["workspaceId"],
-        "tabId": work["tabId"], "hookEventName": event, "version": "1", "payload": payload,
+        "tabId": work["tabId"], "hookEventName": event, "version": "1",
+        "payload": {"session_id": native, "transcript_path": str(transcript), "cwd": cwd, **payload},
     }).encode()
     request = urllib.request.Request(
         f"http://127.0.0.1:{values['ALERA_AGENT_HOOK_PORT']}/hook/codex", body, {
