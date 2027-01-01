@@ -616,7 +616,7 @@ fn highlight_blocks(blocks: &mut [Block], count: &mut usize, bytes: &mut usize) 
 /// The UI can render Markdown structure immediately and defer grammar work.
 pub fn parse_unhighlighted(source: &str) -> Vec<Block> {
     if source.len() <= 65536 {
-        if let Ok(root) = markdown::to_mdast(source, &markdown::ParseOptions::gfm()) {
+        if let Ok(root) = crate::cjk_emphasis::to_mdast(source, &markdown::ParseOptions::gfm()) {
             let mut rendered = blocks(children(&root), source, 0);
             limit_drawn(&mut rendered, &mut Default::default());
             if !rendered.is_empty() {

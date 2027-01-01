@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera/src/features/agent_profiles/domain/agent_descriptor_registry.dart';
+import 'package:alera/src/features/agent_status/application/notification_words.dart';
 import 'package:alera/src/features/agent_status/application/agent_hook_reconciliation_service.dart';
 import 'package:alera/src/features/agent_status/application/agent_awake_service.dart';
 import 'package:alera/src/features/agent_status/application/claude_code_message_store.dart';

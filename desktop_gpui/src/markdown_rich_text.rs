@@ -2,7 +2,7 @@
 //! with readable plain text. Raw HTML in the source is never passed on.
 use crate::markdown_references::{is_diagram_fence, is_formula, normalize_formula_delimiters};
 use base64::Engine as _;
-use markdown::{mdast::Node, to_html_with_options, to_mdast, CompileOptions, Constructs, Options, ParseOptions};
+use markdown::{mdast::Node, to_mdast, CompileOptions, Constructs, Options, ParseOptions};
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
@@ -137,7 +137,7 @@ pub fn rich_text(
         source.replace_range(range, LINE_BREAK.encode_utf8(&mut [0; 4]));
     }
     let options = Options { parse: parse(), compile: CompileOptions { gfm_tagfilter: false, ..CompileOptions::gfm() } };
-    let html = to_html_with_options(&source, &options).unwrap_or_default();
+    let html = crate::cjk_emphasis::to_html(&source, &options).unwrap_or_default();
     let mut media = Media::default();
     let html = FENCE.replace_all(&html, |found: &Captures| {
         is_diagram_fence(&found[1]).then(|| media.embed("Mermaid diagram", || diagram(&decode(&found[2])))).flatten()

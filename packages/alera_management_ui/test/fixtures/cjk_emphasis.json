@@ -1,0 +1,138 @@
+[
+ {
+  "source": "**Host 全套：**4747 通過",
+  "shown": "<b>Host 全套：</b>4747 通過"
+ },
+ {
+  "source": "**GPUI：**check、clippy 通過",
+  "shown": "<b>GPUI：</b>check、clippy 通過"
+ },
+ {
+  "source": "**撤銷缺口：**用測試重現了",
+  "shown": "<b>撤銷缺口：</b>用測試重現了"
+ },
+ {
+  "source": "**標題:**內容",
+  "shown": "<b>標題:</b>內容"
+ },
+ {
+  "source": "前面**（括號）**後面",
+  "shown": "前面<b>（括號）</b>後面"
+ },
+ {
+  "source": "他說**「好」**了",
+  "shown": "他說<b>「好」</b>了"
+ },
+ {
+  "source": "中文**(abc)**中文",
+  "shown": "中文<b>(abc)</b>中文"
+ },
+ {
+  "source": "**注意。**下一步",
+  "shown": "<b>注意。</b>下一步"
+ },
+ {
+  "source": "約**50%**的人",
+  "shown": "約<b>50%</b>的人"
+ },
+ {
+  "source": "版本**v1.2，**已發布",
+  "shown": "版本<b>v1.2，</b>已發布"
+ },
+ {
+  "source": "**“引號”**後面",
+  "shown": "<b>“引號”</b>後面"
+ },
+ {
+  "source": "日本語**（テスト）**です",
+  "shown": "日本語<b>（テスト）</b>です"
+ },
+ {
+  "source": "abc**（中文）**def",
+  "shown": "abc<b>（中文）</b>def"
+ },
+ {
+  "source": "**甲：**乙**丙：**丁",
+  "shown": "<b>甲：</b>乙<b>丙：</b>丁"
+ },
+ {
+  "source": "*斜體：*後面",
+  "shown": "<i>斜體：</i>後面"
+ },
+ {
+  "source": "~~舊的：~~新的",
+  "shown": "<s>舊的：</s>新的"
+ },
+ {
+  "source": "前~~（刪）~~後",
+  "shown": "前<s>（刪）</s>後"
+ },
+ {
+  "source": "- **清單：**內容\n- 一般項目",
+  "shown": "<b>清單：</b>內容\n一般項目"
+ },
+ {
+  "source": "😀**重點：**好",
+  "shown": "😀<b>重點：</b>好"
+ },
+ {
+  "source": "**Note:**text",
+  "shown": "**Note:**text"
+ },
+ {
+  "source": "a **bold** and *thin* b",
+  "shown": "a <b>bold</b> and <i>thin</i> b"
+ },
+ {
+  "source": "2 * 3 * 4",
+  "shown": "2 * 3 * 4"
+ },
+ {
+  "source": "搜尋 **/*.dart 與 **/*.rs",
+  "shown": "搜尋 **/<i>.dart 與 **/</i>.rs"
+ },
+ {
+  "source": "搜尋**/*.dart，排除**/*.g.dart",
+  "shown": "搜尋**/<i>.dart，排除**/</i>.g.dart"
+ },
+ {
+  "source": "檔案*.dart和*.rs",
+  "shown": "檔案*.dart和*.rs"
+ },
+ {
+  "source": "跳脫\\*\\*標題：\\*\\*內容",
+  "shown": "跳脫**標題：**內容"
+ },
+ {
+  "source": "行內 `**標題：**內容` 不變",
+  "shown": "行內 **標題：**內容 不變"
+ },
+ {
+  "source": "變數 my_名稱_here 不變",
+  "shown": "變數 my_名稱_here 不變"
+ },
+ {
+  "source": "還沒收完 **標題：",
+  "shown": "還沒收完 **標題："
+ },
+ {
+  "source": "```\n**標題：**內容\n```",
+  "shown": "**標題：**內容"
+ },
+ {
+  "source": "[**連結：**文字](alera-message:1)後",
+  "shown": "<b>連結：</b>文字後"
+ },
+ {
+  "source": "搜尋**/*.dart",
+  "shown": "搜尋**/*.dart"
+ },
+ {
+  "source": "在 `lib/**` 裡的**檔案。**很多",
+  "shown": "在 lib/** 裡的<b>檔案。</b>很多"
+ },
+ {
+  "source": "價格**100元**整",
+  "shown": "價格<b>100元</b>整"
+ }
+]

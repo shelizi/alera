@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show managementCjkEmphasisSyntaxes;
 import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 
@@ -54,6 +56,7 @@ MarkdownRichClipboardData markdownRichClipboardDocument(String markdown) {
 String markdownClipboardRawHtml(String markdown) => md.markdownToHtml(
   _escapeRawHtml(markdown),
   extensionSet: md.ExtensionSet.gitHubFlavored,
+  inlineSyntaxes: managementCjkEmphasisSyntaxes,
   encodeHtml: true,
 );
 
@@ -87,6 +90,7 @@ String markdownClipboardRawTableHtml(List<MarkdownRichTableRow> rows) {
           md.markdownToHtml(
             _escapeRawHtml(cell),
             extensionSet: md.ExtensionSet.gitHubFlavored,
+            inlineSyntaxes: managementCjkEmphasisSyntaxes,
             encodeHtml: true,
             inlineOnly: true,
           ),

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera/src/features/agent_status/application/agent_status_notifications.dart';
 import 'package:alera/src/features/agent_status/application/agent_status_providers.dart';
+import 'package:alera/src/features/agent_status/application/notification_words.dart';
 import 'package:alera/src/features/pull_requests/application/workspace_pull_request_monitor_providers.dart';
 import 'package:alera/src/features/pull_requests/application/workspace_pull_request_notifications.dart';
 import 'package:alera/src/features/settings/application/settings_controller.dart';
@@ -127,6 +128,9 @@ Future<void> _showWorkspacePullRequestFailureNotifications({
         failure: failure,
         projectName: project?.name,
         workspaceName: workspace?.name,
+        words: notificationWords(
+          ref.read(settingsControllerProvider).general.language,
+        ),
       ),
     );
   }

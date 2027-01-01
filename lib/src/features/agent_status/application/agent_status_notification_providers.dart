@@ -192,6 +192,9 @@ Future<void> _showAgentStatusNotifications({
         .read(settingsControllerProvider)
         .agents
         .agentStatusFinishedNotificationsEnabled,
+    words: notificationWords(
+      ref.read(settingsControllerProvider).general.language,
+    ),
   );
   if (notification == null) {
     return;
