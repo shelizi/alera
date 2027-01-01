@@ -80,7 +80,10 @@ impl SharedAgentTypeFilter {
 }
 
 pub(crate) fn filter_agent_label(locale: UiLocale, key: &str) -> String {
-    if key == "unknown" || key.trim().is_empty() {
+    if key == "external" {
+        // No program of this computer names an external Agent.
+        alera_gpui_desktop::native_i18n::management_tr(locale, "External Agent")
+    } else if key == "unknown" || key.trim().is_empty() {
         tr(locale, "Unknown")
     } else {
         native_agent_quota_ui::sidebar_agent_display_name(key).to_owned()

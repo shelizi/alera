@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 
+use alera_core::git_diff_mode::worktree_file_mode;
+
 use git2::{Delta, Diff, DiffDelta, DiffFormat, DiffLine, DiffLineType, FileMode, Oid, Repository};
 
 use crate::api::workspace_files::{decode_workspace_text_bytes, WorkspaceTextEncoding};
@@ -118,13 +120,17 @@ pub(super) fn collect_diff_line_stats(
 // Only ordinary, same-path regular-file modifications are candidates for
 // batching. Renames, additions, deletions, type/mode changes, gitlinks and
 // non-UTF-8 paths retain the original literal per-file patch path.
-pub(super) fn ordinary_modified_path<'a>(delta: &DiffDelta<'a>) -> Option<&'a str> {
+pub(super) fn ordinary_modified_path<'a>(
+    delta: &DiffDelta<'a>,
+    workdir: Option<&Path>,
+) -> Option<&'a str> {
     if delta.status() != Delta::Modified {
         return None;
     }
     let old = delta.old_file();
     let new = delta.new_file();
-    if !matches!(old.mode(), FileMode::Blob | FileMode::BlobExecutable) || old.mode() != new.mode()
+    if !matches!(old.mode(), FileMode::Blob | FileMode::BlobExecutable)
+        || old.mode() != worktree_file_mode(&new, workdir)
     {
         return None;
     }
@@ -139,6 +145,7 @@ pub(super) fn ordinary_modified_path<'a>(delta: &DiffDelta<'a>) -> Option<&'a st
 pub(super) fn collect_modified_diff_line_stats(
     diff: &mut Diff<'_>,
     paths: &[&str],
+    workdir: Option<&Path>,
 ) -> Option<Vec<Option<(u32, u32)>>> {
     let mut by_path = HashMap::with_capacity(paths.len());
     for (index, &path) in paths.iter().enumerate() {
@@ -148,7 +155,7 @@ pub(super) fn collect_modified_diff_line_stats(
     }
     let mut seen = vec![false; paths.len()];
     for delta in diff.deltas() {
-        let index = *by_path.get(ordinary_modified_path(&delta)?)?;
+        let index = *by_path.get(ordinary_modified_path(&delta, workdir)?)?;
         if std::mem::replace(&mut seen[index], true) {
             return None;
         }
@@ -159,7 +166,7 @@ pub(super) fn collect_modified_diff_line_stats(
 
     let mut stats: Vec<_> = paths.iter().map(|_| DiffLineStats::default()).collect();
     diff.print(DiffFormat::Patch, |delta, _hunk, line| {
-        let Some(index) = ordinary_modified_path(&delta).and_then(|path| by_path.get(path)) else {
+        let Some(index) = ordinary_modified_path(&delta, workdir).and_then(|path| by_path.get(path)) else {
             return false;
         };
         stats[*index].observe(&line);

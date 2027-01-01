@@ -286,11 +286,15 @@ impl ServerActor {
                     .await
                     .map_err(stored)?;
             }
-            None => self
-                .runtime_store
-                .disable_external_access()
-                .await
-                .map_err(stored)?,
+            None => {
+                let before = self.runtime_store.external_settings().await;
+                let before = before.map_err(stored)?.enabled;
+                self.runtime_store
+                    .disable_external_access()
+                    .await
+                    .map_err(stored)?;
+                note_switch(before, false, SwitchedFrom::Phone);
+            }
         }
         self.external_changed().await;
         Ok(json!({}))
@@ -299,6 +303,49 @@ impl ServerActor {
     pub(super) async fn external_changed(&mut self) {
         self.broadcast_authenticated(event("externalAccessChanged", json!({})));
         self.apply_external_access().await;
+    }
+}
+
+#[derive(Clone, Copy)]
+enum SwitchedFrom {
+    /// The settings page of the desktop app.
+    Settings,
+    Phone,
+}
+
+/// What the log keeps when the main switch moves. Nothing else of the request.
+fn switch_note(before: bool, after: bool, from: SwitchedFrom) -> Option<&'static str> {
+    use SwitchedFrom::{Phone, Settings};
+    (before != after).then_some(match (after, from) {
+        (true, Settings) => "external Agent access was turned on in the settings page",
+        (false, Settings) => "external Agent access was turned off in the settings page",
+        (true, Phone) => "external Agent access was turned on from a phone",
+        (false, Phone) => "external Agent access was turned off from a phone",
+    })
+}
+
+/// The log line carries the time.
+fn note_switch(before: bool, after: bool, from: SwitchedFrom) {
+    if let Some(note) = switch_note(before, after, from) {
+        tracing::info!("{note}");
+    }
+}
+
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_change_of_the_switch_is_noted_with_its_source() {
+        assert_eq!(switch_note(true, true, SwitchedFrom::Settings), None);
+        assert_eq!(
+            switch_note(false, true, SwitchedFrom::Settings),
+            Some("external Agent access was turned on in the settings page")
+        );
+        assert_eq!(
+            switch_note(true, false, SwitchedFrom::Phone),
+            Some("external Agent access was turned off from a phone")
+        );
     }
 }
 
@@ -349,6 +396,7 @@ async fn apply_set_access(store: &RuntimeStore, request: SetAccess) -> HostResul
         .await
         .map_err(stored)?
         .ok_or_else(|| HostError::state("External access changed. Read it again."))?;
+    note_switch(settings.enabled, request.enabled, SwitchedFrom::Settings);
     Ok(scan)
 }
 

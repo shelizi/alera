@@ -97,6 +97,7 @@ pub mod management_bot_chats;
 pub mod management_bot_schedules;
 pub mod management_bot_tabs;
 pub mod management_bot_work;
+pub mod management_external_work;
 pub mod management_bots;
 pub mod management_cache;
 pub mod management_center;

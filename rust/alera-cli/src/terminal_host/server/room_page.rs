@@ -418,6 +418,9 @@ impl ServerActor {
                 value["leadCheck"] = json!(state);
                 value["leadCheckProblem"] = json!(problem);
             }
+            if let Some(external) = self.external_work_view(item).await.map_err(stored)? {
+                value["external"] = external;
+            }
         }
         Ok(shown)
     }

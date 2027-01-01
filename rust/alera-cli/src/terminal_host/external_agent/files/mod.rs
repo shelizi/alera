@@ -14,6 +14,7 @@ use super::{
 
 mod browse;
 mod changes;
+mod gate;
 mod patch;
 mod path_rules;
 mod search;
@@ -21,6 +22,7 @@ mod search;
 mod tests;
 mod worktree_view;
 
+use gate::Gate;
 use path_rules::DenyList;
 
 pub(super) struct FileTools {
@@ -105,21 +107,22 @@ impl FileTools {
             "apply_patch" => {
                 let parsed = patch::parse(arguments)?;
                 let runtime_dir = self.runtime_dir.clone();
-                self.change(context, claim_id, move |claim, denied| {
+                self.change(context, claim_id, move |claim, denied, gate| {
                     patch::apply_patch(
                         &claim.worktree,
                         &runtime_dir,
                         &claim.assignment_id,
                         denied,
                         parsed,
+                        gate,
                     )
                 })
                 .await
             }
             "commit" => {
                 let parsed = parse(arguments)?;
-                self.change(context, claim_id, move |claim, denied| {
-                    changes::commit(&claim.worktree, &claim.branch, denied, parsed)
+                self.change(context, claim_id, move |claim, denied, gate| {
+                    changes::commit(&claim.worktree, &claim.branch, denied, parsed, gate)
                 })
                 .await
             }
@@ -134,7 +137,7 @@ impl FileTools {
         &self,
         context: &CallContext,
         claim_id: &str,
-        write: impl FnOnce(Claim, DenyList) -> Result<Value, ExternalError> + Send + 'static,
+        write: impl FnOnce(Claim, DenyList, &Gate) -> Result<Value, ExternalError> + Send + 'static,
     ) -> Result<Value, ExternalError> {
         if context.access != ExternalAccess::Write {
             return Err(ErrorCode::WriteDisabled.into());
@@ -149,11 +152,31 @@ impl FileTools {
             return Err(ErrorCode::WriteDisabled.into());
         }
         let denied = self.denied().await?;
+        let gate = self.gate(context, claim_id);
         blocking(move || {
             let _guard = guard;
-            write(claim, denied)
+            write(claim, denied, &gate)
         })
         .await
+    }
+
+    /// Asks for the claim once more, from the blocking thread that writes.
+    fn gate(&self, context: &CallContext, claim_id: &str) -> Gate {
+        let runtime = tokio::runtime::Handle::current();
+        let claims = self.claims.clone();
+        let context = context.clone();
+        let claim_id = claim_id.to_owned();
+        Gate::new(move || {
+            let mut context = context.clone();
+            context.now = chrono::Utc::now();
+            let claim = runtime
+                .block_on(claims.claim(&context, &claim_id))
+                .map_err(|error| error.code)?;
+            if !claim.writable {
+                return Err(ErrorCode::WriteDisabled);
+            }
+            Ok(())
+        })
     }
 }
 

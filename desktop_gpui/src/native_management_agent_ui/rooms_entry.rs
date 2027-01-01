@@ -302,6 +302,11 @@ impl NativeManagementPanel {
                 .and_then(|worker| self.peer_owner_note(worker))
                 .map(|note| muted().pl(px(20.)).child(note)),
         );
+        entry = entry.children(
+            owner
+                .and_then(|worker| self.external_lines(worker))
+                .map(|lines| lines.pl(px(20.))),
+        );
         let away = message
             .while_away
             .then(|| local_time(message.remote_at.as_deref()));
@@ -313,7 +318,10 @@ impl NativeManagementPanel {
             muted().pl(px(20.)).child(words)
         }));
         // The start only repeats the title above.
-        let started = message.event == Some(AssignmentState::Running) && worker.is_some();
+        let started = worker.is_some_and(|worker| {
+            message.event == Some(AssignmentState::Running)
+                || message.event == Some(AssignmentState::Preparing) && worker.external.is_some()
+        });
         let key = format!("room-{}", message.id);
         let files = self.sent_files(&self.rooms.files, &key, &message.files(), cx);
         // The words of the question are in its card.

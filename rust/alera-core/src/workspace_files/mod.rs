@@ -32,6 +32,8 @@ mod filename_snapshot_cache;
 pub use filename_snapshot_cache::WorkspaceFilenameSnapshotCache;
 pub mod top_matches;
 mod trash;
+mod single_link;
+pub use single_link::{path_link_count, HeldFile, SingleLinkError};
 mod worktree_boundaries;
 
 use mime::{mime_type_for_path, path_has_binary_preview_mime};
@@ -63,7 +65,8 @@ pub use quick_open::{
     WorkspaceQuickOpenSession, DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES,
 };
 pub use trash::{
-    list_workspace_text_trash, move_workspace_text_to_trash, open_workspace_text_trash,
+    list_workspace_text_trash, move_workspace_text_to_trash, move_workspace_text_to_trash_if,
+    open_workspace_text_trash,
     restore_workspace_text_from_trash, WorkspaceTextTrashEntry, WorkspaceTextTrashRoot,
 };
 pub use worktree_boundaries::nested_git_worktree_paths;
@@ -326,6 +329,11 @@ impl WorkspaceTextSnapshotReader {
 
     pub fn size_bytes(&self) -> u64 {
         self.before.len()
+    }
+
+    /// How many names the file of this handle has.
+    pub fn link_count(&self) -> std::io::Result<u64> {
+        single_link::open_file_link_count(&self.file)
     }
 
     /// Read this candidate once. Binary/non-UTF-8 content returns None.
@@ -595,6 +603,17 @@ pub fn write_workspace_text_from_root(
     expected_sha256: &str,
     new_text: &str,
 ) -> Result<WorkspaceTextWriteResult, WorkspaceFileError> {
+    write_workspace_text_if(root, relative_path, expected_sha256, new_text, &|| true)
+}
+
+/// The same, asking `publish` just before the new content takes the name.
+pub fn write_workspace_text_if(
+    root: &WorkspaceFileRoot,
+    relative_path: &str,
+    expected_sha256: &str,
+    new_text: &str,
+    publish: &dyn Fn() -> bool,
+) -> Result<WorkspaceTextWriteResult, WorkspaceFileError> {
     if new_text.len() > MAX_REMOTE_EDIT_BYTES {
         return Err(WorkspaceFileError::new(
             WorkspaceFileErrorKind::Unsupported,
@@ -712,6 +731,9 @@ pub fn write_workspace_text_from_root(
             ));
         }
         drop(latest);
+        if !publish() {
+            return Err(withdrawn());
+        }
         parent
             .rename(&temp_name, &parent, file_name)
             .map_err(|error| WorkspaceFileError::from_io(error, relative_path))?;
@@ -722,6 +744,13 @@ pub fn write_workspace_text_from_root(
     })();
     let _ = parent.remove_file(&temp_name);
     result
+}
+
+fn withdrawn() -> WorkspaceFileError {
+    WorkspaceFileError::new(
+        WorkspaceFileErrorKind::Conflict,
+        "The change was withdrawn before it was written",
+    )
 }
 
 /// Create exactly one directory beneath an existing, verified workspace parent.

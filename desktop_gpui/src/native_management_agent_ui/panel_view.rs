@@ -197,6 +197,7 @@ impl Render for NativeManagementPanel {
         self.watch_room();
         self.watch_chat(cx);
         self.find_room_place(cx);
+        self.keep_external_counting(cx);
         if self.rooms.reader.tend(&self.rooms.rows) {
             window.request_animation_frame();
         }

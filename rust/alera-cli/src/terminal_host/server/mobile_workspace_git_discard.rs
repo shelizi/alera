@@ -11,6 +11,7 @@ use alera_core::workspace_files::{
     MAX_REMOTE_EDIT_BYTES, WorkspaceFileRoot, is_protected_workspace_path,
     read_workspace_file_range_from_root, write_workspace_text_from_root,
 };
+use alera_core::git_diff_mode::worktree_file_mode;
 use git2::{AttrCheckFlags, AttrValue, DiffOptions, RepositoryState, Status};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -113,7 +114,7 @@ fn review(root: &WorkspaceFileRoot, relative_path: &str) -> HostResult<Review> {
         || diff.deltas().any(|delta| {
             delta.old_file().path() != Some(path)
                 || delta.new_file().path() != Some(path)
-                || delta.old_file().mode() != delta.new_file().mode()
+                || delta.old_file().mode() != worktree_file_mode(&delta.new_file(), repo.workdir())
         })
     {
         return Err(unsupported());

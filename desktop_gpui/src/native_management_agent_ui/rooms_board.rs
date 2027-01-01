@@ -369,11 +369,13 @@ impl NativeManagementPanel {
             .when(!said.is_empty(), |card| {
                 card.child(div().min_w_0().text_xs().line_clamp(3).child(said))
             })
+            .children(self.external_lines(item))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .justify_end()
+                    .children(self.dispatch_now_button(item, cx))
                     .children(self.work_buttons(&format!("room-card-{}", item.id), &one, cx)),
             )
     }

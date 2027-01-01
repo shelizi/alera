@@ -281,6 +281,13 @@ class ManagementRoomEntry extends StatelessWidget {
   /// What became of the report. The message itself never changes.
   (String, ManagementAssignmentState)? get _happened => switch (message.event) {
     null => null,
+    // Only work of an external Agent has a card before it starts.
+    ManagementAssignmentState.preparing when worker?.external != null => (
+      worker?.state == ManagementAssignmentState.preparing
+          ? 'Waiting To Be Claimed'
+          : 'Work Given',
+      ManagementAssignmentState.preparing,
+    ),
     ManagementAssignmentState.running => (
       'Started Working',
       ManagementAssignmentState.running,
@@ -704,7 +711,10 @@ class ManagementRoomEntry extends StatelessWidget {
           // The start only repeats the title above.
           else if (!compactCardAnswer &&
               message.text.isNotEmpty &&
-              !(event == ManagementAssignmentState.running && worker != null))
+              !((event == ManagementAssignmentState.running ||
+                      worker?.external != null &&
+                          event == ManagementAssignmentState.preparing) &&
+                  worker != null))
             _mine ? _own(context) : _words(context),
           if (message.editorContext case final attached?)
             Padding(

@@ -114,3 +114,33 @@ async fn writing_needs_the_access_and_the_claim_inside_the_lock() {
     );
     assert!(!fixture.worktree.join("new.txt").exists());
 }
+
+#[tokio::test]
+async fn a_claim_that_ended_while_writing_writes_nothing() {
+    let fixture = Fixture::new().await;
+    let changes = json!([
+        { "op": "update", "path": "src/main.rs", "expectedSha256": sha("fn main() {}\n"),
+          "content": "changed\n" },
+        { "op": "create", "path": "new.txt", "content": "x" },
+    ]);
+    // Passes before and inside the lock, and not before the first write.
+    fixture.claims.passes.store(2, Ordering::SeqCst);
+    let refused = fixture.patch(changes).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::LeaseExpired);
+    assert!(refused.applied.is_empty());
+    assert_eq!(fixture.read("src/main.rs"), "fn main() {}\n");
+    assert!(!fixture.worktree.join("new.txt").exists());
+}
+
+#[tokio::test]
+async fn access_narrowed_while_writing_writes_nothing() {
+    let fixture = Fixture::new().await;
+    // Writable before and inside the lock, and not at the first write.
+    fixture.claims.writable_passes.store(2, Ordering::SeqCst);
+    let refused = fixture
+        .patch(json!([{ "op": "create", "path": "new.txt", "content": "x" }]))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::WriteDisabled);
+    assert!(!fixture.worktree.join("new.txt").exists());
+}

@@ -105,6 +105,25 @@ void main() {
     expect(find.textContaining('wake message'), findsNothing);
   });
 
+  testWidgets('a lease that ran out waits to be claimed again', (tester) async {
+    await _show(
+      tester,
+      ManagementExternalWorkLines(
+        _work({
+          'number': 3,
+          'claimed': true,
+          'leaseExpiresAt': '2027-01-01T10:00:00Z',
+          'wake': {'state': 'failed'},
+        }),
+        now: () => DateTime.utc(2027, 1, 1, 10, 1),
+      ),
+    );
+    expect(find.text('#3 · Waiting To Be Claimed'), findsOneWidget);
+    expect(find.textContaining('wake message'), findsOneWidget);
+    expect(find.textContaining('Taken back'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('copies the sentence the Host gives', (tester) async {
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

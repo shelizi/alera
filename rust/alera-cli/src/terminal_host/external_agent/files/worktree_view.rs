@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use alera_core::git::is_filesystem_link;
 use alera_core::workspace_files::{
-    open_workspace_file_root, read_workspace_text_snapshot_from_root, WorkspaceFileError,
-    WorkspaceFileErrorKind, WorkspaceFileRoot, MAX_REMOTE_READ_BYTES,
+    open_workspace_file_root, open_workspace_text_snapshot_reader, path_link_count,
+    WorkspaceFileError, WorkspaceFileErrorKind, WorkspaceFileRoot, MAX_REMOTE_READ_BYTES,
 };
 use git2::Repository;
 
@@ -138,6 +138,9 @@ impl WorktreeView {
         if self.denies(path, is_directory) || self.is_hidden(path, is_directory)? {
             return Err(ErrorCode::PathDenied.into());
         }
+        if matches!(found, Found::File { .. }) {
+            single_name(path_link_count(&self.path().join(path)))?;
+        }
         Ok(found)
     }
 
@@ -194,9 +197,26 @@ impl WorktreeView {
         if size > MAX_REMOTE_READ_BYTES {
             return Err(ErrorCode::TooLarge.into());
         }
-        read_workspace_text_snapshot_from_root(&self.root, path, MAX_REMOTE_READ_BYTES)
+        let reader = open_workspace_text_snapshot_reader(&self.root, path, MAX_REMOTE_READ_BYTES)
+            .map_err(file_error)?;
+        let Some(mut reader) = reader else {
+            return Err(ErrorCode::NotText.into());
+        };
+        // Asked of the handle that is read, so the file cannot be swapped.
+        single_name(reader.link_count())?;
+        reader
+            .read_text()
             .map_err(file_error)?
             .ok_or_else(|| ErrorCode::NotText.into())
+    }
+}
+
+/// A count that cannot be read is refused as well.
+fn single_name(links: io::Result<u64>) -> Result<(), ExternalError> {
+    if links.is_ok_and(|links| links == 1) {
+        Ok(())
+    } else {
+        Err(ErrorCode::LinkedFile.into())
     }
 }
 

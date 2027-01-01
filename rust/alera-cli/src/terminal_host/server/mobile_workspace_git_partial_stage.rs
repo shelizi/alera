@@ -1,5 +1,6 @@
 //! Reviewed partial index edits. No client-supplied patch, command or blob.
 use super::*;
+use alera_core::git_diff_mode::worktree_file_mode;
 use alera_core::workspace_files::read_workspace_text_snapshot_from_root;
 use git2::{AttrCheckFlags, AttrValue, IndexTime, Patch, RepositoryState};
 use serde::{Deserialize, Serialize};
@@ -177,13 +178,18 @@ fn start(line: u32, count: u32) -> HostResult<usize> {
 
 // Read the actual libgit2 source lines, not the lossy display text or a
 // caller-supplied patch. EOF annotations do not terminate a source block.
-fn hunks(diff: &git2::Diff<'_>, path: &Path) -> HostResult<Vec<Hunk>> {
+/// `workdir` is given when the new side of the diff is the worktree.
+fn hunks(
+    diff: &git2::Diff<'_>,
+    path: &Path,
+    workdir: Option<&Path>,
+) -> HostResult<Vec<Hunk>> {
     if diff.deltas().len() != 1
         || diff.deltas().any(|delta| {
             delta.status() != Delta::Modified
                 || delta.old_file().path() != Some(path)
                 || delta.new_file().path() != Some(path)
-                || delta.old_file().mode() != delta.new_file().mode()
+                || delta.old_file().mode() != worktree_file_mode(&delta.new_file(), workdir)
                 || !matches!(
                     delta.old_file().mode(),
                     git2::FileMode::Blob | git2::FileMode::BlobExecutable
@@ -474,6 +480,10 @@ fn prepare(
         }
         .map_err(|_| invalid())
     };
+    let workdir = match selection.area {
+        Area::Unstaged => repo.workdir(),
+        Area::Staged => None,
+    };
     let visible = diff_for(selection.full_context)?;
     let (printed, truncated) =
         mobile_workspace_git_patch_budget::print(&visible, MAX_MOBILE_GIT_DIFF_BYTES, |_| true)
@@ -484,12 +494,12 @@ fn prepare(
     {
         return Err(stale());
     }
-    let block = exact_block(&hunks(&visible, path)?, &selection.anchor)?;
+    let block = exact_block(&hunks(&visible, path, workdir)?, &selection.anchor)?;
     let complete = if selection.full_context {
-        hunks(&visible, path)?
+        hunks(&visible, path, workdir)?
     } else {
         let diff = diff_for(true)?;
-        hunks(&diff, path)?
+        hunks(&diff, path, workdir)?
     };
     if complete.len() != 1 {
         return Err(invalid());

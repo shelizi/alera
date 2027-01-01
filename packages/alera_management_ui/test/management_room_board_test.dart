@@ -535,4 +535,14 @@ void main() {
     expect(card('works'), findsNothing);
     await close(tester);
   });
+
+  testWidgets('the filter names the external Agent', (tester) async {
+    final rooms = Board(agentTypes: const {'asks': 'external'});
+    await _enter(tester, rooms);
+    await tester.tap(_open);
+    await settle(tester);
+    expect(find.textContaining('External Agent'), findsWidgets);
+    expect(find.textContaining('external ('), findsNothing);
+    await close(tester);
+  });
 }

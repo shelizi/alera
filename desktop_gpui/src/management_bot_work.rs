@@ -1,5 +1,6 @@
 //! Work a Bot handed to Agents in Terminals, as the Host reports it.
 use crate::management_cache::Cache;
+use crate::management_external_work::ExternalWork;
 use crate::management_remote_work::{PeerControl, RemoteWork};
 use serde_json::{json, Value};
 use std::io;
@@ -156,6 +157,8 @@ pub struct Assignment {
     pub from: Option<String>,
     /// Set on the computer that does work another one asked for.
     pub peer_control: Option<PeerControl>,
+    /// Set for work of an external Agent, which has no Terminal.
+    pub external: Option<ExternalWork>,
 }
 
 /// Exactly one request of an Agent that the Host can answer.
@@ -293,6 +296,7 @@ impl Assignment {
             lead_check_problem: known("leadCheckProblem"),
             remote: RemoteWork::read(&value["remote"]),
             peer_control: PeerControl::read(&value["peerControl"]),
+            external: ExternalWork::read(&value["external"]),
             from: known("from"),
             activity: match value["activity"]["state"].as_str() {
                 Some("working") => WorkerActivity::Working,

@@ -157,11 +157,14 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
       rawTypes: [for (final item in scoped) item.agentType],
       selected: _filter.selected,
       canonical: widget.canonicalAgentId,
-      labelForKey: (key) => resolveAgentFilterLabel(
-        context,
-        key,
-        displayName: widget.agentDisplayName,
-      ),
+      // No program of this computer names an external Agent.
+      labelForKey: (key) => key == 'external'
+          ? managementText(context, 'External Agent')
+          : resolveAgentFilterLabel(
+              context,
+              key,
+              displayName: widget.agentDisplayName,
+            ),
     );
     final items = [
       for (final item in scoped)

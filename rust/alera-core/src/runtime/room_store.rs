@@ -590,6 +590,9 @@ pub(super) async fn post_assignment_event(
     use BotAssignmentState as State;
     let text = match item.state {
         State::Running if from == State::Preparing => item.title.clone(),
+        // Nothing starts on this computer, so the card is there from the
+        // moment the work is given.
+        State::Preparing if item.is_external() => item.title.clone(),
         State::Reported => item.report.clone().unwrap_or_default(),
         State::Accepted => item.accepted_evidence.clone().unwrap_or_default(),
         State::Failed | State::Lost | State::Uncertain => {
@@ -607,6 +610,21 @@ pub(super) async fn post_assignment_event(
         }
         _ => None,
     };
+    // Claiming external work changes the card it already has.
+    if item.is_external() && item.state == State::Running && from == State::Preparing {
+        let claimed = sqlx::query(
+            "UPDATE roomMessages SET event=?,turnSequence=? WHERE assignmentId=? AND event=?",
+        )
+        .bind(to_column(State::Running)?)
+        .bind(item.turn_sequence)
+        .bind(&item.id)
+        .bind(to_column(State::Preparing)?)
+        .execute(&mut *connection)
+        .await?;
+        if claimed.rows_affected() > 0 {
+            return Ok(());
+        }
+    }
     // What it said last may already be there as one of its steps.
     if item.state == State::Reported && !text.trim().is_empty() {
         let last: Option<(String, String)> = sqlx::query_as("SELECT id,text FROM roomMessages WHERE event IS NULL AND sequence=(SELECT MAX(sequence) FROM roomMessages WHERE assignmentId=? AND author='worker') AND id NOT IN (SELECT messageId FROM roomQuestions) AND id NOT IN (SELECT messageId FROM roomPins)")

@@ -15,7 +15,9 @@ use alera_core::runtime::{
 use anyhow::Result;
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use tokio::sync::OwnedMutexGuard;
 
 pub(super) const NO_TERMINAL: &str = "An external Agent does this work, so there is no Terminal to open or close. Write to it with alera.message_worker.";
@@ -62,6 +64,18 @@ fn first_after<'a>(
     messages[start..]
         .iter()
         .find(|message| message.kind == kind)
+}
+
+/// Whether the lease of this claim ran out and this was not seen before.
+fn first_to_see_lapse(work: &ExternalWork, now: DateTime<Utc>) -> bool {
+    static SEEN: LazyLock<Mutex<HashSet<(String, DateTime<Utc>)>>> =
+        LazyLock::new(Default::default);
+    let Some(until) = work.lease_expires_at.filter(|until| *until <= now) else {
+        return false;
+    };
+    SEEN.lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert((work.assignment_id.clone(), until))
 }
 
 /// Work that waits, and since when, if nobody was told about that yet.
@@ -435,6 +449,11 @@ impl ServerActor {
                 continue;
             }
             next = Some(now + LOOK_EVERY);
+            // A lease that runs out changes nothing that is stored, so the
+            // cards are told to read again.
+            if item.state == BotAssignmentState::Running && first_to_see_lapse(&work, now) {
+                self.notice_bot_work(&item.bot_id);
+            }
             // During a write, it is looked at again next time.
             let Ok(_held) = self.external_write_lock(&item).await else {
                 continue;

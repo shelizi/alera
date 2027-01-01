@@ -1021,6 +1021,7 @@ const managementStrings = <String, List<String>>{
   'Expand': ['展開', '展开', '拡大'],
   'Expand All': ['全部展開', '全部展开', 'すべて展開'],
   'Expand panel': ['放大面板', '放大面板', 'パネルを拡大'],
+  'External Agent': ['外部 Agent', '外部 Agent', '外部 Agent'],
   'Failed': ['失敗', '失败', '失敗'],
   'Failed after {duration}': [
     '執行 {duration} 後失敗',
@@ -4252,6 +4253,7 @@ const managementStrings = <String, List<String>>{
         'この分数のあいだリクエストがないと確認します。キャッシュ時間が不明な Agent は初期状態でオフです。',
       ],
   'Words in a message': ['訊息中的文字', '消息中的文字', 'メッセージ内の言葉'],
+  'Work Given': ['已派工', '已派工', '依頼済み'],
   'Work from another computer: {title}': [
     '來自另一台電腦的工作：{title}',
     '来自另一台电脑的工作：{title}',
