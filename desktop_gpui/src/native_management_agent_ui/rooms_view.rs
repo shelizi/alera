@@ -15,6 +15,7 @@ use alera_gpui_desktop::{
     management_bot_work::{AssignmentState, WorkerActivity},
     management_rooms::{RoomAuthor, RoomMessage},
 };
+use gpui_kit::base::Scrollbar;
 use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveRight, MoveUp};
 use gpui_kit::component::menu::DropdownMenu as _;
 
@@ -162,7 +163,8 @@ impl NativeManagementPanel {
 
     fn room_messages(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let nothing = self.rooms.page.messages.is_empty() && self.rooms.live.is_empty();
-        let messages = if nothing || self.room_place_is_open() {
+        let listed = !(nothing || self.room_place_is_open());
+        let messages = if !listed {
             div()
                 .flex_1()
                 .flex()
@@ -217,7 +219,17 @@ impl NativeManagementPanel {
             .flex_col()
             .child(measure.absolute().inset_0())
             .child(messages)
+            .on_scroll_wheel(cx.listener(|panel, _, _, cx| {
+                panel.motion.stamp.update(cx, |stamp, cx| stamp.wake(cx));
+            }))
+            .children(listed.then(|| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child(Scrollbar::vertical(&self.rooms.rows))
+            }))
             .children(self.room_rail(cx))
+            .children(listed.then(|| div().absolute().inset_0().child(self.motion.stamp.clone())))
             .children(self.room_jump(cx))
             .into_any_element()
     }

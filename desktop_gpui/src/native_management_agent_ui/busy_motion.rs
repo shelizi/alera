@@ -199,6 +199,7 @@ pub(super) struct RoomMotion {
     dots: Entity<MovingSign>,
     light: Entity<MovingSign>,
     pub(super) messages: Entity<RoomMessages>,
+    pub(super) stamp: Entity<super::rooms_stamp::RoomStamp>,
     /// How often the messages were drawn.
     pub(super) lists: std::cell::Cell<usize>,
 }
@@ -212,6 +213,7 @@ impl RoomMotion {
             spinner: cx.new(|_| MovingSign(Motion::Spinner)),
             dots: cx.new(|_| MovingSign(Motion::Dots)),
             light: cx.new(|_| MovingSign(Motion::Light)),
+            stamp: cx.new(|_| super::rooms_stamp::RoomStamp::new(owner.clone())),
             messages: cx.new(|_| RoomMessages(owner)),
             lists: Default::default(),
         }

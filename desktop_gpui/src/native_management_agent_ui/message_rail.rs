@@ -151,7 +151,8 @@ impl NativeManagementPanel {
             panel.rooms.rows.scroll_to(*to);
             cx.notify();
         });
-        rail(&self.rooms.rows, &rows, hint, jump)
+        // The scrollbar of the group chat is at the edge.
+        rail(&self.rooms.rows, &rows, hint, jump).map(|rail| rail.right(px(18.)))
     }
 }
 
