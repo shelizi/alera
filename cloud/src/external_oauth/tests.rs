@@ -14,6 +14,10 @@ use std::sync::Mutex;
 mod consent;
 #[path = "tests_fixture.rs"]
 mod fixture;
+#[path = "tests_hardening.rs"]
+mod hardening;
+#[path = "tests_mcp.rs"]
+mod mcp;
 #[path = "tests_storage.rs"]
 mod storage;
 use fixture::{query, Fixture, LOGIN, PASSWORD, REDIRECT, VERIFIER};
@@ -22,8 +26,10 @@ use storage::TestStore;
 #[derive(Default)]
 struct Recorded(Mutex<Vec<Uuid>>);
 impl RevocationSink for Recorded {
-    fn revoke_grant(&self, _account: Uuid, _runtime: &str, grant: Uuid) {
+    fn revoke_grant(&self, _account: Uuid, _runtime: &str, grant: Uuid) -> bool {
         self.0.lock().unwrap().push(grant);
+        // The first offer goes unconfirmed.
+        self.0.lock().unwrap().len() > 1
     }
 }
 
@@ -295,9 +301,11 @@ async fn revocations_are_sent_once<S: TestStore>(store: S) {
         .await
         .unwrap());
     let sink = Recorded::default();
-    deliver_revocations(&f.store, &sink).await.unwrap();
-    deliver_revocations(&f.store, &sink).await.unwrap();
-    assert_eq!(*sink.0.lock().unwrap(), vec![grant]);
+    for _ in 0..3 {
+        deliver_revocations(&f.store, &sink).await.unwrap();
+    }
+    // Offered again until it is confirmed, then never.
+    assert_eq!(*sink.0.lock().unwrap(), vec![grant, grant]);
 }
 
 async fn sqlite() -> (tempfile::TempDir, SqliteStore) {

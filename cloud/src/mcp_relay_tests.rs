@@ -57,11 +57,15 @@ async fn call(
             client_name: "Fixture",
             tool: "list_projects",
             access,
+            args_sha256: EMPTY_ARGUMENTS_SHA256,
         })
         .await
         .unwrap();
     (id, token)
 }
+const EMPTY_ARGUMENTS_SHA256: &str =
+    "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
+
 fn decode(frame: Vec<u8>) -> Value {
     assert_eq!(&frame[..6], b"\x00\x04~mcp");
     serde_json::from_slice(&frame[6..]).unwrap()
@@ -123,16 +127,17 @@ async fn gateway_accepts_only_signed_runtime_leases_and_rejects_token_type_confu
         Err(RelayError::InvalidCredential)
     ));
     let mut link = relay.register(&token, McpAccess::Read).unwrap();
+    link.speak_v2();
     assert!(matches!(
         relay.register(&token, McpAccess::Read),
         Err(RelayError::Replay)
     ));
     assert!(matches!(
-        relay.dispatch(&normal, json!({}), 1000).await,
+        relay.dispatch(&normal, "{}", 1000).await,
         Err(RelayError::InvalidGrant)
     ));
     assert!(matches!(
-        relay.dispatch(&token, json!({}), 1000).await,
+        relay.dispatch(&token, "{}", 1000).await,
         Err(RelayError::InvalidGrant)
     ));
     relay.disconnect(account, "runtime");
@@ -151,20 +156,22 @@ async fn gateway_routes_by_signed_account_runtime_and_settles_only_originating_s
             McpAccess::Read,
         )
         .unwrap();
+    first.speak_v2();
     let mut other = relay
         .register(
             &lease(&tokens, b, "shared-id", "runtime", 1).await,
             McpAccess::Read,
         )
         .unwrap();
+    other.speak_v2();
     let (id, token) = call(&tokens, a, "shared-id", McpToolAccess::Read).await;
-    let pending = relay.begin(&token, json!({"limit":2}), 15000).unwrap();
+    let pending = relay.begin(&token, "{}", 15000).unwrap();
     let request = receive(&mut first).await;
     assert_eq!(request["type"], "mcp.call");
     assert_eq!(request["id"], id.to_string());
     assert_eq!(request["grant"], token);
     assert_eq!(request["tool"], "list_projects");
-    assert_eq!(request["arguments"], json!({"limit":2}));
+    assert_eq!(request["argumentsJson"], "{}");
     assert!(other.rx.try_recv().is_err());
     assert!(!other
         .accept_result(&result(id, json!({"wrong":true})))
@@ -177,7 +184,7 @@ async fn gateway_routes_by_signed_account_runtime_and_settles_only_originating_s
         json!({"items":[1,2]})
     );
     assert!(matches!(
-        relay.begin(&token, json!({}), 1000),
+        relay.begin(&token, "{}", 1000),
         Err(RelayError::Replay)
     ));
 }
@@ -193,8 +200,9 @@ async fn gateway_replacement_and_drop_never_remove_new_connection_or_transfer_pe
             McpAccess::Read,
         )
         .unwrap();
+    old.speak_v2();
     let (old_id, token) = call(&tokens, account, "runtime", McpToolAccess::Read).await;
-    let pending = relay.begin(&token, json!({}), 15000).unwrap();
+    let pending = relay.begin(&token, "{}", 15000).unwrap();
     assert_eq!(receive(&mut old).await["id"], old_id.to_string());
 
     let mut new = relay
@@ -203,14 +211,15 @@ async fn gateway_replacement_and_drop_never_remove_new_connection_or_transfer_pe
             McpAccess::Read,
         )
         .unwrap();
+    new.speak_v2();
     assert_eq!(pending.wait().await.unwrap_err(), RelayError::Offline);
     assert!(old.next_frame().await.is_none());
     assert!(matches!(
-        relay.begin(&token, json!({}), 1000),
+        relay.begin(&token, "{}", 1000),
         Err(RelayError::Replay)
     ));
     let (new_id, token) = call(&tokens, account, "runtime", McpToolAccess::Read).await;
-    let pending = relay.begin(&token, json!({}), 15000).unwrap();
+    let pending = relay.begin(&token, "{}", 15000).unwrap();
     assert_eq!(receive(&mut new).await["id"], new_id.to_string());
     assert_eq!(
         old.accept_result(&result(new_id, json!({"wrong":true})))
@@ -226,11 +235,11 @@ async fn gateway_replacement_and_drop_never_remove_new_connection_or_transfer_pe
         json!({"right":true})
     );
     let (_, token) = call(&tokens, account, "runtime", McpToolAccess::Read).await;
-    let pending = relay.begin(&token, json!({}), 15000).unwrap();
+    let pending = relay.begin(&token, "{}", 15000).unwrap();
     drop(new);
     assert_eq!(pending.wait().await.unwrap_err(), RelayError::Offline);
     assert!(matches!(
-        relay.begin(&token, json!({}), 1000),
+        relay.begin(&token, "{}", 1000),
         Err(RelayError::Replay)
     ));
 }
@@ -243,7 +252,7 @@ async fn gateway_access_and_argument_limits_are_fail_closed() {
     let (_id, read) = call(&tokens, account, "runtime", McpToolAccess::Read).await;
     let (_, execute) = call(&tokens, account, "runtime", McpToolAccess::Execute).await;
     assert!(matches!(
-        relay.begin(&read, json!({}), 1000),
+        relay.begin(&read, "{}", 1000),
         Err(RelayError::Offline)
     ));
     let _disabled = relay
@@ -252,8 +261,9 @@ async fn gateway_access_and_argument_limits_are_fail_closed() {
             McpAccess::Off,
         )
         .unwrap();
+    _disabled.speak_v2();
     assert!(matches!(
-        relay.begin(&read, json!({}), 1000),
+        relay.begin(&read, "{}", 1000),
         Err(RelayError::AccessDenied)
     ));
     let mut enabled = relay
@@ -262,23 +272,24 @@ async fn gateway_access_and_argument_limits_are_fail_closed() {
             McpAccess::Read,
         )
         .unwrap();
+    enabled.speak_v2();
     assert!(matches!(
-        relay.begin(&execute, json!({}), 1000),
+        relay.begin(&execute, "{}", 1000),
         Err(RelayError::AccessDenied)
     ));
-    for (args, timeout) in [
-        (json!([]), 1000),
-        (json!({"text":"x".repeat(MAX_ARGUMENT_BYTES)}), 1000),
-        (json!({}), 0),
-        (json!({}), 15001),
-    ] {
+    let oversized = format!("{{\"text\":\"{}\"}}", "x".repeat(MAX_ARGUMENT_BYTES));
+    assert!(matches!(
+        relay.begin(&read, &oversized, 1000),
+        Err(RelayError::TooLarge)
+    ));
+    for (args, timeout) in [("[]", 1000), ("{}", 0), ("{}", 30_001)] {
         assert!(matches!(
             relay.begin(&read, args, timeout),
             Err(RelayError::InvalidArguments)
         ));
     }
     assert!(enabled.rx.try_recv().is_err());
-    let pending = relay.begin(&read, json!({}), 1000).unwrap();
+    let pending = relay.begin(&read, "{}", 1000).unwrap();
     assert_eq!(receive(&mut enabled).await["type"], "mcp.call");
     drop(pending);
     assert_eq!(receive(&mut enabled).await["type"], "mcp.cancel");
@@ -295,8 +306,9 @@ async fn gateway_timeout_and_dropped_caller_deliver_cancel_and_ignore_late_resul
             McpAccess::Read,
         )
         .unwrap();
+    link.speak_v2();
     let (id, token) = call(&tokens, account, "runtime", McpToolAccess::Read).await;
-    let pending = relay.begin(&token, json!({}), 10).unwrap();
+    let pending = relay.begin(&token, "{}", 10).unwrap();
     assert_eq!(receive(&mut link).await["id"], id.to_string());
     assert_eq!(pending.wait().await.unwrap_err(), RelayError::Timeout);
     assert_eq!(
@@ -306,7 +318,7 @@ async fn gateway_timeout_and_dropped_caller_deliver_cancel_and_ignore_late_resul
     assert!(!link.accept_result(&result(id, json!({}))).unwrap());
 
     let (id, token) = call(&tokens, account, "runtime", McpToolAccess::Read).await;
-    let dispatch = relay.dispatch(&token, json!({}), 15000);
+    let dispatch = relay.dispatch(&token, "{}", 15000);
     {
         tokio::pin!(dispatch);
         tokio::select! {
@@ -332,31 +344,32 @@ async fn gateway_bounded_queue_retires_socket_if_cancellation_cannot_be_delivere
             McpAccess::Read,
         )
         .unwrap();
+    link.speak_v2();
     let mut pending = Vec::new();
     for _ in 0..MAX_PENDING_PER_LINK {
         let (_, token) = call(&tokens, account, "runtime", McpToolAccess::Read).await;
-        pending.push(relay.begin(&token, json!({}), 15000).unwrap());
+        pending.push(relay.begin(&token, "{}", 15000).unwrap());
     }
     let (_, token) = call(&tokens, account, "runtime", McpToolAccess::Read).await;
     assert!(matches!(
-        relay.begin(&token, json!({}), 15000),
+        relay.begin(&token, "{}", 15000),
         Err(RelayError::Busy)
     ));
     drop(pending); // 4 call + 4 cancel frames now fill the bounded queue.
     assert_eq!(link.rx.len(), MAX_OUTBOUND);
     assert!(matches!(
-        relay.begin(&token, json!({}), 15000),
+        relay.begin(&token, "{}", 15000),
         Err(RelayError::Busy)
     ));
     // Drain exactly one frame and refill the queue with a new call; the
     // cancellation cannot fit and must close the connection.
     assert_eq!(receive(&mut link).await["type"], "mcp.call");
-    let pending = relay.begin(&token, json!({}), 15000).unwrap();
+    let pending = relay.begin(&token, "{}", 15000).unwrap();
     drop(pending);
     assert!(link.next_frame().await.is_none());
     let (_, token) = call(&tokens, account, "runtime", McpToolAccess::Read).await;
     assert!(matches!(
-        relay.begin(&token, json!({}), 1000),
+        relay.begin(&token, "{}", 1000),
         Err(RelayError::Offline)
     ));
 }
@@ -368,6 +381,7 @@ async fn gateway_renewal_binds_identity_and_key_and_expiry_settles_pending_reads
     let account = Uuid::new_v4();
     let first = lease(&tokens, account, "runtime", "runtime", 1).await;
     let mut link = relay.register(&first, McpAccess::Read).unwrap();
+    link.speak_v2();
     assert_eq!(link.renew(&first).unwrap_err(), RelayError::Replay);
     assert_eq!(
         link.renew(&lease(&tokens, Uuid::new_v4(), "runtime", "runtime", 1).await)
@@ -385,7 +399,7 @@ async fn gateway_renewal_binds_identity_and_key_and_expiry_settles_pending_reads
     link.renew(&later).unwrap();
     assert_eq!(link.renew(&later).unwrap_err(), RelayError::Replay);
     let (_, token) = call(&tokens, account, "runtime", McpToolAccess::Read).await;
-    let pending = relay.begin(&token, json!({}), 15000).unwrap();
+    let pending = relay.begin(&token, "{}", 15000).unwrap();
     {
         let mut state = relay.0.state.lock().unwrap();
         let connection = state.links.get_mut(&link.key).unwrap();
@@ -397,6 +411,9 @@ async fn gateway_renewal_binds_identity_and_key_and_expiry_settles_pending_reads
     assert!(link.next_frame().await.is_none());
     assert_eq!(pending.wait().await.unwrap_err(), RelayError::Offline);
 }
+
+#[path = "mcp_relay_v2_tests.rs"]
+mod v2;
 
 #[test]
 fn gateway_result_frames_reject_foreign_channels_malformed_results_and_oversize() {

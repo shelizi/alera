@@ -16,7 +16,6 @@ mod verify;
 mod tests;
 
 pub(crate) use store::{add_client, OAuthStore, CLEANUP};
-#[allow(unused_imports)] // For the public MCP endpoint, which is added next.
 pub(crate) use verify::{Denied, ExternalCall};
 
 use crate::{auth::TokenService, mcp_relay::McpRelay, oauth::OAuthProviderRegistry};
@@ -44,17 +43,15 @@ pub(crate) struct ExternalSettings {
     pub(crate) github: bool,
 }
 
-/// Tells a connected Host that a grant ended. A Host that is away relies on
-/// the end of its lease instead.
+/// Tells a Host that a grant ended. True once the Host confirmed it; until
+/// then the grant is offered again. Every call is refused in the meantime.
 pub(crate) trait RevocationSink: Send + Sync {
-    fn revoke_grant(&self, account: Uuid, runtime: &str, grant: Uuid);
+    fn revoke_grant(&self, account: Uuid, runtime: &str, grant: Uuid) -> bool;
 }
 
 impl RevocationSink for McpRelay {
-    fn revoke_grant(&self, _account: Uuid, _runtime: &str, grant: Uuid) {
-        // The relay frame `mcp.revoke` arrives with the v2 protocol; this body
-        // becomes a call of `McpRelay::revoke`. Every call is already refused.
-        tracing::debug!(%grant, "external grant revoked");
+    fn revoke_grant(&self, account: Uuid, runtime: &str, grant: Uuid) -> bool {
+        self.revoke(account, runtime, grant)
     }
 }
 
@@ -66,6 +63,7 @@ struct Inner {
     tokens: TokenService,
     settings: ExternalSettings,
     limits: verify::CallLimits,
+    relay: McpRelay,
 }
 
 impl ExternalOAuth {
@@ -73,25 +71,30 @@ impl ExternalOAuth {
         store: Arc<dyn OAuthStore>,
         tokens: TokenService,
         settings: ExternalSettings,
+        relay: McpRelay,
     ) -> Self {
         Self(Arc::new(Inner {
             store,
             tokens,
             settings,
             limits: verify::CallLimits::default(),
+            relay,
         }))
     }
 
     fn store(&self) -> &dyn OAuthStore {
         self.0.store.as_ref()
     }
-    fn tokens(&self) -> &TokenService {
+    pub(crate) fn relay(&self) -> &McpRelay {
+        &self.0.relay
+    }
+    pub(crate) fn tokens(&self) -> &TokenService {
         &self.0.tokens
     }
     fn settings(&self) -> &ExternalSettings {
         &self.0.settings
     }
-    fn issuer(&self) -> &str {
+    pub(crate) fn issuer(&self) -> &str {
         self.0.tokens.issuer()
     }
     /// The only resource a token can be for.
@@ -106,7 +109,7 @@ impl ExternalOAuth {
         settings: Option<ExternalSettings>,
         relay: &McpRelay,
     ) -> Option<Self> {
-        let server = Self::new(store, tokens, settings?);
+        let server = Self::new(store, tokens, settings?, relay.clone());
         server.spawn_revocations(Arc::new(relay.clone()));
         Some(server)
     }
@@ -131,6 +134,8 @@ impl ExternalOAuth {
             .route("/oauth/token", post(token::token))
             .route("/oauth/revoke", post(token::revoke))
             .with_state(self.clone())
+            // Mounted here, so the endpoint exists only with the feature.
+            .merge(crate::mcp_public::router(self.clone()))
     }
 
     /// Revocations reach the database from the consent page, the CLI and Web
@@ -163,11 +168,12 @@ async fn deliver_revocations(
             Uuid::parse_str(&grant.account_id),
             Uuid::parse_str(&grant.id),
         ) {
-            sink.revoke_grant(account, &grant.runtime_id, id);
+            if sink.revoke_grant(account, &grant.runtime_id, id) {
+                store
+                    .mark_notified(&grant.id, chrono::Utc::now().timestamp())
+                    .await?;
+            }
         }
-        store
-            .mark_notified(&grant.id, chrono::Utc::now().timestamp())
-            .await?;
     }
     Ok(())
 }

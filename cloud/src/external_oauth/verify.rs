@@ -1,6 +1,5 @@
 //! The check the public MCP endpoint makes before every call: token, grant,
 //! account, computer policy and rate. It trusts nothing it did not look up.
-#![allow(dead_code)] // The endpoint that calls this is added next.
 use super::{policy, ExternalOAuth};
 use crate::auth::McpToolAccess;
 use axum::{
@@ -71,6 +70,7 @@ pub(crate) struct ExternalCall {
     pub(crate) client_id: String,
     pub(crate) client_name: String,
     /// Both the token and the computer allow writing.
+    #[allow(dead_code)] // The endpoint decides from the tool's own access.
     pub(crate) can_write: bool,
     _slot: OwnedSemaphorePermit,
 }

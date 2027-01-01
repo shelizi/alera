@@ -35,7 +35,7 @@ impl<S: TestStore> Drop for Fixture<S> {
     }
 }
 
-fn settings() -> ExternalSettings {
+pub(super) fn settings() -> ExternalSettings {
     ExternalSettings {
         providers: OAuthProviderRegistry::new(vec![]),
         google: false,
@@ -60,6 +60,10 @@ pub(super) fn query(location: &str) -> HashMap<String, String> {
 
 impl<S: TestStore> Fixture<S> {
     pub(super) async fn new(store: S, enabled: bool) -> Self {
+        Self::mounted(store, enabled.then(settings)).await
+    }
+
+    pub(super) async fn mounted(store: S, external: Option<ExternalSettings>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let base = format!("http://{address}");
@@ -87,13 +91,18 @@ impl<S: TestStore> Fixture<S> {
         let app = store.app(
             tokens.clone(),
             Url::parse(&format!("ws://{address}/v1/relay")).unwrap(),
-            enabled.then(settings),
+            external,
         );
         let task = tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
         Self {
-            server: ExternalOAuth::new(Arc::new(store.clone()), tokens, settings()),
+            server: ExternalOAuth::new(
+                Arc::new(store.clone()),
+                tokens.clone(),
+                settings(),
+                crate::mcp_relay::McpRelay::new(tokens),
+            ),
             store,
             account,
             client_id,

@@ -11,8 +11,8 @@ pub mod fcm;
 pub mod google_credentials;
 pub mod google_oidc;
 pub mod maintenance;
-// Staged gateway routing; intentionally no public HTTP listener yet.
 mod local_credentials;
+mod mcp_public;
 #[allow(dead_code)]
 mod mcp_relay;
 #[allow(dead_code)]

@@ -28,6 +28,8 @@ pub struct McpCallGrantInput<'a> {
     pub client_name: &'a str,
     pub tool: &'a str,
     pub access: McpToolAccess,
+    /// Lowercase hex SHA-256 of the argument bytes the computer receives.
+    pub args_sha256: &'a str,
 }
 
 #[derive(Debug, Serialize)]
@@ -47,6 +49,7 @@ struct McpCallGrantClaims<'a> {
     client_name: &'a str,
     tool: &'a str,
     access: McpToolAccess,
+    args_sha256: &'a str,
 }
 
 fn valid_field(value: &str, limit: usize) -> bool {
@@ -67,6 +70,7 @@ impl TokenService {
             || !valid_field(input.client_id, 2048)
             || !valid_field(input.client_name, 256)
             || !valid_field(input.tool, 256)
+            || !valid_digest(input.args_sha256)
         {
             return Err(ApiError::bad_request(
                 "invalid_mcp_call",
@@ -89,9 +93,17 @@ impl TokenService {
             client_name: input.client_name,
             tool: input.tool,
             access: input.access,
+            args_sha256: input.args_sha256,
         };
         self.sign_jwt("mcp-call+jwt", &claims).await
     }
+}
+
+fn valid_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 /// Owned claims returned only after verifying the typed call token.
@@ -112,6 +124,7 @@ pub(crate) struct VerifiedMcpCall {
     client_name: String,
     tool: String,
     access: McpToolAccess,
+    args_sha256: String,
 }
 impl VerifiedMcpCall {
     pub(crate) fn id(&self) -> Uuid {
@@ -128,6 +141,9 @@ impl VerifiedMcpCall {
     }
     pub(crate) fn access(&self) -> McpToolAccess {
         self.access
+    }
+    pub(crate) fn args_sha256(&self) -> &str {
+        &self.args_sha256
     }
     pub(crate) fn expires_at(&self) -> i64 {
         self.exp
@@ -157,6 +173,7 @@ impl TokenService {
             || !valid_field(&claims.client_id, 2048)
             || !valid_field(&claims.client_name, 256)
             || !valid_field(&claims.tool, 256)
+            || !valid_digest(&claims.args_sha256)
             || !super::tokens::valid_short_grant_time(claims.iat, claims.nbf, claims.exp, now)
         {
             return Err(invalid());
@@ -197,6 +214,7 @@ mod tests {
             client_name: "Test Client",
             tool: "workspace_list",
             access: McpToolAccess::Read,
+            args_sha256: "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
         }
     }
 

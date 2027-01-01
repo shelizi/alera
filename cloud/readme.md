@@ -11,7 +11,7 @@ Rust/SQLite API and a Caddy sidecar with file-based secrets and an isolated
 persistent volume. The default only publishes a loopback gateway for an
 existing HTTPS proxy. An optional HTTPS override supports a standalone
 allowlisted listener. It does not require or start PostgreSQL, Cloudflare,
-FCM, or public MCP. Keep access restricted to trusted clients until the
+FCM, or public MCP (the [opt-in external authorization](#external-authorization-private-mode) adds it). Keep access restricted to trusted clients until the
 remaining public-service hardening and real-device checks are complete.
 
 The original Dockerfile default target and PostgreSQL development Compose
@@ -73,7 +73,7 @@ Mobile installations are enrolled through an authenticated runtime but receive t
 
 ## External Authorization (Private Mode)
 
-An opt-in OAuth 2.1 authorization server for external applications such as ChatGPT, off unless `ALERA_EXTERNAL_OAUTH=enabled`. It only decides who may call: the public `/mcp` endpoint is not part of it yet. Setup is in the [private deployment guide](deploy/private/README.md#external-authorization-optional).
+An opt-in OAuth 2.1 authorization server for external applications such as ChatGPT, off unless `ALERA_EXTERNAL_OAUTH=enabled`. With it comes the public `/mcp` endpoint, which checks each call and forwards it to the computer; tools, files and audit stay with the Host. Setup is in the [private deployment guide](deploy/private/README.md#external-authorization-optional).
 
 | Method | Path | Authorization | Purpose |
 | --- | --- | --- | --- |
@@ -84,8 +84,11 @@ An opt-in OAuth 2.1 authorization server for external applications such as ChatG
 | `GET` | `/oauth/callback` | Browser cookie | Return from Google or GitHub sign-in |
 | `POST` | `/oauth/token` | Client secret | Exchange a code or rotate a refresh token |
 | `POST` | `/oauth/revoke` | Client secret | End a grant (RFC 7009) |
+| `POST` | `/mcp` | Access token | MCP Streamable HTTP, stateless, JSON answers only (`GET` and `DELETE` answer 405) |
 
 Codes last five minutes and work once. Access tokens are JWTs of type `mcp-access+jwt` for `https://<host>/mcp` only, valid 15 minutes. Refresh tokens rotate on every use, expire after 30 idle days and at most 365 days, and reuse ends the whole grant. Only hashes of client secrets, codes and refresh tokens are stored.
+
+`/mcp` serves protocol versions 2025-06-18 and 2025-11-25 (`initialize`) and 2026-07-28 (`server/discover`). The tools come from `src/mcp_public/external_mcp_tools.json`, which the Host reads too. A request body is limited to 256 KiB and a grant to 60 requests a minute and four at once. A browser `Origin` must be this server or ChatGPT. Arguments and results pass through and are neither stored nor logged. A Host announces version 2 of the relay frames with the header `Alera-Mcp-Version: 2`; older ones answer `host_outdated`. A revoked grant is refused at once and offered to the computer until it confirms with `mcp.revoked`.
 
 ## Production Configuration
 

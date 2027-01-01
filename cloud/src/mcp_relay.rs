@@ -1,12 +1,22 @@
-//! Database-independent gateway side of the staged Remote MCP relay.
-//! No HTTP endpoint is registered. Only trusted gateway code may register
-//! an authenticated runtime or forward an already authorized, audited call.
-//! Live OAuth consent/revocation checks must precede these operations.
+//! Database-independent gateway side of the Remote MCP relay. Only trusted
+//! gateway code may register an authenticated runtime or forward an already
+//! authorized call. Live OAuth consent and revocation checks precede these
+//! operations.
 
-use crate::auth::{McpToolAccess, TokenService};
+#[path = "mcp_relay_frames.rs"]
+mod frames;
+#[path = "mcp_relay_revocation.rs"]
+mod revocation;
+use frames::{decode_result, encode_frame};
+
+use crate::{
+    auth::{McpToolAccess, TokenService},
+    mcp_public::errors::ToolError,
+};
 use chrono::Utc;
-use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -23,10 +33,10 @@ const MAX_RUNTIME_LINKS: usize = 256;
 const MAX_PENDING_PER_LINK: usize = 4;
 const MAX_OUTBOUND: usize = 8;
 const MAX_SEEN: usize = 8192;
-const MAX_CALL_FRAME: usize = 32 * 1024;
+const MAX_CALL_FRAME: usize = 256 * 1024;
 const MAX_RESULT_FRAME: usize = 1024 * 1024;
-const MAX_ARGUMENT_BYTES: usize = 8192;
-const MAX_TIMEOUT_MS: u64 = 15_000;
+const MAX_ARGUMENT_BYTES: usize = 192 * 1024;
+pub(crate) const MAX_TIMEOUT_MS: u64 = 30_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum McpAccess {
@@ -66,6 +76,13 @@ pub(crate) enum RelayError {
     InvalidResult,
     #[error("The runtime could not complete the call.")]
     RuntimeError,
+    #[error("The call is too large.")]
+    TooLarge,
+    #[error("The runtime needs a newer version.")]
+    HostOutdated,
+    /// The computer refused with one of the published tool error codes.
+    #[error("The runtime refused the call.")]
+    Refused(ToolError),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -101,6 +118,9 @@ struct Connection {
     tx: mpsc::Sender<Vec<u8>>,
     status: watch::Sender<LinkStatus>,
     pending: HashMap<Uuid, oneshot::Sender<CallResult>>,
+    /// The Host announced version 2 frames. Others get no calls.
+    speaks_v2: bool,
+    revocations: revocation::Sent,
 }
 impl Drop for Connection {
     fn drop(&mut self) {
@@ -276,6 +296,8 @@ impl McpRelay {
                 tx,
                 status,
                 pending: HashMap::new(),
+                speaks_v2: false,
+                revocations: Default::default(),
             },
         );
         Ok(RuntimeLink {
@@ -299,30 +321,31 @@ impl McpRelay {
     }
 
     /// Input is the *already authorized and audited* signed call token. Its
-    /// signature supplies all routing identities; arguments are separately
-    /// validated by the runtime catalog. The relay remains a trusted party.
+    /// signature supplies all routing identities and binds the argument
+    /// bytes; the computer validates them against the tool schema. The relay
+    /// remains a trusted party.
     pub(crate) async fn dispatch(
         &self,
         token: &str,
-        arguments: Value,
+        arguments_json: &str,
         timeout_ms: u64,
     ) -> CallResult {
-        self.begin(token, arguments, timeout_ms)?.wait().await
+        self.begin(token, arguments_json, timeout_ms)?.wait().await
     }
 
     fn begin(
         &self,
         token: &str,
-        arguments: Value,
+        arguments_json: &str,
         timeout_ms: u64,
     ) -> Result<PendingCall, RelayError> {
+        if arguments_json.len() > MAX_ARGUMENT_BYTES {
+            return Err(RelayError::TooLarge);
+        }
         if timeout_ms == 0
             || timeout_ms > MAX_TIMEOUT_MS
-            || !arguments.is_object()
-            || serde_json::to_vec(&arguments)
-                .map_err(|_| RelayError::InvalidArguments)?
-                .len()
-                > MAX_ARGUMENT_BYTES
+            || !arguments_json.starts_with('{')
+            || serde_json::from_str::<IgnoredAny>(arguments_json).is_err()
         {
             return Err(RelayError::InvalidArguments);
         }
@@ -331,6 +354,9 @@ impl McpRelay {
             .tokens
             .verify_mcp_call(token)
             .map_err(|_| RelayError::InvalidGrant)?;
+        if claim.args_sha256() != hex::encode(Sha256::digest(arguments_json.as_bytes())) {
+            return Err(RelayError::InvalidGrant);
+        }
         let key = RuntimeKey {
             account: claim.account(),
             runtime: claim.runtime().to_owned(),
@@ -349,6 +375,9 @@ impl McpRelay {
             return Err(RelayError::Busy);
         }
         let link = state.links.get_mut(&key).ok_or(RelayError::Offline)?;
+        if !link.speaks_v2 {
+            return Err(RelayError::HostOutdated);
+        }
         if !link.access.allows(claim.access()) {
             return Err(RelayError::AccessDenied);
         }
@@ -360,11 +389,13 @@ impl McpRelay {
             .min((link.expires - now) as u64 * 1000);
         let frame = encode_frame(
             &json!({
-                "type":"mcp.call", "id":call, "grant":token, "tool":claim.tool(),
-                "arguments":arguments, "timeoutMs":timeout_ms
+                "type":"mcp.call", "v":2, "id":call, "grant":token, "tool":claim.tool(),
+                "argumentsJson":arguments_json, "timeoutMs":timeout_ms
             }),
             MAX_CALL_FRAME,
-        )?;
+        )
+        // Escaping the arguments again can pass the limit of the frame.
+        .map_err(|_| RelayError::TooLarge)?;
         let (tx, rx) = oneshot::channel();
         let connection = link.id;
         link.pending.insert(call, tx);
@@ -542,6 +573,9 @@ impl RuntimeLink {
     }
 
     pub(crate) fn accept_result(&self, frame: &[u8]) -> Result<bool, RelayError> {
+        if self.accept_revoked(frame) {
+            return Ok(true);
+        }
         let (call, result) = decode_result(frame)?;
         let mut state = self.relay.0.state.lock().map_err(|_| RelayError::Busy)?;
         state.prune(Utc::now().timestamp());
@@ -562,64 +596,6 @@ impl Drop for RuntimeLink {
     fn drop(&mut self) {
         self.relay.remove_connection(&self.key, self.id);
     }
-}
-
-fn encode_frame(value: &Value, limit: usize) -> Result<Vec<u8>, RelayError> {
-    let payload = serde_json::to_vec(value).map_err(|_| RelayError::InvalidArguments)?;
-    if payload.len() + 2 + CLIENT.len() > limit {
-        return Err(RelayError::InvalidArguments);
-    }
-    let mut frame = Vec::with_capacity(payload.len() + 2 + CLIENT.len());
-    frame.extend_from_slice(&(CLIENT.len() as u16).to_be_bytes());
-    frame.extend_from_slice(CLIENT);
-    frame.extend_from_slice(&payload);
-    Ok(frame)
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WireResult {
-    #[serde(rename = "type")]
-    kind: String,
-    id: Uuid,
-    result: Option<Value>,
-    error: Option<WireError>,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WireError {
-    code: String,
-    #[serde(default, rename = "message")]
-    _message: String,
-}
-fn decode_result(frame: &[u8]) -> Result<(Uuid, CallResult), RelayError> {
-    if frame.len() > MAX_RESULT_FRAME
-        || frame.len() < 2 + CLIENT.len()
-        || frame[..2] != (CLIENT.len() as u16).to_be_bytes()
-        || &frame[2..2 + CLIENT.len()] != CLIENT
-    {
-        return Err(RelayError::InvalidResult);
-    }
-    let message: WireResult = serde_json::from_slice(&frame[2 + CLIENT.len()..])
-        .map_err(|_| RelayError::InvalidResult)?;
-    if message.kind != "mcp.result" || message.id.is_nil() {
-        return Err(RelayError::InvalidResult);
-    }
-    let result = match (message.result, message.error) {
-        (Some(result), None) if result.is_object() && result["content"].is_array() => Ok(result),
-        (None, Some(error)) => Err(match error.code.as_str() {
-            "access_denied" => RelayError::AccessDenied,
-            "runtime_busy" => RelayError::Busy,
-            "runtime_offline" => RelayError::Offline,
-            "timeout" => RelayError::Timeout,
-            "call_grant_invalid" => RelayError::InvalidGrant,
-            "invalid_call" | "invalid_arguments" => RelayError::InvalidArguments,
-            "invalid_result" | "result_too_large" => RelayError::InvalidResult,
-            _ => RelayError::RuntimeError,
-        }),
-        _ => return Err(RelayError::InvalidResult),
-    };
-    Ok((message.id, result))
 }
 
 #[cfg(test)]

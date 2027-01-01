@@ -77,7 +77,7 @@ macro_rules! client_store {
             }
 
             async fn pending_revocations(&self) -> Result<Vec<GrantRow>, sqlx::Error> {
-                sqlx::query_as(sqlx::AssertSqlSafe(format!("{GRANT} WHERE g.revoked_at IS NOT NULL AND g.notified_at IS NULL ORDER BY g.revoked_at,g.id LIMIT 64")))
+                sqlx::query_as(sqlx::AssertSqlSafe(format!("{GRANT} WHERE g.revoked_at IS NOT NULL AND g.notified_at IS NULL ORDER BY g.revoked_at,g.id LIMIT 512")))
                     .fetch_all(self.pool())
                     .await
             }
