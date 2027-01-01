@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/runtime/application/remote_runtime_con
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_revocation.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:logging/logging.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -40,6 +41,7 @@ class HostConnectionClientFactory({
           return await connectRuntimeThroughRelay(ref, accountId, hostId);
         } on Object catch (relayError, relayStackTrace) {
           if (isRetryableHostFailure(relayError) ||
+              isDeviceRevocation(relayError) ||
               relayError is RuntimeConnectionReplaced) {
             rethrow;
           }

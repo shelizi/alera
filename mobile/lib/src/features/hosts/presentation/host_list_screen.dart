@@ -347,7 +347,12 @@ class const _HostConnectionStatus({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final label = health.phase == 'blocked'
+    final label = health.error == 'device_revoked'
+        ? mobileText(
+            context,
+            "This phone's access has been revoked. Pair it again.",
+          )
+        : health.phase == 'blocked'
         ? mobileText(context, 'Sign-in or connection review required')
         : connecting
         ? mobileText(context, 'Connecting')

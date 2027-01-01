@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
+import 'package:alera_mobile/src/features/hosts/application/revoked_host_cleanup.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_revocation.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_retry_window.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_recovery_metrics.dart';
 import 'package:alera_mobile/src/features/runtime/domain/repeated_log_gate.dart';
@@ -85,6 +88,9 @@ class HostConnectionController extends _$HostConnectionController {
   /// Why the last attempt needs a review. Shown while it is repeated, so the
   /// reason does not disappear every time.
   String? _refusal;
+
+  /// Cleared by a connection that works, so one revocation cleans up once.
+  bool _revoked = false;
   HostConnectionHealth _lastHealth = const HostConnectionHealth();
   Stopwatch? _healthyFor;
   Timer? _probeTimer;
@@ -118,6 +124,16 @@ class HostConnectionController extends _$HostConnectionController {
       if (change != null) _handleNetworkPathChange(change);
     });
     ref.listen(hostConnectionHealthControllerProvider(hostId), (_, _) {});
+    // Pairing again is the way back after a revocation, and must not wait.
+    ref.listen(pairedHostsControllerProvider, (previous, next) {
+      final before = previous?.value
+          ?.where((host) => host.id == hostId)
+          .firstOrNull;
+      final after = next.value?.where((host) => host.id == hostId).firstOrNull;
+      if (_revoked && after != null && after.pairedAt != before?.pairedAt) {
+        unawaited(reconnectNow());
+      }
+    }, onError: (Object _, StackTrace _) {});
     // A host can remain connected on a dashboard with no terminal route.
     // Release retained histories on system pressure in that case too.
     final memoryObserver = _HostTerminalMemoryObserver(
@@ -287,6 +303,7 @@ class HostConnectionController extends _$HostConnectionController {
     }
     _client = client;
     _refusal = null;
+    _revoked = false;
     _pathSuspect = false;
     _recovery.connected();
     _health(
@@ -588,11 +605,30 @@ class HostConnectionController extends _$HostConnectionController {
     _retryTimer?.cancel();
     _retryTimer = null;
     _refusal = isRetryableHostFailure(error) ? null : hostFailureCause(error);
+    if (isDeviceRevocation(error) && !_revoked) {
+      _revoked = true;
+      // Not while a provider is still being built.
+      unawaited(Future.microtask(_forgetRevokedHost));
+    }
     if (error is RuntimeConnectionReplaced) {
       _health(HostConnectionHealth(phase: 'blocked', error: _refusal));
       return;
     }
     _armRetryTimer();
+  }
+
+  Future<void> _forgetRevokedHost() async {
+    if (_disposed) return;
+    _snapshotRetention = null;
+    try {
+      await RevokedHostCleanup.of(ref).run(hostId);
+    } on Object catch (error, stackTrace) {
+      _logger.warning(
+        'could not clear the revoked host $hostId',
+        error,
+        stackTrace,
+      );
+    }
   }
 
   void _armRetryTimer() {
