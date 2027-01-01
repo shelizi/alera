@@ -144,7 +144,8 @@ void main() {
       tester,
     ) async {
       await openHost(tester, size: size);
-      expect(find.text('Done a'), findsOneWidget);
+      // The newest report, which the chat opens at. Older ones may be above.
+      expect(find.text('Done c').hitTestable(), findsOneWidget);
       expect(find.byType(MobileManagementAgentSheet), findsNothing);
       expect(find.byType(AppBar).hitTestable(), findsNothing);
       final chat = tester.getRect(panel);
