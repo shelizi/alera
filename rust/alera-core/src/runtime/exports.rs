@@ -162,3 +162,19 @@ pub use crate::desktop_settings_contract::SHARED_DESKTOP_PATHS;
 
 pub use super::workspace_section_store::WorkspaceSection;
 pub use super::write_wait::with_write_wait;
+
+// external_access_store
+pub use super::external_access_store::{
+    ExternalAgent, ExternalAgentChoice, ExternalGrant, ExternalProject, ExternalSettings,
+    ExternalStanding, MAX_EXTERNAL_AGENT_CONCURRENT, MAX_PENDING_EXTERNAL_GRANTS,
+};
+pub use super::external_request_store::{
+    ExternalAuditEntry, ExternalRequestKey, ExternalRequestRecord,
+};
+pub use super::external_secret_files::{
+    is_secret_file_name, last_secret_files, tracked_secret_files,
+};
+
+// external_work_store
+
+// connector_store

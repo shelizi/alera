@@ -18,6 +18,7 @@ use tokio_tungstenite::{
 use crate::terminal_host::client::{
     ClientFrame, ClientFrameOrdering, ClientHandle, MOBILE_CLIENT_TERMINAL_OUT_QUEUE_CAPACITY,
 };
+use crate::terminal_host::client_write_failure::{log_write_failure, websocket_cause};
 use crate::terminal_host::frame_codec::{encode_output_json_payload, encode_output_payload};
 use crate::terminal_host::server::{AccessDesk, ClientKind, DisconnectReason, ServerCommand};
 
@@ -129,6 +130,7 @@ async fn mobile_websocket_loop<S: AsyncRead + AsyncWrite + Unpin>(
                         &mut binary,
                     )
                     .await
+                    .inspect_err(|error| log_write_failure(id, websocket_cause(error)))
                     .is_err()
                     {
                         let _ = inbox.send(ServerCommand::ClientDisconnected {
@@ -145,6 +147,7 @@ async fn mobile_websocket_loop<S: AsyncRead + AsyncWrite + Unpin>(
                         .expect("pending terminal frame just checked");
                     if send_mobile_value(&mut write, &frame, &mut binary)
                         .await
+                        .inspect_err(|error| log_write_failure(id, websocket_cause(error)))
                         .is_err()
                     {
                         let _ = inbox.send(ServerCommand::ClientDisconnected {
@@ -210,6 +213,7 @@ async fn mobile_websocket_loop<S: AsyncRead + AsyncWrite + Unpin>(
                             &mut binary,
                         )
                         .await
+                        .inspect_err(|error| log_write_failure(id, websocket_cause(error)))
                         .is_err() {
                             let _ = inbox.send(ServerCommand::ClientDisconnected {
                                 id,
@@ -244,7 +248,10 @@ async fn mobile_websocket_loop<S: AsyncRead + AsyncWrite + Unpin>(
                             }
                             Err(TryRecvError::Disconnected) => break,
                         };
-                        if result.is_err() {
+                        if result
+                            .inspect_err(|error| log_write_failure(id, websocket_cause(error)))
+                            .is_err()
+                        {
                             let _ = inbox.send(ServerCommand::ClientDisconnected {
                                 id,
                                 reason: DisconnectReason::TransportWriteFailed,

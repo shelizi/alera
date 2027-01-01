@@ -15,6 +15,12 @@ class const RelayCryptoException(final String message) implements Exception {
   String toString() => message;
 }
 
+/// The Host itself turned this peer away: it closed with 4004 or answered the
+/// greeting with no. Asking again changes nothing until someone acts.
+final class RelayPeerRefused extends RelayCryptoException {
+  const RelayPeerRefused([super.message = 'The host refused this device.']);
+}
+
 /// The long-lived key of one device. It only has to answer key agreement, so
 /// an implementation can keep a private key that nothing may read.
 abstract interface class RelayIdentity {

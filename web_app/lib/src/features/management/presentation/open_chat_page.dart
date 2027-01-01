@@ -1,5 +1,6 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_mobile/management_client.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/management/application/file_saver.dart';
@@ -83,32 +84,35 @@ class const OpenChatPage({
         children: [for (final open in tabs.files) open.view],
       );
     }
-    return ManagementWebLinks(
-      onOpen: (address, _) {
-        // A message above the chat may stay longer than this page.
-        if (context.mounted) ref.read(linkOpenerProvider)(.parse(address));
-      },
-      child: isRoom
-          ? _RoomChat(
-              key: ValueKey(runtimeId),
-              runtimeId: runtimeId,
-              workspacePath: workspacePath,
-              onOpenTerminal: onOpenTerminal,
-              onOpenFile: onOpenFile,
-              openPlace: openPlace,
-              leading: leading,
-              trailing: trailing,
-            )
-          : _BotChat(
-              key: ValueKey((runtimeId, tabs.chat)),
-              runtimeId: runtimeId,
-              id: tabs.chat,
-              workspacePath: workspacePath,
-              onOpenTerminal: onOpenTerminal,
-              openPlace: openPlace,
-              leading: leading,
-              trailing: trailing,
-            ),
+    return ManagementSlowNote(
+      slow: scope.connected && scope.isSlow,
+      child: ManagementWebLinks(
+        onOpen: (address, _) {
+          // A message above the chat may stay longer than this page.
+          if (context.mounted) ref.read(linkOpenerProvider)(.parse(address));
+        },
+        child: isRoom
+            ? _RoomChat(
+                key: ValueKey(runtimeId),
+                runtimeId: runtimeId,
+                workspacePath: workspacePath,
+                onOpenTerminal: onOpenTerminal,
+                onOpenFile: onOpenFile,
+                openPlace: openPlace,
+                leading: leading,
+                trailing: trailing,
+              )
+            : _BotChat(
+                key: ValueKey((runtimeId, tabs.chat)),
+                runtimeId: runtimeId,
+                id: tabs.chat,
+                workspacePath: workspacePath,
+                onOpenTerminal: onOpenTerminal,
+                openPlace: openPlace,
+                leading: leading,
+                trailing: trailing,
+              ),
+      ),
     );
   }
 }

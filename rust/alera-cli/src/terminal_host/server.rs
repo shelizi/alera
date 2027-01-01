@@ -137,6 +137,7 @@ mod dispatch_context_install_tests;
 mod dispatch_profiles;
 mod exports;
 mod external_attach_requests;
+mod external_requests;
 mod file_handle_place;
 mod first_agent_message;
 mod folder_trust_prompt;

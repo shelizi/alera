@@ -23,6 +23,9 @@ class _FakeTerminalClient extends Fake
   Completer<void>? gate;
   Object? writeError;
 
+  /// The attaches still to go without an answer.
+  int unansweredAttaches = 0;
+
   /// What was asked about the output, and how the Host answers it.
   final pauses = <bool>[];
   Future<void> Function(bool paused)? onPause;
@@ -46,6 +49,10 @@ class _FakeTerminalClient extends Fake
     expectSync((cols, rows), (null, null));
     steps.add('attach');
     await gate?.future;
+    if (unansweredAttaches > 0) {
+      unansweredAttaches--;
+      throw TimeoutException('no reply');
+    }
     return MobileTerminalSession(
       tab: WorkspaceTabSummary(
         id: tabId,
@@ -181,6 +188,33 @@ void main() {
     session.terminal.textInput('a');
     await pumpEventQueue();
     expect(session.phase.value, WebTerminalPhase.failed);
+  });
+
+  test('a write without an answer leaves the terminal usable', () async {
+    await session.attach();
+    client.writeError = TimeoutException('no reply');
+    session.terminal.textInput('a');
+    await pumpEventQueue();
+    expect(session.phase.value, WebTerminalPhase.ready);
+    client.writeError = null;
+    session.terminal.textInput('b');
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    // Only what was typed afterwards: the first key is not sent again.
+    expect(client.written, ['b']);
+  });
+
+  test('an attach without an answer is asked again', () async {
+    client.unansweredAttaches = 2;
+    await session.attach();
+    expect(session.phase.value, WebTerminalPhase.ready);
+    expect(client.steps, ['attach', 'attach', 'attach']);
+  });
+
+  test('a Host that never answers an attach asks for a retry', () async {
+    client.unansweredAttaches = 99;
+    await session.attach();
+    expect(session.phase.value, WebTerminalPhase.failed);
+    expect(client.steps, ['attach', 'attach', 'attach']);
   });
 
   test('closing during attach releases the Host session', () async {
@@ -430,9 +464,7 @@ void main() {
     session.dispose();
   });
 
-  testWidgets('an unanswered pause is ended, a failed resume is shown', (
-    tester,
-  ) async {
+  testWidgets('a resume without an answer attaches again', (tester) async {
     open();
     await session.attach();
     client.onPause = (_) async => throw TimeoutException('late');
@@ -441,7 +473,23 @@ void main() {
     expect(session.phase.value, WebTerminalPhase.ready);
     session.setVisible(true);
     await tester.pump();
+    await tester.pump();
     expect(client.pauses, [true, false]);
+    expect(session.phase.value, WebTerminalPhase.ready);
+    expect(client.steps, ['attach', 'detach', 'attach']);
+    session.dispose();
+  });
+
+  testWidgets('a refused resume is shown', (tester) async {
+    open();
+    await session.attach();
+    client.onPause = (paused) async {
+      if (!paused) throw StateError('gone');
+    };
+    session.setVisible(false);
+    await tester.pump(grace);
+    session.setVisible(true);
+    await tester.pump();
     expect(session.phase.value, WebTerminalPhase.failed);
     session.dispose();
   });

@@ -104,6 +104,11 @@ impl ServerActor {
             }
             None => {}
         }
+        if super::external_requests::is_external_request(request_type) {
+            Box::pin(self.handle_external_request(client_id, request_id, request_type, payload))
+                .await?;
+            return Ok(true);
+        }
         if super::peer_access_requests::is_peer_request(request_type) {
             Box::pin(self.handle_peer_request(client_id, request_id, request_type, payload))
                 .await?;
