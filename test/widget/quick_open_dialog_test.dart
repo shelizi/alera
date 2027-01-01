@@ -903,6 +903,11 @@ void main() {
     expect(find.text('Open with Default App'), findsOneWidget);
     expect(find.text(filePath), findsOneWidget);
     expect(find.text('main.dart'), findsNothing);
+    // One row, not the whole height of the list.
+    expect(
+      tester.getSize(find.byKey(const ValueKey('quick-open-path-result'))).height,
+      lessThan(80),
+    );
 
     await tester.sendKeyEvent(.enter);
     await tester.pumpAndSettle();
