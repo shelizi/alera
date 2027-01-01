@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/quotas/application/agent_quota_control
 import 'package:alera_mobile/src/features/quotas/domain/quota_settings.dart';
 import 'package:alera_mobile/src/features/quotas/domain/quota_snapshot.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/agent_quota_provider_icon.dart';
+import 'package:alera_mobile/src/features/quotas/presentation/quota_forecast_section.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/quota_display_labels.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/quota_ordering.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/quota_status_pill.dart';
@@ -360,6 +361,29 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
                 const SizedBox(height: AleraTokens.spaceMd),
               ],
             ],
+            Padding(
+              padding: dense
+                  ? const EdgeInsets.only(right: AleraTokens.space12)
+                  : EdgeInsets.zero,
+              child: QuotaForecastSection(
+                key: ValueKey<String>(
+                  'forecast:${snapshot.provider}:${snapshot.accountId}',
+                ),
+                snapshot: snapshot,
+                translate: (source, [values = const <String, Object?>{}]) =>
+                    mobileText(context, source, values),
+                loadHistory: (forecast) async {
+                  final client = await ref.read(
+                    hostConnectionControllerProvider(widget.hostId).future,
+                  );
+                  return client.fetchAgentQuotaHistory(
+                    provider: snapshot.provider,
+                    accountId: snapshot.accountId,
+                    periodLabel: forecast.periodLabel,
+                  );
+                },
+              ),
+            ),
             if (snapshot.error case final error?)
               Padding(
                 padding: dense

@@ -337,6 +337,10 @@ pub enum ServerCommand {
         result: HostResult<Value>,
     },
     WorkUseRead(Box<super::bot_work_usage::WorkUseRead>),
+    QuotaCalibrated {
+        generation: u64,
+        rows: Vec<alera_core::runtime::QuotaCalibrationRow>,
+    },
     AgentQuotaClaudeTuiFinished {
         client_id: u64,
         request_id: i64,

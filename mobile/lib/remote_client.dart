@@ -15,10 +15,12 @@ export 'package:alera_mobile/src/features/accounts/domain/cloud_device.dart';
 export 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 export 'package:alera_mobile/src/features/accounts/infra/device_key_proof.dart';
 export 'package:alera_mobile/src/features/projects/domain/project_management_models.dart';
+export 'package:alera_mobile/src/features/quotas/domain/quota_forecast.dart';
 export 'package:alera_mobile/src/features/quotas/domain/quota_settings.dart'
     show quotaProviderLabels;
 export 'package:alera_mobile/src/features/quotas/domain/quota_snapshot.dart';
 export 'package:alera_mobile/src/features/quotas/presentation/quota_display_labels.dart';
+export 'package:alera_mobile/src/features/quotas/presentation/quota_forecast_section.dart';
 export 'package:alera_mobile/src/features/quotas/presentation/quota_ordering.dart';
 export 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 export 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';

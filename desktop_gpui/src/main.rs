@@ -5,6 +5,7 @@ mod native_agent_context_ui;
 mod native_agent_dashboard_ui;
 mod native_agent_hook_status;
 mod native_agent_quota_ui;
+mod native_quota_forecast_ui;
 mod native_branch_picker_ui;
 mod native_branch_range_ui;
 mod native_compared_file_ui;

@@ -124,6 +124,16 @@ Alera stores only environment variable names in its own settings and never API k
 
 The Kimi, MiniMax, and Z.ai variable names can be changed per host in settings. MiniMax chooses the global or China token-plan endpoint from the configured host.
 
+## How Long A Quota Lasts
+
+The quota lists of the desktop apps and the web client, and the quota page of the phone, show one line below the quota of each Agent (the summary on the phone's Home does not): when it is used up at the present pace, how much is left at the reset, or that there is not enough data yet. Opening it shows how far ahead of an even pace the week is, the five-hour periods until the reset, how much of each to use, what usual work costs, how much more fits now, and a chart of what was left over the week. Every figure is marked as an estimate.
+
+The Host counts all of it from the readings it already has; an app never counts and nothing asks a provider for this. Each row of a quota reply may carry `forecast`, and `agentQuota.history` (`provider`, `accountId`, `periodLabel`) returns at most 120 points of that limit. Both are optional: with an earlier Host the apps show nothing new. The remaining-quota rows of an SSH Host that the desktop reads through `alera runtime-proxy` have no forecast.
+
+The long forecast (`forecast`) is about the week of the whole Agent, else the fullest week of a model group, else a longer limit of the whole Agent. It uses the same rate as `leftAtResetPercent` of `alera.list_agent_quotas` (the recent pace once it covers six hours, before that the average of the week), so it can differ from the shorter-term `pace` of that tool. A limit without a fixed reset, such as a rolling one of Antigravity, is drawn without the line of even use.
+
+Each five-hour and daily limit has a line of its own (`shortForecasts`). It goes by the `pace` of `alera.list_agent_quotas`, which is recent use, but the apps say nothing until the readings cover 15 minutes; a time that has passed is not shown; times are written as a time of day, and its chart is of the present window. A rolling five-hour limit says that it runs out only when the net pace would empty it within five hours, and that there is not enough data until use and replenishment have both been seen. Where an account has several limits, the one that ends first is marked (`soonest`).
+
 ## Where The Host Reads Variables From
 
 Quota lookups for the local host run inside the `alera terminal-host` sidecar, which the app starts as a detached child. A GUI launch (Finder, Dock, Spotlight, a `.desktop` entry) starts the app with a minimal environment that contains none of the user's shell rc exports, so the sidecar would not see them either.
@@ -151,3 +161,11 @@ A Claude account with no usable OAuth credentials reports which of these it hit,
 - MiniMax and Z.ai call their plan usage endpoints with credentials read from the target host environment.
 
 Reference projects remain implementation references only and are not runtime dependencies.
+
+## How The Estimates Learn
+
+The Host compares its estimates with what came, by replaying the stored readings: at a quarter, half and three quarters of each finished period it estimates again from only what had been read by then. It does this per Agent and per kind of period (five-hour, daily, weekly), in the background, and calls no model and no provider. A period does not count when it has not ended, when nothing was used, when the provider reset it early or gave quota back, when readings are missing for more than a quarter of it, or when its last tenth was not read.
+
+The comparison runs at most once a day, and once a week other settings are tried. Only two things can change, each from a fixed list: how fast a reading loses weight (the length of the period divided by 14, 7, 3 or 1, or the built-in value) and the shortest stretch of readings an estimate needs (five-hour: 15, 30 or 60 minutes; daily: 15, 60 or 180 minutes; weekly: 6, 12 or 24 hours). A change needs 20 finished five-hour periods, 14 days or 4 weeks, is picked on the older 70 percent and has to be better on the newer ones by at least one point of percent and a tenth of the error, without giving noticeably fewer estimates or telling the time of running out worse. Without that the built-in settings are used. The apps and `alera.list_agent_quotas` estimate with the same settings.
+
+Quota details say how far off the last 12 estimates of what is left were on average, and when the settings last changed. The desktop apps can restore the built-in settings (`agentQuota.restoreForecast`, local only); a later run may adjust them again. The runs are kept in `quotaCalibrations`, where rows are only added.

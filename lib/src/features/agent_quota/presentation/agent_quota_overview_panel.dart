@@ -230,6 +230,17 @@ class const _QuotaOverviewRow({
               ),
             ],
           ),
+          AgentQuotaForecastSection(
+            key: ValueKey<String>('quota-overview-forecast:${snapshot.key}'),
+            snapshot: snapshot,
+            loadHistory: actions.historyLoader(hostId, snapshot),
+            onRestore: actions.restorer(hostId, snapshot),
+            updatedAt: _quotaUpdatedAtLabel(
+              context,
+              snapshot,
+              DateTime.now().toUtc(),
+            ),
+          ),
           if (snapshot.provider == AgentQuotaProviderId.codex &&
               snapshot.rateLimitResetCredits != null)
             actions.buildCodexReset(

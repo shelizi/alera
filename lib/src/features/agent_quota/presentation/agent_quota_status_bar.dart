@@ -68,6 +68,31 @@ class const AgentQuotaStatusBar({super.key, final Widget? trailing})
       );
     }
 
+    final actions = AgentQuotaInlineActions(
+      codexReset: _buildCodexReset,
+      claudeTui: _buildClaudeTui,
+      accountSwitch: _buildAccountSwitch,
+      apiEquivalentCost: _buildApiEquivalentCost,
+      forecastHistory: (hostId, snapshot, forecast) => ref
+          .read(agentQuotaServiceProvider)
+          .fetchHistory(hostId: hostId, snapshot: snapshot, forecast: forecast),
+      restoreForecast: (hostId, snapshot, forecast) async {
+        try {
+          await ref
+              .read(agentQuotaServiceProvider)
+              .restoreForecast(snapshot: snapshot, forecast: forecast);
+          ref.invalidate(agentQuotaStateProvider);
+        } on Object catch (error) {
+          if (!context.mounted) return;
+          AleraToast.show(
+            context,
+            message: error.toString(),
+            tone: AleraToastTone.error,
+          );
+        }
+      },
+    );
+
     if (state != null) {
       return AgentQuotaStatusBarView(
         hostId: state.hostId,
@@ -75,12 +100,7 @@ class const AgentQuotaStatusBar({super.key, final Widget? trailing})
         settings: settings,
         error: state.error,
         loading: quota.isLoading,
-        actions: const AgentQuotaInlineActions(
-          codexReset: _buildCodexReset,
-          claudeTui: _buildClaudeTui,
-          accountSwitch: _buildAccountSwitch,
-          apiEquivalentCost: _buildApiEquivalentCost,
-        ),
+        actions: actions,
         onRefresh: refresh,
         onRefreshSnapshot: refreshSnapshot,
         onTogglePinned: togglePinned,
@@ -94,12 +114,7 @@ class const AgentQuotaStatusBar({super.key, final Widget? trailing})
         snapshots: const <AgentQuotaSnapshot>[],
         settings: settings,
         loading: true,
-        actions: const AgentQuotaInlineActions(
-          codexReset: _buildCodexReset,
-          claudeTui: _buildClaudeTui,
-          accountSwitch: _buildAccountSwitch,
-          apiEquivalentCost: _buildApiEquivalentCost,
-        ),
+        actions: actions,
         onRefresh: refresh,
         onRefreshSnapshot: refreshSnapshot,
         onTogglePinned: togglePinned,
@@ -111,12 +126,7 @@ class const AgentQuotaStatusBar({super.key, final Widget? trailing})
         snapshots: const <AgentQuotaSnapshot>[],
         settings: settings,
         error: error.toString(),
-        actions: const AgentQuotaInlineActions(
-          codexReset: _buildCodexReset,
-          claudeTui: _buildClaudeTui,
-          accountSwitch: _buildAccountSwitch,
-          apiEquivalentCost: _buildApiEquivalentCost,
-        ),
+        actions: actions,
         onRefresh: refresh,
         onRefreshSnapshot: refreshSnapshot,
         onTogglePinned: togglePinned,
@@ -128,12 +138,7 @@ class const AgentQuotaStatusBar({super.key, final Widget? trailing})
         snapshots: const <AgentQuotaSnapshot>[],
         settings: settings,
         loading: true,
-        actions: const AgentQuotaInlineActions(
-          codexReset: _buildCodexReset,
-          claudeTui: _buildClaudeTui,
-          accountSwitch: _buildAccountSwitch,
-          apiEquivalentCost: _buildApiEquivalentCost,
-        ),
+        actions: actions,
         onRefresh: refresh,
         onRefreshSnapshot: refreshSnapshot,
         onTogglePinned: togglePinned,

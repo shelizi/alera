@@ -98,6 +98,25 @@ impl RuntimeStore {
         Ok(())
     }
 
+    /// At most `limit` of the newest rows since `since`, oldest first.
+    pub async fn quota_readings_recent(
+        &self,
+        since: i64,
+        limit: i64,
+    ) -> Result<Vec<QuotaPeriodReading>> {
+        let mut readings =
+            sqlx::query("SELECT * FROM quotaReadings WHERE lastReadAt>=? ORDER BY id DESC LIMIT ?")
+                .bind(since)
+                .bind(limit)
+                .fetch_all(self.pool())
+                .await?
+                .iter()
+                .map(reading)
+                .collect::<Result<Vec<_>>>()?;
+        readings.reverse();
+        Ok(readings)
+    }
+
     /// Oldest first. Older rows stay stored, but weigh too little to load.
     pub async fn quota_readings_since(&self, since: i64) -> Result<Vec<QuotaPeriodReading>> {
         sqlx::query("SELECT * FROM quotaReadings WHERE lastReadAt>=? ORDER BY id")

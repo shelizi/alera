@@ -54,6 +54,57 @@ impl RuntimeCliBridge {
         Ok(result)
     }
 
+    /// What was left of one limit over its present week. Only a Host that
+    /// sends a forecast is asked.
+    pub fn agent_quota_history(
+        &self,
+        provider: &str,
+        account_id: &str,
+        period_label: &str,
+    ) -> io::Result<crate::agent_quota_forecast::QuotaHistory> {
+        if !self.has_control_file() {
+            return Err(io::Error::new(
+                ErrorKind::NotConnected,
+                "Classic Runtime Host is not running",
+            ));
+        }
+        let data = self
+            .rpc_client
+            .request_with_timeout(
+                "agentQuota.history",
+                serde_json::json!({
+                    "provider": provider,
+                    "accountId": account_id,
+                    "periodLabel": period_label,
+                }),
+                QUOTA_TIMEOUT,
+            )
+            .map_err(|error| io::Error::other(error.message))?;
+        serde_json::from_value(data).map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
+    }
+
+    /// Puts the built-in estimate settings of the local Host back.
+    pub fn agent_quota_restore_forecast(
+        &self,
+        provider: &str,
+        period_label: &str,
+    ) -> io::Result<()> {
+        if !self.has_control_file() {
+            return Err(io::Error::new(
+                ErrorKind::NotConnected,
+                "Classic Runtime Host is not running",
+            ));
+        }
+        self.rpc_client
+            .request_with_timeout(
+                "agentQuota.restoreForecast",
+                serde_json::json!({"provider": provider, "periodLabel": period_label}),
+                QUOTA_TIMEOUT,
+            )
+            .map(|_| ())
+            .map_err(|error| io::Error::other(error.message))
+    }
+
     fn agent_quota_snapshot_cli(
         &self,
         force_refresh: bool,

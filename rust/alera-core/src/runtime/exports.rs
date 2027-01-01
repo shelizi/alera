@@ -98,6 +98,7 @@ pub use super::peer_files_store::{
 };
 pub use super::peer_work_store::{ActivePeerWork, PeerStopQuestion};
 pub use super::project_clone_models::*;
+pub use super::quota_calibration_store::QuotaCalibrationRow;
 pub use super::quota_reading_store::{QuotaPeriodReading, QuotaReadingChange};
 pub use super::quota_recovery_store::{
     NewQuotaRecoveryAlert, QuotaPauseReset, QuotaPeriodCycle, QuotaPeriodKey, QuotaRecoveryWatch,

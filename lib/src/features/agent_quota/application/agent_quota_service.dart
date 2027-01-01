@@ -79,6 +79,43 @@ class AgentQuotaService(
     }
   }
 
+  /// Reads what the Host stored. Only the local Host sends forecasts, so only
+  /// it is asked, and no provider is.
+  Future<AgentQuotaHistory> fetchHistory({
+    required String hostId,
+    required AgentQuotaSnapshot snapshot,
+    required AgentQuotaForecast forecast,
+  }) async {
+    final runtime = _runtimeClient;
+    if (hostId != 'local' || runtime == null) {
+      return AgentQuotaHistory.fromJson(const <String, Object?>{});
+    }
+    return AgentQuotaHistory.fromJson(
+      _mapValue(
+        await runtime.runtimeRequest('agentQuota.history', <String, Object?>{
+          'provider': snapshot.provider.name,
+          'accountId': snapshot.accountId,
+          'periodLabel': forecast.periodLabel,
+        }, const Duration(seconds: 10)),
+      ),
+    );
+  }
+
+  /// Puts the built-in estimate settings of the local Host back.
+  Future<void> restoreForecast({
+    required AgentQuotaSnapshot snapshot,
+    required AgentQuotaForecast forecast,
+  }) async {
+    await _runtimeClient?.runtimeRequest(
+      'agentQuota.restoreForecast',
+      <String, Object?>{
+        'provider': snapshot.provider.name,
+        'periodLabel': forecast.periodLabel,
+      },
+      const Duration(seconds: 10),
+    );
+  }
+
   Future<Map<String, Object?>> _requestQuota({
     required String hostId,
     required SshTarget? target,

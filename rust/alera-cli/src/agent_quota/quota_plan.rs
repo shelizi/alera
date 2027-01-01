@@ -34,6 +34,24 @@ fn periods_until(now: i64, session: PeriodNow, week_reset: i64) -> f64 {
     running + (week_reset - ends).max(0) as f64 / SESSION_MS as f64
 }
 
+/// The rate a projection over days goes by and what it is based on.
+fn projection_rate(
+    now: i64,
+    period: PeriodNow,
+    weekly: bool,
+    rate: Option<BurnRate>,
+) -> Option<(f64, &'static str)> {
+    if let Some(rate) =
+        rate.filter(|rate| rate.span_ms >= rate.min_span_ms.unwrap_or(MIN_PROJECTION_MS))
+    {
+        return Some((rate.per_ms, "recentPace"));
+    }
+    // Without readings of its own the week still tells its average.
+    let since_begin = WEEK_MS - (period.resets_at? - now);
+    (weekly && since_begin >= MIN_PROJECTION_MS)
+        .then(|| (period.used / since_begin as f64, "weekAverage"))
+}
+
 /// What will be left at the reset and what that is based on.
 fn left_at_reset(
     now: i64,
@@ -42,13 +60,7 @@ fn left_at_reset(
     rate: Option<BurnRate>,
 ) -> Option<(f64, &'static str)> {
     let time_left = (week_reset - now) as f64;
-    let since_begin = WEEK_MS - (week_reset - now);
-    let (per_ms, basis) = match rate {
-        Some(rate) if rate.span_ms >= MIN_PROJECTION_MS => (rate.per_ms, "recentPace"),
-        // Without readings of its own the week still tells its average.
-        _ if since_begin >= MIN_PROJECTION_MS => (week.used / since_begin as f64, "weekAverage"),
-        _ => return None,
-    };
+    let (per_ms, basis) = projection_rate(now, week, true, rate)?;
     Some((
         (100.0 - week.used - per_ms * time_left).clamp(0.0, 100.0),
         basis,
@@ -167,6 +179,10 @@ fn attach_plan(
     } else {
         plan["usualWork"] = json!(work);
     }
+    let accuracy = history.calibration.accuracy(agent, &week_label);
+    if let Some(error) = accuracy.get("errorPercent") {
+        plan["recentError"] = json!({ "percent": error, "estimates": accuracy["samples"] });
+    }
     row["plan"] = plan;
 }
 
@@ -228,6 +244,7 @@ mod quota_plan_tests {
         let short = BurnRate {
             per_ms: 1.0,
             span_ms: HOUR_MS,
+            min_span_ms: None,
         };
         let plan = week_plan(NOW, week, None, exchange(None), Some(short)).unwrap();
         assert!(plan.get("leftAtResetPercent").is_none());
@@ -247,6 +264,7 @@ mod quota_plan_tests {
         let rate = BurnRate {
             per_ms: 40.0 / DAY_MS as f64,
             span_ms: DAY_MS,
+            min_span_ms: None,
         };
         let plan = week_plan(NOW, period(50.0, DAY_MS), None, exchange(None), Some(rate)).unwrap();
         assert_eq!(plan["leftAtResetBasis"], "recentPace");

@@ -5,7 +5,7 @@
 // restart. Nothing here shows an email, a token or a display name, and results
 // are always marked as estimates.
 
-use alera_core::runtime::{QuotaPeriodReading, QuotaReadingChange};
+use alera_core::runtime::{QuotaCalibrationRow, QuotaPeriodReading, QuotaReadingChange};
 
 const INSUFFICIENT_PACE: &str = "Not enough data to estimate how long this lasts.";
 /// A shorter gap turns a tiny change into a noisy rate.
@@ -113,6 +113,8 @@ struct BurnRate {
     per_ms: f64,
     /// The time the readings cover.
     span_ms: i64,
+    /// A calibrated shortest stretch, where the built-in one was replaced.
+    min_span_ms: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -122,6 +124,7 @@ pub(crate) struct QuotaPaceHistory {
     agy_weekly: std::collections::BTreeMap<String, AgyWeeklyReading>,
     /// Oldest first.
     work: Vec<MeasuredWork>,
+    pub(crate) calibration: QuotaCalibrations,
 }
 
 /// The length of a period that the plan for the lead works with. Every
@@ -399,53 +402,80 @@ impl QuotaPaceHistory {
         label: &str,
         current: &QuotaPacePoint,
     ) -> Option<BurnRate> {
-        let now = current.fetched_at;
-        let rolling = rolling_agy_window(agent, label, current.resets_at);
-        let half_life = rolling.map_or_else(|| half_life_ms(label), |window| (window / 7) as f64);
-        // The weight of all time from an age up to now.
-        let weight_since = |at: i64| 1.0 - 0.5_f64.powf((now - at) as f64 / half_life);
-        let mut later = current;
-        let (mut later_at, mut later_level) = (now, current.level()?);
-        let (mut used, mut weight) = (0.0, 0.0);
-        let (mut intervals, mut saw_recovery) = (0, false);
-        for point in self.points(agent, account, label).iter().rev() {
-            if point.fetched_at >= now {
-                continue;
-            }
-            let level = point.level()?;
-            if rolling.is_some() {
-                // Do not treat gradual replenishment as a new period. Avoid
-                // extrapolating across old, unconfirmed weekly jumps.
-                if point.resets_at.is_some()
-                    || (label == AGY_WEEKLY_LABEL && (later_level - level).abs() >= AGY_JUMP)
-                {
-                    break;
-                }
-                intervals += 1;
-                saw_recovery |= level > later_level;
-            } else if did_reset_between(point, later) {
+        // A quota that comes back bit by bit has no finished periods to learn
+        // from.
+        let tuning = if rolling_agy_window(agent, label, current.resets_at).is_some() {
+            EstimateTuning::default()
+        } else {
+            self.calibration.tuning(agent, label)
+        };
+        let points = self.points(agent, account, label);
+        burn_rate_of(points, agent, label, current, tuning)
+    }
+}
+
+fn burn_rate_of(
+    points: &[QuotaPacePoint],
+    agent: &str,
+    label: &str,
+    current: &QuotaPacePoint,
+    tuning: EstimateTuning,
+) -> Option<BurnRate> {
+    let now = current.fetched_at;
+    let rolling = rolling_agy_window(agent, label, current.resets_at);
+    let half_life = rolling.map_or_else(
+        || {
+            tuning
+                .half_life_divisor
+                .zip(period_length(label))
+                .map_or_else(|| half_life_ms(label), |(by, length)| length as f64 / by)
+        },
+        |window| (window / 7) as f64,
+    );
+    // The weight of all time from an age up to now.
+    let weight_since = |at: i64| 1.0 - 0.5_f64.powf((now - at) as f64 / half_life);
+    let mut later = current;
+    let (mut later_at, mut later_level) = (now, current.level()?);
+    let (mut used, mut weight) = (0.0, 0.0);
+    let (mut intervals, mut saw_recovery) = (0, false);
+    for point in points.iter().rev() {
+        if point.fetched_at >= now {
+            continue;
+        }
+        let level = point.level()?;
+        if rolling.is_some() {
+            // Do not treat gradual replenishment as a new period. Avoid
+            // extrapolating across old, unconfirmed weekly jumps.
+            if point.resets_at.is_some()
+                || (label == AGY_WEEKLY_LABEL && (later_level - level).abs() >= AGY_JUMP)
+            {
                 break;
             }
-            for at in [point.last_seen_at.min(now), point.fetched_at] {
-                let elapsed = later_at - at;
-                if elapsed > 0 {
-                    let share = weight_since(at) - weight_since(later_at);
-                    used += (later_level - level) / elapsed as f64 * share;
-                    weight += share;
-                }
-                (later_at, later_level) = (at, level);
+            intervals += 1;
+            saw_recovery |= level > later_level;
+        } else if did_reset_between(point, later) {
+            break;
+        }
+        for at in [point.last_seen_at.min(now), point.fetched_at] {
+            let elapsed = later_at - at;
+            if elapsed > 0 {
+                let share = weight_since(at) - weight_since(later_at);
+                used += (later_level - level) / elapsed as f64 * share;
+                weight += share;
             }
-            later = point;
+            (later_at, later_level) = (at, level);
         }
-        let span_ms = now - later_at;
-        if rolling.is_some() && (intervals < 2 || span_ms < MIN_ROLLING_PACE_MS || !saw_recovery) {
-            return None;
-        }
-        (span_ms >= MIN_PACE_GAP_MS && weight > 0.0).then(|| BurnRate {
-            per_ms: (used / weight).max(0.0),
-            span_ms,
-        })
+        later = point;
     }
+    let span_ms = now - later_at;
+    if rolling.is_some() && (intervals < 2 || span_ms < MIN_ROLLING_PACE_MS || !saw_recovery) {
+        return None;
+    }
+    (span_ms >= MIN_PACE_GAP_MS && weight > 0.0).then(|| BurnRate {
+        per_ms: (used / weight).max(0.0),
+        span_ms,
+        min_span_ms: tuning.min_span_ms,
+    })
 }
 
 fn same_reset_window(left: Option<i64>, right: Option<i64>) -> bool {
@@ -587,6 +617,10 @@ fn pace_for_period(
     let Some(rate) = history.burn_rate(agent, account, label, &current) else {
         return insufficient();
     };
+    // Uncalibrated, the lead reads a pace from any two readings, as before.
+    if rate.min_span_ms.is_some_and(|min| rate.span_ms < min) {
+        return insufficient();
+    }
     let remaining = match (used, remaining_amount) {
         (Some(used), _) => (100.0 - used).max(0.0),
         (None, Some(left)) => left.max(0.0),

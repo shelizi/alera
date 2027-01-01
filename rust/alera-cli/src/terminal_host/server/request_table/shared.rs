@@ -72,6 +72,8 @@ pub(super) const REQUESTS: &[Request] = &[
         )),
     )
     .needs("agentQuotaClaudeTuiV1"),
+    request("agentQuota.history", MOBILE),
+    request("agentQuota.restoreForecast", LOCAL),
     request(
         "agentQuota.snapshot",
         mobile_deferred_job(DeferredJobRoute::AgentQuota(

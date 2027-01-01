@@ -1,3 +1,4 @@
+import 'package:alera/src/features/agent_quota/domain/agent_quota_forecast.dart';
 import 'package:alera/src/features/settings/domain/alera_settings.dart';
 
 enum AgentQuotaStatus { ok, stale, error, unavailable }
@@ -105,6 +106,8 @@ class const AgentQuotaSnapshot({
   final String? dataQuality,
   final String? scope,
   final List<AgentQuotaAmount> amounts = const <AgentQuotaAmount>[],
+  final AgentQuotaForecast? forecast,
+  final List<AgentQuotaForecast> shortForecasts = const <AgentQuotaForecast>[],
 }) {
   factory fromJson(Map<String, Object?> json) {
     return AgentQuotaSnapshot._fromJson(
@@ -148,6 +151,18 @@ class const AgentQuotaSnapshot({
       amounts: _objectList(json['amounts'])
           .map(AgentQuotaAmount.fromJson)
           .toList(growable: false),
+      forecast: switch (json['forecast']) {
+        final Map value => AgentQuotaForecast.fromJson(
+          Map<String, Object?>.from(value),
+        ),
+        _ => null,
+      },
+      shortForecasts: <AgentQuotaForecast>[
+        if (json['shortForecasts'] case final List<Object?> items)
+          for (final item in items)
+            if (item is Map)
+              AgentQuotaForecast.fromJson(Map<String, Object?>.from(item)),
+      ],
     );
   }
 

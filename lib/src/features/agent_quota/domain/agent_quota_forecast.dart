@@ -1,0 +1,149 @@
+/// The forecast that the Host sends with a quota row. Every figure is counted
+/// by the Host and only shown by an app.
+enum AgentQuotaConclusion { runsOut, enough, usedUp, unknown }
+
+class const AgentQuotaForecast({
+  required final AgentQuotaConclusion conclusion,
+  required final String periodLabel,
+
+  /// A limit of five hours or a day, told with times of day.
+  final bool short = false,
+
+  /// The limit of the account that ends first.
+  final bool soonest = false,
+
+  /// How far off the estimates of this limit were. Null with an earlier Host
+  /// and for a limit without fixed periods.
+  final AgentQuotaAccuracy? accuracy,
+  final DateTime? runsOutAt,
+  final Duration? earlyBy,
+  final double? leftAtResetPercent,
+  final double? aheadPercent,
+  final double? fiveHourPeriodsLeft,
+  final double? usePerPeriodPercent,
+  final bool workSamplesNeeded = false,
+  final List<AgentQuotaWork> usualWork = const <AgentQuotaWork>[],
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final runsOutAt = json['runsOutAt'];
+    final earlyBy = json['earlyByMs'];
+    return AgentQuotaForecast(
+      conclusion: AgentQuotaConclusion.values.firstWhere(
+        (value) => value.name == json['conclusion'],
+        orElse: () => AgentQuotaConclusion.unknown,
+      ),
+      periodLabel: json['periodLabel'] as String? ?? '',
+      short: json['short'] == true,
+      soonest: json['soonest'] == true,
+      accuracy: switch (json['accuracy']) {
+        final Map value => AgentQuotaAccuracy.fromJson(
+          Map<String, Object?>.from(value),
+        ),
+        _ => null,
+      },
+      runsOutAt: runsOutAt is int
+          ? DateTime.fromMillisecondsSinceEpoch(runsOutAt, isUtc: true)
+          : null,
+      earlyBy: earlyBy is int ? Duration(milliseconds: earlyBy) : null,
+      leftAtResetPercent: _number(json['leftAtResetPercent']),
+      aheadPercent: _number(json['aheadPercent']),
+      fiveHourPeriodsLeft: _number(json['fiveHourPeriodsLeft']),
+      usePerPeriodPercent: _number(json['usePerPeriodPercent']),
+      workSamplesNeeded: json['workSamplesNeeded'] != null,
+      usualWork: <AgentQuotaWork>[
+        if (json['usualWork'] case final List<Object?> items)
+          for (final item in items)
+            if (item is Map)
+              AgentQuotaWork.fromJson(Map<String, Object?>.from(item)),
+      ],
+    );
+  }
+
+  /// Whether the quota ends before it is given again.
+  bool get isWarning =>
+      conclusion == AgentQuotaConclusion.runsOut ||
+      conclusion == AgentQuotaConclusion.usedUp;
+}
+
+class const AgentQuotaAccuracy({
+  final int samples = 0,
+
+  /// Absent while there is too little record.
+  final double? errorPercent,
+
+  /// Whether other settings than the built-in ones are in use.
+  final bool adjusted = false,
+
+  /// `adjusted`, `reverted` or `restored`, and when.
+  final String? change,
+  final DateTime? changedAt,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final changedAt = json['changedAt'];
+    return AgentQuotaAccuracy(
+      samples: json['samples'] as int? ?? 0,
+      errorPercent: _number(json['errorPercent']),
+      adjusted: json['adjusted'] == true,
+      change: json['change'] as String?,
+      changedAt: changedAt is int
+          ? DateTime.fromMillisecondsSinceEpoch(changedAt, isUtc: true)
+          : null,
+    );
+  }
+}
+
+class const AgentQuotaWork({
+  required final String model,
+  required final String effort,
+  final double? weekPercent,
+  final int? moreNow,
+  final int? moreUntilReset,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    return AgentQuotaWork(
+      model: json['model'] as String? ?? 'unknown',
+      effort: json['effort'] as String? ?? 'unknown',
+      weekPercent: _number(json['weekPercent']),
+      moreNow: json['moreNow'] as int?,
+      moreUntilReset: json['moreUntilReset'] as int?,
+    );
+  }
+}
+
+/// What was left of one limit over its present week.
+class const AgentQuotaHistory({
+  required final DateTime from,
+  required final DateTime to,
+  final bool evenUse = false,
+  final DateTime? resetsAt,
+  final List<AgentQuotaHistoryPoint> points = const <AgentQuotaHistoryPoint>[],
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    DateTime time(Object? value) => DateTime.fromMillisecondsSinceEpoch(
+      value is int ? value : 0,
+      isUtc: true,
+    );
+    return AgentQuotaHistory(
+      from: time(json['from']),
+      to: time(json['to']),
+      evenUse: json['evenUse'] == true,
+      resetsAt: json['resetsAt'] is int ? time(json['resetsAt']) : null,
+      points: <AgentQuotaHistoryPoint>[
+        if (json['points'] case final List<Object?> items)
+          for (final item in items)
+            if (item is Map)
+              AgentQuotaHistoryPoint(
+                at: time(item['at']),
+                remainingPercent: _number(item['remainingPercent']) ?? 0,
+              ),
+      ],
+    );
+  }
+}
+
+class const AgentQuotaHistoryPoint({
+  required final DateTime at,
+  required final double remainingPercent,
+});
+
+double? _number(Object? value) => value is num ? value.toDouble() : null;

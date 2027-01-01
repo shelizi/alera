@@ -171,6 +171,12 @@ class const _AgentQuotaHoverSection({
               if (index > 0) const SizedBox(height: AleraTokens.space12),
               _QuotaHoverReading(entry: entry, status: snapshot.status),
             ],
+          AgentQuotaForecastSection(
+            key: ValueKey<String>('quota-forecast:${snapshot.key}'),
+            snapshot: snapshot,
+            loadHistory: actions.historyLoader(hostId, snapshot),
+            onRestore: actions.restorer(hostId, snapshot),
+          ),
           // Actual extra-usage charges above are distinct from the value of
           // subscription tokens at public API prices. Resolve costs lazily
           // only when this hover card is visible.

@@ -75,6 +75,7 @@ mod peer_files_store;
 mod peer_work_store;
 mod project_clone_job_store;
 mod project_clone_models;
+mod quota_calibration_store;
 mod quota_reading_store;
 mod quota_recovery_store;
 mod quota_threshold_store;

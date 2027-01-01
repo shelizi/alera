@@ -82,6 +82,21 @@ mixin MobileRuntimeClientHostTools {
     return QuotaSnapshotState.fromJson(payload);
   }
 
+  /// What the Host stored about one limit. Only asked for a quota that came
+  /// with a forecast, so an earlier Host is never asked.
+  Future<QuotaHistory> fetchAgentQuotaHistory({
+    required String provider,
+    required String accountId,
+    required String periodLabel,
+  }) async {
+    final payload = await requestMap('agentQuota.history', <String, Object?>{
+      'provider': provider,
+      'accountId': accountId,
+      'periodLabel': periodLabel,
+    }, const Duration(seconds: 10));
+    return QuotaHistory.fromJson(payload);
+  }
+
   Future<QuotaSnapshotState> fetchAgentQuotaAccount({
     required String provider,
     required String accountId,

@@ -696,6 +696,11 @@ include!("agent_quota/quota_pace.rs");
 include!("agent_quota/quota_exchange.rs");
 include!("agent_quota/quota_plan.rs");
 include!("agent_quota/quota_work.rs");
+include!("agent_quota/quota_forecast.rs");
+include!("agent_quota/quota_short_forecast.rs");
+include!("agent_quota/quota_calibration.rs");
+include!("agent_quota/quota_backtest.rs");
+include!("agent_quota/quota_backtest_tests.rs");
 mod usage;
 pub(crate) use usage::{
     fetch_agent_usage, fetch_native_usage_profiles, read_session_use, AccountRise, QuotaRise,
