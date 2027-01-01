@@ -169,8 +169,13 @@ impl FileTools {
         Gate::new(move || {
             let mut context = context.clone();
             context.now = chrono::Utc::now();
-            let claim = runtime.block_on(claims.claim(&context, &claim_id));
-            claim.map(|_| ()).map_err(|error| error.code)
+            let claim = runtime
+                .block_on(claims.claim(&context, &claim_id))
+                .map_err(|error| error.code)?;
+            if !claim.writable {
+                return Err(ErrorCode::WriteDisabled);
+            }
+            Ok(())
         })
     }
 }

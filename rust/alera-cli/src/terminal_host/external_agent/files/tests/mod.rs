@@ -26,15 +26,20 @@ struct FakeClaims {
     calls: AtomicUsize,
     /// The number of checks that still pass.
     passes: AtomicUsize,
+    /// The number of checks that still allow writing.
+    writable_passes: AtomicUsize,
 }
 
 impl ClaimCheck for FakeClaims {
     fn claim<'a>(&'a self, _: &'a CallContext, _: &'a str) -> ExternalFuture<'a, Claim> {
         Box::pin(async move {
-            if self.calls.fetch_add(1, Ordering::SeqCst) >= self.passes.load(Ordering::SeqCst) {
+            let call = self.calls.fetch_add(1, Ordering::SeqCst);
+            if call >= self.passes.load(Ordering::SeqCst) {
                 return Err(ErrorCode::LeaseExpired.into());
             }
-            Ok(self.claim.lock().unwrap().clone())
+            let mut claim = self.claim.lock().unwrap().clone();
+            claim.writable &= call < self.writable_passes.load(Ordering::SeqCst);
+            Ok(claim)
         })
     }
 }
@@ -101,6 +106,7 @@ impl Fixture {
             }),
             calls: AtomicUsize::new(0),
             passes: AtomicUsize::new(usize::MAX),
+            writable_passes: AtomicUsize::new(usize::MAX),
         });
         let tools = FileTools {
             claims: claims.clone(),
