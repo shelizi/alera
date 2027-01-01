@@ -58,11 +58,13 @@ impl ServerActor {
     }
 
     /// Leaves what is saved of a conversation for its next Agent session.
-    /// Another Agent also gets a summary with the open `work`.
+    /// Another Agent also gets a summary with the open `work`, and a new
+    /// conversation of the lead the `fresh` one the Host wrote.
     pub(super) async fn hand_over(
         &self,
         id: &str,
         work: Option<Vec<BotAssignment>>,
+        fresh: Option<String>,
     ) -> HostResult<()> {
         let mut events = Vec::new();
         let mut after = 0;
@@ -83,12 +85,14 @@ impl ServerActor {
         }
         let folder = conversation_folder(&self.runtime_dir, id);
         let session = id.to_owned();
+        let fresh_brief = fresh;
         tokio::task::spawn_blocking(move || {
-            if events.is_empty() {
+            // A brief of the Host says something even without a history.
+            if events.is_empty() && fresh_brief.is_none() {
                 handoff::discard(&folder, &session);
                 return Ok(());
             }
-            let brief = work.map(|work| handoff::brief(&events, &work));
+            let brief = fresh_brief.or_else(|| work.map(|work| handoff::brief(&events, &work)));
             handoff::prepare(
                 &folder,
                 &session,
@@ -136,7 +140,7 @@ impl ServerActor {
                 text if text.contains("revision_conflict") => conflict(),
                 _ => HostError::state("The message is no longer saved."),
             })?;
-        self.hand_over(id, None).await?;
+        self.hand_over(id, None, None).await?;
         self.notice_management_session(id).await;
         Ok(view(&record, None, false))
     }
@@ -193,7 +197,7 @@ impl ServerActor {
             .copy_management_history(source, target, before)
             .await
             .map_err(|error| HostError::state(error.to_string()))?;
-        self.hand_over(target, None).await?;
+        self.hand_over(target, None, None).await?;
         self.notice_management_session(target).await;
         Ok(created)
     }

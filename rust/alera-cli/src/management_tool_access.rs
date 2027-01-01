@@ -157,10 +157,13 @@ fn need(tool: &str) -> Option<Need> {
         | "alera.get_merge_batch"
         | "alera.list_merge_batches"
         | "alera.merge_batch_branch"
+        | "alera.list_rules"
         | "alera.read_handed_over_chat"
         | "alera.read_terminal_screen"
         | "alera.record_merge_check"
-        | "alera.send_agent_keys" => Need::Lead,
+        | "alera.retire_rule"
+        | "alera.send_agent_keys"
+        | "alera.set_rule" => Need::Lead,
         "alera.hand_to_lead" => Need::NotLead,
         "alera.propose_bot_creation" => Need::RoomLead,
         _ => return None,

@@ -115,7 +115,7 @@ impl ServerActor {
             .await
             .map_err(|_| HostError::state("The conversation could not be handed over."))?;
         work.retain(|item| Some(&item.bot_id) == owner.as_ref());
-        self.hand_over(id, Some(work)).await?;
+        self.hand_over(id, Some(work), None).await?;
         let record = self
             .runtime_store
             .switch_management_provider(id, revision, provider)
@@ -461,6 +461,20 @@ impl ServerActor {
                 )
                 .ok_or_else(|| HostError::format("Invalid Bot instructions."))?;
                 bot.lead = payload["leadAsksFirst"].as_bool();
+                if bot.lead.is_some() {
+                    let rules = self.runtime_store.lead_rules(&bot.bot_id, false).await;
+                    let rules = rules
+                        .map_err(|_| HostError::state("The rules could not be read."))?;
+                    bot.rules = rules
+                        .iter()
+                        .map(|rule| {
+                            format!(
+                                "- {}: {} (alera-message:{})",
+                                rule.topic, rule.text, rule.source_message_id
+                            )
+                        })
+                        .collect();
+                }
                 let record = self
                     .runtime_store
                     .management_session(id)

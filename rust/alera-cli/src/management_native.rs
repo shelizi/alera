@@ -43,6 +43,8 @@ pub(crate) const JOINED: &str = "alera/joined";
 /// example because a subagent came back. Its end has a `stopReason` or an
 /// `error`. An end without a beginning says it about the words so far.
 pub(crate) const OWN_TURN: &str = "alera/own_turn";
+/// The program replaced its context with a summary.
+pub(crate) const COMPACTED: &str = "alera/compacted";
 /// Takes back a message that waits. A translator that cannot ignores it.
 pub(crate) const WITHDRAW: &str = "alera/withdraw";
 const MAX_TEXT: usize = 64 * 1024;

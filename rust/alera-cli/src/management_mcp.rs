@@ -1445,6 +1445,8 @@ mod tests {
                         | "alera.set_schedule"
                         | "alera.delete_schedule"
                         | "alera.upsert_todo"
+                        | "alera.set_rule"
+                        | "alera.retire_rule"
                         | "alera.delete_todo"
                         | "alera.set_agent_model"
                         | "alera.send_agent_keys"

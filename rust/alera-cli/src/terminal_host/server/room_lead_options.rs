@@ -146,6 +146,11 @@ impl ServerActor {
             .current_lead()
             .await?
             .ok_or_else(|| HostError::state("There is no lead."))?;
+        if request.config_id.starts_with("freshChat.") {
+            // A renewal starts the Agent again, which is not awaited here.
+            Box::pin(self.set_fresh_chat(&request.config_id, &request.value)).await?;
+            return Ok(self.lead_options_view(&chat, provider, true).await);
+        }
         self.choose_lead_option(&chat, provider, &request.config_id, &request.value)
             .await?;
         self.notice_room(None);

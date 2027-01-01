@@ -46,6 +46,10 @@ pub use super::lead_settings_store::{
     is_default_lead_instructions, is_default_lead_name, LeadAgent, LeadAgentPreference,
     LeadSettings, LeadSettingsChange, SharedLead,
 };
+pub use super::lead_rule_store::{
+    LeadRule, NewLeadRule, OpenRoomQuestion, LEAD_RULES_FULL, LEAD_RULE_SOURCE_UNKNOWN,
+    MAX_LEAD_RULES_CHARS,
+};
 pub use super::lead_todo_store::{
     lead_todo_batch_dedupe_key, lead_todo_batch_has_actionable_todo,
     lead_todo_batch_key_from_dedupe_key, lead_todo_batch_reminder_key, lead_todo_dedupe_key,

@@ -257,6 +257,10 @@ impl RuntimeStore {
         self.ensure_column("agentActivity", "turnOpen", "INTEGER")
             .await?;
         super::room_store::migrate_rooms(&self.pool).await?;
+        // After the rooms, which it indexes too.
+        for statement in super::lead_rule_store::LEAD_RULE_SCHEMA {
+            sqlx::query(*statement).execute(&self.pool).await?;
+        }
         self.migrate_peer_access().await?;
         self.migrate_peer_work().await?;
         self.migrate_peer_files().await?;

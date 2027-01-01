@@ -54,6 +54,8 @@ pub(super) struct Codex {
     turn: Option<Turn>,
     waiting: VecDeque<Waiting>,
     titled: bool,
+    /// The user asked for the compaction that comes next.
+    manual_compact: bool,
     /// Calls the Host was told about, with the arguments it was told.
     calls: BTreeMap<String, Value>,
     streamed: BTreeSet<String>,
@@ -77,6 +79,7 @@ impl Codex {
             turn: None,
             waiting: VecDeque::new(),
             titled: false,
+            manual_compact: false,
             calls: BTreeMap::new(),
             streamed: BTreeSet::new(),
             approvals: BTreeMap::new(),
@@ -159,6 +162,7 @@ impl Codex {
                 ..Turn::default()
             });
             let request = json!({"threadId":self.thread});
+            self.manual_compact = true;
             return self.ask(out, "thread/compact/start", request, Asked::Turn);
         }
         let mut input = Vec::new();
@@ -414,7 +418,16 @@ impl Codex {
                 self.joined(out, &params["item"]);
             }
             "item/started" => self.started(out, &params["item"]),
-            "item/completed" => self.completed(out, &params["item"]),
+            "item/completed" => {
+                if params["item"]["type"] == "contextCompaction" {
+                    let manual = std::mem::take(&mut self.manual_compact);
+                    out.update(
+                        &thread,
+                        json!({"sessionUpdate":super::COMPACTED,"manual":manual}),
+                    );
+                }
+                self.completed(out, &params["item"])
+            }
             "turn/plan/updated" => out.update(&thread, items::plan(&params["plan"])),
             "thread/tokenUsage/updated" => {
                 let usage = &params["tokenUsage"];

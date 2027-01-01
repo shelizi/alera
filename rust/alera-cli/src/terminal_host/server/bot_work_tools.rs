@@ -183,6 +183,13 @@ impl ServerActor {
                     LeadToolRequest::DeleteSchedule { id } => {
                         self.mcp_delete_schedule(generation, &id).await
                     }
+                    LeadToolRequest::ListRules { with_inactive } => {
+                        self.mcp_list_rules(generation, with_inactive).await
+                    }
+                    LeadToolRequest::SetRule(rule) => self.mcp_set_rule(generation, rule).await,
+                    LeadToolRequest::RetireRule { id } => {
+                        self.mcp_retire_rule(generation, &id).await
+                    }
                     LeadToolRequest::ListTodos => self.mcp_list_todos(generation).await,
                     LeadToolRequest::UpsertTodo(patch) => {
                         self.mcp_upsert_todo(generation, patch).await
