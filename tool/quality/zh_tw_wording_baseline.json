@@ -2459,6 +2459,7 @@
       "translations": {
         "classic": "檢視變更",
         "mobile": "檢視異動",
+        "web": "檢視變更",
         "gpui": "檢視變更"
       }
     },

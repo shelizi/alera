@@ -135,6 +135,7 @@ const managementStrings = <String, List<String>>{
       ],
   'About "{title}": ': ['關於「{title}」：', '关于“{title}”：', '「{title}」について：'],
   'Accept': ['接受', '接受', '適用'],
+  'Accept All': ['全部接受', '全部接受', 'すべて承認'],
   'Accept Anyway': ['仍要驗收', '仍要验收', 'それでも受け入れる'],
   'Accept Work': ['驗收', '验收', '受け入れる'],
   'Accept this work on the computer it runs on.': [
@@ -717,6 +718,7 @@ const managementStrings = <String, List<String>>{
     '通过 ACP 适配器连接。',
     'ACP アダプター経由で接続しています。',
   ],
+  'Continue in Chat': ['移到聊天室繼續', '移到聊天室继续', 'チャットで続ける'],
   'Control and approve actions': ['控制並審核操作', '控制并审核操作', '操作および承認'],
   'Conversation Handed Over to the Lead': [
     '交給組長的對話',
@@ -906,6 +908,7 @@ const managementStrings = <String, List<String>>{
   'Disable': ['停用', '停用', '無効にする'],
   'Disabled': ['停用', '禁用', '無効'],
   'Discard': ['捨棄', '放弃', '破棄'],
+  'Discard All': ['全部捨棄', '全部舍弃', 'すべて破棄'],
   'Discard pending creation': ['捨棄待建立對話', '放弃待创建会话', '保留中の作成を破棄'],
   'Disconnected · cached history only': [
     '已斷線 · 僅顯示快取歷史',
@@ -1534,6 +1537,7 @@ const managementStrings = <String, List<String>>{
   'Newer': ['較新', '较新', '新しい順'],
   'Newest': ['最新', '最新', '最新'],
   'Next': ['下一題', '下一题', '次へ'],
+  'Next Change': ['下一處修改', '下一处修改', '次の変更'],
   'Next Match': ['下一個結果', '下一个结果', '次の一致'],
   'Next Picture': ['下一張圖片', '下一张图片', '次の画像'],
   'Next: {time}': ['下次：{time}', '下次：{time}', '次回: {time}'],
@@ -1935,6 +1939,7 @@ const managementStrings = <String, List<String>>{
   'Pinned Messages': ['釘選的訊息', '置顶的消息', 'ピン留めしたメッセージ'],
   'Pop Out': ['移到獨立視窗', '移到独立窗口', '別ウィンドウで表示'],
   'Preview': ['預覽', '预览', 'プレビュー'],
+  'Previous Change': ['上一處修改', '上一处修改', '前の変更'],
   'Previous Match': ['上一個結果', '上一个结果', '前の一致'],
   'Previous Picture': ['上一張圖片', '上一张图片', '前の画像'],
   'Previous prompt outcome is unknown. Inspect the conversation before retrying.':
@@ -2132,6 +2137,7 @@ const managementStrings = <String, List<String>>{
   'Review': ['確認', '确认', '確認'],
   'Review Agent instruction': ['審核 Agent 指令', '审核代理指令', 'エージェントへの指示を確認'],
   'Review Change': ['檢視修改', '查看修改', '変更を確認'],
+  'Review Changes': ['檢視變更', '查看变更', '変更を確認'],
   'Review Terminal input': ['檢視終端機輸入', '检查终端输入', 'ターミナル入力を確認'],
   'Review settings changes': ['審核設定變更', '审核设置变更', '設定変更を確認'],
   'Review the changes I point you to. Look for bugs, missing tests and unclear code, and list what matters most first.':
@@ -2546,6 +2552,11 @@ const managementStrings = <String, List<String>>{
         '仅测试已保存的适配器，未验证创建会话、登录或发送消息。',
         '保存済みアダプターのみをテストします。会話作成、ログイン、プロンプト送信は未検証です。',
       ],
+  'The Agent asks for approval. Answer it in the chat.': [
+    'Agent 要求批准，請到聊天室回覆。',
+    'Agent 请求批准，请到聊天室回复。',
+    'Agent が承認を求めています。チャットで回答してください。',
+  ],
   'The Agent could not be added. It may be closed.': [
     '無法納入這個 Agent，它可能已經關閉。',
     '无法纳入这个 Agent，它可能已经关闭。',
@@ -2808,6 +2819,11 @@ const managementStrings = <String, List<String>>{
     '無法停止回覆，請再試一次。',
     '无法停止回复，请重试。',
     '回答を停止できませんでした。もう一度お試しください。',
+  ],
+  'The answer does not fit this file, so nothing was changed.': [
+    '回覆的內容套不進這個檔案，所以沒有做任何修改。',
+    '回复的内容无法套用到这个文件，因此没有做任何修改。',
+    '回答がこのファイルに当てはまらないため、何も変更していません。',
   ],
   'The answer was not given. The Agent may ask for something else now.': [
     '沒有送出回答，Agent 現在可能在詢問別的事。',
@@ -4679,6 +4695,11 @@ const managementStrings = <String, List<String>>{
     '{host} 已交还这项工作。',
     '{host} がこの作業を返しました。',
   ],
+  '{index} of {count}': [
+    '第 {index} 處，共 {count} 處',
+    '第 {index} 处，共 {count} 处',
+    '{count} 件中 {index} 件目',
+  ],
   '{name} asks for your permission': [
     '{name} 需要你的批准',
     '{name} 需要你的批准',
@@ -4824,20 +4845,4 @@ const managementStrings = <String, List<String>>{
     '{title} 等 {count} 项',
     '{title} ほか（全 {count} 件）',
   ],
-  'Review Changes': ['檢視變更', '查看更改', '変更を確認'],
-  'Accept All': ['全部接受', '全部接受', 'すべて適用'],
-  'Discard All': ['全部捨棄', '全部舍弃', 'すべて破棄'],
-  'Next Change': ['下一處變更', '下一处更改', '次の変更'],
-  'Previous Change': ['上一處變更', '上一处更改', '前の変更'],
-  '{index} of {count}': [
-    '第 {index} 處，共 {count} 處',
-    '第 {index} 处，共 {count} 处',
-    '{count} 件中 {index} 件目',
-  ],
-  'The answer does not fit this file, so nothing was changed.': [
-    '回覆的內容對不上這個檔案，所以沒有變更任何東西。',
-    '回复的内容对不上这个文件，所以没有更改任何内容。',
-    '回答がこのファイルに合わないため、何も変更していません。',
-  ],
-  'Continue in Chat': ['移到聊天室繼續', '移到聊天室继续', 'チャットで続ける'],
 };
