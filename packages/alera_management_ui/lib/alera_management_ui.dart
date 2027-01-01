@@ -60,7 +60,6 @@ export 'src/management_agent_type_filter_menu.dart';
 export 'src/management_bot_labels.dart'
     show managementBotIcons, managementBotProviderName;
 export 'src/management_bot_work_controller.dart';
-export 'src/management_chat_cards.dart' show buildManagementPermissionCard;
 export 'src/management_chat_platform.dart';
 export 'src/management_editor_context_card.dart';
 export 'src/management_composer_editor.dart'

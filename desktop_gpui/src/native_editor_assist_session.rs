@@ -1,10 +1,11 @@
 //! The requests of one worktree. Each runs on a thread of its own, which talks
 //! to the Host, and tells this state what it sees.
 use super::*;
-use alera_gpui_desktop::editor_assist::edit_ask;
+use alera_gpui_desktop::editor_assist::editor_assist_ask;
+use alera_gpui_desktop::editor_assist_hunks::EditProposal;
 use alera_gpui_desktop::editor_assist_queue::{AssistOutcome, AssistQueue};
 use alera_gpui_desktop::editor_assist_run::{
-    run_assist, start_over, AssistChoice, AssistFailure, AssistJob, AssistLive, AssistProgress,
+    run_assist, start_over, AssistAnswer, AssistChoice, AssistFailure, AssistJob, AssistProgress,
 };
 
 pub(super) struct AssistRequest {
@@ -14,6 +15,8 @@ pub(super) struct AssistRequest {
     pub(super) context: Option<EditorChatContext>,
     /// Names the block of the change, when the context has a place for it.
     pub(super) edit_id: Option<String>,
+    /// The text of the file, which a proposal has to fit.
+    pub(super) file: Option<String>,
     /// A model chosen in the box, for this request only.
     pub(super) model: Option<String>,
     pub(super) restore_draft: Box<dyn FnOnce(&mut App)>,
@@ -27,7 +30,7 @@ pub(super) struct Running {
 
 enum Event {
     Progress(AssistProgress),
-    Done(Result<String, AssistFailure>),
+    Done(Result<AssistAnswer, AssistFailure>),
 }
 
 /// The requests of one worktree, one at a time.
@@ -39,9 +42,8 @@ pub(crate) struct AssistSession {
     pub(super) memory: Arc<AssistMemory>,
     pub(super) queue: AssistQueue<AssistRequest>,
     pub(super) running: Option<Running>,
-    pub(crate) live: AssistLive,
-    /// Requests answered here, so one is never sent twice.
-    pub(crate) answered: HashSet<String>,
+    /// The change the latest request of a tab proposed, with its edit ID.
+    pub(crate) proposals: HashMap<String, (String, EditProposal)>,
     pub(crate) conversation: Option<String>,
     pub(crate) error: Option<String>,
     pub(crate) missing_model: Option<String>,
@@ -59,58 +61,29 @@ impl AssistSession {
             .is_some_and(|running| !running.cancelled.load(Ordering::SeqCst))
     }
 
-    /// The request of the Agent that waits for an answer.
-    pub(crate) fn open_permission(&self) -> Option<&serde_json::Value> {
-        self.live.permissions.iter().find(|one| {
-            let key = one["key"].as_str().unwrap_or_default();
-            !self.answered.contains(key)
-        })
-    }
-
-    pub(crate) fn answer_permission(
-        &mut self,
-        key: String,
-        option: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        let (Some(conversation), Some(turn)) = (self.conversation.clone(), &self.live.turn) else {
+    /// Gives the conversation its usual tools back, and only then goes on to
+    /// its chat.
+    pub(crate) fn release(&mut self, open: Box<dyn FnOnce(&mut App)>, cx: &mut Context<Self>) {
+        let Some(conversation) = self.conversation.clone().filter(|_| !self.busy()) else {
             return;
         };
-        if !self.answered.insert(key.clone()) {
-            return;
-        }
-        let payload = serde_json::json!({"managementSessionId":conversation,
-            "generation":self.live.generation,"turnId":turn,"permissionKey":key,
-            "optionId":option});
         let relay = self.relay.clone();
-        cx.notify();
         cx.spawn(async move |session, cx| {
-            let waiting = key.clone();
-            let failed = cx
+            let result = cx
                 .background_spawn(async move {
-                    let error = relay.request("permission", payload).err()?;
-                    // Refused because the chat answered it first is no failure.
-                    let status = relay.request(
-                        "sessionStatus",
-                        serde_json::json!({"managementSessionId":conversation}),
-                    );
-                    let still = status.map_or(true, |status| {
-                        status["live"]["permissions"].as_array().is_some_and(|all| {
-                            all.iter().any(|one| {
-                                one["key"] == waiting.as_str() && one["submitted"] != true
-                            })
-                        })
-                    });
-                    still.then_some(error)
+                    relay.request(
+                        "editorAssistant",
+                        serde_json::json!({"managementSessionId":conversation,"release":true}),
+                    )
                 })
                 .await;
-            if let Some(error) = failed {
-                let _ = session.update(cx, |session, cx| {
-                    session.answered.remove(&key);
+            let _ = session.update(cx, |session, cx| match result {
+                Ok(_) => cx.defer(open),
+                Err(error) => {
                     session.error = Some(error.to_string());
                     cx.notify();
-                });
-            }
+                }
+            });
         })
         .detach();
     }
@@ -145,7 +118,6 @@ impl AssistSession {
         if let Some(running) = &self.running {
             running.cancelled.store(true, Ordering::SeqCst);
         }
-        self.live.permissions.clear();
         cx.notify();
     }
 
@@ -207,8 +179,6 @@ impl AssistSession {
             cancelled: cancelled.clone(),
         });
         (self.error, self.missing_model) = (None, None);
-        self.live = AssistLive::default();
-        self.answered.clear();
         self.since = Instant::now();
         let (events, received) = async_channel::unbounded();
         let (relay, bridge, memory) =
@@ -219,13 +189,14 @@ impl AssistSession {
             let (choice, instructions) = configured_choice(&bridge, request.model);
             let mut context = request.context;
             if let (Some(context), Some(edit_id)) = (&mut context, &request.edit_id) {
-                context.ask = edit_ask(edit_id, instructions.trim());
+                context.ask = editor_assist_ask(edit_id, instructions.trim());
             }
             let job = AssistJob {
                 workspace_id,
                 title,
                 words: request.words,
                 context,
+                file: request.file,
                 choice,
             };
             let result = run_assist(
@@ -239,13 +210,13 @@ impl AssistSession {
             );
             let _ = events.send_blocking(Event::Done(result));
         });
-        let tab_id = request.tab_id;
+        let (tab_id, edit_id) = (request.tab_id, request.edit_id.clone());
         cx.spawn(async move |session, cx| {
             while let Ok(event) = received.recv().await {
                 let done = matches!(event, Event::Done(_));
                 if session
                     .update(cx, |session, cx| {
-                        session.take(event, &tab_id, &mut restore_draft, cx)
+                        session.take(event, &tab_id, edit_id.as_deref(), &mut restore_draft, cx)
                     })
                     .is_err()
                     || done
@@ -261,6 +232,7 @@ impl AssistSession {
         &mut self,
         event: Event,
         tab_id: &str,
+        edit_id: Option<&str>,
         restore_draft: &mut Option<Box<dyn FnOnce(&mut App)>>,
         cx: &mut Context<Self>,
     ) {
@@ -271,7 +243,6 @@ impl AssistSession {
         match event {
             Event::Progress(_) if cancelled => return,
             Event::Progress(AssistProgress::Conversation(id)) => self.conversation = Some(id),
-            Event::Progress(AssistProgress::Live(live)) => self.live = live,
             Event::Progress(AssistProgress::Models {
                 offered,
                 current,
@@ -283,7 +254,15 @@ impl AssistSession {
             }
             Event::Done(result) => {
                 let outcome = match result {
-                    Ok(reply) if !cancelled => AssistOutcome::Reply(reply),
+                    Ok(answer) if !cancelled => {
+                        match answer.proposal.zip(edit_id) {
+                            Some((proposal, edit_id)) => self
+                                .proposals
+                                .insert(tab_id.to_owned(), (edit_id.to_owned(), proposal)),
+                            None => self.proposals.remove(tab_id),
+                        };
+                        AssistOutcome::Reply(answer.reply)
+                    }
                     Err(AssistFailure::MissingManagementAgent) if !cancelled => {
                         if let Some(restore) = restore_draft.take() {
                             restore(cx);
@@ -295,7 +274,6 @@ impl AssistSession {
                     _ => AssistOutcome::Stopped,
                 };
                 self.running = None;
-                self.live.permissions.clear();
                 if self.queue.finish(tab_id, outcome) {
                     self.archive(cx);
                 } else {

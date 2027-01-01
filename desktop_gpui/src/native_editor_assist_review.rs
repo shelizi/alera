@@ -1,7 +1,7 @@
 //! The changes of the shown proposal: accepting and discarding them one by one
 //! or together, going from one to the next, and their shortcuts.
 use super::*;
-use alera_gpui_desktop::editor_assist_hunks::edit_splice;
+use alera_gpui_desktop::editor_assist_hunks::{edit_splice, EditProposal};
 use gpui::Keystroke;
 
 #[derive(Clone, Copy)]
@@ -48,7 +48,7 @@ impl AssistBox {
     pub(super) fn shown_change(
         &mut self,
         edit_id: String,
-        proposal: String,
+        proposal: EditProposal,
         cx: &mut Context<Self>,
     ) -> Option<Shown> {
         let hub = cx.default_global::<AssistHub>();
@@ -67,7 +67,7 @@ impl AssistBox {
         self.step += 1;
         Some(Shown {
             edit_id,
-            proposal: proposal.into(),
+            proposal: proposal.copy_text().into(),
             review,
             current: 0,
             step: self.step,

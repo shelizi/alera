@@ -117,9 +117,13 @@ fn codex_of(account: Value) -> codex::Codex {
 fn an_agent_without_an_account_says_so() {
     codex_of(Value::Null);
     let account = |account: Value| claude_tools::signed_out(&account);
-    assert!(account(json!({"tokenSource":"none","apiProvider":"firstParty"})));
+    assert!(account(
+        json!({"tokenSource":"none","apiProvider":"firstParty"})
+    ));
     assert!(!account(json!({"email":"a@b.c","subscriptionType":"max"})));
-    assert!(!account(json!({"tokenSource":"none","apiProvider":"bedrock"})));
+    assert!(!account(
+        json!({"tokenSource":"none","apiProvider":"bedrock"})
+    ));
     assert!(!account(Value::Null));
 }
 
@@ -342,6 +346,41 @@ fn codex_patches_become_both_sides_of_a_change() {
     assert_eq!(call["content"][1]["newText"], "-text\n");
 }
 
+#[test]
+fn an_editor_assistant_can_only_read_and_propose() {
+    let mut claude = claude::Claude::default();
+    host(&mut claude, json!({"id":1,"method":"initialize"}));
+    let mut servers = servers();
+    servers[0]["env"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"ALERA_EDITOR_ROOT","value":"C:/work"}));
+    let open = json!({"id":2,"method":"session/new","params":{"cwd":"x","mcpServers":servers}});
+    let arguments = host(&mut claude, open).launch.unwrap();
+    for pair in [
+        ["--tools", "Read,Grep,Glob"],
+        ["--permission-mode", "default"],
+        ["--add-dir", "C:/work"],
+    ] {
+        assert!(arguments.windows(2).any(|two| two == pair), "{pair:?}");
+    }
+    assert!(arguments.iter().any(|one| one == "--strict-mcp-config"));
+    for (tool, behavior) in [
+        ("Bash", "deny"),
+        ("Write", "deny"),
+        ("mcp__alera-management__alera_send_agent_keys", "deny"),
+        ("mcp__alera-management__alera_propose_edit", "allow"),
+    ] {
+        host(&mut claude, prompt("Hello"));
+        let ask = json!({"type":"control_request","request_id":tool,
+            "request":{"subtype":"can_use_tool","tool_name":tool,"input":{}}});
+        let out = program(&mut claude, ask);
+        assert!(out.to_client.is_empty(), "nothing is put to the user");
+        let answer = &out.to_agent[0]["response"]["response"];
+        assert_eq!(answer["behavior"], behavior, "{tool}");
+    }
+}
+
 /// The answer to the newest control request.
 fn agreed(out: &Outbox, response: Value) -> Value {
     let request = out
@@ -470,7 +509,10 @@ fn claude_text_is_not_repeated_and_helpers_stay_silent() {
     assert_eq!(texts(&program(&mut claude, start("b"))), "\n\n");
     // Older versions name the message only where it starts.
     let old = |event: Value| json!({"type":"stream_event","parent_tool_use_id":null,"event":event});
-    program(&mut claude, old(json!({"type":"message_start","message":{"id":"d"}})));
+    program(
+        &mut claude,
+        old(json!({"type":"message_start","message":{"id":"d"}})),
+    );
     let block = json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"Two"}});
     assert_eq!(texts(&program(&mut claude, old(block))), "Two");
     assert_eq!(texts(&program(&mut claude, whole("d", "Two"))), "");
@@ -643,9 +685,18 @@ fn claude_gets_a_refusal_when_nobody_can_answer() {
 
 #[test]
 fn versions_links_and_long_texts() {
-    assert_eq!(super::installed::parse_version("codex-cli 0.178.0\n"), Some([0, 178, 0]));
-    assert_eq!(super::installed::parse_version("2.1.358 (Claude Code)"), Some([2, 1, 358]));
-    assert_eq!(super::installed::parse_version("codex 0.179.0-alpha.1"), Some([0, 179, 0]));
+    assert_eq!(
+        super::installed::parse_version("codex-cli 0.178.0\n"),
+        Some([0, 178, 0])
+    );
+    assert_eq!(
+        super::installed::parse_version("2.1.358 (Claude Code)"),
+        Some([2, 1, 358])
+    );
+    assert_eq!(
+        super::installed::parse_version("codex 0.179.0-alpha.1"),
+        Some([0, 179, 0])
+    );
     assert_eq!(super::installed::parse_version("unknown"), None);
     let long = "é".repeat(MAX_TEXT);
     let short = bounded(&long);
@@ -749,7 +800,10 @@ fn claude_tells_that_it_reads_messages_when_the_first_sign_is_a_joined_one() {
     let seen = |id: &Value| json!({"type":"user","isReplay":true,"uuid":id});
     assert!(own_turn(&program(&mut claude, seen(&first))).is_empty());
     let out = program(&mut claude, seen(&sent));
-    assert_eq!((own_turn(&out), reasons(&out)), (vec!["echoes"], vec![(10, JOINED)]));
+    assert_eq!(
+        (own_turn(&out), reasons(&out)),
+        (vec!["echoes"], vec![(10, JOINED)])
+    );
 }
 
 #[test]
@@ -760,7 +814,10 @@ fn claude_gives_no_unread_message_the_words_of_its_own_work() {
     assert_eq!(own_turn(&program(&mut claude, says("Red"))), ["began"]);
     let out = program(&mut claude, back());
     assert_eq!((own_turn(&out), reasons(&out)), (vec!["ended"], vec![]));
-    program(&mut claude, json!({"type":"user","isReplay":true,"uuid":first}));
+    program(
+        &mut claude,
+        json!({"type":"user","isReplay":true,"uuid":first}),
+    );
     let done = json!({"type":"result","subtype":"success","user_message_uuids":[first]});
     assert_eq!(reasons(&program(&mut claude, done)), [(10, "end_turn")]);
 }
@@ -902,7 +959,14 @@ fn claude_keeps_the_message_an_earlier_host_began_during_such_a_turn() {
     // An earlier Host made the message the turn, and knew none of the rest.
     let mut saved = claude.save();
     let mut turn = saved["waiting"].as_array_mut().unwrap().remove(0);
-    for field in ["read", "heard", "followed", "command", "stop_when_read", "withdrawn"] {
+    for field in [
+        "read",
+        "heard",
+        "followed",
+        "command",
+        "stop_when_read",
+        "withdrawn",
+    ] {
         turn.as_object_mut().unwrap().remove(field);
     }
     saved["turn"] = turn;
@@ -1099,8 +1163,12 @@ fn an_old_copy_on_path_does_not_hide_a_newer_one() {
     let [major, minor, patch] = program.minimum;
     let (old, older) = ([major, minor, patch - 1], [major, minor - 1, 0]);
     let choose = |told: &[Told]| {
-        let files = (0..told.len()).map(|at| PathBuf::from(at.to_string())).collect();
-        choose_program(program, files, |file| told[file.to_str().unwrap().parse::<usize>().unwrap()])
+        let files = (0..told.len())
+            .map(|at| PathBuf::from(at.to_string()))
+            .collect();
+        choose_program(program, files, |file| {
+            told[file.to_str().unwrap().parse::<usize>().unwrap()]
+        })
     };
     let good = Version(program.minimum);
     assert_eq!(choose(&[good, good]), Ok("0".into()));
@@ -1112,7 +1180,10 @@ fn an_old_copy_on_path_does_not_hide_a_newer_one() {
     let newest = Err(NativeProblem::Outdated(program, old));
     assert_eq!(choose(&[Version(older), Version(old), Nonsense]), newest);
     // The slow one may be the right one, so nobody settles for the adapter.
-    assert_eq!(choose(&[Version(old), Nothing]), Err(NativeProblem::Unanswered(program)));
+    assert_eq!(
+        choose(&[Version(old), Nothing]),
+        Err(NativeProblem::Unanswered(program))
+    );
 }
 
 #[test]

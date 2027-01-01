@@ -18,6 +18,7 @@ fn a_missing_management_agent_rejects_the_draft_before_sending() {
         title: "t".into(),
         words: "words".into(),
         context: None,
+        file: None,
         choice: AssistChoice::default(),
     };
     let result = run_assist(
@@ -96,6 +97,7 @@ fn a_failed_cancel_still_gives_the_borrowed_model_back() {
         title: "t".into(),
         words: "words".into(),
         context: None,
+        file: None,
         choice: AssistChoice {
             model: Some("once".into()),
             once: true,
@@ -170,10 +172,11 @@ fn the_answer_is_read_once_the_host_has_saved_all_of_it() {
         title: "t".into(),
         words: "words".into(),
         context: None,
+        file: None,
         choice: AssistChoice::default(),
     };
     let cancelled = AtomicBool::new(false);
     let result = run_assist(&relay, job, &AssistMemory::default(), &cancelled, &|_| {});
     let expected: String = (0..300).map(|n| format!("{n};")).collect();
-    assert!(matches!(result, Ok(answer) if answer == expected));
+    assert!(matches!(result, Ok(answer) if answer.reply == expected));
 }

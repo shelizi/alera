@@ -1,5 +1,5 @@
-//! The head of the box: what the assistant is doing, its model, what it did
-//! without asking and where among the changes the user is.
+//! The head of the box: what the assistant is doing, its model
+//! and where among the changes the user is.
 use super::*;
 use alera_gpui_desktop::visual_tokens::AGENT_WORKING;
 use gpui_kit::component::button::Button;
@@ -66,13 +66,7 @@ impl AssistBox {
     /// What the assistant is doing, in a word and an icon.
     fn state_of(&self, session: &AssistSession) -> (&'static str, UiIcon, u32) {
         let failed = session.error.is_some() || session.queue.error(&self.tab_id).is_some();
-        if session.runs_for(&self.tab_id) && session.open_permission().is_some() {
-            (
-                "Needs Your Permission",
-                UiIcon::ShieldQuestion,
-                AGENT_WAITING,
-            )
-        } else if session.runs_for(&self.tab_id) {
+        if session.runs_for(&self.tab_id) {
             ("Working", UiIcon::Refresh, AGENT_WORKING)
         } else if session.tab_waits(&self.tab_id) {
             ("Queued", UiIcon::Refresh, MUTED)
@@ -124,50 +118,6 @@ impl AssistBox {
             .children(picker)
             .child(close);
         (header, choices)
-    }
-
-    /// Commands and files that went through without a question.
-    pub(super) fn unasked(&self, session: &AssistSession, cx: &Context<Self>) -> Option<gpui::Div> {
-        let done = &session.live.allowed_unasked;
-        if done.is_empty() {
-            return None;
-        }
-        let label = tr(self.locale, "Done Without Asking ({count})")
-            .replace("{count}", &done.len().to_string());
-        let lines = self.done_open.then(|| {
-            div()
-                .id("editor-assist-done-list")
-                .max_h(px(120.))
-                .overflow_y_scroll()
-                .font_family("JetBrains Mono")
-                .children(done.iter().map(|one| {
-                    let text = |key: &str| one[key].as_str().filter(|text| !text.is_empty());
-                    let what = text("command").or_else(|| text("path"));
-                    div().child(match (text("title"), what) {
-                        (Some(title), Some(what)) if title != what => format!("{title}: {what}"),
-                        (title, what) => what.or(title).unwrap_or_default().to_owned(),
-                    })
-                }))
-        });
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .child(
-                    div()
-                        .id("editor-assist-done")
-                        .cursor_pointer()
-                        .hover(|style| style.text_color(rgb(TEXT)))
-                        .child(label)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.done_open = !this.done_open;
-                            cx.notify();
-                        })),
-                )
-                .children(lines),
-        )
     }
 
     /// "2 of 3" with the ways to the changes before and after.

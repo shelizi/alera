@@ -3,20 +3,24 @@
 /// and its test data is shared with the GPUI app.
 library;
 
-/// This is an agreement with the Agent, not a limit on what it may do.
+/// For a conversation that gets editor context in the chat. This is an
+/// agreement with the Agent, not a limit on what it may do.
 String managementEditAsk(String editId, {String instructions = ''}) =>
-    'This is the editor assistant. Never change the file named here with a '
-    'tool or a command: do not edit, write or patch it. To change it, answer '
-    'with one fenced block of at least four backticks, longer than any line of '
-    'backticks in it, tagged alera-edit:$editId. It holds either the '
-    'replacement for the selection (the text to insert at the cursor when '
-    'nothing is selected), or, to change other places or more than the '
-    'selection, or when selectionTruncated is true, one or more parts written '
-    'as a line <<<<<<< SEARCH, the current lines exactly as they are and often '
-    'enough to occur once, a line ======= WITH, the new lines, and a line '
-    '>>>>>>> REPLACE. The editor shows the change in the code and writes it '
-    'only when the user accepts. Questions, other files and commands are '
-    'handled as usual.'
+    'If the user wants the file in the editor changed, answer with one fenced '
+    'block of at least four backticks, longer than any line of backticks in '
+    'it, tagged alera-edit:$editId, that holds the replacement for the '
+    'selection, or the text to insert at the cursor when nothing is selected. '
+    'The editor shows it as a difference and writes it only when the user '
+    'accepts, so do not edit that file yourself. Questions, other files and '
+    'other work are handled as usual.'
+    '${instructions.isEmpty ? '' : '\n$instructions'}';
+
+/// For the prompt box of the editor, whose Agent has no tool that could do
+/// more. The tag finds the request again in the history.
+String managementEditorAssistAsk(String editId, {String instructions = ''}) =>
+    'Editor assistant, request alera-edit:$editId. Change the file named here '
+    'with alera.propose_edit. For other files or commands, tell the user to '
+    'press Continue in Chat.'
     '${instructions.isEmpty ? '' : '\n$instructions'}';
 
 final _fence = RegExp(r'^(`{3,})(.*)$');

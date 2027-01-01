@@ -224,9 +224,6 @@ pub(super) struct AiAssistSettingsUi {
     model_discovery: AiAssistModelDiscovery,
     summary_test_running: Option<NativeSummaryModelTestRequest>,
     summary_test_result: Option<NativeSummaryModelTestResult>,
-    /// Whether the editor assistant acts without asking. The Host keeps it,
-    /// and an older one has no such setting.
-    editor_assist_unasked: Option<bool>,
     #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
     smoke_bridge: Option<RuntimeCliBridge>,
 }
@@ -243,7 +240,6 @@ impl AiAssistSettingsUi {
             instructions: cx.new(QuickOpenInput::text_action_prompt),
             model_discovery: AiAssistModelDiscovery::default(),
             summary_test_running: None, summary_test_result: None,
-            editor_assist_unasked: None,
             #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
             smoke_bridge: None,
         }
@@ -271,22 +267,15 @@ impl Workbench {
         cx.notify();
         cx.spawn(async move |owner, cx| {
             let result = cx.background_spawn(async move {
-                let bridge = bridge.map(Ok).unwrap_or_else(RuntimeCliBridge::discover)?;
-                let snapshot = bridge.ai_assist_settings()?;
-                let unasked = bridge.management_relay()
-                    .request("editorAssistant", serde_json::json!({}))
-                    .ok()
-                    .and_then(|answer| answer["autoAllow"].as_bool());
-                Ok::<_, std::io::Error>((snapshot, unasked))
+                bridge.map(Ok).unwrap_or_else(RuntimeCliBridge::discover)?.ai_assist_settings()
             }).await;
             let _ = owner.update(cx, |view, cx| {
                 let state = &mut view.ai_assist_settings;
                 if state.ticket != ticket { return; }
                 state.busy = false;
                 match result {
-                    Ok((snapshot, unasked)) => {
+                    Ok(snapshot) => {
                         state.snapshot = Some(snapshot);
-                        state.editor_assist_unasked = unasked;
                     }
                     Err(error) => {
                         state.snapshot = None;
@@ -295,29 +284,6 @@ impl Workbench {
                 }
                 cx.notify();
             });
-        }).detach();
-    }
-
-    fn set_editor_assist_unasked(&mut self, allow: bool, cx: &mut Context<Self>) {
-        let state = &mut self.ai_assist_settings;
-        state.editor_assist_unasked = Some(allow);
-        state.status.clear();
-        let bridge = state.bridge_override();
-        cx.notify();
-        cx.spawn(async move |owner, cx| {
-            let result = cx.background_spawn(async move {
-                bridge.map(Ok).unwrap_or_else(RuntimeCliBridge::discover)?
-                    .management_relay()
-                    .request("editorAssistant", serde_json::json!({"autoAllow": allow}))
-            }).await;
-            if let Err(error) = result {
-                let _ = owner.update(cx, |view, cx| {
-                    let state = &mut view.ai_assist_settings;
-                    state.editor_assist_unasked = Some(!allow);
-                    state.status = format!("AI Assist settings unavailable: {error}");
-                    cx.notify();
-                });
-            }
         }).detach();
     }
 
@@ -725,15 +691,6 @@ impl Workbench {
                             view.apply_ai_assist_edit(NativeAiAssistEdit::SetAutoReports{enabled:*next},cx);
                         }
                     })).into_any_element());
-            }
-            if group == Group::Operation(NativeAiAssistOperation::EditorAssist) {
-                if let Some(unasked) = state.editor_assist_unasked {
-                    rows.push(setting_switch_row("ai-assist-editor-unasked", tr(locale,"Do Not Ask Each Time"),
-                        tr(locale,"While this is on, the editor assistant changes files and runs commands without asking first."),
-                        unasked, ready, cx.listener(|view,next:&bool,_,cx| {
-                            view.set_editor_assist_unasked(*next,cx);
-                        })).into_any_element());
-                }
             }
             if let Some(saved) = SavedSelection::read(group, snapshot) {
                 self.push_ai_assist_selection_rows(group, snapshot, &saved, ready, &mut rows, cx);

@@ -2,7 +2,6 @@
 use super::geometry::{AddedBlock, Layout, Marker, Measured, TOOLBAR_HEIGHT};
 use super::*;
 use crate::native_components::action_button;
-use alera_gpui_desktop::editor_assist::edit_reply;
 use alera_gpui_desktop::editor_assist_hunks::Hunk;
 use alera_gpui_desktop::editor_chat_context::is_secret_path;
 use gpui::{anchored, deferred, Anchor, ClipboardItem};
@@ -172,17 +171,27 @@ impl AssistBox {
                 ),
             );
         }
-        if let Some(conversation) = session.conversation.clone() {
+        let conversation = session.conversation.clone().filter(|_| !session.busy());
+        if let Some(conversation) = conversation {
             buttons = buttons.child(
-                action_button("editor-assist-open-chat", t("Open in Chat"), false, false).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        let edit_id = this.shown.as_ref().map(|shown| shown.edit_id.clone());
-                        let conversation = conversation.clone();
-                        let _ = this.view.update(cx, |view, cx| {
+                action_button(
+                    "editor-assist-continue-chat",
+                    tr(self.locale, "Continue in Chat"),
+                    false,
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let edit_id = this.shown.as_ref().map(|shown| shown.edit_id.clone());
+                    let conversation = conversation.clone();
+                    let view = this.view.clone();
+                    let open: Box<dyn FnOnce(&mut gpui::App)> = Box::new(move |cx| {
+                        let _ = view.update(cx, |view, cx| {
                             view.show_editor_assist_chat(&conversation, edit_id, cx)
                         });
-                    }),
-                ),
+                    });
+                    this.session
+                        .update(cx, |session, cx| session.release(open, cx));
+                })),
             );
         }
         buttons.child(
@@ -225,26 +234,10 @@ impl AssistBox {
         let answer = session
             .queue
             .reply(&self.tab_id)
-            .map(|reply| edit_reply(reply.0).answer)
+            .map(|reply| reply.0.to_owned())
             .filter(|answer| !answer.is_empty());
         let step = session.since.elapsed().as_millis() as u64 / 175;
         let (header, model_choices) = self.header(session, cx);
-        let permission = session
-            .runs_for(&self.tab_id)
-            .then(|| session.open_permission())
-            .flatten()
-            .map(|item| {
-                let key = item["key"].as_str().unwrap_or_default().to_owned();
-                let session = self.session.downgrade();
-                let answer = Rc::new(
-                    move |option: Option<String>, _: &mut Window, cx: &mut gpui::App| {
-                        let key = key.clone();
-                        let _ = session
-                            .update(cx, |session, cx| session.answer_permission(key, option, cx));
-                    },
-                );
-                assist_permission_card(locale, item, answer)
-            });
         let buttons = self.actions(session, refused.is_some() && self.shown.is_some(), cx);
         div()
             .flex()
@@ -286,8 +279,6 @@ impl AssistBox {
             .when(session.busy(), |panel| {
                 panel.child(crate::native_ui_icons::stepped_spinner(14., step, MUTED))
             })
-            .children(permission)
-            .children(self.unasked(session, cx))
             .children(error.map(|error| self.note(error)))
             .children(missing.map(|missing| self.note(missing)))
             .children(answer.map(|answer| {

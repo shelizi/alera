@@ -1,5 +1,6 @@
 //! Local ACP stdio connection. Deliberately independent of PTY and UI lifecycle.
 use crate::bot_worker::{Attached, WorkerLink};
+use crate::management_native::NativeProblem;
 use crate::management_native::{
     self, Bridge, Connect, Kept, Launch, Ledger, Progress, SIGN_IN, STRAY_REQUESTS,
 };
@@ -17,7 +18,6 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use crate::management_native::NativeProblem;
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     process::{Child, Command},
@@ -60,6 +60,8 @@ pub enum AcpError {
     NoProgram(NativeProblem),
     #[error("Management session storage could not confirm the native conversation or history")]
     Storage,
+    #[error("The editor assistant can only limit Claude Code itself, with Alera's tools on. Update Claude Code, or continue in chat.")]
+    Unlimited,
 }
 
 /// A single reader owns the partial frame buffer. Dropping a pending receive
@@ -900,16 +902,42 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
 pub(crate) fn quota_exhausted(error: &Value) -> bool {
     let exhausted = |s: &str| {
         let s = s.trim().to_ascii_lowercase();
-        matches!(s.as_str(), "quota_exhausted" | "insufficient_quota" | "usage_limit_reached"
-            | "usagelimitexceeded" | "quota_exceeded" | "billing_hard_limit_reached")
-        || ["you've hit your usage limit", "you have reached your usage limit",
-            "you have exceeded your current quota", "you exceeded your current quota",
-            "you've hit your limit", "quota exhausted", "usage limit reached",
-            "credit balance is too low"].iter().any(|prefix| s.starts_with(prefix))
+        matches!(
+            s.as_str(),
+            "quota_exhausted"
+                | "insufficient_quota"
+                | "usage_limit_reached"
+                | "usagelimitexceeded"
+                | "quota_exceeded"
+                | "billing_hard_limit_reached"
+        ) || [
+            "you've hit your usage limit",
+            "you have reached your usage limit",
+            "you have exceeded your current quota",
+            "you exceeded your current quota",
+            "you've hit your limit",
+            "quota exhausted",
+            "usage limit reached",
+            "credit balance is too low",
+        ]
+        .iter()
+        .any(|prefix| s.starts_with(prefix))
     };
-    ["/code","/type","/message","/data/code","/data/type","/data/error/code",
-        "/error/type","/codexErrorInfo","/result","/errors/0"]
-        .iter().filter_map(|path| error.pointer(path)?.as_str()).any(exhausted)
+    [
+        "/code",
+        "/type",
+        "/message",
+        "/data/code",
+        "/data/type",
+        "/data/error/code",
+        "/error/type",
+        "/codexErrorInfo",
+        "/result",
+        "/errors/0",
+    ]
+    .iter()
+    .filter_map(|path| error.pointer(path)?.as_str())
+    .any(exhausted)
 }
 
 /// The person only reads that the reply was unexpected; the log says which rule

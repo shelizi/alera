@@ -1,20 +1,18 @@
-//! Which conversations are editor assistants, and whether they may act without
-//! asking. Only the desktop app of this computer reaches this: a phone never
-//! marks a conversation, changes the setting or begins a turn that counts.
+//! Which conversations are editor assistants. Their program can read the
+//! project and propose a change to the file of the request, nothing else. Only
+//! the desktop app of this computer reaches this: a phone can neither make one
+//! nor give one back its other tools.
 use super::ServerActor;
+use crate::management_agent::editor_assistant::editor_mark;
 use crate::terminal_host::host_error::{HostError, HostResult};
+use alera_core::management_acp::ManagementProvider;
 use serde_json::{json, Value};
 
 pub(super) const METHOD: &str = "managementAgent.editorAssistant";
-/// Present while the user wants to be asked. Acting unasked is the default.
-const ASKS: &str = "editorAssistant.asks";
-
-fn mark(session: &str) -> String {
-    format!("editorAssistant.session.{session}")
-}
+const BUSY: &str = "Wait for the current response, or cancel it, first.";
 
 fn failed<E>(_: E) -> HostError {
-    HostError::state("The editor assistant setting is unavailable.")
+    HostError::state("The editor assistant is unavailable.")
 }
 
 impl ServerActor {
@@ -22,81 +20,91 @@ impl ServerActor {
         &mut self,
         payload: &Value,
     ) -> HostResult<Value> {
-        super::management_session_requests::fields(payload, &["managementSessionId", "autoAllow"])?;
-        if let Some(allow) = payload.get("autoAllow") {
-            let allow = allow
-                .as_bool()
-                .ok_or_else(|| HostError::format("Invalid autoAllow."))?;
-            self.runtime_store
-                .set_metadata(ASKS, if allow { "" } else { "1" })
-                .await
-                .map_err(failed)?;
-        }
-        if payload.get("managementSessionId").is_some() {
-            let id = super::management_session_requests::id(payload)?;
-            // A Bot keeps its own rules.
-            if self.owner_of(id).await?.is_none() {
+        super::management_session_requests::fields(
+            payload,
+            &["managementSessionId", "workspaceId", "file", "release"],
+        )?;
+        let id = super::management_session_requests::id(payload)?;
+        let was = self.is_editor_assistant(id).await?;
+        if payload["release"] == true {
+            if was {
+                // Its program was started with less and has to start again.
+                self.stop_for_other_tools(id).await?;
                 self.runtime_store
-                    .set_metadata(&mark(id), "1")
+                    .set_metadata(&editor_mark(id), "")
                     .await
                     .map_err(failed)?;
+                self.management_agent.forget_editor(id);
             }
+            return Ok(json!({}));
         }
-        Ok(json!({"autoAllow": self.editor_assistant_acts().await}))
+        // A Bot keeps its own rules.
+        if self.owner_of(id).await?.is_some() {
+            return Err(HostError::state(
+                "A conversation of a Bot cannot be the editor assistant.",
+            ));
+        }
+        let record = self
+            .runtime_store
+            .management_session(id)
+            .await
+            .map_err(failed)?
+            .ok_or_else(|| HostError::state("Management session not found."))?;
+        if record.provider != ManagementProvider::Claude {
+            return Err(HostError::state(
+                "The editor assistant can only limit Claude Code. Choose Claude Code for it.",
+            ));
+        }
+        let workspace = payload["workspaceId"]
+            .as_str()
+            .ok_or_else(|| HostError::format("Invalid workspaceId."))?;
+        let root = self
+            .runtime_store
+            .list_all_workspaces()
+            .await
+            .map_err(failed)?
+            .into_iter()
+            .find(|one| one.id == workspace)
+            .ok_or_else(|| HostError::state("Active workspace not found."))?
+            .path;
+        if !was {
+            self.stop_for_other_tools(id).await?;
+        }
+        self.management_agent
+            .set_editor_file(id, payload["file"].as_str())
+            .map_err(HostError::state)?;
+        self.runtime_store
+            .set_metadata(&editor_mark(id), &root)
+            .await
+            .map_err(failed)?;
+        Ok(json!({}))
     }
 
-    async fn editor_assistant_acts(&self) -> bool {
-        matches!(
-            self.runtime_store.get_metadata(ASKS).await,
-            Ok(value) if value.as_deref() != Some("1")
-        )
+    async fn stop_for_other_tools(&mut self, id: &str) -> HostResult<()> {
+        if self.management_agent.named_is_active(id) && !self.management_agent.release(id).await {
+            return Err(HostError::state(BUSY));
+        }
+        Ok(())
     }
 
-    async fn is_editor_assistant(&self, session: &str) -> bool {
-        matches!(
-            self.runtime_store.get_metadata(&mark(session)).await,
-            Ok(Some(_))
-        )
+    pub(super) async fn is_editor_assistant(&self, session: &str) -> HostResult<bool> {
+        let mark = self.runtime_store.get_metadata(&editor_mark(session)).await;
+        Ok(mark.map_err(failed)?.is_some_and(|root| !root.is_empty()))
     }
 
-    /// After a request of the desktop: a turn it began for an editor assistant
-    /// counts, and the status of one says how it acts.
+    /// The status of an editor assistant carries what it proposed.
     pub(super) async fn after_editor_assistant_request(
         &mut self,
         request_type: &str,
         payload: &Value,
         answer: &mut Value,
     ) {
-        let Some(id) = payload["managementSessionId"].as_str() else {
-            return;
-        };
-        if !matches!(
-            request_type,
-            "managementAgent.prompt" | "managementAgent.sessionStatus"
-        ) || !self.is_editor_assistant(id).await
-        {
+        if request_type != "managementAgent.sessionStatus" {
             return;
         }
-        let allows = self.editor_assistant_acts().await;
-        if request_type == "managementAgent.sessionStatus" {
-            answer["live"]["editorAssistant"] = json!({"autoAllow": allows});
-        } else if let (true, Some(generation), Some(turn)) = (
-            allows,
-            payload["generation"].as_str(),
-            answer["turnId"].as_str(),
-        ) {
-            let file = payload["text"].as_str().and_then(asked_about);
-            self.management_agent
-                .allow_unasked(generation, turn, file.as_deref());
+        let id = payload["managementSessionId"].as_str();
+        if let Some(proposal) = id.and_then(|id| self.management_agent.editor_proposal(id)) {
+            answer["live"]["editorProposal"] = proposal.clone();
         }
     }
-}
-
-/// The file a request of the prompt box asks about, from the context block at
-/// the end of its message. Only those carry `ask`.
-fn asked_about(text: &str) -> Option<String> {
-    let block = &text[text.rfind("<alera-editor-context>")?..];
-    let context: Value = serde_json::from_str(block.lines().nth(2)?).ok()?;
-    context["ask"].as_str()?;
-    context["absolutePath"].as_str().map(str::to_owned)
 }

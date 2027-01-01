@@ -22,8 +22,14 @@ const LEAD: &str = " Work for other Bots, merge batches, chats handed to you.";
 const NOT_LEAD: &str = " You can hand this chat to the lead.";
 const RECEIPT: &str = " Something is done only when its receipt or state says so, never while its proposal is pending.";
 
+const EDITOR: &str =
+    "You are in the prompt box of an editor. Change the current file only with alera.propose_edit.";
+
 /// `None` is a server that was not told who uses it.
 pub(crate) fn guide(caller: Option<Caller>) -> String {
+    if caller == Some(Caller::Editor) {
+        return EDITOR.to_owned();
+    }
     let mut text = EVERYONE.to_owned();
     if let Some(caller) = caller {
         for (applies, part) in [
@@ -42,13 +48,15 @@ pub(crate) fn guide(caller: Option<Caller>) -> String {
 
 /// Used in most conversations of a Bot. Each one more is read by every
 /// conversation, so this stays short.
-const LOADED_FIRST: [&str; 6] = [
+const LOADED_FIRST: [&str; 7] = [
     "alera.ask_user",
     "alera.message_worker",
     "alera.propose_worker",
     "alera.list_assignments",
     "alera.get_assignment",
     "alera.accept_assignment",
+    // The editor assistant has no tool to search for it with.
+    "alera.propose_edit",
 ];
 
 /// Marks what Claude Code loads without a search. The list has only what the

@@ -34,7 +34,10 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
   int _editorOffset(String text, int offset) =>
       code_forge.CodeForgeController.utf16ToScalarOffset(text, offset);
 
-  void _showProposal(EditorEditTarget target, String? proposal) {
+  void _showProposal(
+    EditorEditTarget target,
+    ManagementEditProposal? proposal,
+  ) {
     final runner = _assistRunner();
     final editId = _editorSessions.editTargets.entries
         .where((entry) => identical(entry.value, target))
@@ -359,7 +362,7 @@ extension _WorkspaceEditorAssist on _WorkspaceEditorSurfaceState {
       onProposal: _showProposal,
       onClose: _closeEditorAssist,
       focusNode: _assistFocus,
-      onOpenChat: (id) => ref
+      onContinueInChat: (id) => ref
           .read(managementBotTabsProvider.notifier)
           .open(id, label: managementText(context, 'Editor Assistant')),
     );
@@ -524,7 +527,7 @@ class _EditorAssistOpen({
   required final int end,
   final EditorEditTarget? target,
   final String? editId,
-  var String? proposal,
+  var ManagementEditProposal? proposal,
   var ManagementEditReview? review,
 }) {
   /// The change that the shortcuts act on.

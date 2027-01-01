@@ -6,11 +6,8 @@
 //! them gives the text back.
 use crate::editor::utf16_to_byte;
 use crate::editor_assist::edit_insertion;
+use serde_json::Value;
 
-const SEARCH_MARK: &str = "<<<<<<< SEARCH";
-/// Not the bare `=======` of a merge conflict, which a search may well hold.
-const SPLIT_MARK: &str = "======= WITH";
-const REPLACE_MARK: &str = ">>>>>>> REPLACE";
 const CONTEXT: usize = 3;
 
 /// `removed` lines from `line`, counted from 0, give way to `added` ones.
@@ -43,73 +40,88 @@ fn only_place(lines: &[&str], part: &[&str]) -> Option<usize> {
     places.next().is_none().then_some(first)
 }
 
-/// What `text` would become with `proposal`: either the replacement of `start`
-/// to `end` (UTF-16), or search and replace parts for any place of the file.
-/// `None` when a part is not well formed or its search text is not there
-/// exactly once.
-pub fn edit_result(text: &str, start: usize, end: usize, proposal: &str) -> Option<String> {
-    if !proposal.starts_with(SEARCH_MARK) {
-        let inserted = edit_insertion(text, start, end, proposal);
-        let mut result = text.to_owned();
-        let range = utf16_to_byte(text, start)..utf16_to_byte(text, end);
-        result.replace_range(range, &inserted);
-        return Some(result);
+/// A change the editor assistant proposed with `alera.propose_edit`: either a
+/// text for the selection or the cursor, or edits of other places.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EditProposal {
+    Text(String),
+    /// The old text and what replaces it.
+    Edits(Vec<(String, String)>),
+}
+
+impl EditProposal {
+    /// `None` when `json` is no proposal.
+    pub fn read(json: &Value) -> Option<Self> {
+        if let Some(text) = json["text"].as_str() {
+            return Some(Self::Text(text.to_owned()));
+        }
+        let edits = json["edits"].as_array()?.iter();
+        let edits = edits.filter_map(|edit| {
+            Some((
+                edit["old"].as_str()?.to_owned(),
+                edit["new"].as_str()?.to_owned(),
+            ))
+        });
+        Some(Self::Edits(edits.collect()))
     }
-    let mut lines = lines_of(text);
-    let newline = if text.contains("\r\n") { "\r" } else { "" };
-    let searched: Vec<&str> = text.split('\n').map(plain).collect();
-    let mut parts: Vec<(usize, usize, Vec<String>)> = Vec::new();
-    let said: Vec<&str> = proposal.split('\n').map(plain).collect();
-    let mut index = 0;
-    while index < said.len() {
-        if said[index].trim().is_empty() {
-            index += 1;
-            continue;
-        }
-        if said[index] != SEARCH_MARK {
-            return None;
-        }
-        let close = index
-            + 1
-            + said[index + 1..]
-                .iter()
-                .position(|line| *line == REPLACE_MARK)?;
-        // A mark inside a part would cut it somewhere else than meant.
-        let inside = &said[index + 1..close];
-        let mut splits = inside.iter().enumerate();
-        let mut splits = splits
-            .by_ref()
-            .filter(|(_, line)| **line == SPLIT_MARK)
-            .map(|(at, _)| index + 1 + at);
-        let split = splits.next()?;
-        if splits.next().is_some() || inside.contains(&SEARCH_MARK) {
-            return None;
-        }
-        let search = &said[index + 1..split];
-        let at = only_place(&searched, search)?;
-        let added = said[split + 1..close]
-            .iter()
-            .map(|line| format!("{line}{newline}"))
-            .collect();
-        parts.push((at, search.len(), added));
-        index = close + 1;
-    }
-    parts.sort_by_key(|part| std::cmp::Reverse(part.0));
-    let mut above = lines.len();
-    for (at, length, mut added) in parts {
-        if at + length > above {
-            return None;
-        }
-        above = at;
-        // The last line of the file has no line break to keep.
-        if at + length == lines.len() {
-            if let Some(last) = added.last_mut() {
-                *last = plain(last).to_owned();
+
+    /// What there is to copy when it cannot be applied.
+    pub fn copy_text(&self) -> String {
+        match self {
+            Self::Text(text) => text.clone(),
+            Self::Edits(edits) => {
+                let added: Vec<&str> = edits.iter().map(|(_, new)| new.as_str()).collect();
+                added.join("\n")
             }
         }
-        lines.splice(at..at + length, added);
     }
-    Some(lines.join("\n"))
+}
+
+/// What `text` would become with `proposal`, its text going from `start` to
+/// `end` (UTF-16). `None` when an edit is not there exactly once or two of them
+/// overlap.
+pub fn edit_result(
+    text: &str,
+    start: usize,
+    end: usize,
+    proposal: &EditProposal,
+) -> Option<String> {
+    let edits = match proposal {
+        EditProposal::Text(replacement) => {
+            let inserted = edit_insertion(text, start, end, replacement);
+            let mut result = text.to_owned();
+            let range = utf16_to_byte(text, start)..utf16_to_byte(text, end);
+            result.replace_range(range, &inserted);
+            return Some(result);
+        }
+        EditProposal::Edits(edits) => edits,
+    };
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let adapted = |part: &str| part.replace("\r\n", "\n").replace('\n', newline);
+    let mut parts: Vec<(usize, usize, String)> = Vec::new();
+    for (old, new) in edits {
+        let old = adapted(old);
+        let first = old.chars().next()?;
+        let at = text.find(&old)?;
+        if text[at + first.len_utf8()..].contains(&old) {
+            return None;
+        }
+        parts.push((at, at + old.len(), adapted(new)));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    parts.sort_by_key(|part| std::cmp::Reverse(part.0));
+    let mut result = text.to_owned();
+    let mut above = text.len();
+    for (from, to, new) in parts {
+        if to > above {
+            return None;
+        }
+        above = from;
+        result.replace_range(from..to, &new);
+    }
+    Some(result)
 }
 
 /// The places where `after` differs from `before`.
@@ -188,7 +200,7 @@ pub struct EditReview {
 
 impl EditReview {
     /// `None` when `proposal` cannot be placed in `text`.
-    pub fn of(text: &str, start: usize, end: usize, proposal: &str) -> Option<Self> {
+    pub fn of(text: &str, start: usize, end: usize, proposal: &EditProposal) -> Option<Self> {
         let result = edit_result(text, start, end, proposal)?;
         Some(Self {
             base: text.to_owned(),
@@ -310,7 +322,6 @@ pub fn edit_splice(before: &str, after: &str) -> (usize, usize, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
 
     #[test]
     fn hunks_match_the_classic_app() {
@@ -327,8 +338,8 @@ mod tests {
         for case in cases {
             let text = case["text"].as_str().unwrap();
             let number = |key: &str| case[key].as_u64().unwrap() as usize;
-            let proposal = case["proposal"].as_str().unwrap();
-            let result = edit_result(text, number("start"), number("end"), proposal);
+            let proposal = EditProposal::read(&case["proposal"]).unwrap();
+            let result = edit_result(text, number("start"), number("end"), &proposal);
             assert_eq!(result.as_deref(), case["result"].as_str(), "{case}");
             let Some(result) = result else {
                 continue;
@@ -349,10 +360,11 @@ mod tests {
 
     #[test]
     fn changes_are_accepted_one_by_one_without_overwriting_newer_text() {
-        let proposal = "<<<<<<< SEARCH\nb\n======= WITH\nB\nB2\n>>>>>>> REPLACE\n\
-                        <<<<<<< SEARCH\nj\n======= WITH\nJ\n>>>>>>> REPLACE";
+        let edits = [("b", "B\nB2"), ("j", "J")];
+        let edits = edits.map(|(old, new)| (old.to_owned(), new.to_owned()));
+        let proposal = EditProposal::Edits(edits.to_vec());
         let text = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n";
-        let review = EditReview::of(text, 0, 0, proposal).unwrap();
+        let review = EditReview::of(text, 0, 0, &proposal).unwrap();
         let (first, rest) = review.accept(text, 0).unwrap();
         assert_eq!(rest.line_in(&first, 0), Some(10));
         let (both, none) = rest.accept(&first, 0).unwrap();
@@ -370,7 +382,8 @@ mod tests {
         for case in cases {
             let text = |key: &str| case[key].as_str().unwrap();
             let base = text("base");
-            let review = EditReview::of(base, 0, 0, text("proposal")).unwrap();
+            let proposal = EditProposal::read(&case["proposal"]).unwrap();
+            let review = EditReview::of(base, 0, 0, &proposal).unwrap();
             let expected: Vec<Option<usize>> = case["places"]
                 .as_array()
                 .unwrap()

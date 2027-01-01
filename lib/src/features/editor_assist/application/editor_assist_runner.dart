@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:flutter/foundation.dart';
@@ -22,6 +21,8 @@ class EditorAssistRequest {
     required this.choice,
     required this.compose,
     required this.forget,
+    required this.editId,
+    this.file,
     this.restoreDraft,
   });
 
@@ -33,6 +34,11 @@ class EditorAssistRequest {
   /// the key under which the receiver keeps what it gets.
   final String Function(String key) compose;
   final void Function(String key) forget;
+
+  /// The text of the file when the request was made, and under which edit ID
+  /// [compose] kept it.
+  final String? file;
+  final String? Function() editId;
   final VoidCallback? restoreDraft;
 }
 
@@ -60,16 +66,6 @@ class EditorAssistRunner extends ChangeNotifier {
 
   final waiting = <EditorAssistRequest>[];
   EditorAssistRequest? current;
-  bool needsApproval = false;
-
-  /// What the Agent waits to be allowed, and the turn that asks.
-  List<ManagementJson> permissions = const [];
-  ManagementScope? askingScope;
-  String? askingTurn;
-  final _answered = <String>{};
-
-  /// What the Host allowed by itself for the latest request.
-  List<ManagementJson> allowedUnasked = const [];
 
   /// The changes of a proposal that still wait, by its edit ID, so a box
   /// that is opened again goes on where it was.
@@ -80,6 +76,10 @@ class EditorAssistRunner extends ChangeNotifier {
 
   String? sessionId;
   String? reply;
+
+  /// The change the latest request ended with, and its edit ID.
+  ManagementEditProposal? proposal;
+  String? proposalId;
 
   /// The tab that [reply] answers.
   String? replyTabId;
@@ -145,7 +145,6 @@ class EditorAssistRunner extends ChangeNotifier {
     _run++;
     _turn = null;
     current = null;
-    _forgetQuestions();
     _changed();
     if (scope == null || turn == null) return;
     try {
@@ -170,6 +169,20 @@ class EditorAssistRunner extends ChangeNotifier {
     }
   }
 
+  /// Gives the conversation its usual tools back, to go on in the chat.
+  Future<bool> releaseToChat() async {
+    final id = sessionId;
+    if (id == null || busy) return false;
+    try {
+      await client.editorAssistant(id, release: true);
+      return true;
+    } catch (failure) {
+      error = '$failure';
+      _changed();
+      return false;
+    }
+  }
+
   /// The next request begins a conversation without the old one.
   Future<void> startOver() async {
     await cancelAll();
@@ -186,6 +199,7 @@ class EditorAssistRunner extends ChangeNotifier {
         );
       }
       sessionId = reply = replyTabId = missingModel = model = null;
+      proposal = proposalId = null;
       models = const [];
     } catch (failure) {
       error = '$failure';
@@ -198,12 +212,14 @@ class EditorAssistRunner extends ChangeNotifier {
     final request = current = waiting.removeAt(0);
     final run = ++_run;
     reply = error = missingModel = null;
-    allowedUnasked = const [];
+    proposal = proposalId = null;
     _changed();
     try {
       final answer = await _send(request, run);
       if (run != _run) return;
-      reply = answer;
+      reply = answer.reply;
+      proposal = answer.proposal;
+      proposalId = answer.proposal == null ? null : request.editId();
       replyTabId = request.tabId;
     } catch (failure) {
       if (run != _run) return;
@@ -211,57 +227,9 @@ class EditorAssistRunner extends ChangeNotifier {
       error = failure is StateError ? failure.message : '$failure';
     }
     current = null;
-    _forgetQuestions();
     _turn = null;
     _changed();
     await _next();
-  }
-
-  void _forgetQuestions() {
-    needsApproval = false;
-    permissions = const [];
-    askingScope = askingTurn = null;
-    _answered.clear();
-  }
-
-  /// Whether the answer to [key] is on its way.
-  bool answering(String key) => _answered.contains(key);
-
-  /// Sends the choice of the user, once. A question that was answered in the
-  /// chat in the meantime is refused by the Host and gone at the next look.
-  Future<void> answer(
-    ManagementScope scope,
-    String turn,
-    String key,
-    String? option,
-  ) async {
-    if (!_answered.add(key)) return;
-    _changed();
-    try {
-      await client.permission(scope, turn, key, option);
-    } catch (_) {
-      // Still there at the next look means it can be pressed again.
-      _answered.remove(key);
-      _changed();
-    }
-  }
-
-  void _look(String id, ManagementJson live) {
-    final asks = managementItems(live['permissions']);
-    final done = managementItems(live['allowedUnasked']);
-    final waits = asks.any((one) => one['submitted'] != true);
-    final same =
-        waits == needsApproval &&
-        jsonEncode(asks) == jsonEncode(permissions) &&
-        (done.isEmpty || jsonEncode(done) == jsonEncode(allowedUnasked));
-    if (same) return;
-    needsApproval = waits;
-    permissions = asks;
-    if (done.isNotEmpty) allowedUnasked = done;
-    final (generation, turn) = (live['generation'], live['turnId']);
-    askingScope = generation is String ? ManagementScope(id, generation) : null;
-    askingTurn = turn is String ? turn : null;
-    _changed();
   }
 
   /// The first conversation of this worktree that is not archived. The ids
@@ -297,7 +265,10 @@ class EditorAssistRunner extends ChangeNotifier {
   /// Polls without any more of the turn being saved, about 16 seconds.
   static const _saveStallPolls = 40;
 
-  Future<String> _send(EditorAssistRequest request, int run) async {
+  Future<({String reply, ManagementEditProposal? proposal})> _send(
+    EditorAssistRequest request,
+    int run,
+  ) async {
     void check() {
       if (run != _run) throw StateError('Cancelled');
     }
@@ -319,17 +290,12 @@ class EditorAssistRunner extends ChangeNotifier {
         id: id,
         provider: provider,
         title: title,
-        mcpEnabled: preferences['mcpEnabled'] != false,
+        // Its only way to propose a change.
+        mcpEnabled: true,
       );
     }
     check();
     sessionId = id;
-    try {
-      await client.editorAssistant(id: id);
-    } catch (_) {
-      // An older Host asks for each request.
-    }
-    check();
     // A turn that was started in the chat comes first.
     var status = await _wait(id, run, const {
       'starting',
@@ -349,6 +315,15 @@ class EditorAssistRunner extends ChangeNotifier {
       );
       status = await _wait(id, run, const {'stopping'});
     }
+    // Refused by a Host or an Agent that cannot limit it, and then nothing is
+    // asked. It also stops a program that was started with more.
+    await client.editorAssistant(
+      id,
+      workspaceId: workspaceId,
+      file: request.file,
+    );
+    status = await _wait(id, run, const {'stopping'});
+    check();
     if (status['phase'] != 'ready') {
       await client.start(id);
       status = await _wait(id, run, const {
@@ -360,7 +335,9 @@ class EditorAssistRunner extends ChangeNotifier {
     }
     final generation = status['generation'] as String?;
     if (status['phase'] != 'ready' || generation == null) {
-      throw StateError('Management Agent did not become ready');
+      throw StateError(
+        status['error'] as String? ?? 'Management Agent did not become ready',
+      );
     }
     final scope = ManagementScope(id, generation);
     await _choose(scope, status, request.choice);
@@ -390,7 +367,10 @@ class EditorAssistRunner extends ChangeNotifier {
     _turn = null;
     await _giveBack(scope);
     await _waitUntilSaved(id, run, ended);
-    return _answer(id, run, text);
+    return (
+      reply: await _answer(id, run, text),
+      proposal: ManagementEditProposal.from(ended['editorProposal']),
+    );
   }
 
   /// The Host saves a turn shortly after it ended, and refuses to be asked to
@@ -468,7 +448,6 @@ class EditorAssistRunner extends ChangeNotifier {
       final live = managementJson((await client.status(id))['live']);
       if (abandoned()) unawaited(cancelAll());
       if (run != _run) throw StateError('Cancelled');
-      _look(id, live);
       if (!during.contains(live['phase'])) return live;
       await Future<void>.delayed(const Duration(milliseconds: 400));
     }

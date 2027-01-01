@@ -27,11 +27,6 @@ pub(super) enum BotChatEvent {
         tab: String,
     },
     OpenFile(ChatFileLink),
-    /// A change for the editor that an answer proposed.
-    ReviewEdit {
-        edit_id: String,
-        proposal: String,
-    },
     /// A look at a worktree, without going there.
     Review {
         target: ReviewTarget,
@@ -201,9 +196,6 @@ impl Workbench {
             }
             BotChatEvent::OpenWorker { workspace, tab } => self.open_worker(workspace, tab, cx),
             BotChatEvent::OpenFile(link) => self.open_chat_file(link.clone(), cx),
-            BotChatEvent::ReviewEdit { edit_id, proposal } => {
-                self.review_editor_change(edit_id.clone(), proposal.clone(), cx)
-            }
             BotChatEvent::RunCommand(command) => self.run_chat_command(command, cx),
             BotChatEvent::OpenWebPreview(url) => {
                 self.open_web_preview_url(url, self.mixed_panes.focused_pane(), cx);

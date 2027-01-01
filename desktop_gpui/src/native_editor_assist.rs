@@ -1,7 +1,7 @@
 //! Ctrl+I: the prompt box next to the cursor and the requests of each worktree,
 //! which all go into the worktree's editor assistant conversation.
 use super::*;
-use alera_gpui_desktop::editor_assist_hunks::EditReview;
+use alera_gpui_desktop::editor_assist_hunks::{EditProposal, EditReview};
 use alera_gpui_desktop::editor_assist_run::AssistMemory;
 use alera_gpui_desktop::editor_chat_context::EditorChatContext;
 use alera_gpui_desktop::management_runtime_bridge::ManagementRelay;
@@ -91,8 +91,7 @@ impl Workbench {
             memory: Arc::new(AssistMemory::app()),
             queue: Default::default(),
             running: None,
-            live: Default::default(),
-            answered: Default::default(),
+            proposals: Default::default(),
             conversation: None,
             error: None,
             missing_model: None,
@@ -215,7 +214,7 @@ impl Workbench {
         &mut self,
         editor: gpui::Entity<NativeEditor>,
         instance: u64,
-        shown: Option<(String, String)>,
+        shown: Option<(String, EditProposal)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -305,70 +304,5 @@ impl Workbench {
             targets.pop_front();
         }
         Some((context, edit_id))
-    }
-
-    /// From the chat: the file comes to the front and shows the change.
-    pub(crate) fn review_editor_change(
-        &mut self,
-        edit_id: String,
-        proposal: String,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(target) = cx.default_global::<AssistHub>().target(&edit_id) else {
-            return;
-        };
-        let Some(window) = self.main_window_handle() else {
-            return;
-        };
-        let hub = cx.default_global::<AssistHub>();
-        hub.handled.remove(&edit_id);
-        hub.reviews.remove(&edit_id);
-        cx.spawn(async move |view, cx| {
-            let opened = window.update(cx, |_, window, cx| {
-                view.update(cx, |view, cx| {
-                    if view.model.root() != target.root {
-                        view.switch_workspace_without_terminal(target.root.clone(), cx);
-                    }
-                    if view.model.root() != target.root {
-                        return false;
-                    }
-                    view.uncover_workspace();
-                    view.global_agent_maximized = false;
-                    view.open_explorer_file_in_alera(&target.path, window, cx);
-                    true
-                })
-                .unwrap_or(false)
-            });
-            if !opened.unwrap_or(false) {
-                return;
-            }
-            // A worktree that was just switched to mounts its editors later.
-            for _ in 0..20 {
-                let done = window.update(cx, |_, window, cx| {
-                    view.update(cx, |view, cx| {
-                        let Some(editor) = view.focused_editor() else {
-                            return false;
-                        };
-                        let Some((instance, path)) = editor.read(cx).assist_tab() else {
-                            return false;
-                        };
-                        if path != target.path {
-                            return false;
-                        }
-                        let shown = Some((edit_id.clone(), proposal.clone()));
-                        view.open_editor_assist(editor, instance, shown, window, cx);
-                        true
-                    })
-                    .unwrap_or(true)
-                });
-                if done.unwrap_or(true) {
-                    break;
-                }
-                cx.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-            }
-        })
-        .detach();
     }
 }

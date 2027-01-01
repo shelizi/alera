@@ -20,15 +20,18 @@ pub(crate) enum Caller {
     Lead,
     /// The chat the lead answers the group chat in.
     RoomLead,
+    /// The prompt box of the editor, which can only propose a change.
+    Editor,
 }
 
 impl Caller {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Plain,
         Self::Bot,
         Self::RoomBot,
         Self::Lead,
         Self::RoomLead,
+        Self::Editor,
     ];
 
     pub(crate) fn new(is_bot: bool, leads: bool, in_room: bool) -> Self {
@@ -53,6 +56,7 @@ impl Caller {
             Self::RoomBot => "roomBot",
             Self::Lead => "lead",
             Self::RoomLead => "roomLead",
+            Self::Editor => "editor",
         }
     }
 
@@ -76,6 +80,7 @@ enum Need {
     NotLead,
     /// The lead, and what it asks appears in the group chat.
     RoomLead,
+    Editor,
 }
 
 /// None for a tool nobody sorted. It is then neither listed nor carried out.
@@ -167,14 +172,22 @@ fn need(tool: &str) -> Option<Need> {
         | "alera.set_rule" => Need::Lead,
         "alera.hand_to_lead" => Need::NotLead,
         "alera.propose_bot_creation" => Need::RoomLead,
+        "alera.propose_edit" => Need::Editor,
         _ => return None,
     })
 }
 
 /// Why this conversation cannot use the tool.
 pub(crate) fn check(caller: Caller, tool: &str) -> Result<(), &'static str> {
+    // Whatever the tool needs, the editor assistant has one.
+    if caller == Caller::Editor {
+        return (need(tool) == Some(Need::Editor)).then_some(()).ok_or(
+            "Only the current file can be changed here. Continue in Chat for anything else.",
+        );
+    }
     let (allowed, reason) = match need(tool).ok_or("Unknown management tool")? {
         Need::Nothing => return Ok(()),
+        Need::Editor => (false, "Only the editor assistant can use this tool."),
         Need::Bot => (
             caller != Caller::Plain,
             "Only a chat of a Bot can use this tool.",
@@ -265,7 +278,12 @@ mod tests {
     #[test]
     fn nobody_is_shown_a_tool_that_always_refuses() {
         let has = |caller, tool: &str| names(&catalog_for(caller)).iter().any(|name| name == tool);
+        assert_eq!(names(&catalog_for(Caller::Editor)), ["alera.propose_edit"]);
         for caller in Caller::ALL {
+            assert_eq!(has(caller, "alera.propose_edit"), caller == Caller::Editor);
+            if caller == Caller::Editor {
+                continue;
+            }
             assert!(has(caller, "alera.propose_worker"));
             assert!(has(caller, "alera.branch_favorites"));
             let leads = caller.leads();

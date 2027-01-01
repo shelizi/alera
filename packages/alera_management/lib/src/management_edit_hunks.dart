@@ -8,73 +8,70 @@ library;
 
 import 'management_editor_assist.dart';
 
-const _searchMark = '<<<<<<< SEARCH';
-
-/// Not the bare `=======` of a merge conflict, which a search may well hold.
-const _splitMark = '======= WITH';
-const _replaceMark = '>>>>>>> REPLACE';
-
 /// [removed] lines from [line], counted from 0, give way to [added] ones.
 typedef ManagementHunk = ({int line, List<String> removed, List<String> added});
 
-/// What [text] would become with [proposal]: either the replacement of [start]
-/// to [end], or search and replace parts for any place of the file. Null when
-/// a part is not well formed or its search text is not there exactly once.
-String? managementEditResult(String text, int start, int end, String proposal) {
-  if (!proposal.startsWith(_searchMark)) {
+/// A change the editor assistant proposed with `alera.propose_edit`: either
+/// [text] for the selection or the cursor, or [edits] of other places.
+class ManagementEditProposal {
+  const ManagementEditProposal({this.text, this.edits = const []});
+
+  /// Null when [json] is no proposal.
+  static ManagementEditProposal? from(Object? json) => switch (json) {
+    {'text': final String text} => ManagementEditProposal(text: text),
+    {'edits': final List<Object?> edits} => ManagementEditProposal(
+      edits: [
+        for (final edit in edits)
+          if (edit case {'old': final String old, 'new': final String text})
+            (old: old, text: text),
+      ],
+    ),
+    _ => null,
+  };
+
+  final String? text;
+  final List<({String old, String text})> edits;
+
+  /// What there is to copy when it cannot be applied.
+  String get copyText =>
+      text ?? [for (final edit in edits) edit.text].join('\n');
+}
+
+/// What [text] would become with [proposal], its text going from [start] to
+/// [end]. Null when an edit is not there exactly once or two of them overlap.
+String? managementEditResult(
+  String text,
+  int start,
+  int end,
+  ManagementEditProposal proposal,
+) {
+  if (proposal.text case final replacement?) {
     return text.replaceRange(
       start,
       end,
-      managementEditInsertion(text, start, end, proposal),
+      managementEditInsertion(text, start, end, replacement),
     );
   }
-  final lines = text.split('\n');
-  final plain = [for (final line in lines) _plain(line)];
-  final newline = text.contains('\r\n') ? '\r' : '';
-  final parts = <({int at, int length, List<String> added})>[];
-  final said = proposal.split('\n').map(_plain).toList();
-  var index = 0;
-  while (index < said.length) {
-    if (said[index].trim().isEmpty) {
-      index++;
-      continue;
-    }
-    if (said[index] != _searchMark) return null;
-    final close = said.indexOf(_replaceMark, index + 1);
-    if (close < 0) return null;
-    // A mark inside a part would cut it somewhere else than meant.
-    final inside = said.sublist(index + 1, close);
-    final split = index + 1 + inside.indexOf(_splitMark);
-    if (split <= index ||
-        inside.contains(_searchMark) ||
-        inside.where((line) => line == _splitMark).length != 1) {
-      return null;
-    }
-    final search = said.sublist(index + 1, split);
-    if (search.isEmpty) return null;
-    final at = _onlyPlace(plain, search);
-    if (at == null) return null;
-    parts.add((
-      at: at,
-      length: search.length,
-      added: [
-        for (final line in said.sublist(split + 1, close)) '$line$newline',
-      ],
-    ));
-    index = close + 1;
+  final newline = text.contains('\r\n') ? '\r\n' : '\n';
+  String adapted(String part) =>
+      part.replaceAll('\r\n', '\n').replaceAll('\n', newline);
+  final parts = <({int start, int end, String text})>[];
+  for (final edit in proposal.edits) {
+    final old = adapted(edit.old);
+    final at = old.isEmpty ? -1 : text.indexOf(old);
+    if (at < 0 || text.indexOf(old, at + 1) >= 0) return null;
+    parts.add((start: at, end: at + old.length, text: adapted(edit.text)));
   }
-  parts.sort((a, b) => b.at.compareTo(a.at));
-  var above = lines.length;
+  if (parts.isEmpty) return null;
+  parts.sort((a, b) => b.start.compareTo(a.start));
+  var result = text;
+  var above = text.length;
   for (final part in parts) {
-    if (part.at + part.length > above) return null;
-    above = part.at;
-    // The last line of the file has no line break to keep.
-    final last = part.at + part.length == lines.length;
-    final added = [...part.added];
-    if (last && added.isNotEmpty) added[added.length - 1] = _plain(added.last);
-    lines.replaceRange(part.at, part.at + part.length, added);
+    if (part.end > above) return null;
+    above = part.start;
+    result = result.replaceRange(part.start, part.end, part.text);
   }
-  return lines.join('\n');
+  return result;
 }
 
 String _plain(String line) =>
@@ -169,7 +166,7 @@ class ManagementEditReview {
     String text,
     int start,
     int end,
-    String proposal,
+    ManagementEditProposal proposal,
   ) {
     final result = managementEditResult(text, start, end, proposal);
     return result == null

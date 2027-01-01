@@ -1,14 +1,11 @@
 //! Management extensions to the shared Alera MCP server. The same Workbench
 //! tools use an independently verified management generation, not a PTY.
-use crate::{
-    cli::RuntimeDirArgs,
-    management_mcp_errors, management_mcp_guide,
-    mcp::rpc_error,
-    runtime_host_client::RuntimeHostRpcClient,
-    terminal_output_cleaning,
-};
 use crate::management_actions::WorkerChoice;
 use crate::management_tool_access::Caller;
+use crate::{
+    cli::RuntimeDirArgs, management_mcp_errors, management_mcp_guide, mcp::rpc_error,
+    runtime_host_client::RuntimeHostRpcClient, terminal_output_cleaning,
+};
 use serde_json::{json, Map, Value};
 use std::time::{Duration, Instant};
 
@@ -68,7 +65,16 @@ impl InventoryKind {
                 "status",
             ],
             Self::Tabs => &["id", "workspaceId", "kind", "title"],
-            Self::AgentProfiles => &["id", "name", "agentType", "launchMode", "revision", "saved", "choosesModel", "efforts"],
+            Self::AgentProfiles => &[
+                "id",
+                "name",
+                "agentType",
+                "launchMode",
+                "revision",
+                "saved",
+                "choosesModel",
+                "efforts",
+            ],
             Self::Terminals => &[
                 "handle",
                 "workspaceId",
@@ -104,10 +110,15 @@ pub(crate) fn catalog() -> Value {
     tools.push(crate::management_card_format::tool());
     tools.extend(crate::management_work_mcp::catalog());
     tools.retain(|tool| !shared_tool(tool["name"].as_str().unwrap_or_default()));
+    tools.push(propose_edit_tool());
     for mut tool in crate::mcp::tool_definitions() {
         let name = tool["name"].as_str().unwrap_or_default().to_owned();
-        if !shared_tool(&name) { continue; }
-        if crate::mcp::management_workspace_argument(&name) || crate::mcp::management_requires_workspace(&name) {
+        if !shared_tool(&name) {
+            continue;
+        }
+        if crate::mcp::management_workspace_argument(&name)
+            || crate::mcp::management_requires_workspace(&name)
+        {
             tool["inputSchema"]["properties"]["workspaceId"] = json!({
                 "type":"string","minLength":1,"maxLength":128,
                 "description":"Exact active workspace for a global Management Agent."
@@ -131,9 +142,21 @@ pub(crate) fn catalog() -> Value {
     json!({"tools":tools})
 }
 
+/// The only tool of the editor assistant.
+fn propose_edit_tool() -> Value {
+    json!({"name":"alera.propose_edit",
+        "description":"Propose a change to the current file of the editor. The user sees the difference and decides; this writes nothing. Give edits, each replacing old, which must occur exactly once in the file as the editor shows it, with new. Or give text to replace the selection, or to insert at the cursor when nothing is selected. A later call replaces the earlier one.",
+        "inputSchema":{"type":"object","properties":{
+            "edits":{"type":"array","minItems":1,"maxItems":64,"items":{"type":"object",
+                "properties":{"old":{"type":"string","minLength":1},"new":{"type":"string"}},
+                "required":["old","new"],"additionalProperties":false}},
+            "text":{"type":"string"}},
+            "additionalProperties":false},
+        "annotations":{"readOnlyHint":true,"destructiveHint":false}})
+}
+
 fn shared_tool(name: &str) -> bool {
-    crate::mcp::supported_tool(name)
-        && !matches!(name, "alera.list_settings" | "alera.get_setting")
+    crate::mcp::supported_tool(name) && !matches!(name, "alera.list_settings" | "alera.get_setting")
 }
 
 // Keep the canonical Host catalog and validation unchanged. Only adapters
@@ -173,6 +196,10 @@ pub(crate) enum ExtraRequest {
     },
     ProposeSettings {
         changes: Vec<crate::management_settings::RequestedChange>,
+    },
+    ProposeEdit {
+        edits: Vec<(String, String)>,
+        text: Option<String>,
     },
     OpenTerminal {
         workspace_id: String,
@@ -401,7 +428,8 @@ fn ask_of(args: &Map<String, Value>) -> Result<alera_core::runtime::RoomAsk, &'s
             ..Default::default()
         },
         (None, Some(confirm)) => {
-            let (Some(action), Some(affects)) = (text(&confirm["action"]), text(&confirm["affects"]))
+            let (Some(action), Some(affects)) =
+                (text(&confirm["action"]), text(&confirm["affects"]))
             else {
                 return Err("Say in confirm the action and what it affects");
             };
@@ -437,12 +465,31 @@ impl ExtraRequest {
             ],
             "alera.list_settings" => &["query", "limit"],
             "alera.get_setting" => &["path"],
+            "alera.propose_edit" => &["edits", "text"],
             "alera.propose_settings" => &["changes"],
             "alera.propose_open_terminal" => &["workspaceId"],
             "alera.propose_agent_message" => &["workspaceId", "tabId", "handle", "title", "text"],
-            "alera.propose_worker" => &["workspaceId", "profileId", "model", "effort", "title", "text", "despiteLowMemory", "hostId", "background", "attachmentsFromMessageId"],
+            "alera.propose_worker" => &[
+                "workspaceId",
+                "profileId",
+                "model",
+                "effort",
+                "title",
+                "text",
+                "despiteLowMemory",
+                "hostId",
+                "background",
+                "attachmentsFromMessageId",
+            ],
             "alera.propose_terminal_input" => &["workspaceId", "tabId", "handle", "mode", "text"],
-            "alera.read_terminal_output" => &["workspaceId", "tabId", "handle", "cursor", "maxBytes", "raw"],
+            "alera.read_terminal_output" => &[
+                "workspaceId",
+                "tabId",
+                "handle",
+                "cursor",
+                "maxBytes",
+                "raw",
+            ],
             "alera.propose_resume_session" => &[
                 "provider",
                 "accountId",
@@ -456,7 +503,9 @@ impl ExtraRequest {
             "alera.list_agent_quotas" => &[],
             "alera.follow_agent" => &["workspaceId", "tabId", "handle", "title"],
             "alera.unfollow_agent" => &["assignmentId"],
-            "alera.message_worker" => &["assignmentId", "title", "text", "attachmentsFromMessageId"],
+            "alera.message_worker" => {
+                &["assignmentId", "title", "text", "attachmentsFromMessageId"]
+            }
             "alera.show_terminal" => &["workspaceId", "tabId"],
             "alera.show_changes" => &["workspaceId"],
             "alera.ask_user" => &["questions", "confirm", "replaces", "details"],
@@ -471,7 +520,9 @@ impl ExtraRequest {
             "alera.accept_assignment" => &["assignmentId", "evidence"],
             "alera.stop_assignment" => &["assignmentId"],
             "alera.keep_assignment_open" => &["assignmentId", "reason"],
-            _ => crate::management_work_mcp::argument_names(name).ok_or("Unknown management tool")?,
+            _ => {
+                crate::management_work_mcp::argument_names(name).ok_or("Unknown management tool")?
+            }
         };
         if args.keys().any(|key| !keys.contains(&key.as_str())) {
             return Err("Unknown management argument");
@@ -604,6 +655,21 @@ impl ExtraRequest {
                 crate::management_settings::validate_requested(&changes)?;
                 Self::ProposeSettings { changes }
             }
+            "alera.propose_edit" => {
+                let mut edits = Vec::new();
+                if let Some(given) = args.get("edits") {
+                    for one in given.as_array().ok_or("Invalid edits")? {
+                        let part = |key: &str| one[key].as_str().map(str::to_owned);
+                        let both = part("old").zip(part("new"));
+                        edits.push(both.ok_or("Each edit needs old and new")?);
+                    }
+                }
+                let text = match args.get("text") {
+                    None => None,
+                    Some(text) => Some(text.as_str().ok_or("Invalid text")?.to_owned()),
+                };
+                Self::ProposeEdit { edits, text }
+            }
             "alera.propose_open_terminal" => Self::OpenTerminal {
                 workspace_id: required("workspaceId")?,
             },
@@ -671,9 +737,12 @@ impl ExtraRequest {
                     Some(value) => value.as_str().ok_or("Expected terminal input text")?,
                 };
                 if text.len() > 4096
-                    || text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                    || text
+                        .chars()
+                        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
                     || (mode == TerminalInputMode::Type && text.is_empty())
-                    || (mode == TerminalInputMode::Interrupt && !text.is_empty()) {
+                    || (mode == TerminalInputMode::Interrupt && !text.is_empty())
+                {
                     return Err("Invalid terminal input text or mode");
                 }
                 Self::TerminalInput {
@@ -688,14 +757,21 @@ impl ExtraRequest {
                 workspace_id: required("workspaceId")?,
                 tab_id: required("tabId")?,
                 handle: required("handle")?,
-                cursor: args.get("cursor").map(|v| v.as_u64().ok_or("Invalid terminal cursor")).transpose()?,
+                cursor: args
+                    .get("cursor")
+                    .map(|v| v.as_u64().ok_or("Invalid terminal cursor"))
+                    .transpose()?,
                 max_bytes: match args.get("maxBytes") {
                     None => 4096,
                     Some(value) => {
                         // Only cleaned output may come from a longer page.
                         let raw = args.get("raw") == Some(&Value::Bool(true));
                         let most = if raw { 8192 } else { 32_768 };
-                        value.as_u64().filter(|n| (1..=most).contains(n)).ok_or("Invalid terminal output limit")? as usize
+                        value
+                            .as_u64()
+                            .filter(|n| (1..=most).contains(n))
+                            .ok_or("Invalid terminal output limit")?
+                            as usize
                     }
                 },
             },
@@ -753,9 +829,7 @@ impl ExtraRequest {
             "alera.show_changes" => Self::ShowChanges {
                 workspace_id: required("workspaceId")?,
             },
-            "alera.ask_user" => Self::AskUser {
-                ask: ask_of(args)?,
-            },
+            "alera.ask_user" => Self::AskUser { ask: ask_of(args)? },
             "alera.withdraw_question" => Self::WithdrawQuestion {
                 question: required("question")?,
                 reason: required("reason")?,
@@ -781,15 +855,15 @@ impl ExtraRequest {
                 assignment_id: uuid("assignmentId")?,
                 report_offset: match args.get("reportOffset") {
                     None => 0,
-                    Some(v) => v
-                        .as_u64()
-                        .ok_or("Invalid reportOffset")? as usize,
+                    Some(v) => v.as_u64().ok_or("Invalid reportOffset")? as usize,
                 },
                 report_limit: match args.get("reportLimit") {
                     None => alera_core::runtime::DEFAULT_REPORT_PAGE_CHARS,
                     Some(v) => v
                         .as_u64()
-                        .filter(|n| (1..=alera_core::runtime::MAX_REPORT_PAGE_CHARS as u64).contains(n))
+                        .filter(|n| {
+                            (1..=alera_core::runtime::MAX_REPORT_PAGE_CHARS as u64).contains(n)
+                        })
                         .ok_or("Invalid reportLimit")? as usize,
                 },
                 include_full_requirements: match args.get("includeFullRequirements") {
@@ -806,7 +880,9 @@ impl ExtraRequest {
                     .and_then(Value::as_str)
                     .map(str::trim)
                     .filter(|text| !text.is_empty())
-                    .filter(|text| text.chars().count() <= alera_core::runtime::MAX_OPEN_REASON_CHARS)
+                    .filter(|text| {
+                        text.chars().count() <= alera_core::runtime::MAX_OPEN_REASON_CHARS
+                    })
                     .ok_or("Expected 1-500 characters of reason")?
                     .to_owned(),
             },
@@ -1067,7 +1143,13 @@ pub(crate) async fn dispatch(
                     }
                     client_catalog(result, compat)
                 }
-                Err(error) => return Some(rpc_error(id, -32001, &management_mcp_errors::explain(&error))),
+                Err(error) => {
+                    return Some(rpc_error(
+                        id,
+                        -32001,
+                        &management_mcp_errors::explain(&error),
+                    ))
+                }
             }
         }
         Some("tools/call") => {
@@ -1076,6 +1158,13 @@ pub(crate) async fn dispatch(
             };
             let canonical = canonical_tool(name, compat);
             let name = canonical.as_ref();
+            // Also the tools this server carries out itself.
+            if program.caller == Some(Caller::Editor) {
+                if let Err(reason) = crate::management_tool_access::check(Caller::Editor, name) {
+                    let result = json!({"content":[{"type":"text","text":reason}],"isError":true});
+                    return Some(json!({"jsonrpc":"2.0","id":id,"result":result}));
+                }
+            }
             let mut args = request["params"]
                 .get("arguments")
                 .cloned()
@@ -1086,14 +1175,23 @@ pub(crate) async fn dispatch(
                     Err(error) => return Some(rpc_error(id, -32602, error)),
                 };
                 wait_for_host(runtime, client).await;
-                let mut result = crate::mcp::execute_scoped_tool(name, &args, runtime, client, Some(auth)).await;
-                let left = result.as_ref().is_err_and(|error| error == crate::mcp::HOST_LEFT);
+                let mut result =
+                    crate::mcp::execute_scoped_tool(name, &args, runtime, client, Some(auth)).await;
+                let left = result
+                    .as_ref()
+                    .is_err_and(|error| error == crate::mcp::HOST_LEFT);
                 if left && only_reads(name) {
                     wait_for_host(runtime, client).await;
-                    result = crate::mcp::execute_scoped_tool(name, &args, runtime, client, Some(auth)).await;
+                    result =
+                        crate::mcp::execute_scoped_tool(name, &args, runtime, client, Some(auth))
+                            .await;
                 }
-                let result = match result.map(|value| terminal_output_cleaning::finish(name, raw, value)) {
-                    Ok(value) => json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false}),
+                let result = match result
+                    .map(|value| terminal_output_cleaning::finish(name, raw, value))
+                {
+                    Ok(value) => {
+                        json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false})
+                    }
                     Err(error) => json!({"content":[{"type":"text","text":error}],"isError":true}),
                 };
                 return Some(json!({"jsonrpc":"2.0","id":id,"result":result}));
@@ -1249,7 +1347,9 @@ mod tests {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         let mut asked = Vec::new();
         for ends in [true, false] {
-            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
             let control = json!({
                 "protocolVersion": protocol::PROTOCOL_VERSION,
                 "port": listener.local_addr().unwrap().port(),
@@ -1282,7 +1382,10 @@ mod tests {
                     }
                 }
                 let answer = json!({"id": request["id"], "ok": true, "payload": payload});
-                write.write_all(format!("{answer}\n").as_bytes()).await.unwrap();
+                write
+                    .write_all(format!("{answer}\n").as_bytes())
+                    .await
+                    .unwrap();
                 if !greeting {
                     return asked;
                 }
@@ -1318,7 +1421,10 @@ mod tests {
             assert_eq!(next.unwrap()["result"]["isError"], false);
         }
         let asked = tokio::time::timeout(Duration::from_secs(5), hosts).await;
-        (answer.unwrap()["result"].clone(), asked.expect("both hosts were asked").unwrap())
+        (
+            answer.unwrap()["result"].clone(),
+            asked.expect("both hosts were asked").unwrap(),
+        )
     }
 
     #[tokio::test]
@@ -1329,10 +1435,19 @@ mod tests {
             token: zeroize::Zeroizing::new("a".repeat(64)),
         };
         for caller in [None, Some(Caller::Plain), Some(Caller::RoomLead)] {
-            let program = Program { caller, ..Program::default() };
-            let line = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}).to_string();
-            let answer = dispatch(&line, &runtime, &auth, &mut None, program).await.unwrap();
-            assert_eq!(answer["result"]["instructions"], management_mcp_guide::guide(caller));
+            let program = Program {
+                caller,
+                ..Program::default()
+            };
+            let line =
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}).to_string();
+            let answer = dispatch(&line, &runtime, &auth, &mut None, program)
+                .await
+                .unwrap();
+            assert_eq!(
+                answer["result"]["instructions"],
+                management_mcp_guide::guide(caller)
+            );
         }
         for caller in Caller::ALL {
             assert_eq!(Caller::from_wire(caller.wire()), Some(caller));
@@ -1354,33 +1469,65 @@ mod tests {
     #[tokio::test]
     async fn a_change_is_never_sent_twice_when_the_host_is_replaced() {
         let id = uuid::Uuid::new_v4().to_string();
-        let (answer, asked) = ask("alera.accept_assignment", json!({"assignmentId": id, "evidence": "Looked at it."})).await;
+        let (answer, asked) = ask(
+            "alera.accept_assignment",
+            json!({"assignmentId": id, "evidence": "Looked at it."}),
+        )
+        .await;
         assert_eq!(answer["isError"], true);
         assert_eq!(answer["content"][0]["text"], crate::mcp::HOST_LEFT);
         assert_eq!(asked.len(), 2);
-        assert_eq!(asked[1]["payload"]["tool"], "alera.list_terminals", "{asked:?}");
+        assert_eq!(
+            asked[1]["payload"]["tool"], "alera.list_terminals",
+            "{asked:?}"
+        );
     }
 
     #[test]
     fn management_navigation_schema_requires_explicit_workspace_without_changing_terminal_schema() {
         let unified = catalog();
         let originals = crate::mcp::tool_definitions();
-        for name in ["alera.open_file", "alera.reveal_file", "alera.focus_workspace",
-            "alera.select_tab", "alera.open_git_graph", "alera.compare_branches",
-            "alera.create_workspace", "alera.search_agents", "alera.update_setting"] {
-            let schema = &unified["tools"].as_array().unwrap().iter()
-                .find(|tool| tool["name"] == name).unwrap()["inputSchema"];
+        for name in [
+            "alera.open_file",
+            "alera.reveal_file",
+            "alera.focus_workspace",
+            "alera.select_tab",
+            "alera.open_git_graph",
+            "alera.compare_branches",
+            "alera.create_workspace",
+            "alera.search_agents",
+            "alera.update_setting",
+        ] {
+            let schema = &unified["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap()["inputSchema"];
             let required = schema["required"].as_array().unwrap();
-            assert_eq!(required.iter().filter(|field| *field == "workspaceId").count(), 1);
+            assert_eq!(
+                required
+                    .iter()
+                    .filter(|field| *field == "workspaceId")
+                    .count(),
+                1
+            );
             assert_eq!(schema["properties"]["workspaceId"]["minLength"], 1);
         }
         for name in ["alera.open_file", "alera.reveal_file"] {
             let original = originals.iter().find(|tool| tool["name"] == name).unwrap();
-            assert!(!original["inputSchema"]["required"].as_array().unwrap()
-                .iter().any(|field| field == "workspaceId"));
+            assert!(!original["inputSchema"]["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|field| field == "workspaceId"));
         }
-        let context = unified["tools"].as_array().unwrap().iter()
-            .find(|tool| tool["name"] == "alera.get_context").unwrap();
+        let context = unified["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "alera.get_context")
+            .unwrap();
         assert!(context["inputSchema"]["required"].is_null());
     }
     #[test]
@@ -1467,7 +1614,13 @@ mod tests {
             }
         }
         for original in crate::mcp::tool_definitions() {
-            assert_eq!(tools.iter().filter(|tool| tool["name"] == original["name"]).count(), 1);
+            assert_eq!(
+                tools
+                    .iter()
+                    .filter(|tool| tool["name"] == original["name"])
+                    .count(),
+                1
+            );
         }
         assert!(ExtraRequest::parse("alera.execute_command", &json!({})).is_err());
         assert!(ExtraRequest::parse(
@@ -1508,10 +1661,17 @@ mod tests {
             Ok(ExtraRequest::StartWorker { ref choice, .. })
                 if choice.model.as_deref() == Some("opus") && choice.effort.as_deref() == Some("high")
         ));
-        for bad in [json!({"workspaceId":"w","profileId":"p"}),json!({"workspaceId":"w","profileId":"","text":"x"}),json!({"workspaceId":"w","profileId":"p","text":"x","model":""}),
-            json!({"workspaceId":"w","profileId":"p","text":"x","effort":3}),json!({"workspaceId":"w","profileId":"p","text":"x","command":"rm"}),
-            json!({"workspaceId":"w","profileId":"p","text":"x","title":""}),json!({"workspaceId":"w","profileId":"p","text":"x","title":"a\nb"}),
-            json!({"workspaceId":"w","profileId":"p","text":"x","title":"a".repeat(81)}),json!({"workspaceId":"w","profileId":"p","text":"x","despiteLowMemory":"yes"})] {
+        for bad in [
+            json!({"workspaceId":"w","profileId":"p"}),
+            json!({"workspaceId":"w","profileId":"","text":"x"}),
+            json!({"workspaceId":"w","profileId":"p","text":"x","model":""}),
+            json!({"workspaceId":"w","profileId":"p","text":"x","effort":3}),
+            json!({"workspaceId":"w","profileId":"p","text":"x","command":"rm"}),
+            json!({"workspaceId":"w","profileId":"p","text":"x","title":""}),
+            json!({"workspaceId":"w","profileId":"p","text":"x","title":"a\nb"}),
+            json!({"workspaceId":"w","profileId":"p","text":"x","title":"a".repeat(81)}),
+            json!({"workspaceId":"w","profileId":"p","text":"x","despiteLowMemory":"yes"}),
+        ] {
             assert!(ExtraRequest::parse("alera.propose_worker", &bad).is_err());
         }
         assert!(InventoryQuery::parse(InventoryKind::Projects, &json!({"command":"dir"})).is_err());

@@ -143,22 +143,6 @@ Widget buildManagementChatStatusControls(
               overflow: TextOverflow.ellipsis,
             ),
           ),
-        if (status['editorAssistant'] case {'autoAllow': true})
-          Tooltip(
-            message: managementText(
-              context,
-              'While this is on, the editor assistant changes files and runs '
-              'commands without asking first.',
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: ManagementText(
-                'Without Asking',
-                style: Theme.of(context).textTheme.labelSmall
-                    ?.copyWith(color: Theme.of(context).colorScheme.tertiary),
-              ),
-            ),
-          ),
         if (!quiet && status['mcpConnected'] == true)
           Tooltip(
             message: managementText(context, 'MCP connected'),

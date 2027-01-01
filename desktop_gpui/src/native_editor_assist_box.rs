@@ -1,9 +1,8 @@
 //! The prompt box next to the cursor, and the change drawn in the code until it
 //! is accepted or discarded. The document stays as it is before that.
 use super::*;
-use crate::native_management_agent_ui::assist_permission_card;
 use crate::quick_open_ui::QuickOpenInput;
-use alera_gpui_desktop::editor_assist::edit_reply;
+use alera_gpui_desktop::editor_assist_hunks::EditProposal;
 use alera_gpui_desktop::native_i18n::UiLocale;
 use gpui::{point, Bounds, Pixels};
 use gpui_kit::component::input::RangeDecorationCollection;
@@ -21,6 +20,7 @@ mod review;
 #[derive(Clone)]
 struct Shown {
     edit_id: String,
+    /// What there is to copy of it.
     proposal: Arc<str>,
     /// `None` when the proposal does not fit the file.
     review: Option<Arc<EditReview>>,
@@ -61,8 +61,6 @@ pub(crate) struct AssistBox {
     input: gpui::Entity<QuickOpenInput>,
     shown: Option<Shown>,
     step: u64,
-    /// The list of what was done without asking.
-    done_open: bool,
     _keys: gpui::Subscription,
     seen_reply: u64,
     /// The model for the next request only.
@@ -121,7 +119,6 @@ impl AssistBox {
             input,
             shown: None,
             step: 0,
-            done_open: false,
             _keys: keys,
             seen_reply: 0,
             model: None,
@@ -143,7 +140,7 @@ impl AssistBox {
     /// Ctrl+I again, or a change opened from the chat.
     pub(super) fn reopen(
         &mut self,
-        shown: Option<(String, String)>,
+        shown: Option<(String, EditProposal)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -174,15 +171,16 @@ impl AssistBox {
 
     fn take_reply(&mut self, cx: &mut Context<Self>) {
         // Only the reply to this tab: another tab of the worktree never shows it.
-        let Some((reply, number)) = self.session.read(cx).queue.reply(&self.tab_id) else {
+        let session = self.session.read(cx);
+        let Some((_, number)) = session.queue.reply(&self.tab_id) else {
             return;
         };
         if number == self.seen_reply {
             return;
         }
-        let parsed = edit_reply(reply);
+        let proposed = session.proposals.get(&self.tab_id).cloned();
         self.seen_reply = number;
-        let (Some(edit_id), Some(proposal)) = (parsed.edit_id, parsed.proposal) else {
+        let Some((edit_id, proposal)) = proposed else {
             return;
         };
         let hub = cx.default_global::<AssistHub>();
@@ -268,6 +266,11 @@ impl AssistBox {
         let (context, edit_id) = captured.map_or((None, None), |(context, edit_id)| {
             (Some(context), Some(edit_id))
         });
+        // Without the context of the file there is nothing to change.
+        let file = edit_id.as_deref().and_then(|id| {
+            let target = cx.default_global::<AssistHub>().target(id)?;
+            Some(target.text.to_string())
+        });
         self.discard(cx);
         let draft_input = input.downgrade();
         let request = AssistRequest {
@@ -276,6 +279,7 @@ impl AssistBox {
             words,
             context,
             edit_id,
+            file,
             model: self.model.take(),
             restore_draft: Box::new(move |cx| {
                 let _ = draft_input.update(cx, |input, cx| {

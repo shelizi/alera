@@ -1,9 +1,6 @@
 import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
 
-import 'dart:async';
-
 import 'package:alera/src/features/editor_assist/application/editor_assist_runner.dart';
-import 'package:alera/src/features/editor_assist/presentation/editor_assist_allowed_list.dart';
 import 'package:alera/src/features/management_agent/application/management_editor_context_source.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera_management/alera_management.dart';
@@ -25,7 +22,7 @@ class EditorAssistBox extends StatefulWidget {
     required this.onStep,
     required this.onProposal,
     required this.onClose,
-    required this.onOpenChat,
+    required this.onContinueInChat,
     required this.focusNode,
     this.target,
     this.proposal,
@@ -45,7 +42,7 @@ class EditorAssistBox extends StatefulWidget {
 
   /// The change that the editor shows.
   final EditorEditTarget? target;
-  final String? proposal;
+  final ManagementEditProposal? proposal;
 
   /// Why [proposal] cannot be applied, or null when it can.
   final String? problem;
@@ -56,9 +53,10 @@ class EditorAssistBox extends StatefulWidget {
   final VoidCallback onAcceptAll;
   final VoidCallback onDiscardAll;
   final ValueChanged<int> onStep;
-  final void Function(EditorEditTarget target, String? proposal) onProposal;
+  final void Function(EditorEditTarget target, ManagementEditProposal? proposal)
+  onProposal;
   final VoidCallback onClose;
-  final void Function(String sessionId) onOpenChat;
+  final void Function(String sessionId) onContinueInChat;
 
   @override
   State<EditorAssistBox> createState() => _EditorAssistBoxState();
@@ -70,7 +68,7 @@ final _asked = <String>[];
 class _EditorAssistBoxState extends State<EditorAssistBox> {
   final _words = TextEditingController();
   String? _model;
-  String? _seenReply;
+  String? _seenProposal;
   int _recall = 0;
 
   @override
@@ -80,7 +78,7 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
     _words.text = widget.runner.drafts[widget.tabId] ?? '';
     _words.addListener(_keepDraft);
     // A change opened from the chat is not replaced by the last reply.
-    if (widget.proposal != null) _seenReply = _reply;
+    if (widget.proposal != null) _seenProposal = widget.runner.proposalId;
     // A box that was closed while the answer came shows its change now.
     WidgetsBinding.instance.addPostFrameCallback((_) => _runnerChanged());
   }
@@ -101,15 +99,14 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
   void _runnerChanged() {
     if (!mounted) return;
     setState(() {});
-    final reply = _reply;
-    if (reply == null || reply == _seenReply) return;
-    _seenReply = reply;
-    final parsed = managementEditReply(reply);
-    final id = parsed.editId;
-    if (id == null || widget.runner.discarded.contains(id)) return;
+    final runner = widget.runner;
+    final id = runner.proposalId;
+    if (runner.replyTabId != widget.tabId || id == null) return;
+    if (id == _seenProposal || runner.discarded.contains(id)) return;
+    _seenProposal = id;
     final target = widget.source.editors.editTargets[id];
     if (target == null || target.tabId != widget.tabId) return;
-    widget.onProposal(target, parsed.proposal);
+    widget.onProposal(target, runner.proposal);
   }
 
   /// The request that the shown change answers, also when it was opened from
@@ -158,8 +155,15 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
           context,
           target,
           conversation: key,
+          assistant: true,
           instructions: instructions,
         ),
+        // Without the context of the file there is nothing to change.
+        file: context == null ? null : target?.text,
+        editId: () => widget.source.editors.editTargets.entries
+            .where((entry) => identical(entry.value, target))
+            .firstOrNull
+            ?.key,
         forget: widget.source.forget,
         restoreDraft: () {
           if (mounted && widget.tabId == tabId && _words.text.isEmpty) {
@@ -212,9 +216,6 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
   /// What the box is doing, in one glance.
   (String, IconData, Color) _state(ColorScheme colors) {
     final runner = widget.runner;
-    if (runner.needsApproval) {
-      return ('Needs Your Permission', Icons.lock_outline, colors.tertiary);
-    }
     if (runner.busy) return ('Working', Icons.autorenew, colors.primary);
     if (runner.error != null) {
       return ('Failed', Icons.error_outline, colors.error);
@@ -230,37 +231,13 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
         : ('Editor Assistant', Icons.auto_awesome, colors.onSurfaceVariant);
   }
 
-  List<Widget> _permissionCards() {
-    final runner = widget.runner;
-    final (scope, turn) = (runner.askingScope, runner.askingTurn);
-    if (scope == null || turn == null) return const [];
-    return [
-      for (final one in runner.permissions)
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: buildManagementPermissionCard(
-            permission: one,
-            scope: scope,
-            turn: turn,
-            enabled: !runner.answering('${one['key']}'),
-            touch: false,
-            onAnswer: (scope, turn, key, option) =>
-                unawaited(runner.answer(scope, turn, key, option)),
-          ),
-        ),
-    ];
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final runner = widget.runner;
     final attached = widget.source.attached;
-    final answer = switch (_reply) {
-      final reply? => managementEditReply(reply).answer,
-      null => null,
-    };
+    final answer = _reply;
     // What the conversation uses wins over what was asked for.
     final model = _model ?? runner.model ?? _choice.model;
     String text(String source, [Map<String, String>? values]) =>
@@ -384,9 +361,6 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
                           ),
                         ],
                       ),
-                    ..._permissionCards(),
-                    if (runner.allowedUnasked.isNotEmpty)
-                      EditorAssistAllowedList(runner.allowedUnasked),
                     if (runner.error case final error?)
                       note(text(error), colors.error),
                     if (runner.missingModel case final missing?)
@@ -450,7 +424,9 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
                   if (widget.problem != null)
                     action(
                       'Copy',
-                      () => Clipboard.setData(ClipboardData(text: proposal)),
+                      () => Clipboard.setData(
+                        ClipboardData(text: proposal.copyText),
+                      ),
                     ),
                   action(widget.changes > 1 ? 'Discard All' : 'Discard', () {
                     _discard();
@@ -459,10 +435,14 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
                   }),
                 ],
                 if (runner.busy) action('Cancel', runner.cancelCurrent),
-                if (runner.sessionId case final id?)
-                  action('Open in Chat', () {
-                    widget.source.want(id, _editId);
-                    widget.onOpenChat(id);
+                if (runner.sessionId case final id? when !runner.busy)
+                  action('Continue in Chat', () async {
+                    final source = widget.source;
+                    final editId = _editId;
+                    final open = widget.onContinueInChat;
+                    if (!await runner.releaseToChat()) return;
+                    source.want(id, editId);
+                    open(id);
                   }),
                 action('Clear and Start Over', () {
                   _discard();

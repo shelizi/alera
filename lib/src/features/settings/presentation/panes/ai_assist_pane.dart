@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:alera/src/features/editor_assist/presentation/editor_assist_asking_row.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/ai_assist/application/ai_assist_providers.dart';
@@ -477,8 +476,6 @@ class _AiAssistSettingsPaneState extends ConsumerState<AiAssistSettingsPane> {
         onChanged: (choice) =>
             unawaited(_selectAgent(choice, operation: operation)),
       ),
-      if (operation == AiAssistOperation.editorAssist)
-        const EditorAssistAskingRow(),
       if (agentType != null)
         AiAssistPromptModelRow(
           operation: operation,

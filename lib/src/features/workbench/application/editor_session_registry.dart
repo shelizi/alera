@@ -149,10 +149,11 @@ class EditorSessionRegistry extends ChangeNotifier
   /// Told when a tab is closed.
   final closedListeners = <void Function(String tabId)>[];
 
-  final _pendingProposals = <String, (EditorEditTarget, String)>{};
+  final _pendingProposals =
+      <String, (EditorEditTarget, ManagementEditProposal)>{};
 
   /// Shows [proposal] now, or once the editor of its tab is there.
-  void showProposal(EditorEditTarget target, String proposal) {
+  void showProposal(EditorEditTarget target, ManagementEditProposal proposal) {
     final show = _sessions[target.tabId]?.showProposal;
     if (show != null) {
       show(target, proposal);
@@ -289,11 +290,15 @@ class EditorSessionRegistry extends ChangeNotifier
     required String relativePath,
   }) {
     final ids = _tabIdsByPath[_EditorDocumentPath(workspacePath, relativePath)];
-    final dirty = ids?.where(isDirty).toList(growable: false) ?? const <String>[];
+    final dirty =
+        ids?.where(isDirty).toList(growable: false) ?? const <String>[];
     if (dirty.isEmpty) return (hasDirty: false, text: null);
     if (dirty.length != 1) return (hasDirty: true, text: null);
     final snapshot = snapshotForMcp(dirty.single);
-    return (hasDirty: true, text: snapshot?.dirty == true ? snapshot?.text : null);
+    return (
+      hasDirty: true,
+      text: snapshot?.dirty == true ? snapshot?.text : null,
+    );
   }
 
   /// Exact registered buffer; never opens, saves, focuses or creates a document.
@@ -314,28 +319,52 @@ class EditorSessionRegistry extends ChangeNotifier
 
   /// A mounted, loading, failed or dirty-but-unretained buffer is never a
   /// disk fallback. The exact document identity must match the registered Tab.
-  ({String? text, bool dirty, bool mayReadSource,
-      native.WorkspaceTextEncoding? requestedEncoding}) probeMcpEditorTab({
+  ({
+    String? text,
+    bool dirty,
+    bool mayReadSource,
+    native.WorkspaceTextEncoding? requestedEncoding,
+  })
+  probeMcpEditorTab({
     required String tabId,
     required String? workspacePath,
     required String? relativePath,
   }) {
     final document = _documents[tabId];
     final session = _sessions[tabId];
-    final unavailable = (text: null, dirty: false, mayReadSource: false,
-        requestedEncoding: document?.requestedEncoding);
+    final unavailable = (
+      text: null,
+      dirty: false,
+      mayReadSource: false,
+      requestedEncoding: document?.requestedEncoding,
+    );
     if (document != null &&
-        (document.workspacePath != workspacePath || document.relativePath != relativePath) &&
-        (document.workspacePath != null || document.relativePath != null || document.hasSnapshot || session != null)) {
+        (document.workspacePath != workspacePath ||
+            document.relativePath != relativePath) &&
+        (document.workspacePath != null ||
+            document.relativePath != null ||
+            document.hasSnapshot ||
+            session != null)) {
       return unavailable;
     }
-    if (session != null && session.isReadyForMcpRead?.call() != true) return unavailable;
+    if (session != null && session.isReadyForMcpRead?.call() != true)
+      return unavailable;
     final snapshot = snapshotForMcp(tabId);
-    if (snapshot != null) return (text: snapshot.text, dirty: snapshot.dirty,
-        mayReadSource: false, requestedEncoding: document?.requestedEncoding);
-    if (session != null || document?.loadError != null || isDirty(tabId)) return unavailable;
-    return (text: null, dirty: false, mayReadSource: true,
-        requestedEncoding: document?.requestedEncoding);
+    if (snapshot != null)
+      return (
+        text: snapshot.text,
+        dirty: snapshot.dirty,
+        mayReadSource: false,
+        requestedEncoding: document?.requestedEncoding,
+      );
+    if (session != null || document?.loadError != null || isDirty(tabId))
+      return unavailable;
+    return (
+      text: null,
+      dirty: false,
+      mayReadSource: true,
+      requestedEncoding: document?.requestedEncoding,
+    );
   }
 
   void reveal(String tabId, WorkspaceEditorRevealTarget target) {
@@ -638,7 +667,8 @@ class const EditorSessionHandle({
   final Future<void> Function(EditorSessionNavigationCommand command)?
   runNavigationCommand,
   final EditorSelectionView Function()? view,
-  final void Function(EditorEditTarget target, String proposal)? showProposal,
+  final void Function(EditorEditTarget target, ManagementEditProposal proposal)?
+  showProposal,
 });
 
 /// The selection and the visible lines of an editor, counted from 1.

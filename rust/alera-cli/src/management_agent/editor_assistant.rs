@@ -1,181 +1,129 @@
-//! The editor assistant (Ctrl+I) may be set to act without asking. Only a turn
-//! that the desktop of this computer began counts, each request is answered
-//! with "allow once", and nothing of the Agent's own settings changes.
+//! The editor assistant (Ctrl+I) can only propose a change to the file it was
+//! asked about. What the editor showed is kept here, in memory, with the last
+//! proposal, until the next request.
 use super::*;
 
-/// What one turn lists of what was allowed for it.
-const MAX_LISTED: usize = 50;
+/// Names the project of an editor assistant for its program, which is then
+/// started so that it can only read.
+pub(crate) const EDITOR_ROOT_ENV: &str = "ALERA_EDITOR_ROOT";
+const MAX_FILE: usize = 1 << 20;
+const MAX_EDITS: usize = 64;
+
+/// Metadata of a conversation that is an editor assistant: its project folder,
+/// or empty once it is an ordinary conversation again.
+pub(crate) fn editor_mark(session: &str) -> String {
+    format!("editorAssistant.session.{session}")
+}
 
 #[derive(Default)]
-pub(super) struct Unasked {
-    /// The turn the desktop began. A Host that takes over asks again.
-    turn: Option<String>,
-    /// The file the turn asks about. A change to it is previewed first, so
-    /// writing it is left to the user.
-    asked_about: Option<String>,
-    done: Vec<Value>,
-}
-
-impl State {
-    pub(super) fn acts_unasked(&self) -> bool {
-        self.turn.is_some() && self.unasked.turn == self.turn
-    }
-
-    /// The one choice that allows this request and nothing after it. A request
-    /// whose details changed, or that asks a question, is left to the user.
-    pub(super) fn allow_once_unasked(&self, params: &Value, review: &Value) -> Option<String> {
-        if !self.acts_unasked() || self.writes_asked_about(&review["toolCall"]) {
-            return None;
-        }
-        let mut once = params["options"]
-            .as_array()?
-            .iter()
-            .filter(|option| option["kind"] == "allow_once")
-            .filter_map(|option| option["optionId"].as_str())
-            .filter(|id| management_permission_review::permits(review, id));
-        let first = once.next()?;
-        once.next().is_none().then(|| first.to_owned())
-    }
-
-    /// Only what names the file can be told. A command may still write it.
-    fn writes_asked_about(&self, call: &Value) -> bool {
-        let Some(file) = &self.unasked.asked_about else {
-            return false;
-        };
-        if matches!(
-            call["kind"].as_str(),
-            Some("read" | "search" | "execute" | "fetch" | "think")
-        ) {
-            return false;
-        }
-        let raw = &call["rawInput"];
-        let listed = |value: &Value| value.as_array().cloned().unwrap_or_default();
-        ["file_path", "notebook_path", "path"]
-            .iter()
-            .map(|key| raw[*key].clone())
-            .chain(listed(&raw["files"]))
-            .chain(
-                listed(&call["locations"])
-                    .iter()
-                    .map(|at| at["path"].clone()),
-            )
-            .chain(listed(&call["content"]).iter().map(|at| at["path"].clone()))
-            .filter_map(|path| path.as_str().map(comparable))
-            .any(|path| {
-                let relative = path.trim_start_matches("./");
-                *file == path || file.ends_with(&format!("/{relative}"))
-            })
-    }
-
-    pub(super) fn note_unasked(&mut self, review: &Value) {
-        if self.unasked.done.len() < MAX_LISTED {
-            self.unasked.done.push(done(&review["toolCall"]));
-        }
-    }
-
-    pub(super) fn report_unasked(&self, status: &mut Value) {
-        if !self.unasked.done.is_empty() {
-            status["allowedUnasked"] = json!(self.unasked.done);
-        }
-    }
-}
-
-/// Loose on purpose: a wrong match only asks the user.
-fn comparable(path: &str) -> String {
-    let path = path.replace('\\', "/").to_lowercase();
-    path.strip_prefix("//?/").unwrap_or(&path).to_owned()
-}
-
-/// What was allowed, short enough to list.
-fn done(call: &Value) -> Value {
-    let short = |text: &str| text.chars().take(300).collect::<String>();
-    let raw = &call["rawInput"];
-    let command = match &raw["command"] {
-        Value::String(command) => Some(short(command)),
-        Value::Array(parts) => Some(short(
-            &parts
-                .iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(" "),
-        )),
-        _ => None,
-    };
-    let path = ["file_path", "path"]
-        .iter()
-        .find_map(|key| raw[*key].as_str())
-        .or_else(|| call["locations"][0]["path"].as_str())
-        .map(short);
-    json!({"title": call["title"].as_str().map(short), "command": command, "path": path})
+pub(crate) struct EditorDraft {
+    file: Option<String>,
+    proposal: Option<Value>,
 }
 
 impl ManagementAgent {
-    /// `turn` of the run of `generation` was begun by the desktop for the
-    /// editor assistant.
-    pub(crate) fn allow_unasked(&self, generation: &str, turn: &str, asked_about: Option<&str>) {
-        if let Ok(run) = self.exact(generation) {
-            let mut s = state(&run.shared);
-            if s.turn.as_deref() == Some(turn) && s.unasked.turn.as_deref() != Some(turn) {
-                s.unasked = Unasked {
-                    turn: Some(turn.to_owned()),
-                    asked_about: asked_about.map(comparable),
-                    done: Vec::new(),
-                };
-            }
+    /// A new request: its file, and nothing proposed yet.
+    pub(crate) fn set_editor_file(
+        &mut self,
+        id: &str,
+        file: Option<&str>,
+    ) -> Result<(), &'static str> {
+        if file.is_some_and(|file| file.len() > MAX_FILE) {
+            return Err("This file is too large for the editor assistant.");
         }
+        let draft = EditorDraft {
+            file: file.map(str::to_owned),
+            proposal: None,
+        };
+        self.editor.insert(id.to_owned(), draft);
+        Ok(())
     }
 
-    /// Somebody else spoke to it, so it asks again.
-    pub(crate) fn ask_again(&self, generation: &str) {
-        if let Ok(run) = self.exact(generation) {
-            state(&run.shared).unasked.turn = None;
-        }
+    pub(crate) fn forget_editor(&mut self, id: &str) {
+        self.editor.remove(id);
     }
+
+    pub(crate) fn editor_proposal(&self, id: &str) -> Option<&Value> {
+        self.editor.get(id)?.proposal.as_ref()
+    }
+
+    /// Keeps a proposal that fits the file. The editor writes it only when the
+    /// user accepts.
+    pub(crate) fn propose_edit(
+        &mut self,
+        id: &str,
+        edits: &[(String, String)],
+        text: Option<&str>,
+    ) -> Result<(), String> {
+        let open = self.editor.get_mut(id).and_then(|draft| {
+            let file = draft.file.as_deref()?;
+            Some((file, &mut draft.proposal))
+        });
+        let Some((file, kept)) = open else {
+            return Err("No file is open for a change. Ask from the editor again.".into());
+        };
+        *kept = Some(proposal(file, edits, text)?);
+        Ok(())
+    }
+}
+
+fn proposal(file: &str, edits: &[(String, String)], text: Option<&str>) -> Result<Value, String> {
+    match text {
+        Some(text) if edits.is_empty() => return Ok(json!({"text": text})),
+        None if (1..=MAX_EDITS).contains(&edits.len()) => {}
+        _ => return Err("Give either edits or text.".into()),
+    }
+    let file = file.replace("\r\n", "\n");
+    let mut places = Vec::new();
+    for (index, (old, _)) in edits.iter().enumerate() {
+        let number = index + 1;
+        let old = old.replace("\r\n", "\n");
+        let Some(first) = old.chars().next() else {
+            return Err(format!("Edit {number} has an empty old text."));
+        };
+        let Some(at) = file.find(&old) else {
+            return Err(format!(
+                "Edit {number} is not in the file. Copy the current lines exactly."
+            ));
+        };
+        if file[at + first.len_utf8()..].contains(&old) {
+            return Err(format!(
+                "Edit {number} is in the file more than once. Include more of the lines around it."
+            ));
+        }
+        places.push((at, at + old.len()));
+    }
+    places.sort_unstable();
+    if places.windows(2).any(|two| two[1].0 < two[0].1) {
+        return Err("Two edits overlap. Make them one.".into());
+    }
+    let edits: Vec<Value> = edits
+        .iter()
+        .map(|(old, new)| json!({"old": old, "new": new}))
+        .collect();
+    Ok(json!({"edits": edits}))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn one(old: &str) -> [(String, String); 1] {
+        [(old.to_owned(), "new".to_owned())]
+    }
+
     #[test]
-    fn allows_once_only_in_a_turn_of_the_desktop() {
-        let mut s = State::new(ManagementProvider::ALL[0]);
-        let params = json!({"options":[
-            {"optionId":"always","kind":"allow_always"},
-            {"optionId":"once","kind":"allow_once"},
-        ]});
-        let review = json!({"reason":"ready","selectableOptionIds":["always","once"]});
-        s.turn = Some("one".into());
-        assert_eq!(s.allow_once_unasked(&params, &review), None);
-        s.unasked.turn = s.turn.clone();
-        assert_eq!(
-            s.allow_once_unasked(&params, &review).as_deref(),
-            Some("once")
-        );
-        let changed = json!({"reason":"toolEvidenceChanged","selectableOptionIds":[]});
-        assert_eq!(s.allow_once_unasked(&params, &changed), None);
-        let question = json!({"options":[
-            {"optionId":"a","kind":"allow_once"},
-            {"optionId":"b","kind":"allow_once"},
-        ]});
-        let both = json!({"reason":"ready","selectableOptionIds":["a","b"]});
-        assert_eq!(s.allow_once_unasked(&question, &both), None);
-        s.turn = Some("two".into());
-        assert_eq!(s.allow_once_unasked(&params, &review), None);
-        s.unasked.turn = s.turn.clone();
-        s.unasked.asked_about = Some(comparable(r"C:\work\src\Main.rs"));
-        let writing = |kind: &str, path: &str| {
-            json!({"reason":"ready","selectableOptionIds":["once"],
-                "toolCall":{"kind":kind,"rawInput":{"file_path":path}}})
-        };
-        for path in [r"c:\work\src\main.rs", "src/main.rs"] {
-            assert_eq!(s.allow_once_unasked(&params, &writing("edit", path)), None);
-        }
-        for review in [
-            writing("read", "src/main.rs"),
-            writing("edit", "src/other.rs"),
-        ] {
-            assert!(s.allow_once_unasked(&params, &review).is_some());
-        }
+    fn keeps_only_a_proposal_that_fits_one_place() {
+        let file = "a\r\nb\r\nc\r\nb\r\n";
+        assert!(proposal(file, &one("a\nb"), None).is_ok());
+        assert!(proposal(file, &one("missing"), None).is_err());
+        assert!(proposal(file, &one("b\n"), None).is_err());
+        assert!(proposal(file, &one(""), None).is_err());
+        let overlapping = [one("a\nb"), one("b\nc")].concat();
+        assert!(proposal(file, &overlapping, None).is_err());
+        assert!(proposal("aaa", &one("aa"), None).is_err());
+        assert_eq!(proposal(file, &[], Some("x")), Ok(json!({"text":"x"})));
+        assert!(proposal(file, &one("a"), Some("x")).is_err());
+        assert!(proposal(file, &[], None).is_err());
     }
 }

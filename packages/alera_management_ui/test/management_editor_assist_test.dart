@@ -58,7 +58,7 @@ void main() {
         text,
         one['start'] as int,
         one['end'] as int,
-        one['proposal'] as String,
+        ManagementEditProposal.from(one['proposal'])!,
       );
       expect(result, one['result'], reason: '${one['name']}');
       if (result == null) continue;
@@ -79,7 +79,7 @@ void main() {
         one['base'] as String,
         0,
         0,
-        one['proposal'] as String,
+        ManagementEditProposal.from(one['proposal'])!,
       )!;
       final current = one['current'] as String;
       expect(review.places(current), one['places'], reason: '${one['name']}');

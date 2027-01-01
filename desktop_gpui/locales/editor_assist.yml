@@ -9,11 +9,6 @@ _version: 2
   zh-TW: "回覆的內容套不進這個檔案，所以沒有做任何修改。"
   zh-CN: "回复的内容无法套用到这个文件，因此没有做任何修改。"
   ja: "回答がこのファイルに当てはまらないため、何も変更していません。"
-"Needs Your Permission":
-  en: "Needs Your Permission"
-  zh-TW: "需要你的允許"
-  zh-CN: "需要你的许可"
-  ja: "許可が必要です"
 "Accept All":
   en: "Accept All"
   zh-TW: "全部接受"
@@ -34,23 +29,8 @@ _version: 2
   zh-TW: "第 {index} 處，共 {count} 處"
   zh-CN: "第 {index} 处，共 {count} 处"
   ja: "{count} 件中 {index} 件目"
-"Done Without Asking ({count})":
-  en: "Done Without Asking ({count})"
-  zh-TW: "未詢問直接執行（{count}）"
-  zh-CN: "未询问直接执行（{count}）"
-  ja: "確認せずに実行（{count}）"
-"Without Asking":
-  en: "Without Asking"
-  zh-TW: "免逐次允許"
-  zh-CN: "无需逐次允许"
-  ja: "確認なし"
-"Do Not Ask Each Time":
-  en: "Do Not Ask Each Time"
-  zh-TW: "不用逐次允許"
-  zh-CN: "无需逐次允许"
-  ja: "毎回の確認をしない"
-"While this is on, the editor assistant changes files and runs commands without asking first.":
-  en: "While this is on, the editor assistant changes files and runs commands without asking first."
-  zh-TW: "開啟時，編輯器小助手不會先詢問，直接修改檔案和執行指令。"
-  zh-CN: "开启时，编辑器小助手不会先询问，直接修改文件和执行命令。"
-  ja: "オンの間、エディターアシスタントは確認せずにファイルを変更し、コマンドを実行します。"
+"Continue in Chat":
+  en: "Continue in Chat"
+  zh-TW: "移到聊天室繼續"
+  zh-CN: "移到聊天室继续"
+  ja: "チャットで続ける"
