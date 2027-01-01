@@ -292,6 +292,7 @@ Future<ProviderContainer> _container(
               timing ??
               const HostConnectionTiming(
                 probeInterval: Duration(milliseconds: 200),
+                confirmationTimeout: Duration(seconds: 4),
               ),
         ),
       ),

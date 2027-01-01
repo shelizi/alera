@@ -57,6 +57,30 @@ void main() {
     expect(metrics.lastRecovery, isNotNull);
   });
 
+  test('A late confirmation keeps the socket', () async {
+    var probes = 0;
+    final gateway = await DirectRuntimeGateway.start(
+      response: (request, _) async {
+        if (request['type'] != 'mobile.status.get') return <String, Object?>{};
+        probes++;
+        if (probes == 1) return null;
+        // Longer than the first check waits, shorter than the second.
+        if (probes == 2) await Future<void>.delayed(const Duration(seconds: 6));
+        return <String, Object?>{};
+      },
+    );
+    final container = await _container(
+      gateway,
+      confirmationTimeout: const Duration(seconds: 12),
+    );
+    final provider = hostConnectionControllerProvider(_host);
+    final original = await container.read(provider.future);
+    await _until(() => probes >= 3, within: const Duration(seconds: 20));
+    expect(gateway.sockets, hasLength(1));
+    expect(container.read(provider).requireValue, same(original));
+    expect(original.isConnectionUsable, isTrue);
+  });
+
   test('A single missed reply is confirmed on the existing socket', () async {
     var probes = 0;
     final gateway = await DirectRuntimeGateway.start(
@@ -153,6 +177,7 @@ void main() {
 Future<ProviderContainer> _container(
   DirectRuntimeGateway gateway, {
   ControlledAppLifecycle? lifecycle,
+  Duration confirmationTimeout = const Duration(seconds: 4),
 }) async {
   addTearDown(gateway.dispose);
   final repository = MemoryHostRepository();
@@ -178,7 +203,10 @@ Future<ProviderContainer> _container(
       ),
       hostConnectionControllerProvider(_host).overrideWith(
         () => HostConnectionController(
-          timing: HostConnectionTiming(probeInterval: _interval),
+          timing: HostConnectionTiming(
+            probeInterval: _interval,
+            confirmationTimeout: confirmationTimeout,
+          ),
         ),
       ),
     ],
@@ -192,8 +220,11 @@ Future<ProviderContainer> _container(
   return container;
 }
 
-Future<void> _until(bool Function() condition) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 10));
+Future<void> _until(
+  bool Function() condition, {
+  Duration within = const Duration(seconds: 10),
+}) async {
+  final deadline = DateTime.now().add(within);
   while (!condition()) {
     if (DateTime.now().isAfter(deadline)) {
       throw TimeoutException('Condition was not reached.');

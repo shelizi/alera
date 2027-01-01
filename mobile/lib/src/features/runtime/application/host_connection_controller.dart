@@ -41,12 +41,17 @@ final class HostConnectionTiming {
   const HostConnectionTiming({
     this.probeInterval = const Duration(seconds: 15),
     this.probeConfirmationDelay = const Duration(milliseconds: 250),
+    this.confirmationTimeout = const Duration(seconds: 12),
     this.stableConnectionDuration = const Duration(seconds: 30),
     this.retryDelay = _defaultConnectionRetryDelay,
   });
 
   final Duration probeInterval;
   final Duration probeConfirmationDelay;
+
+  /// How long the second check waits. A busy Host or a slow mobile network
+  /// answers late, and giving up on it shows the user as offline.
+  final Duration confirmationTimeout;
   final Duration stableConnectionDuration;
   final HostRetryDelay retryDelay;
 }
@@ -84,6 +89,10 @@ class HostConnectionController extends _$HostConnectionController {
   Future<void>? _probeTask;
   MobileRuntimeClient? _probingClient;
   int? _probingEpoch;
+
+  /// Set when the path changed or the app came back: the socket is then likely
+  /// dead, so the second check does not wait long.
+  bool _pathSuspect = false;
   Timer? _networkPathTimer;
   int _networkPathEpoch = 0;
   ConnectionAttempt? _openingAttempt;
@@ -276,6 +285,7 @@ class HostConnectionController extends _$HostConnectionController {
     }
     _client = client;
     _refusal = null;
+    _pathSuspect = false;
     _recovery.connected();
     _health(
       HostConnectionHealth(
@@ -377,6 +387,7 @@ class HostConnectionController extends _$HostConnectionController {
       return;
     }
     _healthyFor = Stopwatch()..start();
+    _pathSuspect = true;
     await _probe(client);
   }
 
@@ -419,6 +430,7 @@ class HostConnectionController extends _$HostConnectionController {
     }
     final client = _client;
     if (client != null && client.isConnectionUsable) {
+      _pathSuspect = true;
       await _probe(client);
       return;
     }
@@ -490,9 +502,12 @@ class HostConnectionController extends _$HostConnectionController {
         await Future<void>.delayed(_timing.probeConfirmationDelay);
         if (!_ownsForegroundClient(client, epoch)) return;
         probeElapsed = Stopwatch()..start();
-        await client.probeConnection();
+        await (_pathSuspect
+            ? client.probeConnection()
+            : client.probeConnection(_timing.confirmationTimeout));
       }
       if (_ownsForegroundClient(client, epoch)) {
+        _pathSuspect = false;
         _recovery.probeSucceeded(probeElapsed.elapsed);
         _health(_lastHealth);
         final healthy = _healthyFor ??= (Stopwatch()..start());
