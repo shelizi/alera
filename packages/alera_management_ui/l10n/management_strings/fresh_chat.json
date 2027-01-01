@@ -1,13 +1,28 @@
 {
-  "After compaction it still holds {percent}% of what it began with.": [
-    "壓縮後仍佔用起始量的 {percent}%。",
-    "压缩后仍占用起始量的 {percent}%。",
-    "圧縮後も開始時の {percent}% を使用しています。"
+  "A new conversation could not be started. The earlier one goes on.": [
+    "新對話沒有開始成功，沿用原本的對話。",
+    "新对话没有开始成功，沿用原本的对话。",
+    "新しい会話を開始できませんでした。以前の会話を続けます。"
+  ],
+  "A new conversation has to wait: the lead works, waits for an approval, or has reports or messages that did not reach it yet.": [
+    "現在還不能換新對話：組長正在工作、等待核准，或還有未處理的回報與未送達的訊息。",
+    "现在还不能换新对话：组长正在工作、等待批准，或还有未处理的回报与未送达的消息。",
+    "まだ新しい会話に移れません。リーダーが作業中か承認待ち、または未処理の報告や未達のメッセージがあります。"
+  ],
+  "After compaction it is still {percent}% larger than at the start.": [
+    "壓縮後仍比剛開始多出 {percent}%。",
+    "压缩后仍比刚开始多出 {percent}%。",
+    "圧縮後も開始時より {percent}% 多い状態です。"
   ],
   "Agreed. Alera renews it once the context is nearly full.": [
     "已同意，等快滿時由 Alera 換新對話。",
     "已同意，等快满时由 Alera 换新对话。",
     "同意済みです。コンテキストが満杯に近づくと Alera が更新します。"
+  ],
+  "Alera stopped trying. Press Renew Now to try again.": [
+    "Alera 已停止自動嘗試，按「現在就換」可以再試。",
+    "Alera 已停止自动尝试，按“现在就换”可以再试。",
+    "Alera は自動の再試行を停止しました。「今すぐ更新」で再試行できます。"
   ],
   "Ask First": [
     "先提醒我",
@@ -24,10 +39,20 @@
     "目前已压缩：{count} 次",
     "これまでの圧縮回数：{count}"
   ],
-  "Growth After Compaction (%)": [
-    "壓縮後佔用達起始的 (%)",
-    "压缩后占用达起始的 (%)",
-    "圧縮後の使用量の比率 (%)"
+  "Disable": [
+    "停用",
+    "停用",
+    "無効にする"
+  ],
+  "Fold": [
+    "收合",
+    "收起",
+    "折りたたむ"
+  ],
+  "If you agree, it is renewed once the context is nearly full, not right away.": [
+    "按同意後不會馬上換，會等 context 快滿時才換。",
+    "按同意后不会马上换，会等 context 快满时才换。",
+    "同意してもすぐには更新せず、コンテキストが満杯に近づいてから更新します。"
   ],
   "It waits for: {reasons}": [
     "還在等：{reasons}",
@@ -54,30 +79,110 @@
     "现在就换",
     "今すぐ更新"
   ],
+  "Renew When This Much Larger After Compaction (%)": [
+    "壓縮後仍比剛開始多出多少時該換 (%)",
+    "压缩后仍比刚开始多出多少时该换 (%)",
+    "圧縮後も開始時よりこの割合以上多いときに更新 (%)"
+  ],
   "Renew the Lead's Conversation": [
     "組長換新對話",
     "组长换新对话",
     "リーダーの会話を更新"
+  ],
+  "Save or cancel your changes before you open the message.": [
+    "請先儲存或取消目前的修改，再開啟訊息。",
+    "请先保存或取消当前的修改，再打开消息。",
+    "メッセージを開く前に、変更を保存するかキャンセルしてください。"
+  ],
+  "Source Message": [
+    "來源訊息",
+    "来源消息",
+    "元のメッセージ"
+  ],
+  "Standing Rules": [
+    "長期規則",
+    "长期规则",
+    "常設ルール"
   ],
   "The conversation of the lead could not be renewed. Try again.": [
     "組長的對話沒有換成，請再試一次。",
     "组长的对话没有换成，请再试一次。",
     "リーダーの会話を更新できませんでした。もう一度お試しください。"
   ],
+  "The conversation of the lead is new already.": [
+    "組長的對話已經是新的。",
+    "组长的对话已经是新的。",
+    "リーダーの会話はすでに新しいものです。"
+  ],
+  "The last attempt failed.": [
+    "上次換新對話失敗。",
+    "上次换新对话失败。",
+    "前回の更新に失敗しました。"
+  ],
   "The lead goes on in a new conversation of its Agent in the same chat. Your rules and the open work are passed on.": [
     "組長會在同一個聊天改用 Agent 的新對話，你的規則和未完成的工作會帶過去。",
     "组长会在同一个聊天改用 Agent 的新对话，你的规则和未完成的工作会带过去。",
     "リーダーは同じチャットのまま Agent の新しい会話に移ります。ルールと未完了の作業は引き継がれます。"
+  ],
+  "The lead has no conversation.": [
+    "組長目前沒有對話。",
+    "组长目前没有对话。",
+    "リーダーの会話がありません。"
+  ],
+  "The lead has recorded no rules yet.": [
+    "組長還沒有記下任何規則。",
+    "组长还没有记下任何规则。",
+    "リーダーはまだルールを記録していません。"
   ],
   "The lead started a new conversation.": [
     "組長已換新對話",
     "组长已换新对话",
     "リーダーが新しい会話を始めました"
   ],
+  "The number is out of range.": [
+    "數值超出可用範圍。",
+    "数值超出可用范围。",
+    "数値が範囲外です。"
+  ],
+  "The rule could not be disabled. Try again.": [
+    "規則沒有停用成功，請再試一次。",
+    "规则没有停用成功，请再试一次。",
+    "ルールを無効にできませんでした。もう一度お試しください。"
+  ],
+  "There is no active rule with this id.": [
+    "這條規則已經不在有效清單中。",
+    "这条规则已经不在有效清单中。",
+    "このルールはすでに無効です。"
+  ],
+  "There is no lead.": [
+    "目前沒有組長。",
+    "目前没有组长。",
+    "リーダーがいません。"
+  ],
   "This conversation was compacted {count} times.": [
     "這個對話已壓縮 {count} 次。",
     "这个对话已压缩 {count} 次。",
     "この会話は {count} 回圧縮されました。"
+  ],
+  "Unfold": [
+    "展開",
+    "展开",
+    "展開する"
+  ],
+  "Unknown mode.": [
+    "不認得的模式。",
+    "不认识的模式。",
+    "不明なモードです。"
+  ],
+  "Unknown option of the lead.": [
+    "不認得的組長選項。",
+    "不认识的组长选项。",
+    "リーダーの不明な設定です。"
+  ],
+  "Wait for the current response, or cancel it, before starting a new conversation.": [
+    "請等目前的回覆完成或取消後，再開始新對話。",
+    "请等当前的回复完成或取消后，再开始新对话。",
+    "現在の応答が終わるのを待つか、キャンセルしてから新しい会話を始めてください。"
   ],
   "Withdraw Agreement": [
     "取消同意",
@@ -88,6 +193,11 @@
     "context 快滿",
     "context 快满",
     "コンテキストが満杯に近づくこと"
+  ],
+  "a while after the failed attempt": [
+    "失敗後稍等一段時間",
+    "失败后稍等一段时间",
+    "失敗後しばらく待つこと"
   ],
   "an approval": [
     "核准",
@@ -118,5 +228,10 @@
     "回報檢查完",
     "回报检查完",
     "未確認の報告の確認"
+  ],
+  "you, after repeated failures": [
+    "連續失敗後需要你處理",
+    "连续失败后需要你处理",
+    "失敗が続いたためあなたの操作"
   ]
 }

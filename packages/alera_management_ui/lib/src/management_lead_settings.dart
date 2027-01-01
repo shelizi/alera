@@ -23,14 +23,15 @@ ManagementLeadDefaults managementLeadDefaults(BuildContext context) => (
   instructions: managementText(context, managementLeadInstructions),
 );
 
-/// What the lead is told. Its Agent and model are chosen beside Send.
-Future<void> showManagementLeadSettings(
+/// What the lead is told. Its Agent and model are chosen beside Send. Returns
+/// the message to show, when the user asked for the source of a rule.
+Future<String?> showManagementLeadSettings(
   BuildContext context, {
   required ManagementRoomsController rooms,
 }) {
   // A route is outside of the locale around the group chat.
   final locale = managementLocale(context);
-  return showDialog<void>(
+  return showDialog<String>(
     context: context,
     // What was typed must not be lost to a click beside it.
     barrierDismissible: false,
@@ -55,6 +56,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   late final _instructions = TextEditingController(
     text: _original?.instructions,
   );
+  bool _sourceBlocked = false;
   late bool _asksFirst = _original?.asksFirst ?? false;
   late final int? _knownLimit = widget.rooms.workerLimit;
   late int? _limit = _knownLimit;
@@ -328,7 +330,21 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                 loadModels: (agent) =>
                     widget.rooms.client.roomAgentModels('installed:$agent'),
               ),
-            ManagementFreshChatSettings(rooms: widget.rooms),
+            ManagementFreshChatSettings(
+              rooms: widget.rooms,
+              onSource: (message) {
+                // What was typed must not be lost to a link.
+                if (_instructions.text == (_original?.instructions ?? '')) {
+                  Navigator.of(context).pop(message);
+                } else {
+                  setState(() => _sourceBlocked = true);
+                }
+              },
+            ),
+            if (_sourceBlocked)
+              const ManagementText(
+                'Save or cancel your changes before you open the message.',
+              ),
             if (widget.rooms.wakesADay != null || widget.rooms.keepWarm != null)
               Align(
                 alignment: AlignmentDirectional.centerStart,

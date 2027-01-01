@@ -1,7 +1,18 @@
 //! When the lead goes on in a new conversation. Only a newer Host sends it.
 use serde_json::Value;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+/// A lasting rule the user gave the lead.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LeadRule {
+    pub id: String,
+    pub topic: String,
+    pub text: String,
+    /// The message of the user it comes from.
+    pub source_message_id: String,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FreshChat {
     /// `off`, `remind` or `auto`.
     pub mode: String,
@@ -18,6 +29,25 @@ pub struct FreshChat {
     pub waits_for: Vec<String>,
     /// What even the button has to wait for.
     pub blocked_now: Vec<String>,
+    /// Why the last automatic attempt failed.
+    pub failure: Option<String>,
+    /// The Host tries no more by itself.
+    pub stopped: bool,
+    /// The rules in force.
+    pub rules: Vec<LeadRule>,
+}
+
+impl LeadRule {
+    fn read(value: &Value) -> Option<Self> {
+        let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
+        Some(Self {
+            id: value["id"].as_str()?.to_owned(),
+            topic: text("topic"),
+            text: text("text"),
+            source_message_id: text("sourceMessageId"),
+            created_at: text("createdAt"),
+        })
+    }
 }
 
 impl FreshChat {
@@ -40,6 +70,14 @@ impl FreshChat {
             approved: value["approved"] == true,
             waits_for: words("waitsFor"),
             blocked_now: words("blockedNow"),
+            failure: value["failure"].as_str().map(str::to_owned),
+            stopped: value["stopped"] == true,
+            rules: value["rules"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(LeadRule::read)
+                .collect(),
         })
     }
 }
@@ -58,5 +96,16 @@ mod tests {
         assert_eq!(read.due, Some(("compactions".to_owned(), 20)));
         assert_eq!(read.waits_for, ["notFull"]);
         assert!(!read.approved);
+        assert!(read.rules.is_empty());
+    }
+
+    #[test]
+    fn reads_the_rules_in_force() {
+        let read = FreshChat::read(&json!({"mode":"remind","rules":[
+            {"id":"r","topic":"Pushing","text":"Ask first.","sourceMessageId":"m",
+             "createdAt":"2026-12-31T08:00:00Z"},{"topic":"no id"}]}))
+        .unwrap();
+        assert_eq!(read.rules.len(), 1);
+        assert_eq!(read.rules[0].source_message_id, "m");
     }
 }

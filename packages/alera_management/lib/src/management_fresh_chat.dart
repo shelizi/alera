@@ -1,3 +1,22 @@
+/// A lasting rule the user gave the lead.
+class ManagementLeadRule {
+  const ManagementLeadRule({
+    required this.id,
+    required this.topic,
+    required this.text,
+    required this.sourceMessageId,
+    this.createdAt,
+  });
+
+  final String id;
+  final String topic;
+  final String text;
+
+  /// The message of the user it comes from.
+  final String sourceMessageId;
+  final DateTime? createdAt;
+}
+
 /// When the lead goes on in a new conversation. Only a newer Host sends it.
 class ManagementFreshChat {
   const ManagementFreshChat({
@@ -11,6 +30,9 @@ class ManagementFreshChat {
     this.approved = false,
     this.waitsFor = const [],
     this.blockedNow = const [],
+    this.failure,
+    this.stopped = false,
+    this.rules = const [],
   });
 
   /// `off`, `remind` or `auto`.
@@ -35,6 +57,15 @@ class ManagementFreshChat {
   /// What even the button has to wait for.
   final List<String> blockedNow;
 
+  /// Why the last automatic attempt failed.
+  final String? failure;
+
+  /// The Host tries no more by itself.
+  final bool stopped;
+
+  /// The rules in force.
+  final List<ManagementLeadRule> rules;
+
   static ManagementFreshChat? fromJson(Object? json) {
     if (json is! Map) return null;
     final due = json['due'];
@@ -53,6 +84,22 @@ class ManagementFreshChat {
       approved: json['approved'] == true,
       waitsFor: words(json['waitsFor']),
       blockedNow: words(json['blockedNow']),
+      failure: json['failure'] as String?,
+      stopped: json['stopped'] == true,
+      rules: [
+        if (json['rules'] case final List<Object?> rules)
+          for (final rule in rules)
+            if (rule case {'id': final String id, 'text': final String text})
+              ManagementLeadRule(
+                id: id,
+                text: text,
+                topic: rule['topic'] as String? ?? '',
+                sourceMessageId: rule['sourceMessageId'] as String? ?? '',
+                createdAt: DateTime.tryParse(
+                  rule['createdAt'] as String? ?? '',
+                ),
+              ),
+      ],
     );
   }
 }

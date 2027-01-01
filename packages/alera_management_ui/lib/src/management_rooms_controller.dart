@@ -412,16 +412,40 @@ class ManagementRoomsController extends ChangeNotifier {
     return answer;
   }
 
-  /// A choice or button about the lead's new conversation. The Host takes them
-  /// as options of the lead.
-  Future<bool> setFreshChat(String what, String value) => _act(
-    () async {
-      await client.setRoomLeadOption('freshChat.$what', value);
-      await _loadRooms();
-    },
-    'The conversation of the lead could not be renewed. Try again.',
-    reasons: true,
-  );
+  /// A choice or button about the lead's new conversation or its rules is on
+  /// its way.
+  bool get freshChatBusy => _freshChatBusy;
+  bool _freshChatBusy = false;
+
+  /// Whether the card in the chat shows all of it. Null until the user chose.
+  bool? get freshCardOpen => _freshCardOpen;
+  bool? _freshCardOpen;
+  set freshCardOpen(bool? open) {
+    _freshCardOpen = open;
+    _notify();
+  }
+
+  /// The Host takes these as options of the lead.
+  Future<bool> setFreshChat(String what, String value) async {
+    if (_freshChatBusy) return false;
+    _freshChatBusy = true;
+    _notify();
+    try {
+      return await _act(
+        () async {
+          await client.setRoomLeadOption('freshChat.$what', value);
+          await _loadRooms();
+        },
+        what == 'retireRule'
+            ? 'The rule could not be disabled. Try again.'
+            : 'The conversation of the lead could not be renewed. Try again.',
+        reasons: true,
+      );
+    } finally {
+      _freshChatBusy = false;
+      _notify();
+    }
+  }
 
   /// The caller explains a failure, because it still holds what was entered.
   /// [workerLimit] is null when it stays as it is, and 0 for no limit.

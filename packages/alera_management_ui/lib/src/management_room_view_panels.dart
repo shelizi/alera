@@ -472,7 +472,14 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                   borderRadius: BorderRadius.circular(4),
                   onTap: widget.canControl && _rooms.canSaveLead && lead != null
                       ? () => unawaited(
-                          showManagementLeadSettings(context, rooms: _rooms),
+                          showManagementLeadSettings(
+                            context,
+                            rooms: _rooms,
+                          ).then((source) {
+                            if (source != null && mounted) {
+                              unawaited(_goTo(source));
+                            }
+                          }),
                         )
                       : null,
                   child: button(
