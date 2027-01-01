@@ -292,13 +292,16 @@ def hook(host, work, event, payload):
 def report(source, recipient, project, message_id, marker):
     def running():
         page = room(recipient)
-        item = containing(page["messages"], "text", marker)
-        if not item or not worker_seen(recipient, marker):
+        if not worker_seen(recipient, marker):
             return None
-        # A task names its work as the one it is addressed to.
-        work_id = item.get("assignmentId") or (item.get("target") or {}).get("id")
-        assignment = containing(page["assignments"], "id", work_id)
-        return assignment if assignment and assignment["state"] == "running" else None
+        # A task that was sent again has its earlier, ended message too.
+        for item in (it for it in page["messages"] if it.get("text") == marker):
+            # A task names its work as the one it is addressed to.
+            work_id = item.get("assignmentId") or (item.get("target") or {}).get("id")
+            assignment = containing(page["assignments"], "id", work_id)
+            if assignment and assignment["state"] == "running":
+                return assignment
+        return None
 
     work = wait("fake worker never received Enter", running, seconds=45)
     text = f"Report for {marker}"
@@ -407,6 +410,7 @@ def revoked_transfer(a, b, a_id, b_id, scope, file, project):
 
     wait("sender did not mark the revoked transfer failed or cancelled", denied, seconds=70)
     require(not worker_seen(b, marker) and not path.exists(), "revoked transfer started a worker or left a partial file")
+    return message, marker
 
 
 def run_steps(stack, args, log):
@@ -440,11 +444,16 @@ def run_steps(stack, args, log):
     file.write_bytes((row * (1 + SIZE // len(row)))[:SIZE])
     attachment_resume(stack, a, b, b_id, scope, file, project)
     log("PASS 20 MiB attachment resumed across recipient restart")
-    revoked_transfer(a, b, a_id, b_id, scope, file, project)
+    refused, refused_marker = revoked_transfer(a, b, a_id, b_id, scope, file, project)
     log("PASS revocation during transfer")
     b.call("peerAccess.forgetSource", {"runtimeId": a_id, "activeWork": "keep"})
     a.call("peerHosts.forget", {"runtimeId": b_id})
     pair(a, b, b_id, a_id)
+    # Approved again, the user sends the same message once more.
+    a.call("managementAgent.retryRoomMessage", {"messageId": refused})
+    wait("resent task did not start its worker", lambda: worker_seen(b, refused_marker), seconds=95)
+    report(a, b, project, refused, refused_marker)
+    log("PASS the refused task was sent again and reported")
     existing, existing_marker = start_work(a, b_id, scope)
     wait("worker was not running before restart", lambda: worker_seen(b, existing_marker), seconds=45)
     stack.restart(a)
