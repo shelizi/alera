@@ -950,7 +950,7 @@ async fn private_a_phone_cannot_take_the_route_of_a_host() {
 #[tokio::test]
 #[ignore = "requires a disposable PostgreSQL cluster with dedicated empty fixture databases"]
 async fn private_external_computer_must_prove_its_key() {
-    let f = Fixture::start("alera_private_proof").await;
+    let f = Fixture::start("alera_private_relay_proof").await;
     devices::an_external_computer_must_prove_its_key(f).await;
 }
 
