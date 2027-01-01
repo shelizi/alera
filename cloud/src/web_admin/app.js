@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const content = $('content');
-const pages = {overview:'總覽',accounts:'帳號與裝置',history:'監控告警',backups:'備份管理',database:'資料庫管理',settings:'伺服器設定',security:'安全與稽核'};
+const pages = {overview:'總覽',accounts:'帳號與裝置',history:'監控告警',backups:'備份管理',database:'資料庫管理',settings:'伺服器設定',security:'安全與稽核',external:'外部應用'};
 let page = 'overview', account = null, generation = 0, authenticated = false, loading = false;
 let installPrompt = null;
 
@@ -454,7 +454,7 @@ function renderBackups(data) {
   });
   return [p,manual,el('h2','備份清單'),...(cards.length?cards:[el('p','尚無備份。')])];
 }
-const auditActions={login:'管理員登入',logout:'登出',account_create:'新增帳號',password_reset:'密碼重設',account_revoke:'帳號停用',device_policy:'停用裝置',device_revoke:'撤銷裝置',device_reset:'重設裝置核准',settings_save:'儲存設定',backup_action:'備份操作',database_preflight:'資料庫預檢',maintenance_queue:'提交維護任務',maintenance_cancel:'取消維護任務',supervisor_restart:'請求服務重啟'};
+const auditActions={login:'管理員登入',logout:'登出',account_create:'新增帳號',password_reset:'密碼重設',account_revoke:'帳號停用',device_policy:'停用裝置',device_revoke:'撤銷裝置',device_reset:'重設裝置核准',settings_save:'儲存設定',backup_action:'備份操作',database_preflight:'資料庫預檢',maintenance_queue:'提交維護任務',maintenance_cancel:'取消維護任務',supervisor_restart:'請求服務重啟',oauth_client_create:'新增外部應用',oauth_client_revoke:'停用外部應用',oauth_grant_revoke:'撤銷外部授權'};
 function renderSecurity(data) {
   const p=panel('管理員安全');
   p.append(details([['身分','獨立管理員金鑰'],['工作階段','30 分鐘'],['稽核儲存',data.persistent?'持久化檔案':'程序記憶體（重啟消失）'],['近期事件上限',data.recentLimit]]));
@@ -468,6 +468,45 @@ function renderSecurity(data) {
   }
   return [p,list];
 }
+async function renderExternal(current) {
+  const [clients,accounts] = await Promise.all([api('oauth-clients'),api('accounts')]);
+  if (current !== generation) return [];
+  const create=panel('新增外部應用');
+  create.append(el('p','僅在伺服器開啟外部授權時可使用。回呼網址須與應用提供的完全相同。','muted'));
+  const form=el('form',undefined,'device-form');
+  const name=field(form,'名稱','text',{required:true,maxLength:80,autocomplete:'off'});
+  const redirect=field(form,'回呼網址（多個以空格分隔）','text',{required:true,maxLength:2600,autocomplete:'off'});
+  const submit=el('button','建立應用');submit.type='submit';form.append(submit);
+  const created=el('div');created.setAttribute('aria-live','polite');form.append(created);
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();submit.disabled=true;created.replaceChildren();
+    const current=generation;
+    try{
+      const data=await api('oauth-clients',{name:name.value.trim(),redirectUris:redirect.value.split(/\s+/).filter(Boolean)});
+      if(current===generation){created.append(details([['Client ID',data.clientId],['Client secret（只顯示這一次）',data.clientSecret]]));note('應用已建立，請立即保存 secret。');}
+    }catch(error){if(current===generation){if(error.status===401)showLogin(errorMessage(error));else note(errorMessage(error),true);}}
+    finally{submit.disabled=false;}
+  });create.append(form);
+  const cards=clients.map(client=>{
+    const card=panel(client.name);
+    card.append(details([['Client ID',client.clientId],['回呼網址',client.redirectUris.join(' ')],['建立時間',stamp(client.createdAt)],['已停用',client.revokedAt != null]]));
+    if(client.revokedAt==null)card.append(actionForm('停用應用（不可逆）','REVOKE CLIENT','oauth-clients/'+encodeURIComponent(client.clientId)+'/revoke','已停用應用及其全部授權。'));
+    return card;
+  });
+  const grants=[el('h2','有效授權')];
+  for(const row of accounts){
+    const rows=await api('accounts/'+encodeURIComponent(row.id)+'/grants');
+    if (current !== generation) return [];
+    for(const grant of rows){
+      const card=panel(row.email+'：'+grant.clientName);
+      card.append(details([['電腦 ID',grant.runtimeId],['權限',grant.write?'讀寫':'唯讀'],['授權時間',stamp(grant.createdAt)],['上次更新',stamp(grant.lastUsedAt)]]));
+      card.append(actionForm('撤銷授權','REVOKE ACCESS','oauth-grants/'+encodeURIComponent(grant.grantId)+'/revoke','已撤銷授權。'));
+      grants.push(card);
+    }
+  }
+  if(grants.length===1)grants.push(el('p','目前沒有授權。'));
+  return [create,...cards,...grants];
+}
 async function loadPage({silent = false} = {}) {
   if (!authenticated || loading) return;
   loading = true;
@@ -477,6 +516,7 @@ async function loadPage({silent = false} = {}) {
     let nodes;
     if (selectedPage === 'overview') nodes = renderOverview(await api('status'));
     else if (selectedPage === 'accounts') nodes = await renderAccounts(current);
+    else if (selectedPage === 'external') nodes = await renderExternal(current);
     else if (selectedPage === 'history') nodes = renderHistory(await api('history'));
     else if (selectedPage === 'backups') nodes = renderBackups(await api('backups'));
     else if (selectedPage === 'security') nodes = renderSecurity(await api('audit'));

@@ -1,4 +1,5 @@
 # Only the implemented private API. No public MCP, admin, or hosted routes.
+# The OAuth paths answer 404 unless external authorization is turned on.
 (alera_private_upstream) {
 	header -Server
 	reverse_proxy 127.0.0.1:6769 {
@@ -20,7 +21,7 @@
 		}
 		import alera_private_upstream
 	}
-	@api path /health /.well-known/jwks.json /v1/auth/transactions /v1/auth/exchange /v1/auth/local/login /v1/auth/refresh /v1/auth/revoke /v1/account /v1/configuration /v1/configuration/history /v1/configuration/revisions/* /v1/devices /v1/devices/challenge /v1/devices/change /v1/relay/identity /v1/relay/grants /v1/mobile/runtimes /v1/mobile/enrollments /v1/mobile/enrollments/redeem /v1/relay/*
+	@api path /health /.well-known/jwks.json /v1/auth/transactions /v1/auth/exchange /v1/auth/local/login /v1/auth/refresh /v1/auth/revoke /v1/account /v1/configuration /v1/configuration/history /v1/configuration/revisions/* /v1/devices /v1/devices/challenge /v1/devices/change /v1/relay/identity /v1/relay/grants /v1/mobile/runtimes /v1/mobile/enrollments /v1/mobile/enrollments/redeem /v1/relay/* /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/mcp /.well-known/oauth-authorization-server /oauth/authorize /oauth/consent /oauth/callback /oauth/token /oauth/revoke
 	handle @api {
 		request_body {
 			max_size 65536

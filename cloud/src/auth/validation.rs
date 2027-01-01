@@ -85,17 +85,17 @@ pub(super) fn validate_short_secret(value: &str, code: &'static str) -> Result<(
     Ok(())
 }
 
-pub(super) fn pkce_challenge(verifier: &str) -> String {
+pub(crate) fn pkce_challenge(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-pub(super) fn random_secret(prefix: &str) -> String {
+pub(crate) fn random_secret(prefix: &str) -> String {
     let mut bytes = [0_u8; 32];
     UnwrapErr(SysRng).fill_bytes(&mut bytes);
     format!("{prefix}{}", URL_SAFE_NO_PAD.encode(bytes))
 }
 
-pub(super) fn hash_secret(value: &str) -> Vec<u8> {
+pub(crate) fn hash_secret(value: &str) -> Vec<u8> {
     Sha256::digest(value.as_bytes()).to_vec()
 }
 

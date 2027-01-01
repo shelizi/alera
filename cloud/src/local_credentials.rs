@@ -111,7 +111,7 @@ pub(crate) struct VerifiedCredential {
     pub hash: Vec<u8>,
 }
 
-pub(crate) async fn authenticate<R: CredentialRepository>(
+pub(crate) async fn authenticate<R: CredentialRepository + ?Sized>(
     store: &R,
     login: &str,
     password: String,

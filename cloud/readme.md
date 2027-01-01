@@ -71,6 +71,22 @@ Access JWTs use EdDSA, `typ=at+jwt`, audience, client identity, session id, auth
 
 Mobile installations are enrolled through an authenticated runtime but receive their own scoped cloud session. An FCM token may belong to several Alera accounts on the same physical installation; subscriptions and delivery ownership remain account-scoped.
 
+## External Authorization (Private Mode)
+
+An opt-in OAuth 2.1 authorization server for external applications such as ChatGPT, off unless `ALERA_EXTERNAL_OAUTH=enabled`. It only decides who may call: the public `/mcp` endpoint is not part of it yet. Setup is in the [private deployment guide](deploy/private/README.md#external-authorization-optional).
+
+| Method | Path | Authorization | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/.well-known/oauth-protected-resource` and `.../mcp` | None | Resource metadata (RFC 9728) |
+| `GET` | `/.well-known/oauth-authorization-server` | None | Server metadata (RFC 8414) |
+| `GET` | `/oauth/authorize` | Registered client | Authorization code with PKCE `S256` and `resource` |
+| `POST` | `/oauth/consent` | Browser cookie and CSRF token | Sign in, allow, deny or revoke |
+| `GET` | `/oauth/callback` | Browser cookie | Return from Google or GitHub sign-in |
+| `POST` | `/oauth/token` | Client secret | Exchange a code or rotate a refresh token |
+| `POST` | `/oauth/revoke` | Client secret | End a grant (RFC 7009) |
+
+Codes last five minutes and work once. Access tokens are JWTs of type `mcp-access+jwt` for `https://<host>/mcp` only, valid 15 minutes. Refresh tokens rotate on every use, expire after 30 idle days and at most 365 days, and reuse ends the whole grant. Only hashes of client secrets, codes and refresh tokens are stored.
+
 ## Production Configuration
 
 Production uses `ALERA_SIGNING_MODE=google-kms`, an Ed25519 asymmetric signing key, and Cloud Run's metadata identity. `ALERA_KMS_PUBLIC_KEY_B64URL` is the raw 32-byte Ed25519 public key encoded with base64url without padding. During rotation, `ALERA_KMS_PREVIOUS_JWKS_JSON` keeps old verification keys published until every prior 15-minute access token has expired.

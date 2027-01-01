@@ -1,5 +1,6 @@
 //! PostgreSQL implementation of the private backend contract. HTTP policy
 //! and route declarations live in private_api.
+use crate::external_oauth::{ExternalOAuth, ExternalSettings};
 use crate::{
     accounts::{private_postgres::PrivatePostgresAccounts, service::AccountService},
     api_models::*,
@@ -346,6 +347,7 @@ pub(crate) fn router(
     relay_base: Url,
     trust_local_proxy: bool,
     monitor: RelayMonitor,
+    external: Option<ExternalSettings>,
 ) -> anyhow::Result<Router> {
     router_with_limits(
         store,
@@ -354,6 +356,7 @@ pub(crate) fn router(
         relay_base,
         PrivateAdmission::new().trust_local_proxy(trust_local_proxy),
         monitor,
+        external,
     )
 }
 
@@ -364,6 +367,7 @@ fn router_with_limits(
     relay_base: Url,
     admission: PrivateAdmission,
     monitor: RelayMonitor,
+    external: Option<ExternalSettings>,
 ) -> anyhow::Result<Router> {
     let relay = McpRelay::new(tokens.clone());
     let backend = Arc::new(PrivatePostgresBackend {
@@ -374,6 +378,7 @@ fn router_with_limits(
         relay_base: relay_base.clone(),
         challenges: DeviceChallenges::default(),
     });
+    let external = ExternalOAuth::start(Arc::new(store.clone()), tokens.clone(), external, &relay);
     private_api::router(
         backend,
         tokens,
@@ -382,6 +387,7 @@ fn router_with_limits(
         Arc::new(PrivatePostgresAuthorizer(store)),
         admission,
         monitor,
+        external,
     )
 }
 

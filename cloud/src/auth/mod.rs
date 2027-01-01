@@ -1,6 +1,7 @@
 mod access;
 mod enrollment;
 mod handlers;
+mod mcp_access_tokens;
 mod mcp_call_grants;
 pub(crate) mod postgres_access;
 pub(crate) mod postgres_enrollment;
@@ -20,6 +21,7 @@ use uuid::Uuid;
 use crate::{api_models::ClientKind, error::ApiError, state::AppState};
 
 pub use handlers::{create_transaction, exchange, jwks, refresh, revoke};
+pub(crate) use mcp_access_tokens::{McpAccessInput, MCP_ACCESS_TOKEN_SECONDS};
 pub use mcp_call_grants::{
     McpCallGrantInput, McpToolAccess, MCP_CALL_AUDIENCE, MCP_CALL_GRANT_SECONDS,
 };
@@ -27,6 +29,7 @@ pub use sessions::{create_session, revoke_family, rotate_session};
 pub(crate) use tokens::PEER_ROLE;
 pub use tokens::{AccessClaims, RelayGrantInput, TokenService};
 pub use transactions::create_link_transaction;
+pub(crate) use validation::{hash_secret, pkce_challenge, random_secret};
 
 #[derive(Clone, Debug)]
 pub struct AuthContext {

@@ -31,10 +31,15 @@ pub(crate) enum Lane {
     Grant,
     Handshake,
     Api,
+    OauthMetadata,
+    OauthAuthorize,
+    OauthConsent,
+    OauthToken,
+    OauthRevoke,
 }
 
 impl Lane {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; LANES] = [
         Self::Public,
         Self::Start,
         Self::Exchange,
@@ -46,6 +51,11 @@ impl Lane {
         Self::Grant,
         Self::Handshake,
         Self::Api,
+        Self::OauthMetadata,
+        Self::OauthAuthorize,
+        Self::OauthConsent,
+        Self::OauthToken,
+        Self::OauthRevoke,
     ];
 
     // Burst, requests per minute, simultaneous HTTP handlers. Separate lanes
@@ -63,7 +73,22 @@ impl Lane {
             Self::Grant => (128, 600, 8),
             Self::Handshake => (64, 240, 4),
             Self::Api => (64, 600, 4),
+            Self::OauthMetadata => (64, 600, 4),
+            Self::OauthAuthorize => (16, 60, 2),
+            Self::OauthConsent => (12, 24, 2),
+            Self::OauthToken => (40, 120, 2),
+            Self::OauthRevoke => (32, 120, 2),
         }
+    }
+
+    // Burst and requests per minute of one source address: half the lane,
+    // except for token exchange, which is fixed at ten a minute.
+    fn source_limits(self) -> (u32, u32) {
+        if self == Self::OauthToken {
+            return (10, 10);
+        }
+        let (burst, rate, _) = self.limits();
+        ((burst / 2).max(1), (rate / 2).max(1))
     }
 
     fn from_path(path: &str) -> Self {
@@ -83,6 +108,13 @@ impl Lane {
             "/v1/auth/revoke" => Self::Revoke,
             "/v1/relay/grants" => Self::Grant,
             "/v1/relay/{runtime_id}" => Self::Handshake,
+            "/.well-known/oauth-protected-resource"
+            | "/.well-known/oauth-protected-resource/mcp"
+            | "/.well-known/oauth-authorization-server" => Self::OauthMetadata,
+            "/oauth/authorize" | "/oauth/callback" => Self::OauthAuthorize,
+            "/oauth/consent" => Self::OauthConsent,
+            "/oauth/token" => Self::OauthToken,
+            "/oauth/revoke" => Self::OauthRevoke,
             _ => Self::Api,
         }
     }
@@ -122,6 +154,7 @@ struct Budget {
     bucket: Mutex<Bucket>,
     slots: Semaphore,
 }
+const LANES: usize = 16;
 const SOURCE_CAP: usize = 1024;
 const SOURCE_IDLE: Duration = Duration::from_secs(300);
 const BODY_LIMIT: usize = 64 * 1024;
@@ -135,7 +168,7 @@ const PROXY_IP: &str = "x-alera-client-ip";
 pub(crate) struct ClientIp(pub(crate) Option<IpAddr>);
 
 struct Source {
-    buckets: [Bucket; 11],
+    buckets: [Bucket; LANES],
     last_seen: Instant,
 }
 
@@ -211,8 +244,8 @@ impl Sources {
         }
         let source = self.entries.entry(ip).or_insert_with(|| Source {
             buckets: Lane::ALL.map(|lane| {
-                let (burst, rate, _) = lane.limits();
-                Bucket::new((burst / 2).max(1), (rate / 2).max(1), now)
+                let (burst, rate) = lane.source_limits();
+                Bucket::new(burst, rate, now)
             }),
             last_seen: now,
         });
@@ -223,7 +256,7 @@ impl Sources {
 
 #[derive(Clone)]
 pub(crate) struct PrivateAdmission {
-    budgets: Arc<[Budget; 11]>,
+    budgets: Arc<[Budget; LANES]>,
     sources: Arc<Mutex<Sources>>,
     trust_proxy: bool,
     body_timeout: Duration,

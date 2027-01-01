@@ -240,6 +240,21 @@ phone browser sign-in before exposing the service. The private server does
 not auto-create accounts from any verified email. Pre-link the immutable
 provider subject after verifying ownership.
 
+### External authorization (optional)
+
+Lets an external application such as ChatGPT be authorized to reach one of your computers. It is off by default; without it the OAuth paths answer 404 and nothing else changes.
+
+1. Set `ALERA_EXTERNAL_OAUTH=enabled` in `.env.private` and start the service again. The public origin must be HTTPS.
+2. Register the application with the exact redirect URI it shows. The secret is printed once: `alera-cloud private oauth-client-add "ChatGPT" "https://chatgpt.com/connector_platform_oauth_redirect"`. Web Admin has the same under its external applications page. Update a Web Admin gateway to the new `Caddyfile.admin`.
+3. Give the computer `read` or `full` access (`device-policy`). Consent cannot raise it.
+4. Enter the client ID and secret in the application. Its authorization server is discovered from the server URL.
+
+Local accounts sign in with their password. To also offer Google or GitHub, create a separate OAuth application at the provider with the redirect URI `https://<host>/oauth/callback` and set `ALERA_EXTERNAL_OAUTH_GOOGLE_CLIENT_ID` with `..._CLIENT_SECRET_FILE`, or the `GITHUB` pair. Only identities already linked to an account can sign in.
+
+The owner revokes a grant on the consent page (start the connection again to reach it), the operator with `oauth-grant-list <account>` and `oauth-grant-revoke <grant>`, and `oauth-client-revoke <client>` ends an application with all its grants. A password reset ends the account's grants. A restore deletes all grants, but keeps the registered applications as they were in the backup: revoke again any that was revoked after it.
+
+SQLite migration `0010` and private PostgreSQL migration `0004` only add the `external_oauth_*` tables. Back up before upgrading: an older binary refuses the newer schema.
+
 ## Option A — existing HTTPS reverse proxy (recommended)
 
 The base Compose file does not publish port 6769, 80 or 443. It publishes
