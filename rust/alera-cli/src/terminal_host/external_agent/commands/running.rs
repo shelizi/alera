@@ -8,23 +8,18 @@ use std::time::{Duration, Instant};
 
 use alera_core::runtime::{ExternalCommandRecord, RuntimeStore};
 use chrono::Utc;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tokio::sync::watch;
 
 use super::super::{ErrorCode, ExternalError};
 use super::containment::{self, Contained};
 use super::environment;
-use super::masking::Masker;
+use super::output::{self, Output, Piece, Pipe};
 
 const PER_AGENT: usize = 2;
 const IN_ALL: usize = 4;
 /// Finished commands whose output can still be read.
 const KEPT_FINISHED: usize = 20;
-/// The newest output of one command that is kept.
-const MAX_KEPT: usize = 1024 * 1024;
-const MAX_PIECE: usize = 48 * 1024;
-/// A line without an end is shown in parts of this size.
-const MAX_LINE: usize = 16 * 1024;
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// A busy database is not a lost permission, a lasting failure is.
 const MAX_FAILED_LOOKS: u32 = 5;
@@ -38,54 +33,6 @@ pub(super) struct Launch {
     pub(super) timeout: Duration,
     pub(super) cargo: bool,
     pub(super) entry: ExternalCommandRecord,
-}
-
-#[derive(Default)]
-struct Output {
-    text: String,
-    /// Bytes that were dropped from the start.
-    dropped: u64,
-}
-
-impl Output {
-    fn push(&mut self, line: &str) {
-        self.text.push_str(line);
-        self.text.push('\n');
-        if self.text.len() > MAX_KEPT {
-            let mut cut = self.text.len() - MAX_KEPT / 2;
-            while !self.text.is_char_boundary(cut) {
-                cut += 1;
-            }
-            self.text.drain(..cut);
-            self.dropped += cut as u64;
-        }
-    }
-
-    fn piece(&self, offset: u64) -> Piece {
-        let end = self.dropped + self.text.len() as u64;
-        let from = offset.clamp(self.dropped, end);
-        let mut start = (from - self.dropped) as usize;
-        while !self.text.is_char_boundary(start) {
-            start -= 1;
-        }
-        let mut stop = (start + MAX_PIECE).min(self.text.len());
-        while !self.text.is_char_boundary(stop) {
-            stop -= 1;
-        }
-        Piece {
-            text: self.text[start..stop].to_owned(),
-            next: self.dropped + stop as u64,
-            more: stop < self.text.len(),
-            skipped: offset < self.dropped,
-        }
-    }
-}
-
-pub(super) struct Piece {
-    pub(super) text: String,
-    pub(super) next: u64,
-    pub(super) more: bool,
-    pub(super) skipped: bool,
 }
 
 struct Job {
@@ -158,24 +105,31 @@ pub(super) async fn start(launch: Launch) -> Result<ExternalCommandRecord, Exter
     Ok(entry)
 }
 
+/// Whether one more fits beside those that run, each an Agent and whether it
+/// is a cargo command.
+fn room_for(running: &[(&str, bool)], agent_id: &str, cargo: bool) -> bool {
+    let mine = running
+        .iter()
+        .filter(|(agent, _)| *agent == agent_id)
+        .count();
+    mine < PER_AGENT
+        && running.len() < IN_ALL
+        && !(cargo && running.iter().any(|(_, cargo)| *cargo))
+}
+
 /// The limits are checked and the place taken at once.
 fn admit(job: &Arc<Job>) -> Result<(), ExternalError> {
     let mut jobs = lock(&JOBS);
     let running: Vec<_> = jobs
         .iter()
         .filter(|job| lock(&job.live).is_some())
+        .map(|job| (job.agent_id.as_str(), job.cargo))
         .collect();
-    let mine = running
-        .iter()
-        .filter(|other| other.agent_id == job.agent_id)
-        .count();
-    if mine >= PER_AGENT
-        || running.len() >= IN_ALL
-        || job.cargo && running.iter().any(|other| other.cargo)
-    {
+    if !room_for(&running, &job.agent_id, job.cargo) {
         return Err(ErrorCode::CommandBusy.into());
     }
-    let mut finished = jobs.len() - running.len();
+    let running = running.len();
+    let mut finished = jobs.len() - running;
     jobs.retain(|job| {
         if finished < KEPT_FINISHED || lock(&job.live).is_some() {
             return true;
@@ -240,16 +194,14 @@ async fn watch_over(job: Arc<Job>, begun: Begun, mut stop: watch::Receiver<bool>
             tracing::warn!("a command of an external agent was not released: {error}");
         }
     }
-    let readers = [
-        child
-            .stdout
-            .take()
-            .map(|out| tokio::spawn(collect(job.clone(), out))),
-        child
-            .stderr
-            .take()
-            .map(|out| tokio::spawn(collect(job.clone(), out))),
-    ];
+    let (give_up, _) = watch::channel(false);
+    let readers = pipes(&mut child).map(|pipe| {
+        let job = job.clone();
+        let reading = output::collect(pipe?, give_up.subscribe(), move |line| {
+            lock(&job.output).push(line)
+        });
+        Some(tokio::spawn(reading))
+    });
     let until = Instant::now() + launch.timeout;
     let mut look = tokio::time::interval(LOOK_EVERY);
     let mut failed_looks = 0;
@@ -286,8 +238,12 @@ async fn watch_over(job: Arc<Job>, begun: Begun, mut stop: watch::Receiver<bool>
     // Also what the command left behind it.
     contained.kill();
     let _ = tokio::time::timeout(ENDING, child.wait()).await;
-    for reader in readers.into_iter().flatten() {
-        let _ = tokio::time::timeout(ENDING, reader).await;
+    // A process outside the job may still hold a pipe: its reading ends here.
+    for mut reader in readers.into_iter().flatten() {
+        if tokio::time::timeout(ENDING, &mut reader).await.is_err() {
+            let _ = give_up.send(true);
+            let _ = reader.await;
+        }
     }
     let recorded = launch
         .store
@@ -300,31 +256,25 @@ async fn watch_over(job: Arc<Job>, begun: Begun, mut stop: watch::Receiver<bool>
     let _ = job.done.send(true);
 }
 
-/// Whole lines only, each masked before it can be read.
-async fn collect(job: Arc<Job>, mut from: impl AsyncRead + Unpin) {
-    let mut masker = Masker::default();
-    let mut line = Vec::new();
-    let mut buffer = [0u8; 8192];
-    loop {
-        let length = match from.read(&mut buffer).await {
-            Ok(0) | Err(_) => break,
-            Ok(length) => length,
-        };
-        for &byte in &buffer[..length] {
-            if byte == b'\n' || line.len() >= MAX_LINE {
-                let masked = masker.line(&String::from_utf8_lossy(&line));
-                lock(&job.output).push(&masked);
-                line.clear();
-            }
-            if byte != b'\n' {
-                line.push(byte);
-            }
-        }
-    }
-    if !line.is_empty() {
-        let masked = masker.line(&String::from_utf8_lossy(&line));
-        lock(&job.output).push(&masked);
-    }
+#[cfg(windows)]
+fn pipes(child: &mut tokio::process::Child) -> [Option<Pipe>; 2] {
+    let out = child
+        .stdout
+        .take()
+        .and_then(|out| out.into_owned_handle().ok());
+    let err = child
+        .stderr
+        .take()
+        .and_then(|out| out.into_owned_handle().ok());
+    [out.map(Pipe::new), err.map(Pipe::new)]
+}
+
+#[cfg(not(windows))]
+fn pipes(child: &mut tokio::process::Child) -> [Option<Pipe>; 2] {
+    [
+        child.stdout.take().map(Pipe::new),
+        child.stderr.take().map(Pipe::new),
+    ]
 }
 
 /// None when the output is no longer kept.
@@ -365,21 +315,16 @@ pub(in crate::terminal_host) async fn stop(id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::room_for;
 
     #[test]
-    fn too_much_output_keeps_the_end_and_is_read_in_pieces() {
-        let mut output = Output::default();
-        let line = "x".repeat(1000);
-        for _ in 0..3000 {
-            output.push(&line);
-        }
-        assert!(output.text.len() <= MAX_KEPT);
-        let first = output.piece(0);
-        assert!(first.skipped && first.more && first.text.len() <= MAX_PIECE);
-        let second = output.piece(first.next);
-        assert!(!second.skipped && second.next > first.next);
-        // The same place gives the same text again.
-        assert_eq!(output.piece(first.next).text, second.text);
+    fn two_for_an_agent_four_in_all_and_one_cargo() {
+        let two = [("dot", false), ("dot", false)];
+        assert!(!room_for(&two, "dot", false));
+        assert!(room_for(&two, "other", false));
+        let four = [("a", false), ("a", false), ("b", false), ("b", false)];
+        assert!(!room_for(&four, "c", false));
+        assert!(!room_for(&[("a", true)], "b", true));
+        assert!(room_for(&[("a", true)], "b", false));
     }
 }

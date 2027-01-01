@@ -2,6 +2,8 @@
 //! real clock, so these claim at the present time.
 
 use super::super::super::commands::CommandTools;
+#[cfg(windows)]
+use super::super::super::from_running_command;
 use super::super::super::{ErrorCode, ExternalToolHandler};
 use super::*;
 use std::sync::Arc;
@@ -62,9 +64,118 @@ fn tools(fixture: &Fixture) -> CommandTools {
     }
 }
 
-/// One test, because the limits on running commands are of the whole process.
+/// The running commands and their limits are of the whole process, so the tests
+/// that start some take turns.
+static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Starts a child that would leave `late.txt` behind, and goes on itself.
+#[cfg(windows)]
+const WITH_A_CHILD: &str =
+    "start /b cmd /c \"ping -n 4 127.0.0.1 >nul & echo x> late.txt\" & ping -n 60 127.0.0.1";
+#[cfg(not(windows))]
+const WITH_A_CHILD: &str = "(sleep 3; echo x > late.txt) & sleep 60";
+
+struct Working {
+    fixture: Fixture,
+    tools: CommandTools,
+    claim: String,
+}
+
+impl Working {
+    async fn start() -> Self {
+        let fixture = fixture().await;
+        let tools = tools(&fixture);
+        allow(&tools.store, true, true).await;
+        let claim = fixture.claimed(now_minutes()).await;
+        Self {
+            fixture,
+            tools,
+            claim,
+        }
+    }
+
+    async fn run(&self, command_line: &str, timeout: u64) -> Value {
+        let value = json!({"claimId":self.claim,"command":command_line,"timeoutSeconds":timeout});
+        command(&self.tools, "run_command", value).await
+    }
+
+    async fn started(&self, command_line: &str, timeout: u64) -> String {
+        let started = self.run(command_line, timeout).await;
+        started["commandId"].as_str().expect("started").to_owned()
+    }
+
+    async fn stop(&self, id: &str) -> Value {
+        let value = json!({"claimId":self.claim,"commandId":id});
+        command(&self.tools, "stop_command", value).await
+    }
+}
+
+#[tokio::test]
+async fn stopping_by_hand_ends_the_children_too() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let working = Working::start().await;
+    let id = working.started(WITH_A_CHILD, 60).await;
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert_eq!(working.stop(&id).await["state"], "stopped");
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    assert!(!working.fixture.repo.path().join("late.txt").exists());
+}
+
+#[tokio::test]
+async fn a_command_ends_when_its_time_runs_out_or_the_agent_is_revoked() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let working = Working::start().await;
+    let store = &working.tools.store;
+    let id = working.started(LONG_RUNNING, 1).await;
+    assert_eq!(ended(store, &id).await, "timedOut");
+    let id = working.started(LONG_RUNNING, 60).await;
+    store
+        .revoke_external_agent("dot", Utc::now())
+        .await
+        .unwrap();
+    assert_eq!(ended(store, &id).await, "accessEnded");
+}
+
+#[tokio::test]
+async fn an_agent_runs_two_commands_at_once() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let working = Working::start().await;
+    let first = working.started(LONG_RUNNING, 60).await;
+    let second = working.started(LONG_RUNNING, 60).await;
+    let third = working.run(LONG_RUNNING, 60).await;
+    assert_eq!(third["refused"], ErrorCode::CommandBusy.as_str());
+    working.stop(&first).await;
+    working.stop(&second).await;
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_connection_from_a_command_is_told_from_any_other() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let working = Working::start().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let connect = format!(
+        "powershell -NoProfile -Command \"$c = New-Object Net.Sockets.TcpClient('127.0.0.1', {port}); Start-Sleep 30\""
+    );
+    let id = working.started(&connect, 60).await;
+    let wait = std::time::Duration::from_secs(30);
+    let (inside, _) = tokio::time::timeout(wait, listener.accept())
+        .await
+        .expect("the command connected")
+        .unwrap();
+    assert!(from_running_command(&inside));
+    let _own = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let (outside, _) = listener.accept().await.unwrap();
+    assert!(!from_running_command(&outside));
+    working.stop(&id).await;
+}
+
 #[tokio::test]
 async fn commands_need_both_permissions_stay_in_the_work_and_end_with_them() {
+    let _turn = ONE_AT_A_TIME.lock().await;
     let fixture = fixture().await;
     let tools = tools(&fixture);
     let store = tools.store.clone();

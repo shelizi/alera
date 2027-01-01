@@ -19,6 +19,7 @@ use super::{
 mod containment;
 mod environment;
 mod masking;
+mod output;
 mod refusals;
 mod running;
 #[cfg(test)]

@@ -401,8 +401,10 @@ impl RuntimeStore {
                     known.is_some_and(|agent| !agent.revoked),
                     "There is no such external Agent."
                 );
-                sqlx::query("UPDATE externalAgents SET access = ? WHERE agentId = ?")
+                // Allowing commands again is asked for after writing was taken.
+                sqlx::query("UPDATE externalAgents SET access = ?, allowCommands = allowCommands AND ? WHERE agentId = ?")
                     .bind(access_name(can_write))
+                    .bind(i64::from(can_write))
                     .bind(&id)
                     .execute(&mut *transaction)
                     .await?;
@@ -468,7 +470,8 @@ impl RuntimeStore {
     }
 
     pub async fn set_external_agent_commands(&self, agent_id: &str, allow: bool) -> Result<()> {
-        sqlx::query("UPDATE externalAgents SET allowCommands = ? WHERE agentId = ?")
+        // Only an Agent that may write can be allowed.
+        sqlx::query("UPDATE externalAgents SET allowCommands = ? AND access = 'write' WHERE agentId = ?")
             .bind(i64::from(allow))
             .bind(agent_id)
             .execute(self.pool())
@@ -483,9 +486,10 @@ impl RuntimeStore {
         can_write: Option<bool>,
         max_concurrent: Option<u32>,
     ) -> Result<Option<ExternalAgent>> {
-        sqlx::query("UPDATE externalAgents SET displayName = COALESCE(?, displayName), maxConcurrent = COALESCE(?, maxConcurrent), access = COALESCE(?, access) WHERE agentId = ?")
+        sqlx::query("UPDATE externalAgents SET displayName = COALESCE(?, displayName), maxConcurrent = COALESCE(?, maxConcurrent), access = COALESCE(?, access), allowCommands = CASE WHEN COALESCE(?, access) = 'write' THEN allowCommands ELSE 0 END WHERE agentId = ?")
             .bind(display_name)
             .bind(max_concurrent.map(i64::from))
+            .bind(can_write.map(access_name))
             .bind(can_write.map(access_name))
             .bind(agent_id)
             .execute(self.pool())
