@@ -178,6 +178,25 @@ async fn junctions_are_never_followed() {
     assert_link_is_refused(&fixture, "link").await;
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn short_names_are_refused() {
+    let fixture = Fixture::new().await;
+    fixture.write("credentials.json", "needle");
+    fixture.write("long-file-name.txt", "needle");
+    for short in ["CREDEN~1.JSO", "LONG-F~1.TXT"] {
+        // A volume without 8.3 names has nothing to refuse.
+        if !fixture.worktree.join(short).exists() {
+            eprintln!("no short name {short} on this volume");
+            continue;
+        }
+        assert_eq!(
+            fixture.code("read_file", json!({ "path": short })).await,
+            ErrorCode::PathDenied
+        );
+    }
+}
+
 #[tokio::test]
 async fn reading_pages_by_line_and_bounds_the_file() {
     let fixture = Fixture::new().await;
