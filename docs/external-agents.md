@@ -37,4 +37,6 @@ A change that had already begun asks once more just before each file or commit l
 
 A Slack connector can wake the Agent and post short notices. It is off until you set it up on the computer. It needs a user token with only `chat:write` to wake, and optionally an incoming webhook for notices. Both are kept in the credential store of the system, can only be written, and never reach logs, diagnostics, sync, phones or web clients. Alera sends only fixed sentences with the number of the work to the one configured channel. To revoke the token or webhook, remove the application in Slack.
 
+Work appears in the group chat as soon as it is given, and claiming it changes the same card. A claim whose time ran out shows as waiting to be claimed again.
+
 A wake whose delivery cannot be known is not sent again. When nothing follows a wake for ten minutes, Alera says that the Agent may be waiting for your approval.
