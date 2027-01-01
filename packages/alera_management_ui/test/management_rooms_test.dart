@@ -282,6 +282,7 @@ class Rooms {
     double? width,
     double? height,
     bool connected = true,
+    ManagementAgentClient? client,
   }) => MaterialApp(
     home: Scaffold(
       body: SizedBox(
@@ -291,7 +292,7 @@ class Rooms {
         // gets 8 px more than a computer needs for the same rows.
         height: height ?? (phone ? 588 : 560),
         child: ManagementAgentPanel(
-          client: host.client,
+          client: client ?? host.client,
           memory: host.memory,
           expanded: expanded,
           mobileAccess: phone || readOnly

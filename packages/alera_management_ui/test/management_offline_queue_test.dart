@@ -100,6 +100,35 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('an answer to a Bot can wait for the connection', (tester) async {
+    final rooms = _rooms()
+      ..say(
+        'From the lead',
+        id: 'two',
+        more: {'author': bot, 'authorName': 'Scout'},
+      );
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    await tester.tap(arrow.first);
+    await settle(tester);
+
+    // A phone has another client once the connection is gone.
+    final gone = ManagementAgentClient.mobile(
+      (_, _, _) async => throw const _Lost(),
+    );
+    await tester.pumpWidget(rooms.panel(connected: false, client: gone));
+    await settle(tester);
+    await _write(tester, 'answered offline');
+    expect(_draft(tester), isEmpty);
+    final waiting = rooms.host.memory.roomOutgoing.single;
+    expect(waiting.replyTo, isNotNull);
+
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    expect(rooms.posted.single['text'], 'answered offline');
+    await close(tester);
+  });
+
   testWidgets('what waits is still there after a restart, and only for its '
       'owner', (tester) async {
     final store = _Kept();

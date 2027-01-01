@@ -33,7 +33,10 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
     _rooms,
     hasFiles: _files.items.isNotEmpty,
     takesFiles: _takesFiles,
-    known: identical(_recipientsFrom, _rooms.client),
+    // Offline it only waits, for the Host that had the recipients.
+    known:
+        identical(_recipientsFrom, _rooms.client) ||
+        widget.offline && identical(_recipientsIn, _rooms),
   );
 
   /// Takes out whoever the Host of a new client does not have. The words stay.
@@ -43,6 +46,7 @@ extension _RoomViewRecipients on _ManagementRoomViewState {
     final adds = _rooms.offers('followAgents');
     if (_to.join != null && adds && !_rooms.openAgents.current) return;
     _recipientsFrom = client;
+    _recipientsIn = _rooms;
     final tagged = _draft.tag != null;
     final nobody = _to.leaveOutMissing(_rooms);
     if (nobody == null) return;

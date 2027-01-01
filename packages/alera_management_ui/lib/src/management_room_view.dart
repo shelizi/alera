@@ -130,6 +130,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// was asked about since.
   late ManagementAgentClient _recipientsFrom, _askedOf;
 
+  /// Of which Host the recipients were read, whatever its client is now.
+  late ManagementRoomsController _recipientsIn;
+
   /// Why who the message is for is not what the user chose, until they choose.
   String? _notice;
 
@@ -142,6 +145,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _rooms.confirmTakenOver = _askTakenOver;
     _rooms.otherComputers = widget.otherComputers;
     _recipientsFrom = _askedOf = _rooms.client;
+    _recipientsIn = _rooms;
     final every = Duration(seconds: widget.touch ? 30 : 10);
     var waited = Duration.zero;
     _catchUp = Timer.periodic(every, (_) {
