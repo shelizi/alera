@@ -1143,3 +1143,113 @@ async fn results_stop_with_the_permission_also_while_being_read() {
     assert_eq!(told.await.unwrap(), Err("not_approved"));
     drain(actor).await;
 }
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn a_waiting_task_answers_the_same_again_until_it_is_cancelled() {
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let [command, file] = [(); 2].map(|()| uuid::Uuid::new_v4().to_string());
+    let task = with_file(&command, &file, b"hello");
+    let read = json!({"commandId":command,"after":0});
+    let mut ask = task.clone();
+    for _ in 0..2 {
+        let waiting = actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", ask.clone())
+            .await
+            .unwrap();
+        assert_eq!(waiting["awaitingFiles"], true, "{waiting}");
+        assert_eq!(waiting["version"], 0);
+    }
+    ask["text"] = json!("Something else");
+    assert_eq!(
+        actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", ask)
+            .await,
+        Err("command_conflict")
+    );
+
+    let stop = json!({"commandId":command,"version":0});
+    let stopped = actor
+        .authorized_peer_work(peer("key"), "peer.stop", stop.clone())
+        .await
+        .unwrap();
+    assert_eq!(stopped["version"], 1);
+    assert_eq!(stopped["events"][0]["state"], "stopped", "{stopped}");
+    // Only closed access lets the same task start over, not a cancel.
+    for (kind, payload) in [
+        ("peer.stop", stop),
+        ("peer.events", read),
+        ("peer.dispatch", task),
+    ] {
+        let told = actor
+            .authorized_peer_work(peer("key"), kind, payload)
+            .await
+            .unwrap();
+        assert_eq!(told, stopped, "{kind}");
+    }
+    let owner = json!(["account", "source", "key"]).to_string();
+    let store = actor.runtime_store.clone();
+    assert_eq!(store.peer_source_reserved_bytes(&owner).await.unwrap(), 0);
+    assert!(actor.sessions.is_empty());
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn a_task_whose_files_are_late_fails_and_stays_failed() {
+    use crate::terminal_host::server::peer_work::{build_incoming_entries, task};
+    use alera_core::runtime::NewPeerPendingDispatch;
+    use chrono::{Duration, Utc};
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let [command, file, assignment_id, message_id] =
+        [(); 4].map(|()| uuid::Uuid::new_v4().to_string());
+    let sent = with_file(&command, &file, b"hello");
+    let asked = task(sent.clone()).unwrap();
+    let files = build_incoming_entries(
+        &actor.runtime_dir,
+        &assignment_id,
+        &message_id,
+        &asked.text,
+        asked.attachments.as_deref().unwrap(),
+    )
+    .unwrap();
+    let owner = json!(["account", "source", "key"]).to_string();
+    let store = actor.runtime_store.clone();
+    let now = Utc::now();
+    let late = NewPeerPendingDispatch {
+        source: owner.clone(),
+        command: command.clone(),
+        assignment_id,
+        message_id,
+        project_id: asked.project_id,
+        workspace_id: asked.workspace_id,
+        profile_id: asked.profile_id,
+        text: asked.text,
+        body: sent.to_string(),
+        expires_at: now - Duration::seconds(1),
+        files,
+    };
+    store
+        .create_peer_pending_dispatch(&late, now)
+        .await
+        .unwrap();
+
+    // Also a stop that comes after the deadline does not turn it into a cancel.
+    let read = json!({"commandId":command,"after":0});
+    let stop = json!({"commandId":command,"version":0});
+    for (kind, payload) in [("peer.stop", stop), ("peer.events", read)] {
+        let told = actor
+            .authorized_peer_work(peer("key"), kind, payload)
+            .await
+            .unwrap();
+        assert_eq!(told["events"][0]["state"], "failed", "{told}");
+        assert_eq!(told["events"][0]["code"], "attachments_expired");
+    }
+    assert_eq!(store.peer_source_reserved_bytes(&owner).await.unwrap(), 0);
+    assert!(actor.sessions.is_empty());
+}
