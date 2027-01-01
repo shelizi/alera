@@ -47,7 +47,7 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         // The chat is not known before it was drawn once.
-        let chat = self.rooms.rows.viewport_bounds().size;
+        let chat = self.rooms.size.get();
         let (width, height) = match (f32::from(chat.width), f32::from(chat.height)) {
             (width, height) if width > 0. && height > 0. => (width, height),
             _ => (600., 600.),
@@ -176,5 +176,18 @@ mod tests {
             lines[..fold_at(&lines).unwrap()].lines().count(),
             FOLD_LINES
         );
+    }
+
+    /// The list holds itself while it draws a row, and asking it then ends the
+    /// whole program. Nothing that builds a card may ask it.
+    #[test]
+    fn cards_never_ask_the_list_that_draws_them() {
+        for source in [
+            include_str!("rooms_handoff.rs"),
+            include_str!("rooms_question_view.rs"),
+        ] {
+            let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+            assert!(!code.contains("viewport_bounds") && !code.contains("bounds_for_item"));
+        }
     }
 }

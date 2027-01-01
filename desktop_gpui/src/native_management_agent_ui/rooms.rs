@@ -161,6 +161,8 @@ pub(super) struct NativeRooms {
     pub(super) unfolded: std::collections::HashSet<String>,
     /// Whether the messages have little room, as in the smallest dock.
     pub(super) narrow: Rc<std::cell::Cell<bool>>,
+    /// Of the message area. A row is drawn while the list cannot be asked.
+    pub(super) size: Rc<std::cell::Cell<gpui::Size<gpui::Pixels>>>,
     /// The rows that the list shows.
     pub(super) shown: Vec<ManagementHistoryRow>,
     /// Acceptances that show only in the card right above them.
@@ -267,6 +269,7 @@ impl Default for NativeRooms {
             marked: None,
             unfolded: Default::default(),
             narrow: Default::default(),
+            size: Default::default(),
             shown: Vec::new(),
             accepted: Default::default(),
             source: Default::default(),

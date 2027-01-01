@@ -224,8 +224,10 @@ impl NativeManagementPanel {
                 .into_any_element()
         };
         let (narrow, owner) = (self.rooms.narrow.clone(), cx.entity().downgrade());
+        let size = self.rooms.size.clone();
         let measure = gpui::canvas(
             move |bounds, _, cx| {
+                size.set(bounds.size);
                 let little = bounds.size.width < px(NARROW);
                 if narrow.replace(little) != little {
                     let owner = owner.clone();
