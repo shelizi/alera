@@ -47,6 +47,17 @@ class ManagementAgentClient {
     Duration timeout = const Duration(seconds: 15),
   ]) async => managementJson(await _rpc('$_prefix.$method', payload, timeout));
 
+  /// The sentence the user sends an external Agent by hand. Only for the
+  /// desktop app on this computer.
+  Future<String> dispatchExternalNow(String assignmentId) async {
+    final reply = managementJson(
+      await _rpc('external.dispatchNow', {
+        'assignmentId': assignmentId,
+      }, const Duration(seconds: 15)),
+    );
+    return reply['command'] as String;
+  }
+
   Future<ManagementJson> mobileAccess() => request('access');
   Future<ManagementJson> attention() => request('attention');
 

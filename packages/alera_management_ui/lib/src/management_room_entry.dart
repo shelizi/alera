@@ -2,6 +2,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_editor_context_card.dart';
+import 'management_external_work_lines.dart';
 import 'management_assignment_card.dart';
 import 'management_attachments.dart';
 import 'management_close_question.dart';
@@ -74,6 +75,9 @@ typedef ManagementRoomEntryActions = ({
 
   /// From an acceptance to the report it is about.
   VoidCallback? showReport,
+
+  /// The sentence that sends an external Agent to its work.
+  Future<String> Function()? dispatchNow,
 });
 
 String? _deliveryLabel(ManagementRoomDelivery? state) => switch (state) {
@@ -736,6 +740,11 @@ class ManagementRoomEntry extends StatelessWidget {
               padding: const EdgeInsets.only(left: 20, top: 4),
               child: ManagementPeerOwnerLine(worker!),
             ),
+          if (current && worker?.external != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 20, top: 4),
+              child: ManagementExternalWorkLines(worker!),
+            ),
           // Its files on their way, on the message they were added to.
           if (_further)
             if (addedTo ?? told case final work?
@@ -813,6 +822,7 @@ class ManagementRoomEntry extends StatelessWidget {
             actions.accept != null ||
             open != null ||
             actions.changedFiles != null ||
+            actions.dispatchNow != null ||
             buttons.isNotEmpty ||
             narrow && review != null)
           Padding(
@@ -838,6 +848,8 @@ class ManagementRoomEntry extends StatelessWidget {
                     values: {'name': worker?.remote?.hostName ?? ''},
                     onPressed: open,
                   ),
+                if (actions.dispatchNow case final command?)
+                  ManagementDispatchNowButton(command: command, touch: touch),
                 if (actions.accept case final accept?
                     when worker?.remote != null)
                   ManagementMainButton(

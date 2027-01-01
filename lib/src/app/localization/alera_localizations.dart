@@ -8,6 +8,7 @@ part 'alera_localizations_dynamic_zh_cn.dart';
 part 'alera_localizations_code_review.dart';
 part 'alera_localizations_git_history.dart';
 part 'alera_localizations_device_access.dart';
+part 'alera_localizations_external_agents.dart';
 part 'alera_localizations_agent_board.dart';
 part 'alera_localizations_agent_history.dart';
 part 'alera_localizations_agent_context.dart';
@@ -159,6 +160,7 @@ class AleraLocalizations {
             _traditionalChineseQuotas[source] ??
             _traditionalChineseLeadSettings[source] ??
             _traditionalChinesePeerAccess[source] ??
+            _traditionalChineseExternalAgents[source] ??
             _translateDynamicTraditionalChinese(source) ??
             source,
       _AleraTranslationTable.simplifiedChinese =>
@@ -175,6 +177,7 @@ class AleraLocalizations {
             _simplifiedChineseQuotas[source] ??
             _simplifiedChineseLeadSettings[source] ??
             _simplifiedChinesePeerAccess[source] ??
+            _simplifiedChineseExternalAgents[source] ??
             _translateDynamicSimplifiedChinese(source) ??
             source,
       _AleraTranslationTable.japanese =>
@@ -191,6 +194,7 @@ class AleraLocalizations {
             _japaneseQuotas[source] ??
             _japaneseLeadSettings[source] ??
             _japanesePeerAccess[source] ??
+            _japaneseExternalAgents[source] ??
             _translateDynamicJapanese(source) ??
             source,
     };
@@ -373,6 +377,7 @@ class AleraLocalizations {
           ..._traditionalChineseAgentContext.keys,
           ..._traditionalChineseQuotas.keys,
           ..._traditionalChinesePeerAccess.keys,
+          ..._traditionalChineseExternalAgents.keys,
         };
       case AppLanguage.simplifiedChinese:
         return <String>{
@@ -387,6 +392,7 @@ class AleraLocalizations {
           ..._simplifiedChineseAgentContext.keys,
           ..._simplifiedChineseQuotas.keys,
           ..._simplifiedChinesePeerAccess.keys,
+          ..._simplifiedChineseExternalAgents.keys,
         };
       case AppLanguage.japanese:
         return <String>{
@@ -401,6 +407,7 @@ class AleraLocalizations {
           ..._japaneseAgentContext.keys,
           ..._japaneseQuotas.keys,
           ..._japanesePeerAccess.keys,
+          ..._japaneseExternalAgents.keys,
         };
       case AppLanguage.english:
       case AppLanguage.system:

@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:ui';
 
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/features/agent_status/application/agent_status_notifications.dart';
 
 enum ManagementRoomNoticeKind {
@@ -17,6 +19,9 @@ enum ManagementRoomNoticeKind {
 
   /// They are all used up, so reports wait.
   wakesUsedUp,
+
+  /// An external Agent did not claim its work after it was woken.
+  externalWaiting,
 }
 
 /// What no Agent status reports, so the Host tells it by itself.
@@ -46,6 +51,15 @@ class const ManagementRoomNotice({
     );
   }
 
+  /// The work an `externalWaiting` notice is about: its ID is the work and
+  /// the number of the wake.
+  String? get work => kind == ManagementRoomNoticeKind.externalWaiting
+      ? id.substring(
+          0,
+          id.lastIndexOf(':') < 0 ? id.length : id.lastIndexOf(':'),
+        )
+      : null;
+
   /// The same for a notice that is told twice.
   String get key => '${kind.name}:$id';
 }
@@ -53,8 +67,9 @@ class const ManagementRoomNotice({
 const _payloadKind = 'roomNotice';
 
 AgentStatusNotification composeManagementRoomNotification(
-  ManagementRoomNotice notice,
-) {
+  ManagementRoomNotice notice, [
+  AleraLocalizations words = const AleraLocalizations(Locale('en')),
+]) {
   final agent = notice.agentName.isEmpty ? 'Agent' : notice.agentName;
   final body = [
     notice.projectName,
@@ -68,10 +83,39 @@ AgentStatusNotification composeManagementRoomNotification(
       .question => '$agent asks you to choose',
       .wakesLow => '$agent is close to its limit for today',
       .wakesUsedUp => '$agent reached its limit for today',
+      .externalWaiting => words.translateTemplate(
+        '{name} has not claimed its work',
+        <String, String>{'name': agent},
+      ),
     },
-    body: body.isEmpty ? 'Open the group chat' : body,
-    payload: jsonEncode({'kind': _payloadKind, 'id': notice.id}),
+    body: notice.work != null
+        ? <String>[
+            words.translate(
+              'Look in the Dot chat whether it waits for your approval.',
+            ),
+            if (body.isNotEmpty) body,
+          ].join(' ')
+        : body.isEmpty
+        ? 'Open the group chat'
+        : body,
+    payload: jsonEncode({
+      'kind': _payloadKind,
+      'id': notice.id,
+      'work': ?notice.work,
+    }),
   );
+}
+
+/// The work a selected notification leads to, if it names one.
+String? managementRoomNotificationWork(String payload) {
+  try {
+    return switch (jsonDecode(payload)) {
+      {'kind': _payloadKind, 'work': final String work} => work,
+      _ => null,
+    };
+  } on FormatException {
+    return null;
+  }
 }
 
 /// Notifications of every kind reach every listener.

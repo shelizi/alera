@@ -447,6 +447,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
             ? null
             : () => _leave(() => open(opens)),
         offersWorker: true,
+        dispatchNow: null,
         changedFiles: null,
         discard: null,
         check: null,

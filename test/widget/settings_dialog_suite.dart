@@ -76,6 +76,7 @@ Future<ProviderContainer> _pumpSettingsDialog(
   String? initialProjectId,
   List<dynamic> extraOverrides = const <dynamic>[],
   Locale? locale,
+  bool externalAgents = false,
 }) async {
   await tester.binding.setSurfaceSize(surfaceSize);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -97,6 +98,10 @@ Future<ProviderContainer> _pumpSettingsDialog(
             ]),
       ),
       aleraUpdateServiceProvider.overrideWithValue(_FakeUpdateService()),
+      // The dialog asks what the Host can do; no test may reach a real one.
+      runtimeHostCapabilityClientProvider.overrideWithValue(
+        _FakeCapabilityClient(externalAgents),
+      ),
       aiAssistModelDiscoveryServiceProvider.overrideWithValue(
         modelDiscoveryService ?? const _FakeAiAssistModelDiscoveryService(),
       ),

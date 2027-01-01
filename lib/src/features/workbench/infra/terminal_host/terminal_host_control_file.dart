@@ -132,6 +132,7 @@ Future<_TerminalHostControl?> _readControl(File file) async {
       ),
       supportsConfigurationSync: capabilities.contains('configurationSyncV1'),
       supportsLeadSettingsSync: capabilities.contains('leadSettingsSyncV1'),
+      supportsExternalAgents: capabilities.contains('externalAgentsV1'),
     );
   } catch (_) {
     return null;

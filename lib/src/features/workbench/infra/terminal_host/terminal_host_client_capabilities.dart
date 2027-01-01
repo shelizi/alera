@@ -31,6 +31,7 @@ mixin _RuntimeHostCapabilitySupport
         connection.supportsWorkspaceSections,
       'configurationSyncV1' => connection.supportsConfigurationSync,
       'leadSettingsSyncV1' => connection.supportsLeadSettingsSync,
+      'externalAgentsV1' => connection.supportsExternalAgents,
       _ => false,
     };
   }

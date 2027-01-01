@@ -543,6 +543,11 @@ const managementStrings = <String, List<String>>{
   'Cancelling': ['取消中', '取消中', 'キャンセル中'],
   'Change Agent': ['更換 Agent', '更换 Agent', 'エージェントを変更'],
   'Change and Send Again': ['改選後另派', '改选后另派', '選び直して送る'],
+  'Changed build or script files, check them before running: {files}': [
+    '改到建置或腳本的檔案，執行前請先看過：{files}',
+    '改到构建或脚本的文件，运行前请先看过：{files}',
+    'ビルドやスクリプトのファイルが変更されています。実行前に確認してください：{files}',
+  ],
   'Changed {count} file': [
     '修改 {count} 個檔案',
     '修改 {count} 个文件',
@@ -623,6 +628,7 @@ const managementStrings = <String, List<String>>{
   'Choose one': ['單選', '单选', '1 つ選択'],
   'Choose one or more': ['可複選', '可多选', '複数選択可'],
   'Choose session': ['選擇對話', '选择会话', 'セッションを選択'],
+  'Claimed': ['已領取', '已领取', '受け取り済み'],
   'Clear': ['清除', '清除', 'クリア'],
   'Clear All': ['全部清除', '全部清除', 'すべて消去'],
   'Clear Filter': ['清除篩選', '清除筛选', 'フィルターをクリア'],
@@ -708,6 +714,11 @@ const managementStrings = <String, List<String>>{
   'Conversation control': ['對話控制', '会话控制', '会話の操作'],
   'Conversation: {id}': ['對話識別：{id}', '会话标识：{id}', '会話 ID：{id}'],
   'Copied': ['已複製', '已复制', 'コピーしました'],
+  'Copied, Paste It To The Agent': [
+    '已複製，請貼給對方',
+    '已复制，请贴给对方',
+    'コピーしました。相手に貼り付けてください',
+  ],
   'Copy': ['複製', '复制', 'コピー'],
   'Copy All': ['全部複製', '全部复制', 'すべてコピー'],
   'Copy Command': ['複製指令', '复制命令', 'コマンドをコピー'],
@@ -716,6 +727,7 @@ const managementStrings = <String, List<String>>{
   'Copy message': ['複製訊息', '复制消息', 'メッセージをコピー'],
   'Copy source': ['複製原始碼', '复制源代码', 'ソースをコピー'],
   'Copy tool call ID': ['複製工具呼叫 ID', '复制工具调用 ID', 'ツール呼び出し ID をコピー'],
+  'Could Not Copy': ['無法複製', '无法复制', 'コピーできませんでした'],
   'Could not change the Agent. Wait for its current reply, then try again.': [
     '無法更換 Agent。請等目前的回覆結束再試。',
     '无法更换 Agent。请等当前回复结束后再试。',
@@ -884,6 +896,7 @@ const managementStrings = <String, List<String>>{
     '切断中 · キャッシュ履歴のみ',
   ],
   'Dismiss warning': ['關閉警告', '关闭警告', '警告を閉じる'],
+  'Dispatch Now': ['立刻派', '立刻派', '今すぐ依頼'],
   'Dispatch Order': ['派工順序', '派工顺序', 'ディスパッチ順'],
   'Dock': ['放回主視窗', '放回主窗口', 'メインウィンドウに戻す'],
   'Docs': ['文件', '文档', 'ドキュメント'],
@@ -2219,6 +2232,7 @@ const managementStrings = <String, List<String>>{
     '正在发送切换指令...',
     '切り替えコマンドを送信中...',
   ],
+  'Sending the wake message…': ['正在送出叫醒訊息…', '正在发送唤醒消息…', '呼び出しメッセージを送信中…'],
   'Sending…': ['傳送中…', '发送中…', '送信中…'],
   'Sent, Unconfirmed': ['已送出（未確認）', '已发送（未确认）', '送信済み（未確認）'],
   'Session creation is pending. Retry using the same session ID.': [
@@ -2373,6 +2387,11 @@ const managementStrings = <String, List<String>>{
   ],
   'Status not reported': ['未回報狀態', '未报告状态', '状態未報告'],
   'Status since: {time}': ['狀態起始時間：{time}', '状态起始时间：{time}', 'この状態の開始: {time}'],
+  'Still checking which files it changed…': [
+    '還在檢查改了哪些檔案…',
+    '还在检查改了哪些文件…',
+    '変更されたファイルを確認中…',
+  ],
   'Stop': ['停止', '停止', '停止'],
   'Stop After Hours Without You': [
     '你沒有發言幾小時後停止',
@@ -2434,6 +2453,11 @@ const managementStrings = <String, List<String>>{
     '已在另一台電腦接手',
     '已在另一台电脑接手',
     '別のコンピューターで引き継ぎ済み',
+  ],
+  'Taken back if there is no activity for {minutes} min.': [
+    '{minutes} 分鐘內沒動靜會收回。',
+    '{minutes} 分钟内没动静会收回。',
+    '{minutes} 分間動きがないと回収されます。',
   ],
   'Taken over on {name} by its lead.': [
     '{name} 的組長已接手。',
@@ -3400,6 +3424,11 @@ const managementStrings = <String, List<String>>{
     '{host} 的用户接手了这项工作。',
     '{host} のユーザーがこの作業を引き継ぎました。',
   ],
+  'The wake message may not have arrived. Use Dispatch Now.': [
+    '叫醒訊息可能沒送到，請用「立刻派」。',
+    '唤醒消息可能没送到，请用“立刻派”。',
+    '呼び出しが届いていない可能性があります。「今すぐ依頼」を使ってください。',
+  ],
   'The work changed meanwhile. Look at it again.': [
     '這期間工作有變動，請重新查看。',
     '这期间工作有变动，请重新查看。',
@@ -3998,6 +4027,11 @@ const managementStrings = <String, List<String>>{
   'Unpin Bot': ['取消釘選 Bot', '取消固定 Bot', 'Bot のピン留めを解除'],
   'Unpin Message': ['取消釘選訊息', '取消置顶消息', 'ピン留めを解除'],
   'Unread Messages': ['未讀訊息', '未读消息', '未読メッセージ'],
+  'Unread by the Agent: {count}': [
+    '對方未讀：{count}',
+    '对方未读：{count}',
+    '相手の未読：{count}',
+  ],
   'Unsaved': ['未儲存', '未保存', '未保存'],
   'Unsaved history - retry save': ['未儲存歷史－重試儲存', '未保存历史－重试保存', '未保存の履歴－保存を再試行'],
   'Unstaged': ['未暫存', '未暂存', '未ステージ'],
@@ -4069,6 +4103,7 @@ const managementStrings = <String, List<String>>{
         '请等当前的回复完成或取消后，再开始新对话。',
         '現在の応答が終わるのを待つか、キャンセルしてから新しい会話を始めてください。',
       ],
+  'Waiting To Be Claimed': ['等待領取', '等待领取', '受け取り待ち'],
   'Waiting for Connection': ['等待連線', '等待连接', '接続待ち'],
   'Waiting for Its Turn': ['等候輪到它', '等候轮到它', '順番待ち'],
   'Waiting for Review ({count})': [
