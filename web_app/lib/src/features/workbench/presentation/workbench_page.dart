@@ -16,6 +16,7 @@ import 'package:alera_web/src/features/management/application/room_status.dart';
 import 'package:alera_web/src/features/management/presentation/chat_tabs.dart';
 import 'package:alera_web/src/features/management/presentation/open_chat_page.dart';
 import 'package:alera_web/src/features/quotas/presentation/quotas_page.dart';
+import 'package:alera_web/src/features/workbench/domain/web_host_retry_policy.dart';
 import 'package:alera_web/src/features/workbench/application/agent_alerts.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
@@ -878,10 +879,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
   ) =>
       view == .chats &&
       connection.value != null &&
-      (connection.error == null ||
-          isHostReachabilityFailure(
-            normalizeHostConnectionError(connection.error!),
-          ));
+      (connection.error == null || keepsOpenChat(connection.error!));
 
   Widget _chatStrip() => Container(
     height: AleraWebTokens.headerHeight,

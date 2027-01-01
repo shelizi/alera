@@ -1,6 +1,7 @@
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/workbench/domain/web_host_retry_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 void main() {
   const offline = AleraCloudException(
@@ -8,6 +9,27 @@ void main() {
     statusCode: 404,
     code: 'runtime_unavailable',
   );
+
+  test('an open chat stays while the network or the relay is gone', () {
+    for (final error in [
+      offline,
+      const AleraCloudException('Cloud request failed', statusCode: 502),
+      http.ClientException('Failed to fetch'),
+      const RuntimeConnectionLost(),
+      const HostUnreachableException(),
+    ]) {
+      expect(keepsOpenChat(error), isTrue, reason: '$error');
+    }
+    for (final error in [
+      const AleraCloudException('Not approved.', statusCode: 403),
+      const AleraCloudException('Signed out.', statusCode: 401),
+      const RuntimeConnectionReplaced(),
+      const RelayPeerRefused(),
+      StateError('Pair this Host again.'),
+    ]) {
+      expect(keepsOpenChat(error), isFalse, reason: '$error');
+    }
+  });
 
   test('an initially offline Host waits for the user to retry', () {
     expect(WebHostRetryPolicy().shouldRetry(offline), isFalse);

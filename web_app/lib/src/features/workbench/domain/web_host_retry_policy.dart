@@ -33,6 +33,13 @@ class WebHostRetryPolicy {
       (error.statusCode == 401 || error.statusCode == 403);
 }
 
+/// Whether [error] only says that the Host cannot be reached for now, so a
+/// chat that is open stays on the page while the next attempt is made. The
+/// relay and the account fail in their own ways when the network is gone.
+bool keepsOpenChat(Object error) =>
+    isRetryableHostFailure(error) ||
+    error is AleraCloudException && error.code == 'runtime_unavailable';
+
 /// What a failed greeting means. An error reply on a [connected] socket is the
 /// Host saying no, unless it only says to ask again.
 Object hostGreetingFailure(Object error, {required bool connected}) {
