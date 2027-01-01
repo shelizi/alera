@@ -289,7 +289,7 @@ pub(super) async fn to_target(
             .await;
             return Err(error);
         }
-        if let Err(code) = super::peer_work::task(body.clone()) {
+        if let Err(code) = super::peer_task::task(body.clone()) {
             audit_originating(store, t, kind, &id, "refused", Some(code.into())).await;
             return Err(HostError::format(code));
         }

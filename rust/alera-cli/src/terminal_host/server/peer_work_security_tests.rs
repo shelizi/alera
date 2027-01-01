@@ -1199,7 +1199,8 @@ async fn a_waiting_task_answers_the_same_again_until_it_is_cancelled() {
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
 async fn a_task_whose_files_are_late_fails_and_stays_failed() {
-    use crate::terminal_host::server::peer_work::{build_incoming_entries, task};
+    use crate::terminal_host::server::peer_pending_dispatch::build_incoming_entries;
+    use crate::terminal_host::server::peer_task::task;
     use alera_core::runtime::NewPeerPendingDispatch;
     use chrono::{Duration, Utc};
     let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
