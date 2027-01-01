@@ -134,6 +134,9 @@ async fn a_path_that_stays_as_it_was_is_looked_at_less_often() {
     assert_eq!(pause_after_a_look().await, AGAIN);
     assert_eq!(pause_after_a_look().await, AGAIN * 2);
     assert_eq!(pause_after_a_look().await, AGAIN * 4);
+    // A missing file may be written any moment.
+    assert_eq!(pause_after_a_look().await, MISSING_LATEST);
+    assert_eq!(pause_after_a_look().await, MISSING_LATEST);
     std::fs::write(&path, "hello").unwrap();
     assert_eq!(pause_after_a_look().await, AGAIN);
     for _ in 0..8 {

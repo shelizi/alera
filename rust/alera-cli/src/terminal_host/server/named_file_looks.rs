@@ -15,6 +15,8 @@ const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 /// path that stays as it was.
 const AGAIN: Duration = Duration::from_secs(10);
 const LATEST: Duration = Duration::from_secs(300);
+/// A message often names a file before it is written.
+const MISSING_LATEST: Duration = Duration::from_secs(60);
 /// Several files that are found one after another are one change.
 const TOGETHER: Duration = Duration::from_millis(300);
 const MAX_DRIVES: usize = 16;
@@ -185,9 +187,13 @@ impl FileLooks {
             let before = looks.known.get(&path);
             let differs = before.and_then(|known| known.found.as_ref()) != found.as_ref();
             let last = before.map_or(Duration::ZERO, |known| known.pause);
+            let latest = match found {
+                Some(_) => LATEST,
+                None => MISSING_LATEST,
+            };
             let pause = match differs || last.is_zero() {
                 true => AGAIN,
-                false => (last * 2).min(LATEST),
+                false => (last * 2).min(latest),
             };
             changed |= differs;
             let known = Known {
