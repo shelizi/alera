@@ -1,5 +1,5 @@
 use super::*;
-use crate::runtime::{is_secret_file_name, RuntimeStore};
+use crate::runtime::{is_secret_file_name, ExternalRequestKey, RuntimeStore};
 
 async fn store() -> (tempfile::TempDir, RuntimeStore) {
     let dir = tempfile::tempdir().unwrap();
@@ -60,7 +60,7 @@ async fn a_grant_waits_until_it_is_confirmed_and_joining_replaces_the_old_one() 
         ExternalStanding::Pending { new: false }
     );
     let agent = store
-        .confirm_external_grant("one", new_agent("a"), now)
+        .confirm_external_grant("one", new_agent("a"), true, now)
         .await
         .unwrap();
     assert_eq!(
@@ -69,7 +69,7 @@ async fn a_grant_waits_until_it_is_confirmed_and_joining_replaces_the_old_one() 
     );
     see("two").await.unwrap();
     store
-        .confirm_external_grant("two", ExternalAgentChoice::Existing("a".into()), now)
+        .confirm_external_grant("two", ExternalAgentChoice::Existing("a".into()), true, now)
         .await
         .unwrap();
     assert_eq!(see("one").await.unwrap(), ExternalStanding::Refused);
@@ -143,4 +143,51 @@ fn key_and_credential_names_are_recognised() {
     for name in ["keyboard.dart", "monkey", "my_secrets.rs", "pem"] {
         assert!(!is_secret_file_name(name), "{name}");
     }
+}
+
+#[tokio::test]
+async fn access_follows_what_the_user_chose() {
+    let (_dir, store) = store().await;
+    let now = Utc::now();
+    store
+        .see_external_grant("one", "Dot", true, now)
+        .await
+        .unwrap();
+    let agent = store
+        .confirm_external_grant("one", new_agent("a"), false, now)
+        .await
+        .unwrap();
+    assert!(!agent.can_write);
+    let raised = store
+        .update_external_agent("a", None, Some(true), None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(raised.can_write);
+    assert_eq!(raised.display_name, "Dot");
+}
+
+#[test]
+fn a_changed_index_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let repository = git2::Repository::init(dir.path()).unwrap();
+    let add = |name: &str| {
+        std::fs::write(dir.path().join(name), "x").unwrap();
+        let mut index = repository.index().unwrap();
+        index.add_path(std::path::Path::new(name)).unwrap();
+        index.write().unwrap();
+    };
+    add("main.rs");
+    assert!(crate::runtime::tracked_secret_files(dir.path())
+        .unwrap()
+        .is_empty());
+    add("server.pem");
+    assert_eq!(
+        crate::runtime::tracked_secret_files(dir.path()).unwrap(),
+        ["server.pem"]
+    );
+    assert_eq!(
+        crate::runtime::last_secret_files(dir.path()),
+        Some(vec!["server.pem".to_owned()])
+    );
 }

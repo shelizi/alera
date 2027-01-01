@@ -2,9 +2,12 @@
 //! widens access. A phone or browser reads it and turns it off.
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::path::PathBuf;
 
 use alera_core::runtime::{
-    tracked_secret_files, ExternalAgentChoice, ExternalProject, MAX_EXTERNAL_AGENT_CONCURRENT,
+    last_secret_files, tracked_secret_files, ExternalAgentChoice, ExternalProject, RuntimeStore,
+    MAX_EXTERNAL_AGENT_CONCURRENT,
 };
 use chrono::Utc;
 use serde::Deserialize;
@@ -54,6 +57,8 @@ struct SharedProject {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ConfirmGrant {
     grant_id: String,
+    #[serde(default)]
+    access: Access,
     agent_id: Option<String>,
     display_name: Option<String>,
 }
@@ -74,6 +79,7 @@ struct AgentName {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UpdateAgent {
     agent_id: String,
+    access: Option<Access>,
     display_name: Option<String>,
     max_concurrent: Option<u32>,
 }
@@ -83,6 +89,28 @@ struct UpdateAgent {
 struct Audit {
     before: Option<i64>,
     limit: i64,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Access {
+    #[default]
+    Read,
+    Write,
+}
+
+impl Access {
+    fn can_write(self) -> bool {
+        matches!(self, Self::Write)
+    }
+}
+
+/// Whether a view may read the repository indexes, which takes a while, or
+/// only repeats what was read before.
+#[derive(Clone, Copy)]
+enum Scan {
+    Now,
+    LastKnown,
 }
 
 fn read<T: for<'de> Deserialize<'de>>(payload: &Value) -> HostResult<T> {
@@ -115,22 +143,39 @@ impl ServerActor {
             ));
         }
         let store = self.runtime_store.clone();
-        // Whether access may have become narrower.
-        let mut narrowed = false;
-        let result = match request_type {
-            "external.access" => self.external_view(true).await?,
+        match request_type {
+            // Reading repository indexes never happens on the actor.
+            "external.access" => {
+                let relay = self.account_push.relay_status["state"].clone();
+                self.answer_external(client_id, request_id, async move {
+                    access_view(&store, relay, Some(Scan::Now)).await
+                });
+                return Ok(());
+            }
+            "external.setAccess" => {
+                let request: SetAccess = read(payload)?;
+                check_globs(&request.deny_globs)?;
+                let relay = self.account_push.relay_status["state"].clone();
+                let inbox = self.inbox.clone();
+                self.answer_external(client_id, request_id, async move {
+                    let scan = apply_set_access(&store, request).await?;
+                    let _ = inbox.send(ServerCommand::ExternalAccessChanged);
+                    drain_worktree_locks().await;
+                    access_view(&store, relay, Some(scan)).await
+                });
+                return Ok(());
+            }
             "external.audit" => {
                 let query: Audit = read(payload)?;
                 let items = store
                     .external_audit(query.before, query.limit)
                     .await
                     .map_err(stored)?;
-                json!({ "items": items })
-            }
-            "external.setAccess" => {
-                self.set_external_access(read(payload)?).await?;
-                narrowed = true;
-                self.external_view(true).await?
+                self.client_write(
+                    client_id,
+                    ok_response(request_id, json!({ "items": items })),
+                );
+                return Ok(());
             }
             "external.confirmGrant" => {
                 let confirm: ConfirmGrant = read(payload)?;
@@ -147,11 +192,14 @@ impl ServerActor {
                     }
                 };
                 store
-                    .confirm_external_grant(&confirm.grant_id, choice, Utc::now())
+                    .confirm_external_grant(
+                        &confirm.grant_id,
+                        choice,
+                        confirm.access.can_write(),
+                        Utc::now(),
+                    )
                     .await
                     .map_err(stored)?;
-                narrowed = true;
-                self.external_view(true).await?
             }
             "external.revokeGrant" => {
                 let grant: GrantName = read(payload)?;
@@ -159,8 +207,6 @@ impl ServerActor {
                     .revoke_external_grant(&grant.grant_id, Utc::now())
                     .await
                     .map_err(stored)?;
-                narrowed = true;
-                self.external_view(true).await?
             }
             "external.revokeAgent" => {
                 let agent: AgentName = read(payload)?;
@@ -168,8 +214,6 @@ impl ServerActor {
                     .revoke_external_agent(&agent.agent_id, Utc::now())
                     .await
                     .map_err(stored)?;
-                narrowed = true;
-                self.external_view(true).await?
             }
             "external.updateAgent" => {
                 let update: UpdateAgent = read(payload)?;
@@ -181,33 +225,44 @@ impl ServerActor {
                 }
                 let display_name = update.display_name.as_deref().map(name).transpose()?;
                 store
-                    .update_external_agent(&update.agent_id, display_name, update.max_concurrent)
+                    .update_external_agent(
+                        &update.agent_id,
+                        display_name,
+                        update.access.map(Access::can_write),
+                        update.max_concurrent,
+                    )
                     .await
                     .map_err(stored)?
                     .ok_or_else(|| HostError::state("There is no such external Agent."))?;
-                self.external_view(true).await?
             }
             _ => return Err(HostError::format("Unknown external access request.")),
-        };
-        if !matches!(request_type, "external.access" | "external.audit") {
-            self.external_changed().await;
         }
-        if narrowed {
-            // Answered once the changes that had begun are done, and never by
-            // holding up the Host.
-            let inbox = self.inbox.clone();
-            tokio::spawn(async move {
-                drain_worktree_locks().await;
-                let _ = inbox.send(ServerCommand::ExternalReply {
-                    client_id,
-                    request_id,
-                    result,
-                });
-            });
-        } else {
-            self.client_write(client_id, ok_response(request_id, result));
-        }
+        self.external_changed().await;
+        let relay = self.account_push.relay_status["state"].clone();
+        // Answered once the changes that had begun are done, and never by
+        // holding up the Host.
+        self.answer_external(client_id, request_id, async move {
+            drain_worktree_locks().await;
+            access_view(&store, relay, Some(Scan::LastKnown)).await
+        });
         Ok(())
+    }
+
+    fn answer_external(
+        &self,
+        client_id: u64,
+        request_id: i64,
+        work: impl Future<Output = HostResult<Value>> + Send + 'static,
+    ) {
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            let result = work.await;
+            let _ = inbox.send(ServerCommand::ExternalReply {
+                client_id,
+                request_id,
+                result,
+            });
+        });
     }
 
     /// `externalAccess` and `disableExternalAccess` of a phone, after its
@@ -218,7 +273,8 @@ impl ServerActor {
         payload: &Value,
     ) -> HostResult<Value> {
         if method == "externalAccess" {
-            return self.external_view(false).await;
+            let relay = self.account_push.relay_status["state"].clone();
+            return access_view(&self.runtime_store, relay, None).await;
         }
         match payload.get("agentId") {
             Some(agent) => {
@@ -244,134 +300,161 @@ impl ServerActor {
         self.broadcast_authenticated(event("externalAccessChanged", json!({})));
         self.apply_external_access().await;
     }
+}
 
-    async fn set_external_access(&mut self, request: SetAccess) -> HostResult<()> {
-        if request.deny_globs.len() > MAX_GLOBS
-            || request
-                .deny_globs
-                .iter()
-                .any(|glob| glob.is_empty() || glob.chars().count() > MAX_GLOB_CHARS)
-        {
-            return Err(HostError::format("The deny list is too long."));
-        }
-        let mut projects = Vec::new();
-        for shared in request.projects {
-            let blocked = self.external_blocked_reason(&shared.project_id).await?;
-            if let Some(reason) = blocked {
+fn check_globs(globs: &[String]) -> HostResult<()> {
+    if globs.len() > MAX_GLOBS
+        || globs
+            .iter()
+            .any(|glob| glob.is_empty() || glob.chars().count() > MAX_GLOB_CHARS)
+    {
+        return Err(HostError::format("The deny list is too long."));
+    }
+    Ok(())
+}
+
+/// Only a project that is new or may now be changed is checked, so that a file
+/// that appeared later never stands in the way of closing or narrowing.
+async fn apply_set_access(store: &RuntimeStore, request: SetAccess) -> HostResult<Scan> {
+    let shared = store.external_projects().await.map_err(stored)?;
+    let mut scan = Scan::LastKnown;
+    let mut projects = Vec::new();
+    for wanted in request.projects {
+        let known = shared
+            .iter()
+            .find(|project| project.project_id == wanted.project_id);
+        if known.is_none_or(|project| wanted.allow_write && !project.allow_write) {
+            if let Some(reason) = blocked_reason(store, &wanted.project_id, Scan::Now).await? {
                 return Err(HostError::state(reason));
             }
-            projects.push(ExternalProject {
-                project_id: shared.project_id,
-                allow_write: shared.allow_write,
-            });
+            scan = Scan::Now;
         }
-        self.runtime_store
-            .set_external_access(
-                request.expected_revision,
-                request.enabled,
-                &projects,
-                &request.deny_globs,
-                Utc::now(),
-            )
-            .await
-            .map_err(stored)?
-            .ok_or_else(|| HostError::state("External access changed. Read it again."))?;
-        Ok(())
+        projects.push(ExternalProject {
+            project_id: wanted.project_id,
+            allow_write: wanted.allow_write,
+        });
     }
+    // The revision refuses this when the projects changed since they were read.
+    store
+        .set_external_access(
+            request.expected_revision,
+            request.enabled,
+            &projects,
+            &request.deny_globs,
+            Utc::now(),
+        )
+        .await
+        .map_err(stored)?
+        .ok_or_else(|| HostError::state("External access changed. Read it again."))?;
+    Ok(scan)
+}
 
-    /// Why a project cannot be shared, for the user of this computer.
-    async fn external_blocked_reason(&self, project_id: &str) -> HostResult<Option<String>> {
-        let project = self
-            .runtime_store
-            .find_project(project_id)
+/// Why a project cannot be shared, for the user of this computer.
+async fn blocked_reason(
+    store: &RuntimeStore,
+    project_id: &str,
+    scan: Scan,
+) -> HostResult<Option<String>> {
+    let project = store
+        .find_project(project_id)
+        .await
+        .map_err(stored)?
+        .ok_or_else(|| HostError::state("There is no such project."))?;
+    let path = PathBuf::from(&project.repo_path);
+    let files = match scan {
+        Scan::LastKnown => match last_secret_files(&path) {
+            Some(files) => Ok(files),
+            None => return Ok(None),
+        },
+        Scan::Now => tokio::task::spawn_blocking(move || tracked_secret_files(&path))
             .await
-            .map_err(stored)?
-            .ok_or_else(|| HostError::state("There is no such project."))?;
-        let path = std::path::PathBuf::from(&project.repo_path);
-        let files = tokio::task::spawn_blocking(move || tracked_secret_files(&path))
-            .await
-            .map_err(|_| HostError::state("The project could not be checked."))?;
-        Ok(match files {
-            Err(_) => Some(format!("{}: not a readable git repository.", project.name)),
-            Ok(files) if files.is_empty() => None,
-            Ok(files) => Some(format!(
-                "{}: version control holds keys or credentials: {}",
-                project.name,
-                files.join(", ")
-            )),
-        })
+            .map_err(|_| HostError::state("The project could not be checked."))?,
+    };
+    Ok(match files {
+        Err(_) => Some(format!("{}: not a readable git repository.", project.name)),
+        Ok(files) if files.is_empty() => None,
+        Ok(files) => Some(format!(
+            "{}: version control holds keys or credentials: {}",
+            project.name,
+            files.join(", ")
+        )),
+    })
+}
+
+/// `external.access`. A phone passes no scan and gets neither the deny list
+/// nor the reasons, so nothing is read from its projects.
+async fn access_view(
+    store: &RuntimeStore,
+    relay_state: Value,
+    local: Option<Scan>,
+) -> HostResult<Value> {
+    let settings = store.external_settings().await.map_err(stored)?;
+    let grants = store.external_grants(Utc::now()).await.map_err(stored)?;
+    let mut active: HashMap<&str, _> = HashMap::new();
+    let mut pending = Vec::new();
+    for grant in &grants {
+        match grant.agent_id.as_deref() {
+            Some(agent) if grant.state == "active" => {
+                active.insert(agent, grant);
+            }
+            _ => pending.push(json!({
+                "grantId": grant.grant_id,
+                "clientName": grant.client_name,
+                "access": if grant.can_write { "write" } else { "read" },
+                "firstSeenAt": grant.first_seen_at,
+            })),
+        }
     }
-
-    /// `external.access`. A phone gets the same without the deny list.
-    async fn external_view(&self, local: bool) -> HostResult<Value> {
-        let store = &self.runtime_store;
-        let settings = store.external_settings().await.map_err(stored)?;
-        let grants = store.external_grants(Utc::now()).await.map_err(stored)?;
-        let mut active: HashMap<&str, _> = HashMap::new();
-        let mut pending = Vec::new();
-        for grant in &grants {
-            match grant.agent_id.as_deref() {
-                Some(agent) if grant.state == "active" => {
-                    active.insert(agent, grant);
-                }
-                _ => pending.push(json!({
+    let agents: Vec<Value> = store
+        .external_agents()
+        .await
+        .map_err(stored)?
+        .into_iter()
+        .map(|agent| {
+            let grant = active.get(agent.agent_id.as_str());
+            json!({
+                "agentId": agent.agent_id,
+                "displayName": agent.display_name,
+                "access": if agent.can_write { "write" } else { "read" },
+                "maxConcurrent": agent.max_concurrent,
+                "lastSeenAt": grant.map(|grant| grant.last_seen_at),
+                "revoked": agent.revoked,
+                "grant": grant.map(|grant| json!({
                     "grantId": grant.grant_id,
                     "clientName": grant.client_name,
-                    "access": if grant.can_write { "write" } else { "read" },
-                    "firstSeenAt": grant.first_seen_at,
                 })),
-            }
-        }
-        let agents: Vec<Value> = store
-            .external_agents()
-            .await
-            .map_err(stored)?
-            .into_iter()
-            .map(|agent| {
-                let grant = active.get(agent.agent_id.as_str());
-                json!({
-                    "agentId": agent.agent_id,
-                    "displayName": agent.display_name,
-                    "access": if agent.can_write { "write" } else { "read" },
-                    "maxConcurrent": agent.max_concurrent,
-                    "lastSeenAt": grant.map(|grant| grant.last_seen_at),
-                    "revoked": agent.revoked,
-                    "grant": grant.map(|grant| json!({
-                        "grantId": grant.grant_id,
-                        "clientName": grant.client_name,
-                    })),
-                })
             })
-            .collect();
-        let mut projects = Vec::new();
-        for project in store.external_projects().await.map_err(stored)? {
+        })
+        .collect();
+    let mut projects = Vec::new();
+    for project in store.external_projects().await.map_err(stored)? {
+        let mut row = json!({
+            "projectId": project.project_id,
+            "allowWrite": project.allow_write,
+        });
+        if let Some(scan) = local {
             // A project that is gone is still listed, so it can be removed.
-            let blocked = self
-                .external_blocked_reason(&project.project_id)
+            let reason = blocked_reason(store, &project.project_id, scan)
                 .await
                 .unwrap_or_else(|_| Some("The project is not available.".to_owned()));
-            let mut row = json!({
-                "projectId": project.project_id,
-                "allowWrite": project.allow_write,
-            });
-            if let Some(reason) = blocked.filter(|_| local) {
+            if let Some(reason) = reason {
                 row["blockedReason"] = json!(reason);
             }
-            projects.push(row);
         }
-        let mut view = json!({
-            "enabled": settings.enabled,
-            "revision": settings.revision,
-            "relayState": self.account_push.relay_status["state"],
-            "projects": projects,
-            "agents": agents,
-            "pendingGrants": pending,
-        });
-        if local {
-            view["denyGlobs"] = json!(settings.deny_globs);
-        }
-        Ok(view)
+        projects.push(row);
     }
+    let mut view = json!({
+        "enabled": settings.enabled,
+        "revision": settings.revision,
+        "relayState": relay_state,
+        "projects": projects,
+        "agents": agents,
+        "pendingGrants": pending,
+    });
+    if local.is_some() {
+        view["denyGlobs"] = json!(settings.deny_globs);
+    }
+    Ok(view)
 }
 
 #[cfg(test)]

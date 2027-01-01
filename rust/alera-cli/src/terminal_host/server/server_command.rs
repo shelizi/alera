@@ -31,7 +31,7 @@ pub enum ServerCommand {
     ExternalReply {
         client_id: u64,
         request_id: i64,
-        result: Value,
+        result: HostResult<Value>,
     },
     /// Another computer asks to connect.
     PeerAccessChanged,

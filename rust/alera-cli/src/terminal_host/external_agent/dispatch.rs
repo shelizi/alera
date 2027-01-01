@@ -14,8 +14,8 @@ use super::super::remote_mcp_policy::ToolAccess;
 use super::super::server::ServerCommand;
 use super::admission::{self, internal, profile_of, sha256_hex, GuardedClaims, IncomingCall};
 use super::{
-    drain_worktree_locks, files, tools, work, CallContext, ClaimCheck, ErrorCode, ExternalAccess,
-    ExternalError, ExternalToolHandler,
+    files, tools, work, CallContext, ClaimCheck, ErrorCode, ExternalAccess, ExternalError,
+    ExternalToolHandler,
 };
 
 /// A stored result above this is not kept, and a repeat answers that the
@@ -79,6 +79,7 @@ impl ExternalDispatcher {
             inner: work.clone(),
         });
         let files = Arc::new(files::FileTools {
+            store: store.clone(),
             claims: claims.clone(),
         });
         let handlers: Vec<Arc<dyn ExternalToolHandler>> = vec![work, files];
@@ -127,7 +128,7 @@ impl ExternalDispatcher {
                 return Err(error);
             }
         };
-        let context = admission::context(&admitted.agent, &claims.grant_id);
+        let context = admission::context(&admitted.agent, &claims.grant_id, claims.access);
         self.execute(context, call.tool, admitted.arguments).await
     }
 
@@ -162,17 +163,19 @@ impl ExternalDispatcher {
         }
     }
 
-    /// For `mcp.revoke`. Calls of the grant are refused from here on.
-    pub(in crate::terminal_host) async fn revoke_grant(&self, grant_id: &str) {
+    /// For `mcp.revoke`. True once it is stored, and calls of the grant are
+    /// refused from then on.
+    pub(in crate::terminal_host) async fn revoke_grant(&self, grant_id: &str) -> bool {
         if let Err(error) = self
             .store
             .revoke_external_grant(grant_id, chrono::Utc::now())
             .await
         {
             tracing::warn!(%error, "external grant could not be revoked");
+            return false;
         }
-        drain_worktree_locks().await;
         let _ = self.inbox.send(ServerCommand::ExternalAccessChanged);
+        true
     }
 
     async fn record(&self, entry: ExternalAuditEntry) {

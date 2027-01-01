@@ -165,11 +165,15 @@ pub use super::write_wait::with_write_wait;
 
 // external_access_store
 pub use super::external_access_store::{
-    ExternalAgent, ExternalAgentChoice, ExternalAuditEntry, ExternalGrant, ExternalProject,
-    ExternalRequestKey, ExternalRequestRecord, ExternalSettings, ExternalStanding,
-    MAX_EXTERNAL_AGENT_CONCURRENT, MAX_PENDING_EXTERNAL_GRANTS,
+    ExternalAgent, ExternalAgentChoice, ExternalGrant, ExternalProject, ExternalSettings,
+    ExternalStanding, MAX_EXTERNAL_AGENT_CONCURRENT, MAX_PENDING_EXTERNAL_GRANTS,
 };
-pub use super::external_secret_files::{is_secret_file_name, tracked_secret_files};
+pub use super::external_request_store::{
+    ExternalAuditEntry, ExternalRequestKey, ExternalRequestRecord,
+};
+pub use super::external_secret_files::{
+    is_secret_file_name, last_secret_files, tracked_secret_files,
+};
 
 // external_work_store
 

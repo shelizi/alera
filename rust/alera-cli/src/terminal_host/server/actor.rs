@@ -36,7 +36,7 @@ pub(super) use crate::terminal_host::orchestration::agent_presence::AgentPresenc
 pub(super) use crate::terminal_host::orchestration::coordinator_loop::CoordinatorHandle;
 pub(super) use crate::terminal_host::orchestration::message_delivery::skips_auto_enter;
 pub(super) use crate::terminal_host::orchestration::message_waiters::MessageWaiterRegistry;
-use crate::terminal_host::protocol::ok_response;
+use crate::terminal_host::protocol::{error_response, ok_response};
 pub(super) use crate::terminal_host::protocol::{event, TerminalHostConfig};
 pub(super) use crate::terminal_host::runtime_owner;
 pub(super) use crate::terminal_host::session::{PtyWriteCompletion, Session};
@@ -174,7 +174,13 @@ impl ServerActor {
                 client_id,
                 request_id,
                 result,
-            } => self.client_write(client_id, ok_response(request_id, result)),
+            } => self.client_write(
+                client_id,
+                match result {
+                    Ok(value) => ok_response(request_id, value),
+                    Err(error) => error_response(request_id, &error),
+                },
+            ),
             ServerCommand::PeerWork {
                 peer,
                 kind,

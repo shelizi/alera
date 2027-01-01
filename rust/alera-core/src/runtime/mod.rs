@@ -43,6 +43,7 @@ mod continued_title;
 mod desktop_shared_settings;
 mod exports;
 mod external_access_store;
+mod external_request_store;
 mod external_secret_files;
 mod external_work_store;
 mod git_favorites_store;

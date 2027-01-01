@@ -251,7 +251,8 @@ pub(super) struct Claim {
 }
 
 pub(super) trait ClaimCheck: Send + Sync {
-    /// Refuses a claim of another Agent or of a grant that was replaced.
+    /// Refuses a claim of another Agent or of a grant that was replaced. A
+    /// claim that passes renews its lease here, whatever the call does next.
     fn claim<'a>(
         &'a self,
         context: &'a CallContext,
