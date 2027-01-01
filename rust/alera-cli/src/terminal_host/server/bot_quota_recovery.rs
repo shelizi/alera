@@ -414,9 +414,10 @@ impl ServerActor {
                 continue;
             }
             if menu_open {
-                if store
-                    .mark_quota_menu_notified(&pause.assignment_id, pause.pause_epoch, now)
-                    .await?
+                if pause.menu_notified_at.is_none()
+                    && store
+                        .mark_quota_menu_notified(&pause.assignment_id, pause.pause_epoch, now)
+                        .await?
                 {
                     store
                         .enqueue_quota_pause_wake(

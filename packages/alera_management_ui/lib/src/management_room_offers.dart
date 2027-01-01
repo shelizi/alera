@@ -175,6 +175,13 @@ class ManagementRoomOffers {
             remote: ManagementRemoteDraft.of(host, project),
             closed: host.problem,
           ),
+      if (host.moreProjects)
+        ManagementRoomOffer(
+          target: (bot: false, id: host.room(''), name: host.name),
+          project: true,
+          closed:
+              'It has more than 500 projects. The rest are not listed and cannot be chosen here.',
+        ),
     ],
   ];
 

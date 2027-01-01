@@ -369,3 +369,39 @@ fn names_of_another_computer_cannot_hide_text() {
     assert_eq!(catalog("one\u{202e}", "website").cleaned_from_other(), None);
     assert_eq!(catalog("one", &"x".repeat(257)).cleaned_from_other(), None);
 }
+
+#[tokio::test]
+async fn a_list_that_leaves_projects_out_says_so() {
+    let (_dir, access) = fixture().await;
+    let store = access.store.clone();
+    let mut settings = store.peer_access_settings().await.unwrap();
+    for number in 0..500 {
+        let id = format!("many{number:03}");
+        let project = Project {
+            id: id.clone(),
+            name: id.clone(),
+            repo_path: format!("C:/many/{id}"),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+            kind: ProjectKind::Folder,
+        };
+        store.upsert_project(project).await.unwrap();
+        settings.project_ids.insert(id);
+    }
+    store.set_peer_access_settings(&settings).await.unwrap();
+    store
+        .approve_peer_source("account", "laptop", "Laptop", "k1")
+        .await
+        .unwrap();
+    let laptop = peer("laptop", "k1");
+    let list = ask(&access, &laptop, "peer.catalog", json!({})).await["payload"].clone();
+    assert_eq!(list["projects"].as_array().unwrap().len(), 500);
+    assert_eq!(list["moreProjects"], true);
+
+    // With no more than fit, nothing is said.
+    settings.project_ids.remove("shared");
+    store.set_peer_access_settings(&settings).await.unwrap();
+    let list = ask(&access, &laptop, "peer.catalog", json!({})).await["payload"].clone();
+    assert_eq!(list["projects"].as_array().unwrap().len(), 500);
+    assert_eq!(list["moreProjects"], Value::Null);
+}

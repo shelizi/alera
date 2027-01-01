@@ -366,6 +366,13 @@ void main() {
     expect(query('Fix #studio web', const []), isNull);
   });
 
+  test('a computer says that it allows more projects than it lists', () {
+    const own = {'runtimeId': 'studio', 'name': 'Studio', 'state': 'allowed'};
+    expect(ManagementRemoteHost.fromJson(own).moreProjects, isFalse);
+    final full = ManagementRemoteHost.fromJson({...own, 'moreProjects': true});
+    expect(full.moreProjects, isTrue);
+  });
+
   test('work on another computer never waits for this user', () {
     ManagementAssignment read(String state) =>
         ManagementAssignment.fromJson(_Hosts().job(state))!;

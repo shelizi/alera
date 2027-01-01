@@ -3,6 +3,7 @@
 use super::remote_files::{prepare_outgoing_manifest, PreparedFiles};
 use super::remote_lead_work::{By, RemotePost};
 use super::room_attachments::{check_message, check_worker_text, with_files};
+use super::step_times::StepTimes;
 use super::{ClientKind, ServerActor, ServerCommand};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
@@ -269,7 +270,9 @@ impl ServerActor {
                 if payload.as_object().is_none_or(|fields| !fields.is_empty()) {
                     return Err(HostError::format("Invalid room request field."));
                 }
-                let mut rooms = json!(store.room_summaries().await.map_err(stored)?);
+                let mut times = StepTimes::new("managementAgent.rooms.steps");
+                let summaries = times.time("summaries", store.room_summaries()).await;
+                let mut rooms = json!(summaries.map_err(stored)?);
                 // A list shows one line of each room.
                 for room in rooms.as_array_mut().into_iter().flatten() {
                     if let Some(text) = room["lastMessage"]["text"].as_str() {
@@ -277,37 +280,53 @@ impl ServerActor {
                             json!(text.chars().take(200).collect::<String>());
                     }
                 }
-                let mut room = json!(store.room_state().await.map_err(stored)?);
-                room["workers"] = json!(self.work_in_room(&[], None).await?);
-                room["start"] = self.room_start_choices(None).await?;
-                room["lead"] = self.room_lead().await?;
+                let state = times.time("state", store.room_state()).await;
+                let mut room = json!(state.map_err(stored)?);
+                let workers = times.time("workers", self.work_in_room(&[], None)).await;
+                room["workers"] = json!(workers?);
+                room["start"] = times.time("start", self.room_start_choices(None)).await?;
+                room["lead"] = times.time("lead", self.room_lead()).await?;
                 if room["lead"].is_null() {
                     room["leadMissing"] = self.rooms.lead.missing.clone();
                 }
-                room["pins"] = json!(self.room_pins().await?);
-                room["questions"] = json!(self.waiting_questions().await?);
-                room["waiting"] = json!(self.waiting_bots().await?);
-                room["todos"] = json!(self.room_todos_json().await?);
-                room["keepWarm"] = self.show_keep_warm().await?;
-                self.add_remote_work(&mut room).await?;
+                room["pins"] = json!(times.time("pins", self.room_pins()).await?);
+                let questions = times.time("questions", self.waiting_questions()).await;
+                room["questions"] = json!(questions?);
+                room["waiting"] = json!(times.time("waiting", self.waiting_bots()).await?);
+                room["todos"] = json!(times.time("todos", self.room_todos_json()).await?);
+                room["keepWarm"] = times.time("keepWarm", self.show_keep_warm()).await?;
+                times
+                    .time("remoteWork", self.add_remote_work(&mut room))
+                    .await?;
                 self.look_at_caches(None);
-                room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);
-                room["remindMinutes"] =
-                    json!(store.remind_after_minutes().await.map_err(stored)?);
-                // Null is no limit.
-                room["workerLimit"] = json!(store.bot_worker_limit().await.map_err(stored)?);
-                room["dispatchOrder"] = json!(store.bot_dispatch_order().await.map_err(stored)?);
-                room["leadOrder"] = json!(self.lead_rotation().await.map_err(stored)?.order);
-                room["reportFormat"] = json!(store.bot_report_format().await.map_err(stored)?);
+                times.lap("caches");
+                times
+                    .time("settings", async {
+                        room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);
+                        room["remindMinutes"] =
+                            json!(store.remind_after_minutes().await.map_err(stored)?);
+                        // Null is no limit.
+                        room["workerLimit"] =
+                            json!(store.bot_worker_limit().await.map_err(stored)?);
+                        room["dispatchOrder"] =
+                            json!(store.bot_dispatch_order().await.map_err(stored)?);
+                        room["leadOrder"] =
+                            json!(self.lead_rotation().await.map_err(stored)?.order);
+                        room["reportFormat"] =
+                            json!(store.bot_report_format().await.map_err(stored)?);
+                        room["fuzzySearch"] =
+                            json!(store.room_search_fuzzy().await.map_err(stored)?);
+                        Ok::<_, HostError>(())
+                    })
+                    .await?;
                 room["showsRelations"] = json!(true);
                 // Promises `roomsChanged` for everything shown here.
                 room["changesAnnounced"] = json!(true);
                 room["features"] = json!(FEATURES);
-                room["fuzzySearch"] = json!(store.room_search_fuzzy().await.map_err(stored)?);
                 self.look_for_lead_settings();
                 room["settingsNews"] = self.rooms.settings_news.found.clone();
                 if room["liveReplies"] == true {
-                    room["live"] = json!(self.live_replies().await?);
+                    room["live"] = json!(times.time("live", self.live_replies()).await?);
                 }
                 Ok(json!({"rooms":rooms,"room":room}))
             }
@@ -391,6 +410,12 @@ impl ServerActor {
                 let elsewhere = store.is_remote_message(&request.message_id).await;
                 if elsewhere.map_err(stored)? {
                     return self.cancel_remote_message(&request.message_id).await;
+                }
+                // A task that surely did not arrive can be dropped too.
+                if self.is_remote_work(&request.message_id).await? {
+                    return self
+                        .change_room_message(payload, RoomDeliveryEvent::Dropped)
+                        .await;
                 }
                 self.change_room_message(payload, RoomDeliveryEvent::TakenBack)
                     .await

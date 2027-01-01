@@ -1,14 +1,17 @@
-// Builds the web app for a server, and refuses a build that an open page could
-// not tell from the next one.
+// Builds the web app for a server, as WebAssembly with JavaScript for browsers
+// that cannot run it, and refuses a build that lacks one of them or that an open
+// page could not tell from the next one.
 //
 //   node tool/build_web.mjs <version> [flutter build web arguments...]
 //   node tool/build_web.mjs --check <build/web>
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+const ENTRYPOINTS = ['main.dart.js', 'main.dart.mjs', 'main.dart.wasm'];
 
 /** Returns what is wrong with the build in `folder`, or null. */
 export function problemOf(folder) {
@@ -21,6 +24,10 @@ export function problemOf(folder) {
   // The page reads the build number as the time of the build, in UTC.
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(file.build_number ?? '')) {
     return `version.json has no build time (build_number is ${JSON.stringify(file.build_number)}). Build with tool/build_web.mjs.`;
+  }
+  const missing = ENTRYPOINTS.filter((name) => !existsSync(join(folder, name)));
+  if (missing.length) {
+    return `${missing.join(' and ')} missing. Build with tool/build_web.mjs.`;
   }
   return null;
 }
@@ -38,7 +45,7 @@ function main([first, ...rest]) {
     const built = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
     const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: app, encoding: 'utf8' }).trim();
     const args = [
-      'build', 'web', '--release', '--no-web-resources-cdn',
+      'build', 'web', '--release', '--wasm', '--no-web-resources-cdn',
       `--build-name=${first}`, `--build-number=${built}`,
       `--dart-define=ALERA_WEB_VERSION=${first}`,
       `--dart-define=ALERA_WEB_COMMIT=${commit}`,

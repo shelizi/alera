@@ -65,6 +65,18 @@ impl RuntimeStore {
     ) -> Result<Option<String>> {
         let id = uuid::Uuid::new_v4().to_string();
         let day = format_timestamp(day);
+        // Asked again at every look while the limit is used up. The insert
+        // checks the same under the lock.
+        let told: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM botWakeNotices WHERE botId=? AND day=? AND event=? AND maxWakes=?)")
+            .bind(bot.0)
+            .bind(&day)
+            .bind(&notice.event)
+            .bind(notice.limit)
+            .fetch_one(self.pool())
+            .await?;
+        if told {
+            return Ok(None);
+        }
         let mut tx = self.begin_write().await?;
         let new = sqlx::query("INSERT OR IGNORE INTO botWakeNotices(botId,day,event,maxWakes,used,messageId) VALUES(?,?,?,?,?,?)")
             .bind(bot.0)

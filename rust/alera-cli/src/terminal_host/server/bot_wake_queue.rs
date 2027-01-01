@@ -4,9 +4,11 @@ use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 use super::bot_reminder_message::{compose_reminders, merge_reminders};
 use super::bot_unaccepted_work::also_unaccepted;
 use super::bot_wake_message::{compose, Update};
+use super::bot_wake_tick::TickRequest;
 use super::management_bot_requests::can_continue;
+use super::step_times::StepTimes;
 use super::wake_summary::{self, reminder_item, worker_item};
-use super::{ServerActor, ServerCommand};
+use super::ServerActor;
 use crate::management_room_mcp::message_link;
 use crate::terminal_host::protocol::event;
 use alera_core::runtime::{
@@ -52,6 +54,7 @@ pub(super) struct BotWakeQueue {
     pub(super) measures_work: bool,
     pub(super) hooks_looked_at: Option<DateTime<Utc>>,
     timer: Option<tokio::task::JoinHandle<()>>,
+    pub(super) tick: TickRequest,
 }
 
 impl BotWakeQueue {
@@ -103,25 +106,39 @@ impl ServerActor {
         self.notice_rooms(json!({}));
         self.look_at_rooms();
         if self.bot_wakes.enabled {
-            let _ = self.inbox.send(ServerCommand::BotWakeTick);
+            self.ask_for_bot_wake_tick();
         }
     }
 
     pub(super) async fn handle_bot_wake_tick(&mut self, now: DateTime<Utc>) {
+        self.bot_wakes.tick.began();
         if self.disposed || !self.bot_wakes.enabled {
             return;
         }
-        let warm = self.keep_warm(now).await;
-        let silent = self.notice_stalled_workers(now).await;
-        let held = self.report_held_workers(now).await;
-        let open = self.remind_of_unaccepted_work(now).await;
-        let quota = self.process_quota_pauses(now).await;
-        let thresholds = self.process_quota_thresholds(now).await;
-        let usage = self.measure_work_usage(now).await;
-        self.queue_ready_todo_reminders(now).await;
-        let idle = self.remind_idle_dispatch(now).await;
-        let hooks = self.restore_missing_hooks(now).await;
-        let next = match self.send_bot_wakes(now).await {
+        let mut times = StepTimes::new("botWakeTick");
+        let warm = times.time("keepWarm", self.keep_warm(now)).await;
+        let silent = times
+            .time("stalled", self.notice_stalled_workers(now))
+            .await;
+        let held = times.time("held", self.report_held_workers(now)).await;
+        let open = times
+            .time("unaccepted", self.remind_of_unaccepted_work(now))
+            .await;
+        let quota = times
+            .time("quotaPauses", self.process_quota_pauses(now))
+            .await;
+        let thresholds = times
+            .time("quotaThresholds", self.process_quota_thresholds(now))
+            .await;
+        let usage = times.time("workUsage", self.measure_work_usage(now)).await;
+        times
+            .time("todos", self.queue_ready_todo_reminders(now))
+            .await;
+        let idle = times
+            .time("idleDispatch", self.remind_idle_dispatch(now))
+            .await;
+        let hooks = times.time("hooks", self.restore_missing_hooks(now)).await;
+        let next = match times.time("send", self.send_bot_wakes(now)).await {
             Ok(next) => next,
             Err(error) => {
                 tracing::warn!("Bots could not be told about their workers: {error}");
@@ -140,7 +157,9 @@ impl ServerActor {
             .chain(warm)
             .chain(idle)
             .min();
-        let working = self.runtime_store.has_bot_work_under_way().await;
+        let working = times
+            .time("underWay", self.runtime_store.has_bot_work_under_way())
+            .await;
         self.bot_wakes.keeps_host = self.bot_wakes.sendable || working.unwrap_or(false);
         self.schedule_shutdown_if_idle();
         if let Some(timer) = self.bot_wakes.timer.take() {
@@ -149,9 +168,10 @@ impl ServerActor {
         if let Some(at) = next {
             let wait = (at - now).to_std().unwrap_or_default();
             let inbox = self.inbox.clone();
+            let tick = self.bot_wakes.tick.clone();
             self.bot_wakes.timer = Some(tokio::spawn(async move {
                 tokio::time::sleep(wait).await;
-                let _ = inbox.send(ServerCommand::BotWakeTick);
+                tick.ask(&inbox);
             }));
         }
     }
@@ -176,7 +196,10 @@ impl ServerActor {
             }
         }
         for reminder in self.runtime_store.queued_bot_reminders().await? {
-            match chats.iter_mut().find(|entry| entry.chat_id == reminder.chat_id) {
+            match chats
+                .iter_mut()
+                .find(|entry| entry.chat_id == reminder.chat_id)
+            {
                 Some(entry) => entry.reminders.push(reminder),
                 None => chats.push(PendingChat {
                     chat_id: reminder.chat_id.clone(),
@@ -220,8 +243,14 @@ impl ServerActor {
             let state = self.runtime_store.bot_dispatch_state(&bot.id).await?;
             if state.paused_reason.is_some() {
                 // Resuming the Bot looks again.
-                self.block_chat(&source, &bot.id, &wakes, &reminders, paused(state.paused_reason.as_deref()))
-                    .await?;
+                self.block_chat(
+                    &source,
+                    &bot.id,
+                    &wakes,
+                    &reminders,
+                    paused(state.paused_reason.as_deref()),
+                )
+                .await?;
                 continue;
             }
             let used = self
@@ -455,7 +484,11 @@ impl ServerActor {
         let source_chat = wakes
             .first()
             .map(|wake| wake.chat_id.clone())
-            .or_else(|| current_reminders.first().map(|reminder| reminder.chat_id.clone()))
+            .or_else(|| {
+                current_reminders
+                    .first()
+                    .map(|reminder| reminder.chat_id.clone())
+            })
             .unwrap_or_else(|| chat.clone());
         let first_created = wakes
             .iter()
@@ -468,7 +501,14 @@ impl ServerActor {
             None => {
                 if !self.management_agent.named_is_active(&chat) {
                     if let Err(error) = self.instruct(bot, &chat).await {
-                        self.block_chat(&source_chat, &bot.id, &wakes, &current_reminders, &error.to_string()).await?;
+                        self.block_chat(
+                            &source_chat,
+                            &bot.id,
+                            &wakes,
+                            &current_reminders,
+                            &error.to_string(),
+                        )
+                        .await?;
                         self.bot_wakes.retry.insert(chat, now + RETRY_AFTER);
                         return Ok(Some(now + RETRY_AFTER));
                     }
@@ -492,17 +532,28 @@ impl ServerActor {
                     let (text, used_wakes) = if updates.is_empty() {
                         (compose_reminders(&current_reminders), 0)
                     } else {
-                        let mut open = self.runtime_store.unaccepted_bot_work(Some(&bot.id)).await?;
-                        open.retain(|item| !updates.iter().any(|told| told.assignment.id == item.id));
+                        let mut open = self
+                            .runtime_store
+                            .unaccepted_bot_work(Some(&bot.id))
+                            .await?;
+                        open.retain(|item| {
+                            !updates.iter().any(|told| told.assignment.id == item.id)
+                        });
                         let ids: Vec<&str> = open.iter().map(|item| &*item.id).collect();
                         let messages = self.runtime_store.room_messages_of_work(&ids).await?;
                         let also = also_unaccepted(&open, &messages, now);
                         let (wake_text, used) = compose(&updates, &also);
-                        about = updates[..used].iter().map(worker_item).chain(about).collect();
+                        about = updates[..used]
+                            .iter()
+                            .map(worker_item)
+                            .chain(about)
+                            .collect();
                         (merge_reminders(wake_text, &current_reminders), used)
                     };
-                    let reminder_ids: Vec<String> =
-                        current_reminders.iter().map(|item| item.id.clone()).collect();
+                    let reminder_ids: Vec<String> = current_reminders
+                        .iter()
+                        .map(|item| item.id.clone())
+                        .collect();
                     let batch = uuid::Uuid::new_v4().to_string();
                     self.runtime_store
                         .claim_bot_wakes(&current[..used_wakes], &batch, now)
@@ -515,7 +566,8 @@ impl ServerActor {
                         self.runtime_store.finish_bot_wakes(&batch, false).await?;
                         return Err(error);
                     }
-                    let agent_changes = match self.prepare_lead_agent_changes(&bot.id, &chat).await {
+                    let agent_changes = match self.prepare_lead_agent_changes(&bot.id, &chat).await
+                    {
                         Ok(prepared) => prepared,
                         Err(error) => {
                             tracing::warn!("Agent changes were not added to the Bot wake: {error}");
@@ -535,9 +587,11 @@ impl ServerActor {
                     if let Some(prepared) = &agent_changes {
                         super::agent_changes_note::append(&mut text, prepared);
                     }
-                    let sent = self
-                        .management_agent
-                        .prompt_wake(&generation, text, wake_summary::wake(about));
+                    let sent = self.management_agent.prompt_wake(
+                        &generation,
+                        text,
+                        wake_summary::wake(about),
+                    );
                     let delivered = sent.is_ok();
                     if !quota_ids.is_empty() {
                         if let Err(error) = self
@@ -589,7 +643,8 @@ impl ServerActor {
                 }
             }
             DeliveryProgress::NotSent(error) => {
-                self.block_chat(&source_chat, &bot.id, &wakes, &current_reminders, &error).await?;
+                self.block_chat(&source_chat, &bot.id, &wakes, &current_reminders, &error)
+                    .await?;
                 self.bot_wakes.retry.insert(chat, now + RETRY_AFTER);
                 return Ok(Some(now + RETRY_AFTER));
             }

@@ -130,7 +130,7 @@ impl ServerActor {
     /// crossed thresholds do not wait for the next background timer.
     pub(super) fn schedule_quota_threshold_check(&self) {
         if self.bot_wakes.enabled {
-            let _ = self.inbox.send(super::ServerCommand::BotWakeTick);
+            self.ask_for_bot_wake_tick();
         }
     }
 

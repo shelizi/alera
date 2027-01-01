@@ -165,6 +165,8 @@ pub enum RoomDeliveryEvent {
     /// What became of the request to ignore it is told in an answer.
     IgnoreSettled,
     TakenBack,
+    /// A task that surely did not reach the other computer is given up.
+    Dropped,
     /// Taken back while it went to another computer.
     Withdrawn,
     Retried,
@@ -211,6 +213,7 @@ impl RoomDeliveryEvent {
                 Answering,
             ),
             E::TakenBack => (&[Queued], Cancelled),
+            E::Dropped => (&[Failed], Cancelled),
             E::Withdrawn => (&[Queued, Sending], Cancelled),
             E::Retried => (&[Failed], Queued),
             E::RetriedElsewhere => (&[Failed, Uncertain], Queued),

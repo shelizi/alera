@@ -11,7 +11,7 @@ async-process = ["dep:tokio"]
 # Drawing Mermaid diagrams. Only programs that draw need it; a phone does not.
 chat-diagram = ["dep:merman", "dep:usvg"]
 language-navigation = ["dep:notify", "dep:url"]
-runtime = ["async-process", "dep:anyhow", "dep:chrono", "dep:chrono-tz", "dep:sqlx", "dep:thiserror", "dep:url", "tokio/sync"]
+runtime = ["async-process", "dep:anyhow", "dep:chrono", "dep:chrono-tz", "dep:sqlx", "dep:thiserror", "dep:url", "tokio/rt", "tokio/sync"]
 
 [dependencies]
 anyhow = { version = "1.0.104", optional = true }

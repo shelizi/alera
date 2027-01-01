@@ -994,3 +994,73 @@ async fn a_model_for_another_computer_needs_one_that_takes_it() {
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn a_task_whose_files_never_arrived_fails_when_this_computer_is_revoked() {
+    use crate::terminal_host::host_error::HostError;
+    let (_dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let revoked = || {
+        Err(HostError::conflict(
+            "revoked",
+            "The other computer does not accept work from this one any more.",
+            Value::Null,
+        ))
+    };
+    // One without files may have arrived, so only the contact is noted.
+    let plain = command();
+    let target = begin(&store, &plain).await;
+    store.begin_remote_send(&target, &plain).await.unwrap();
+    super::remote_room_work::remote_work_followed(&store, &plain, 0, None, &revoked()).await;
+    let message = store.room_message(&plain).await.unwrap().unwrap();
+    assert_eq!(json!(message.delivery), "sending");
+
+    let id = command();
+    let work = NewRemoteRoomWork {
+        message_id: id.clone(),
+        target: target.clone(),
+        runtime_id: "1a2b-studio".into(),
+        project_id: "p1".into(),
+        host_name: "Studio".into(),
+        project_name: "website".into(),
+        workspace_name: "main".into(),
+        profile_name: "Codex".into(),
+        agent_type: "codex".into(),
+        text: "Fix the page".into(),
+        body: json!({"commandId":id}).to_string(),
+        lead: None,
+    };
+    let file = alera_core::runtime::NewRemoteOutgoingFile {
+        command: id.clone(),
+        file_id: uuid::Uuid::new_v4().to_string(),
+        slot: 0,
+        name: "shot.png".into(),
+        local_path: "/tmp/shot.png".into(),
+        upload_id: None,
+        expected_size: 1000,
+        expected_sha256: "a".repeat(64),
+        is_image: true,
+    };
+    store
+        .begin_remote_room_work_with_files(&work, Vec::new(), &[file], Utc::now())
+        .await
+        .unwrap();
+    store.begin_remote_send(&target, &id).await.unwrap();
+    super::remote_room_work::remote_work_followed(&store, &id, 0, None, &revoked()).await;
+
+    let message = store.room_message(&id).await.unwrap().unwrap();
+    assert_eq!(json!(message.delivery), "failed");
+    assert_eq!(
+        message.problem.as_deref(),
+        Some("The other computer does not accept work from this one any more.")
+    );
+    let files = store.remote_outgoing_files(&id).await.unwrap();
+    assert!(files.iter().all(|it| it.state == "failed"));
+    let pending = store.remote_pending(&target).await.unwrap();
+    assert!(pending.iter().all(|(command, ..)| command != &id));
+
+    let cancelled = call(&mut actor, "cancelRoomMessage", json!({"messageId":id})).await;
+    cancelled.unwrap();
+    let message = store.room_message(&id).await.unwrap().unwrap();
+    assert_eq!(json!(message.delivery), "cancelled");
+}

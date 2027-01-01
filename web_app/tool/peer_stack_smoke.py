@@ -14,7 +14,8 @@ import sys
 import tempfile
 from threading import Thread
 import time
-from uuid import uuid4
+import urllib.request
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 STACK = Path(__file__).with_name("local_stack.mjs")
 SIZE = 20 * 1024 * 1024
@@ -145,6 +146,8 @@ def install_fake(host):
     # first-message guard expects for a Codex process in the isolated terminal.
     launcher = fixture / "codex"
     launcher.write_text(
+        # The prompt a local task is started with comes as an argument.
+        "require('fs').writeFileSync(__dirname + '/argv.json', JSON.stringify(process.argv.slice(2)));\n"
         "require('child_process').execFileSync("
         f"{json.dumps(sys.executable)}, [{json.dumps(str(Path(__file__).resolve()))}, "
         f"'fake-worker', {json.dumps(str(fixture))}], {{stdio:'inherit'}});\n",
@@ -153,7 +156,10 @@ def install_fake(host):
     node = shutil.which("node")
     require(node, "node was not found on PATH")
     script = fixture / "codex.cmd"
-    script.write_text(f'@echo off\n"{node}" "%~dp0codex"\n', encoding="utf-8")
+    script.write_text(f'@echo off\n"{node}" "%~dp0codex" %*\n', encoding="utf-8")
+    # Reports come from Hooks, which a new runtime has off. The Host is
+    # isolated, so nothing of the user's Codex is written.
+    host.call("runtimeSettings.update", {"agentStatusHooks": {"codex": True}})
     host.call("agentProfile.upsert", {
         "agentType": "codex", "name": "Peer smoke fake", "command": str(script),
     })
@@ -187,21 +193,33 @@ def fake_worker(folder):
     require(system.SetConsoleMode(handle, (mode.value | 0x200) & ~7), "could not set raw input")
     system.SetConsoleOutputCP(65001)
     sys.stdout.reconfigure(encoding="utf-8")
-    print("\x1b[2J\x1b[H\x1b[?25h\u203a Ask Codex to do anything\n? for shortcuts\x1b[1;3H",
-          end="", flush=True)
+    idle = "\x1b[2J\x1b[H\x1b[?25h\u203a Ask Codex to do anything\n? for shortcuts\x1b[1;3H"
+    print(idle, end="", flush=True)
     data = b""
+    shown = False
     while True:
         buf, count = ctypes.create_string_buffer(512), wintypes.DWORD()
         if not system.ReadFile(handle, buf, 512, ctypes.byref(count), None) or not count.value:
             return
         data = (data + buf.raw[:count.value])[-16384:]
+        # A real Agent draws what was pasted. The Host presses Enter only after
+        # it saw output that followed the paste.
+        if b"\x1b[201~" in data and not shown:
+            shown = True
+            print("\x1b[1;3H[Pasted text]", end="", flush=True)
         if b"\x1b[201~" in data and data.endswith((b"\r", b"\n")):
             if match := re.search(rb"PEER-SMOKE-[0-9a-f]{32}", data):
                 marker = match[0].decode()
                 with (folder / marker).open("ab") as receipt:
                     receipt.write(b"received\n")
+                # What arrived, and what the command line carried.
+                (folder / f"{marker}.input").write_bytes(data)
                 print(f"\r\nFAKE received {marker}", flush=True)
-            data = b""
+                # A real Agent shows its empty composer again, or nothing more
+                # can be typed into it.
+                time.sleep(0.5)
+                print(idle, end="", flush=True)
+            data, shown = b"", False
 
 
 def pair(source, recipient, recipient_id, source_id):
@@ -243,23 +261,54 @@ def worker_seen(host, marker):
     return False
 
 
+def hook(host, work, event, payload):
+    endpoint = (host.runtime / "agent-hooks" / "endpoint.cmd").read_text(encoding="utf-8")
+    values = dict(re.findall(r"set (\w+)=(\S+)", endpoint))
+    # Only an Agent whose conversation the Host can verify takes a further
+    # message. For Codex that takes the transcript it names.
+    native = str(uuid5(NAMESPACE_URL, work["sessionId"]))
+    sessions = host.home / "worker" / "sessions" / "2027" / "01" / "01"
+    sessions.mkdir(parents=True, exist_ok=True)
+    transcript = sessions / f"rollout-2027-01-01T00-00-00-{native}.jsonl"
+    cwd = str(host.home / "sample-project")
+    if not transcript.exists():
+        meta = {"id": native, "session_id": native, "cwd": cwd}
+        transcript.write_text(json.dumps({"type": "session_meta", "payload": meta}) + "\n",
+                              encoding="utf-8")
+    body = json.dumps({
+        "terminalSessionId": work["sessionId"], "workspaceId": work["workspaceId"],
+        "tabId": work["tabId"], "hookEventName": event, "version": "1",
+        "payload": {"session_id": native, "transcript_path": str(transcript), "cwd": cwd, **payload},
+    }).encode()
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{values['ALERA_AGENT_HOOK_PORT']}/hook/codex", body, {
+            "Content-Type": "application/json",
+            "X-Alera-Agent-Hook-Token": values["ALERA_AGENT_HOOK_TOKEN"],
+        })
+    with urllib.request.urlopen(request, timeout=10) as reply:
+        require(reply.status in (200, 204), f"Host did not take the {event} Hook")
+
+
 def report(source, recipient, project, message_id, marker):
     def running():
         page = room(recipient)
-        item = containing(page["messages"], "text", marker)
-        if not item or not worker_seen(recipient, marker):
+        if not worker_seen(recipient, marker):
             return None
-        assignment = containing(page["assignments"], "id", item.get("assignmentId") or item["id"])
-        return assignment if assignment and assignment["state"] == "running" else None
+        # A task that was sent again has its earlier, ended message too.
+        for item in (it for it in page["messages"] if it.get("text") == marker):
+            # A task names its work as the one it is addressed to.
+            work_id = item.get("assignmentId") or (item.get("target") or {}).get("id")
+            assignment = containing(page["assignments"], "id", work_id)
+            if assignment and assignment["state"] == "running":
+                return assignment
+        return None
 
     work = wait("fake worker never received Enter", running, seconds=45)
     text = f"Report for {marker}"
-    entry = {"terminalSessionId": work["sessionId"], "agentType": "codex"}
-    # Supply a fake Agent's presence through the normal local client API.
-    # The report relay and persisted events still run through both real Hosts.
-    recipient.call("orchestration.agentStatus", {"entries": [entry | {"state": "working"}]})
-    recipient.call("orchestration.agentStatus", {"entries": [
-        entry | {"state": "done", "lastAssistantMessage": text, "interrupted": False}]})
+    # The fake Agent reports the way a real one does, through its Host's Hook
+    # receiver. Only a Hook ends the turn of a worker.
+    hook(recipient, work, "UserPromptSubmit", {"prompt": marker})
+    hook(recipient, work, "Stop", {"last_assistant_message": text})
 
     def arrived():
         page = room(source, project)
@@ -310,9 +359,9 @@ def digest(path):
         return hashlib.file_digest(file, "sha256").digest()
 
 
-def attachment_resume(stack, a, b, b_id, scope, file):
+def attachment_resume(stack, a, b, b_id, scope, file, project):
     before = partials(b)
-    _, marker = start_work(a, b_id, scope, file)
+    message, marker = start_work(a, b_id, scope, file)
     path = wait("did not observe a partial 20 MiB attachment", lambda: partial(b, before),
                 seconds=35, interval=0.005)
     with pause_owned_host(a):
@@ -335,6 +384,8 @@ def attachment_resume(stack, a, b, b_id, scope, file):
     require(received.stat().st_ino == kept.st_ino, "transfer replaced the partial file")
     require(digest(received) == digest(file), "resumed attachment SHA-256 differs")
     wait("worker did not start after the resumed attachment", lambda: worker_seen(b, marker), seconds=45)
+    # A worktree takes one worker at a time, so this work has to end.
+    report(a, b, project, message, marker)
 
 
 def revoked_transfer(a, b, a_id, b_id, scope, file, project):
@@ -359,6 +410,7 @@ def revoked_transfer(a, b, a_id, b_id, scope, file, project):
 
     wait("sender did not mark the revoked transfer failed or cancelled", denied, seconds=70)
     require(not worker_seen(b, marker) and not path.exists(), "revoked transfer started a worker or left a partial file")
+    return message, marker
 
 
 def run_steps(stack, args, log):
@@ -390,13 +442,18 @@ def run_steps(stack, args, log):
     file = a.home / "sample-project" / "attachment-20m.txt"
     row = b"Disposable peer smoke attachment.\n"
     file.write_bytes((row * (1 + SIZE // len(row)))[:SIZE])
-    attachment_resume(stack, a, b, b_id, scope, file)
+    attachment_resume(stack, a, b, b_id, scope, file, project)
     log("PASS 20 MiB attachment resumed across recipient restart")
-    revoked_transfer(a, b, a_id, b_id, scope, file, project)
+    refused, refused_marker = revoked_transfer(a, b, a_id, b_id, scope, file, project)
     log("PASS revocation during transfer")
     b.call("peerAccess.forgetSource", {"runtimeId": a_id, "activeWork": "keep"})
     a.call("peerHosts.forget", {"runtimeId": b_id})
     pair(a, b, b_id, a_id)
+    # Approved again, the user sends the same message once more.
+    a.call("managementAgent.retryRoomMessage", {"messageId": refused})
+    wait("resent task did not start its worker", lambda: worker_seen(b, refused_marker), seconds=95)
+    report(a, b, project, refused, refused_marker)
+    log("PASS the refused task was sent again and reported")
     existing, existing_marker = start_work(a, b_id, scope)
     wait("worker was not running before restart", lambda: worker_seen(b, existing_marker), seconds=45)
     stack.restart(a)
@@ -414,7 +471,16 @@ def run_steps(stack, args, log):
     a.call("managementAgent.remoteProjects", {"refresh": True})
     entry = wait("legacy Host capability was not listed", lambda:
                  containing(a.call("managementAgent.remoteProjects")["hosts"], "runtimeId", old_id))
-    require(entry.get("supportsAttachments") is False, "legacy Host already supports peerFilesV1")
+    old_project = f"peer:{old_id}:{old_scope['projectId']}"
+    if entry.get("supportsAttachments") is not False:
+        # An older release that already takes files has to take both.
+        small = a.home / "sample-project" / "attachment-small.txt"
+        small.write_bytes(row * 64)
+        for extra in (small, None):
+            message, marker = start_work(a, old_id, old_scope, extra)
+            report(a, old, old_project, message, marker)
+        log("PASS mixed versions: the older Host took a task with a file and one without")
+        return
     try:
         old_message, old_marker = start_work(a, old_id, old_scope, file)
     except RPCError as error:

@@ -909,7 +909,7 @@ impl Workbench {
                             .unwrap_or(target.path())
                             .display()
                     ))))
-                .child(input)
+                .when(!self.worktree_create_from_existing, |body| body.child(input))
                 .children(
                     self.worktree_error
                         .as_ref()
@@ -951,9 +951,7 @@ impl Workbench {
                             cx.notify();
                         })),
                 )
-                .when(!self.worktree_create_from_existing, |body| {
-                    body.child(self.render_source_branches(cx))
-                })
+                .child(self.render_source_branches(self.worktree_create_from_existing, cx))
                 .child(
                     div()
                         .flex()
@@ -988,7 +986,8 @@ impl Workbench {
                             .loading(self.worktree_busy)
                             .on_click(cx.listener(
                                 |view, _, window, cx| {
-                                    if view.worktree_create_input.as_ref().is_none_or(|input| {
+                                    if !view.worktree_create_from_existing
+                                        && view.worktree_create_input.as_ref().is_none_or(|input| {
                                         input.read(cx).query().trim().is_empty()
                                     }) {
                                         view.worktree_error = Some("Branch name is required".into());

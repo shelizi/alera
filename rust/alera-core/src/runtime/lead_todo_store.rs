@@ -185,6 +185,39 @@ fn validate_canonical_id(value: &str, label: &str) -> Result<String> {
     Ok(value.to_owned())
 }
 
+/// The open todos, when `batch` still describes them and was not told yet.
+async fn todos_to_remind(
+    connection: &mut SqliteConnection,
+    bot_id: &str,
+    batch: &LeadTodoReminderBatch,
+    assignments: &HashMap<String, BotAssignment>,
+) -> Result<Option<Vec<LeadTodo>>> {
+    let open_todos: Vec<_> = load_todos(connection, bot_id)
+        .await?
+        .into_iter()
+        .filter(|todo| todo.status != LeadTodoStatus::Completed)
+        .collect();
+    let same_items = open_todos.len() == batch.todos.len()
+        && open_todos
+            .iter()
+            .zip(&batch.todos)
+            .all(|(current, expected)| {
+                current.id == expected.id
+                    && current.version == expected.version
+                    && current.sort_order == expected.sort_order
+            });
+    if !same_items
+        || lead_todo_batch_reminder_key(&open_todos, assignments) != batch.key
+        || !lead_todo_batch_has_actionable_todo(&open_todos, assignments)
+    {
+        return Ok(None);
+    }
+    let unchanged = open_todos.iter().all(|todo| {
+        todo.reminded_key.as_deref() == Some(batch_marker(todo, &batch.key, assignments).as_str())
+    });
+    Ok((!unchanged).then_some(open_todos))
+}
+
 async fn load_todos(connection: &mut SqliteConnection, bot_id: &str) -> Result<Vec<LeadTodo>> {
     sqlx::query("SELECT * FROM leadTodos WHERE botId=? ORDER BY sortOrder,rowid")
         .bind(bot_id)
@@ -614,37 +647,22 @@ impl RuntimeStore {
             "Todo reminder batch has multiple owners"
         );
 
-        let mut tx = self.begin_write().await?;
-        let current = load_todos(&mut tx, bot_id).await?;
-        let open_todos: Vec<_> = current
-            .into_iter()
-            .filter(|todo| todo.status != LeadTodoStatus::Completed)
-            .collect();
-        let same_items = open_todos.len() == batch.todos.len()
-            && open_todos
-                .iter()
-                .zip(&batch.todos)
-                .all(|(current, expected)| {
-                    current.id == expected.id
-                        && current.version == expected.version
-                        && current.sort_order == expected.sort_order
-                });
-        if !same_items
-            || lead_todo_batch_reminder_key(&open_todos, assignments) != batch.key
-            || !lead_todo_batch_has_actionable_todo(&open_todos, assignments)
+        // Most looks find it told already, which must not wait for the writer.
         {
+            let mut connection = self.pool().acquire().await?;
+            if todos_to_remind(&mut connection, bot_id, batch, assignments)
+                .await?
+                .is_none()
+            {
+                return Ok(false);
+            }
+        }
+        let mut tx = self.begin_write().await?;
+        // Again under the lock: it may have changed in between.
+        let Some(open_todos) = todos_to_remind(&mut tx, bot_id, batch, assignments).await? else {
             tx.rollback().await?;
             return Ok(false);
-        }
-
-        let unchanged = open_todos.iter().all(|todo| {
-            todo.reminded_key.as_deref()
-                == Some(batch_marker(todo, &batch.key, assignments).as_str())
-        });
-        if unchanged {
-            tx.rollback().await?;
-            return Ok(false);
-        }
+        };
 
         let timestamp = format_timestamp(now);
         for todo in &open_todos {

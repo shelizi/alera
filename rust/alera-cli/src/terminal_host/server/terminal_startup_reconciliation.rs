@@ -18,8 +18,18 @@ enum Reconnection {
     NoWorker,
 }
 
+/// How many terminals a starting Host found, for its log.
+#[derive(Default)]
+pub(super) struct RestoredTerminals {
+    pub(super) reconnected: usize,
+    pub(super) started: usize,
+    pub(super) failed: usize,
+    pub(super) unreached: usize,
+}
+
 impl ServerActor {
-    pub(super) async fn restore_terminals_at_startup(&mut self) {
+    pub(super) async fn restore_terminals_at_startup(&mut self) -> RestoredTerminals {
+        let mut restored = RestoredTerminals::default();
         let workspaces = match TerminalSpawnPersistence::new(&self.runtime_store)
             .list_workspaces()
             .await
@@ -27,7 +37,7 @@ impl ServerActor {
             Ok(workspaces) => workspaces,
             Err(error) => {
                 tracing::error!("failed to list workspaces for terminal reconciliation: {error}");
-                return;
+                return restored;
             }
         };
         let mut unreached = Vec::new();
@@ -47,7 +57,10 @@ impl ServerActor {
             };
             for tab in tabs.into_iter().filter(|tab| tab.kind == "terminal") {
                 match self.reconnect_surviving_terminal(&tab).await {
-                    Reconnection::Connected => continue,
+                    Reconnection::Connected => {
+                        restored.reconnected += 1;
+                        continue;
+                    }
                     Reconnection::Unreached => {
                         unreached.push(tab);
                         continue;
@@ -59,6 +72,7 @@ impl ServerActor {
                     continue;
                 }
                 if let Err(error) = self.ensure_spawn_on_create_terminal(&tab).await {
+                    restored.failed += 1;
                     tracing::error!(
                         "failed to restore spawn-on-create terminal {}: {}",
                         tab.id,
@@ -120,19 +134,24 @@ impl ServerActor {
                         .remove_tab(&tab.id)
                         .await;
                     self.terminate_sessions_for_tab(&tab.id).await;
+                } else {
+                    restored.started += 1;
                 }
             }
         }
         for tab in unreached {
-            if matches!(
-                self.reconnect_surviving_terminal(&tab).await,
-                Reconnection::Unreached
-            ) {
+            match self.reconnect_surviving_terminal(&tab).await {
                 // Opening the tab tries again. Removing it would leave a
                 // running shell that nothing shows any more.
-                tracing::warn!(tab_id = %tab.id, "a running terminal could not be reconnected");
+                Reconnection::Unreached => {
+                    restored.unreached += 1;
+                    tracing::warn!(tab_id = %tab.id, "a running terminal could not be reconnected");
+                }
+                Reconnection::Connected => restored.reconnected += 1,
+                Reconnection::NoWorker => {}
             }
         }
+        restored
     }
 
     /// Takes over the terminal of a tab whose shell outlived the last Host,

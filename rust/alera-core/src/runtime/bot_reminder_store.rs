@@ -130,6 +130,15 @@ impl RuntimeStore {
         body: &str,
         now: DateTime<Utc>,
     ) -> Result<bool> {
+        // The insert checks this again, under the lock.
+        let known: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM botReminders WHERE dedupeKey=?)")
+                .bind(dedupe_key)
+                .fetch_one(self.pool())
+                .await?;
+        if known {
+            return Ok(false);
+        }
         let mut tx = self.begin_write().await?;
         let inserted = insert_reminder(
             &mut tx, kind, ref_id, dedupe_key, bot_id, chat_id, title, body, now,
@@ -255,6 +264,17 @@ impl RuntimeStore {
         kind: BotReminderKind,
         ref_id: Option<&str>,
     ) -> Result<()> {
+        // Even an update that matches nothing takes the write lock.
+        let queued: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM botReminders WHERE kind=?1 AND state='queued' AND (?2 IS NULL OR refId=?2))",
+        )
+        .bind(to_column(kind)?)
+        .bind(ref_id)
+        .fetch_one(self.pool())
+        .await?;
+        if !queued {
+            return Ok(());
+        }
         sqlx::query(
             "UPDATE botReminders SET state='consumed' WHERE kind=?1 AND state='queued' AND (?2 IS NULL OR refId=?2)",
         )

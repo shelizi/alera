@@ -61,12 +61,12 @@ Tell the build what it is, or Settings shows it as a development version and ope
 node tool/build_web.mjs 1.33.0
 ```
 
-It takes further arguments of `flutter build web` after the version, and fails when `version.json` has no build time. `node tool/build_web.mjs --check <folder>` checks a folder before or after it is copied to the server. The same build without the script:
+It builds the WebAssembly and the JavaScript version into the same folder (`flutter build web --wasm`), takes further arguments of `flutter build web` after the version, and fails when `version.json` has no build time or one of `main.dart.js`, `main.dart.mjs` and `main.dart.wasm` is missing. `node tool/build_web.mjs --check <folder>` checks a folder before or after it is copied to the server. The same build without the script:
 
 ```sh
 version=1.33.0
 built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-flutter build web --release --no-web-resources-cdn \
+flutter build web --release --wasm --no-web-resources-cdn \
   --build-name="$version" --build-number="$built" \
   --dart-define=ALERA_WEB_VERSION="$version" \
   --dart-define=ALERA_WEB_COMMIT="$(git rev-parse HEAD)" \
@@ -76,7 +76,7 @@ flutter build web --release --no-web-resources-cdn \
 ```powershell
 $version = '1.33.0'
 $built = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture)
-flutter build web --release --no-web-resources-cdn `
+flutter build web --release --wasm --no-web-resources-cdn `
   "--build-name=$version" "--build-number=$built" `
   "--dart-define=ALERA_WEB_VERSION=$version" `
   "--dart-define=ALERA_WEB_COMMIT=$(git rev-parse HEAD)" `
@@ -100,6 +100,14 @@ An open page, also an installed one, reads `version.json` when it opens, when it
 A page in the background reloads by itself, unless something is going on: a text field with text, unsent chat text or attachments, an upload, a message being sent or queued, unsaved edits, a commit message, a line typed into a terminal and not sent, or an open dialog or menu. It does so only once for each build, so a server in the middle of a deployment does not make it reload again and again; after that only the row remains. A page that has not started after 45 seconds says that loading is taking longer and offers to reload while it goes on; only a load that failed says so.
 
 The app has no service worker, and the server tells the browser to check every file again (`Cache-Control: no-cache`), so a reload gets the new build. A worker that a much older build registered is removed. Keep `flutter_service_worker.js` deployed, because it is how such a worker removes itself.
+
+## WebAssembly and JavaScript
+
+The loader picks WebAssembly (`skwasm`) in browsers that can run it, and JavaScript (`canvaskit`) in the others. The server needs no `Cross-Origin-Embedder-Policy` for this; `skwasm` then draws on one thread. It must answer `.mjs` files as `text/javascript` and `.wasm` files as `application/wasm`, which `cloud/deploy/private/alera-api.caddy` does.
+
+When the WebAssembly version cannot start, `web/flutter_bootstrap.js` loads the page again with JavaScript and marks the address with `fallback=1`. That happens when a file of it cannot be downloaded, compiled or linked, when it traps before the first frame, or when an uncaught error is followed by 10 seconds without a frame. A slow load is not a failure. The next reload tries WebAssembly again. A page that already runs JavaScript is never reloaded for a failure.
+
+Add `?renderer=canvaskit` to the address to keep one browser on JavaScript, also after reloads and new visits, and `?renderer=auto` to undo it. An installed app has no address bar: open the address once in the browser the app was installed from.
 
 ## Deploy
 

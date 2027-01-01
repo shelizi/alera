@@ -244,7 +244,7 @@ impl ServerActor {
                 self.rooms.warm.quiet.remove(session);
                 self.agent_presence.forget_mobile_steer(session);
                 self.rooms.warm.finish(session, now);
-                let _ = self.inbox.send(super::ServerCommand::BotWakeTick);
+                self.ask_for_bot_wake_tick();
                 return Heard::Quiet;
             }
         }

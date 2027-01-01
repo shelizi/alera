@@ -215,6 +215,8 @@ pub struct RemoteHost {
     /// Whether a model and a thinking level can be chosen for work there.
     pub supports_model_choice: bool,
     pub projects: Vec<RemoteProject>,
+    /// The computer allows more projects than its list carries.
+    pub more_projects: bool,
     pub profiles: Vec<RemoteProfile>,
 }
 
@@ -251,6 +253,7 @@ impl RemoteHost {
             problem: text(value, "problem"),
             supports_attachments: value["supportsAttachments"] == true,
             supports_model_choice: value["supportsModelChoice"] == true,
+            more_projects: value["moreProjects"] == true,
             projects: value["projects"]
                 .as_array()
                 .into_iter()

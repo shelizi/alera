@@ -8,12 +8,3 @@ List<Project> sortProjectsForSelection(Iterable<Project> projects) {
     idOf: (project) => project.id,
   );
 }
-
-int compareProjectsForSelection(Project left, Project right) {
-  return compareByNameThenId(
-    left,
-    right,
-    nameOf: (project) => project.name,
-    idOf: (project) => project.id,
-  );
-}

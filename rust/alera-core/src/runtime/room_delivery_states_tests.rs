@@ -315,6 +315,7 @@ fn each_event_takes_and_gives_the_states_of_the_table() {
         (E::QuotaRefused, &[Answering], Queued),
         (E::ReportAnswered, &[Delivered], Answered),
         (E::TakenBack, &[Queued], Cancelled),
+        (E::Dropped, &[Failed], Cancelled),
         (E::Withdrawn, &[Queued, Sending], Cancelled),
         (E::Retried, &[Failed], Queued),
         (E::RetriedElsewhere, &[Failed, Uncertain], Queued),

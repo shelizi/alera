@@ -771,6 +771,17 @@ async fn fail(
     error: &PeerError,
     inbox: &WeakUnboundedSender<ServerCommand>,
 ) {
+    if matches!(error, PeerError::Told(code) if super::remote_work::no_longer_accepted(code)) {
+        let problem = words(&peer_failure(error));
+        match store
+            .refuse_remote_files(message.0, &problem, Utc::now())
+            .await
+        {
+            Ok(true) => return notify(inbox),
+            Ok(false) => {}
+            Err(error) => tracing::warn!("files for another computer were not given up: {error}"),
+        }
+    }
     let problem = match (file, error) {
         (Some((file, _)), PeerError::Told(code)) if is_file_error_code(code) => {
             file_problem_message(&file.name, code)

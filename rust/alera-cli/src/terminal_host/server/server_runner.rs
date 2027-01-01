@@ -1,3 +1,4 @@
+use super::step_times::StepTimes;
 use super::*;
 
 #[path = "server_runner/priority_command_queue.rs"]
@@ -24,6 +25,7 @@ pub async fn run_terminal_host_server(
     let startup = |stage: &str, message: &str| {
         crate::terminal_host::diagnostics::startup_event(&runtime_dir, "INFO", stage, message);
     };
+    let mut times = StepTimes::new("startup");
     startup("prepare-directory", "preparing private runtime directory");
     prepare_private_runtime_directory(&runtime_dir)?;
     // Ownership must be established before opening stores or constructing any
@@ -39,23 +41,37 @@ pub async fn run_terminal_host_server(
             .with_level(log_level),
     );
     tracing::info!(target: "alera.host", pid = std::process::id(), "runtime ownership acquired; initializing stores");
+    times.lap("prepare");
     startup("open-history", "opening terminal history database");
     let history = TerminalHostHistoryRepository::open(&runtime_dir).await?;
+    times.lap("history");
     startup("open-runtime-store", "opening runtime database");
     let runtime_store = RuntimeStore::open(&runtime_dir).await?;
+    times.lap("runtimeStore");
     // Resolve local limits before creating the actor or restoring sessions.
     let mut config = config;
     use alera_core::desktop_settings_contract::{
-        HOST_SCROLLBACK_PATH, HOST_EMPTY_SHUTDOWN_PATH, HOST_DETACHED_SHUTDOWN_PATH,
+        HOST_DETACHED_SHUTDOWN_PATH, HOST_EMPTY_SHUTDOWN_PATH, HOST_SCROLLBACK_PATH,
     };
     for (path, field) in [
         (HOST_SCROLLBACK_PATH, &mut config.scrollback_bytes),
-        (HOST_EMPTY_SHUTDOWN_PATH, &mut config.empty_shutdown_delay_seconds),
-        (HOST_DETACHED_SHUTDOWN_PATH, &mut config.detached_session_shutdown_delay_seconds),
+        (
+            HOST_EMPTY_SHUTDOWN_PATH,
+            &mut config.empty_shutdown_delay_seconds,
+        ),
+        (
+            HOST_DETACHED_SHUTDOWN_PATH,
+            &mut config.detached_session_shutdown_delay_seconds,
+        ),
     ] {
-        match runtime_store.resolve_desktop_terminal_host_value(path, *field).await {
+        match runtime_store
+            .resolve_desktop_terminal_host_value(path, *field)
+            .await
+        {
             Ok(value) => *field = value,
-            Err(error) => tracing::warn!(%error, path, "Could not load saved terminal Host limit; keeping startup value"),
+            Err(error) => {
+                tracing::warn!(%error, path, "Could not load saved terminal Host limit; keeping startup value")
+            }
         }
     }
     config.restore_snapshot_bytes = config.restore_snapshot_bytes.min(config.scrollback_bytes);
@@ -75,6 +91,7 @@ pub async fn run_terminal_host_server(
     let account_push =
         account_push_state::AccountPushState::new(runtime_dir.clone(), runtime_store.clone())
             .await?;
+    times.lap("settings");
     startup("bind-listener", "binding loopback runtime socket");
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let port = listener.local_addr()?.port();
@@ -95,7 +112,9 @@ pub async fn run_terminal_host_server(
         automation_wake.clone(),
     );
     let session_names = crate::agent_status::SessionNames::default();
-    if let Err(error) = start_hook_receiver(&runtime_dir, inbox.clone(), session_names.clone()).await {
+    if let Err(error) =
+        start_hook_receiver(&runtime_dir, inbox.clone(), session_names.clone()).await
+    {
         tracing::warn!("alera agent hook receiver unavailable: {error}");
     }
     if let Err(error) = start_fx_herdr_receiver(&runtime_dir, inbox.clone()).await {
@@ -124,7 +143,8 @@ pub async fn run_terminal_host_server(
         let _ = crate::login_shell_environment::login_shell_path_segments().await;
     });
 
-    let language_approvals = mobile_workspace_file_requests::LocalLanguageApprovals::load(&runtime_dir).await;
+    let language_approvals =
+        mobile_workspace_file_requests::LocalLanguageApprovals::load(&runtime_dir).await;
     host_status::host_started_at();
     let mut actor = ServerActor {
         runtime_dir,
@@ -157,7 +177,9 @@ pub async fn run_terminal_host_server(
         mcp_ui: Default::default(),
         management_agent: Default::default(),
         access_desk: Default::default(),
-        bot_schedules: Default::default(), bot_wakes: Default::default(), rooms: Default::default(),
+        bot_schedules: Default::default(),
+        bot_wakes: Default::default(),
+        rooms: Default::default(),
         orchestration_waiters: MessageWaiterRegistry::default(),
         orchestration_delivery_in_flight: HashSet::new(),
         orchestration_delivery_backpressured: HashSet::new(),
@@ -182,6 +204,7 @@ pub async fn run_terminal_host_server(
         shutdown_timer: Default::default(),
         disposed: false,
     };
+    times.lap("listener");
     let hook_settings = actor.runtime_store.agent_status_hook_settings().await?;
     let hook_runtime_dir = actor.runtime_dir.clone();
     let hook_warnings = tokio::task::spawn_blocking(move || {
@@ -192,13 +215,19 @@ pub async fn run_terminal_host_server(
     for warning in hook_warnings {
         tracing::warn!("alera agent integration warning: {warning}");
     }
+    times.lap("agentIntegrations");
     if let Err(error) = actor.restart_mobile_gateway().await {
         tracing::warn!("alera mobile gateway unavailable: {}", error.wire_message());
     }
+    times.lap("mobileGateway");
     actor.restart_remote_relay().await;
+    times.lap("remoteRelay");
     actor.reconcile_interrupted_project_clones().await;
-    actor.restore_terminals_at_startup().await;
+    times.lap("projectClones");
+    let restored = actor.restore_terminals_at_startup().await;
+    times.lap("restoreTerminals");
     actor.recover_orphaned_dispatch_startups().await;
+    times.lap("dispatchRecovery");
     if actor.account_push.push_enabled
         && actor.account_push.service.local_account().await?.is_some()
     {
@@ -220,10 +249,15 @@ pub async fn run_terminal_host_server(
             .is_empty();
     // Before messages and wakes, which would start a Bot that already runs.
     actor.wire_management_session_listener();
+    times.lap("automations");
     let heard = actor.take_over_bots().await;
+    times.lap("takeOverBots");
     actor.recover_bot_work().await;
+    times.lap("botWork");
     actor.start_rooms().await;
+    times.lap("rooms");
     actor.start_bot_schedules(&heard).await;
+    times.lap("schedules");
     actor.schedule_shutdown_if_idle();
     crate::terminal_host::diagnostics::startup_event(
         &actor.runtime_dir,
@@ -231,7 +265,20 @@ pub async fn run_terminal_host_server(
         "ready",
         "runtime actor ready to accept requests",
     );
-    tracing::info!(target: "alera.host", pid = std::process::id(), port, "runtime host ready");
+    let timed = times.finish();
+    tracing::info!(
+        target: "alera.host",
+        pid = std::process::id(),
+        port,
+        version = crate::terminal_host::runtime_build_info::version(),
+        took_ms = timed.took_ms,
+        steps = %timed.steps,
+        terminals_reconnected = restored.reconnected,
+        terminals_started = restored.started,
+        terminals_failed = restored.failed,
+        terminals_unreached = restored.unreached,
+        "runtime host ready"
+    );
 
     // Lives with the loop rather than the actor: it describes the machine the
     // host is running on, not any of the state the actor owns.

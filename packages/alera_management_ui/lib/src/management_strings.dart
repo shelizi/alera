@@ -548,6 +548,11 @@ const managementStrings = <String, List<String>>{
     '已检查 {count} 次，没有异常',
     '{count} 回確認、異常なし',
   ],
+  'Checking Once the Connection Is Back': [
+    '恢復連線後核對是否送達',
+    '恢复连接后核对是否送达',
+    '再接続後に到着を確認します',
+  ],
   'Checking management access...': ['正在檢查管理權限…', '正在检查管理权限…', '管理アクセスを確認中…'],
   'Checking...': ['檢查中…', '检查中…', '確認中…'],
   'Choose Agent': ['選擇 Agent', '选择代理', 'エージェントを選択'],
@@ -633,6 +638,16 @@ const managementStrings = <String, List<String>>{
     '設定変更の結果を確認できません。',
   ],
   'Confirmed': ['已確認', '已确认', '確認済み'],
+  'Connect to the host to answer this approval.': [
+    '連上主機後才能回覆這個核准要求。',
+    '连接主机后才能回复这个批准请求。',
+    'この承認に答えるにはホストに接続してください。',
+  ],
+  'Connect to the host to confirm this.': [
+    '連上主機後才能確認。',
+    '连接主机后才能确认。',
+    '確認するにはホストに接続してください。',
+  ],
   'Connected directly to the installed program.': [
     '直接連線到已安裝的程式。',
     '直接连接到已安装的程序。',
@@ -821,68 +836,6 @@ const managementStrings = <String, List<String>>{
   'Disabled': ['停用', '禁用', '無効'],
   'Discard': ['捨棄', '放弃', '破棄'],
   'Discard pending creation': ['捨棄待建立對話', '放弃待创建会话', '保留中の作成を破棄'],
-  'Offline. It is sent once the connection is back.': [
-    '離線，送出後會在恢復連線時自動送出',
-    '离线，发送后会在恢复连接时自动发出',
-    'オフラインです。再接続すると自動で送信します',
-  ],
-  'Offline. Starting an Agent waits for the connection.': [
-    '離線，開新 Agent 要等恢復連線',
-    '离线，启动新 Agent 要等恢复连接',
-    'オフラインです。Agent の開始は再接続後に行えます',
-  ],
-  'Waiting for Connection': ['等待連線', '等待连接', '接続待ち'],
-  'The files of this message could not be kept. Retry sends it without them.': [
-    '這則訊息的檔案沒有留下來。按重試會不帶檔案送出。',
-    '这条消息的文件没有保留下来。按重试会不带文件发送。',
-    'このメッセージのファイルは保存できませんでした。再試行するとファイルなしで送信します。',
-  ],
-  'No room to keep the files of waiting messages. A reload loses them.': [
-    '沒有空間保存等待中訊息的檔案，重新載入後會遺失。',
-    '没有空间保存等待中消息的文件，重新加载后会丢失。',
-    '送信待ちのファイルを保存する容量がありません。再読み込みすると失われます。',
-  ],
-  'The question was already answered. Your answer was not sent.': [
-    '這個問題已經回答過了，你的回答沒有送出。',
-    '这个问题已经回答过了，你的回答没有发送。',
-    'この質問はすでに回答されています。回答は送信されませんでした。',
-  ],
-  'The question was withdrawn. Your answer was not sent.': [
-    '這個問題已經撤回，你的回答沒有送出。',
-    '这个问题已经撤回，你的回答没有发送。',
-    'この質問は取り下げられました。回答は送信されませんでした。',
-  ],
-  'The question was replaced by a new one. Your answer was not sent.': [
-    '這個問題已經換成新的，你的回答沒有送出。',
-    '这个问题已经换成新的，你的回答没有发送。',
-    'この質問は新しいものに置き換えられました。回答は送信されませんでした。',
-  ],
-  'The question is closed. Your answer was not sent.': [
-    '這個問題已經結束，你的回答沒有送出。',
-    '这个问题已经结束，你的回答没有发送。',
-    'この質問は終了しています。回答は送信されませんでした。',
-  ],
-  'Connect to the host to confirm this.': [
-    '連上主機後才能確認。',
-    '连接主机后才能确认。',
-    '確認するにはホストに接続してください。',
-  ],
-  'Connect to the host to answer this approval.': [
-    '連上主機後才能回覆這個核准要求。',
-    '连接主机后才能回复这个批准请求。',
-    'この承認に答えるにはホストに接続してください。',
-  ],
-  'Checking Once the Connection Is Back': [
-    '恢復連線後核對是否送達',
-    '恢复连接后核对是否送达',
-    '再接続後に到着を確認します',
-  ],
-  'Not Sent, No Permission': ['沒有權限，未送出', '没有权限，未发送', '権限がないため未送信'],
-  'Offline. You can send after reconnecting.': [
-    '離線，恢復連線後可以送出',
-    '离线，恢复连接后可以发送',
-    'オフラインです。再接続すると送信できます',
-  ],
   'Disconnected · cached history only': [
     '已斷線 · 僅顯示快取歷史',
     '已断开 · 仅显示缓存历史',
@@ -1208,6 +1161,12 @@ const managementStrings = <String, List<String>>{
     '没有送达另一台电脑。',
     '相手のコンピューターに届きませんでした。',
   ],
+  'It has more than 500 projects. The rest are not listed and cannot be chosen here.':
+      [
+        '它的專案超過 500 個，其餘未列出，也無法在這裡選擇。',
+        '它的项目超过 500 个，其余未列出，也无法在这里选择。',
+        'プロジェクトが 500 件を超えています。残りは表示されず、ここでは選べません。',
+      ],
   'It is not known whether it arrived.': [
     '不確定是否已送達。',
     '不确定是否已送达。',
@@ -1542,6 +1501,11 @@ const managementStrings = <String, List<String>>{
     '本次更新未报告结果项目。',
     'この更新に結果項目はありません。',
   ],
+  'No room to keep the files of waiting messages. A reload loses them.': [
+    '沒有空間保存等待中訊息的檔案，重新載入後會遺失。',
+    '没有空间保存等待中消息的文件，重新加载后会丢失。',
+    '送信待ちのファイルを保存する容量がありません。再読み込みすると失われます。',
+  ],
   'No saved receipt found in this session.': [
     '此對話沒有符合的已儲存回執。',
     '此会话没有匹配的已保存回执。',
@@ -1575,6 +1539,7 @@ const managementStrings = <String, List<String>>{
   'Not Marked as Done': ['尚未標記完成', '尚未标记完成', '未完了'],
   'Not Needed': ['不用處理', '无需处理', '対応不要'],
   'Not Sent': ['未送出', '未发送', '未送信'],
+  'Not Sent, No Permission': ['沒有權限，未送出', '没有权限，未发送', '権限がないため未送信'],
   'Not Signed In': ['尚未登入', '尚未登录', '未ログイン'],
   'Not Started': ['未開始', '未开始', '未着手'],
   'Not Taken Back': ['收回失敗', '收回失败', '取り消せませんでした'],
@@ -1682,6 +1647,21 @@ const managementStrings = <String, List<String>>{
     'このプロジェクトに関するメッセージはまだありません。',
   ],
   'OK': ['正常', '正常', '正常'],
+  'Offline. It is sent once the connection is back.': [
+    '離線，送出後會在恢復連線時自動送出',
+    '离线，发送后会在恢复连接时自动发出',
+    'オフラインです。再接続すると自動で送信します',
+  ],
+  'Offline. Starting an Agent waits for the connection.': [
+    '離線，開新 Agent 要等恢復連線',
+    '离线，启动新 Agent 要等恢复连接',
+    'オフラインです。Agent の開始は再接続後に行えます',
+  ],
+  'Offline. You can send after reconnecting.': [
+    '離線，恢復連線後可以送出',
+    '离线，恢复连接后可以发送',
+    'オフラインです。再接続すると送信できます',
+  ],
   'Older': ['較早', '较早', '古い順'],
   'Older messages have not been searched yet.': [
     '還有更早的訊息尚未搜尋。',
@@ -2788,6 +2768,11 @@ const managementStrings = <String, List<String>>{
     '附件未在 24 小时内传输完成。',
     '添付ファイルが 24 時間以内に届きませんでした。',
   ],
+  'The files of this message could not be kept. Retry sends it without them.': [
+    '這則訊息的檔案沒有留下來。按重試會不帶檔案送出。',
+    '这条消息的文件没有保留下来。按重试会不带文件发送。',
+    'このメッセージのファイルは保存できませんでした。再試行するとファイルなしで送信します。',
+  ],
   'The group chat could not be loaded. Try again.': [
     '無法載入群組聊天室，請再試一次。',
     '无法加载群组聊天室，请重试。',
@@ -3217,15 +3202,35 @@ const managementStrings = <String, List<String>>{
     '无法关闭这个问题，可能已经关闭了。',
     '質問を閉じられませんでした。すでに閉じられている可能性があります。',
   ],
+  'The question is closed. Your answer was not sent.': [
+    '這個問題已經結束，你的回答沒有送出。',
+    '这个问题已经结束，你的回答没有发送。',
+    'この質問は終了しています。回答は送信されませんでした。',
+  ],
   'The question is no longer open': [
     '這個問題已經結束。',
     '这个问题已经结束。',
     'この質問はすでに終了しています。',
   ],
+  'The question was already answered. Your answer was not sent.': [
+    '這個問題已經回答過了，你的回答沒有送出。',
+    '这个问题已经回答过了，你的回答没有发送。',
+    'この質問はすでに回答されています。回答は送信されませんでした。',
+  ],
   'The question was already closed there.': [
     '那台電腦上的問題已經結束。',
     '那台电脑上的问题已经结束。',
     'その質問は相手側ですでに終了しています。',
+  ],
+  'The question was replaced by a new one. Your answer was not sent.': [
+    '這個問題已經換成新的，你的回答沒有送出。',
+    '这个问题已经换成新的，你的回答没有发送。',
+    'この質問は新しいものに置き換えられました。回答は送信されませんでした。',
+  ],
+  'The question was withdrawn. Your answer was not sent.': [
+    '這個問題已經撤回，你的回答沒有送出。',
+    '这个问题已经撤回，你的回答没有发送。',
+    'この質問は取り下げられました。回答は送信されませんでした。',
   ],
   'The queue is full. Wait for a turn to end or delete a queued message.': [
     '排隊已滿。請等這一輪結束，或刪除一則排隊訊息。',
@@ -3939,6 +3944,7 @@ const managementStrings = <String, List<String>>{
   ],
   'View Changes': ['檢視變更', '查看更改', '変更を表示'],
   'View Report': ['查看回報', '查看汇报', '報告を表示'],
+  'Waiting for Connection': ['等待連線', '等待连接', '接続待ち'],
   'Waiting for Its Turn': ['等候輪到它', '等候轮到它', '順番待ち'],
   'Waiting for Review ({count})': [
     '待驗收（{count}）',

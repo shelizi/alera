@@ -641,7 +641,7 @@ impl ServerActor {
                     source,
                     command,
                     "cancelled",
-                    Some("stopped"),
+                    Some("access_closed"),
                     Utc::now(),
                 )
                 .await;

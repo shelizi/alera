@@ -2,7 +2,7 @@
 //! the group chat when a Bot gets close to it and when it is used up.
 use super::bot_wake_queue::today;
 use super::room_requests::parse;
-use super::{ServerActor, ServerCommand};
+use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
 use alera_core::runtime::{BotWakeNotice, ManagementBot};
@@ -29,7 +29,7 @@ impl ServerActor {
             self.broadcast_authenticated_local(event("botWorkChanged", json!({"botId":bot.id})));
         }
         // A higher limit frees the reports that wait.
-        let _ = self.inbox.send(ServerCommand::BotWakeTick);
+        self.ask_for_bot_wake_tick();
         Ok(json!({"saved":true}))
     }
 

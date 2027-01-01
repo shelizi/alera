@@ -33,7 +33,7 @@ pub(super) async fn store() -> (tempfile::TempDir, RuntimeStore) {
     (dir, store)
 }
 
-fn new(bot: u32, n: u32) -> NewBotAssignment {
+pub(super) fn new(bot: u32, n: u32) -> NewBotAssignment {
     NewBotAssignment {
         id: id(1000 + n),
         bot_id: id(bot),

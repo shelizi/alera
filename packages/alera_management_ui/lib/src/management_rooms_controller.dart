@@ -451,6 +451,9 @@ class ManagementRoomsController extends ChangeNotifier {
   void hold({required bool offline, required bool forbidden}) {
     if (offline == _offline && forbidden == _forbidden) return;
     final back = (_offline || _forbidden) && !offline && !forbidden;
+    final reread = _offline && !offline && _error == _notLoaded;
+    // It is read again, and said again if that fails.
+    if (reread) _error = null;
     _offline = offline;
     _forbidden = forbidden;
     for (final each in _outgoing) {
@@ -459,6 +462,7 @@ class ManagementRoomsController extends ChangeNotifier {
         ..forbidden = forbidden;
     }
     _notify();
+    if (reread) refresh();
     if (back) _sendWaiting();
   }
 
@@ -573,8 +577,12 @@ class ManagementRoomsController extends ChangeNotifier {
   bool get loaded => _loaded;
 
   /// Another app, or this one at its start, may have set up a lead since.
+  /// A Host out of reach is said elsewhere, so that alone is no failure here.
   String? get error =>
-      _error == ManagementRoomLeadSetup.noAgent && lead != null ? null : _error;
+      _error == ManagementRoomLeadSetup.noAgent && lead != null ||
+          _error == _notLoaded && _offline
+      ? null
+      : _error;
 
   /// What keeps the programs that lead first from being used.
   List<ManagementJson> get leadProblems =>

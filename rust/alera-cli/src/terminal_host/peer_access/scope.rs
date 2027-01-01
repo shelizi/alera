@@ -80,6 +80,9 @@ pub(crate) struct Catalog {
     pub profiles: Vec<CatalogProfile>,
     pub max_concurrent: u32,
     pub daily_limit: u32,
+    /// More projects are allowed than one list carries.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more_projects: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,12 +162,16 @@ impl PeerAccess {
             anyhow::bail!("closed");
         };
         let mut projects = Vec::new();
+        let mut more_projects = false;
         for project in self.store.list_projects().await? {
             if !settings.project_ids.contains(&project.id)
                 || !within(source.project_ids.as_ref(), &project.id)
-                || projects.len() == MAX_ITEMS
             {
                 continue;
+            }
+            if projects.len() == MAX_ITEMS {
+                more_projects = true;
+                break;
             }
             let worktrees = self.store.list_workspaces(&project.id).await?;
             projects.push(CatalogProject {
@@ -182,6 +189,7 @@ impl PeerAccess {
         }
         let profiles = self.store.list_agent_profiles().await?;
         Ok(Catalog {
+            more_projects,
             projects,
             profiles: profiles
                 .into_iter()

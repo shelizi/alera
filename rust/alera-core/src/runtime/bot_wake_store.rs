@@ -272,6 +272,39 @@ impl BotWake {
     }
 }
 
+/// How many stalls of this work were told, or None while one is on its way or
+/// this silence was told.
+async fn stalls_before(
+    connection: &mut SqliteConnection,
+    assignment_id: &str,
+    progress: DateTime<Utc>,
+) -> Result<Option<i64>> {
+    let (count, open, last): (i64, i64, Option<String>) = sqlx::query_as("SELECT COUNT(*),COALESCE(SUM(state IN ('queued','sending')),0),MAX(createdAt) FROM botWakes WHERE assignmentId=? AND cause='stalled'")
+        .bind(assignment_id)
+        .fetch_one(connection)
+        .await?;
+    let told = open > 0 || last.is_some_and(|last| parse_timestamp(&last) >= progress);
+    Ok((!told).then_some(count))
+}
+
+async fn told_of_sharing(
+    connection: &mut SqliteConnection,
+    running: &[&BotAssignment],
+) -> Result<bool> {
+    for item in running {
+        let told: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM botWakes WHERE assignmentId=? AND cause='shared'",
+        )
+        .bind(&item.id)
+        .fetch_one(&mut *connection)
+        .await?;
+        if told > 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 impl RuntimeStore {
     /// Commits before the message is sent, so a crash in between can never
     /// send it twice. Fails when any of the notices is no longer waiting.
@@ -340,14 +373,20 @@ impl RuntimeStore {
         progress: DateTime<Utc>,
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        let mut tx = self.begin_write().await?;
-        let (count, open, last): (i64, i64, Option<String>) = sqlx::query_as("SELECT COUNT(*),COALESCE(SUM(state IN ('queued','sending')),0),MAX(createdAt) FROM botWakes WHERE assignmentId=? AND cause='stalled'")
-            .bind(&assignment.id)
-            .fetch_one(&mut *tx)
-            .await?;
-        if open > 0 || last.is_some_and(|last| parse_timestamp(&last) >= progress) {
-            return Ok(false);
+        // A silence that was told is looked at again and again.
+        {
+            let mut connection = self.pool().acquire().await?;
+            if stalls_before(&mut connection, &assignment.id, progress)
+                .await?
+                .is_none()
+            {
+                return Ok(false);
+            }
         }
+        let mut tx = self.begin_write().await?;
+        let Some(count) = stalls_before(&mut tx, &assignment.id, progress).await? else {
+            return Ok(false);
+        };
         let stall = BotAssignment {
             turn_sequence: count + 1,
             ..assignment.clone()
@@ -364,21 +403,19 @@ impl RuntimeStore {
         running: &[&BotAssignment],
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        let mut tx = self.begin_write().await?;
-        for item in running {
-            let told: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM botWakes WHERE assignmentId=? AND cause='shared'",
-            )
-            .bind(&item.id)
-            .fetch_one(&mut *tx)
-            .await?;
-            if told > 0 {
-                return Ok(false);
-            }
-        }
         let Some(first) = running.first() else {
             return Ok(false);
         };
+        {
+            let mut connection = self.pool().acquire().await?;
+            if told_of_sharing(&mut connection, running).await? {
+                return Ok(false);
+            }
+        }
+        let mut tx = self.begin_write().await?;
+        if told_of_sharing(&mut tx, running).await? {
+            return Ok(false);
+        }
         enqueue(&mut tx, first, BotWakeCause::Shared, now).await?;
         tx.commit().await?;
         Ok(true)

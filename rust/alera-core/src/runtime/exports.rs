@@ -157,3 +157,4 @@ pub use crate::agent_order::{AgentOrderEntry, DISPATCH_ORDER_PATH, MAX_AGENT_ORD
 pub use crate::desktop_settings_contract::SHARED_DESKTOP_PATHS;
 
 pub use super::workspace_section_store::WorkspaceSection;
+pub use super::write_wait::with_write_wait;

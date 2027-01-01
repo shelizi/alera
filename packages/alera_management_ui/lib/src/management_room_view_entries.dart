@@ -248,6 +248,7 @@ extension _RoomViewEntries on _ManagementRoomViewState {
     ManagementRoomMessage message,
     ManagementRoomMessageLook look, {
     bool inlineCardAnswer = false,
+    bool typedAnswer = false,
   }) {
     final actions = _actions(
       message,
@@ -331,9 +332,14 @@ extension _RoomViewEntries on _ManagementRoomViewState {
             _ => null,
           },
           compactCardAnswer: inlineCardAnswer,
-          cardAnswer: switch (message.question?.cardAnswerId) {
-            final id? => _cardAnswer(id),
+          typedAnswer: typedAnswer,
+          answeredAt: switch (message.question?.cardAnswerId) {
+            final id? => _rooms.message(id)?.createdAt,
             null => null,
+          },
+          cardAnswer: switch (message.question) {
+            final asked? when asked.cardAnswerId != null => _cardAnswer(asked),
+            _ => null,
           },
         );
         if (inlineCardAnswer) return entry();
@@ -347,19 +353,27 @@ extension _RoomViewEntries on _ManagementRoomViewState {
     );
   }
 
-  Widget? _cardAnswer(String id) {
+  Widget? _cardAnswer(ManagementRoomQuestions asked) {
+    final id = asked.cardAnswerId!;
     final answer = _rooms.message(id);
     if (answer == null) return null;
     return KeyedSubtree(
       key: ValueKey('management-room-card-answer-$id'),
-      child: _entry(answer, (
-        newest: false,
-        report: false,
-        open: false,
-        marked: false,
-        accepted: null,
-        belowReport: false,
-      ), inlineCardAnswer: true),
+      child: _entry(
+        answer,
+        (
+          newest: false,
+          report: false,
+          open: false,
+          marked: false,
+          accepted: null,
+          belowReport: false,
+        ),
+        inlineCardAnswer: true,
+        typedAnswer:
+            asked.own?.any((words) => words?.trim().isNotEmpty ?? false) ??
+            false,
+      ),
     );
   }
 }

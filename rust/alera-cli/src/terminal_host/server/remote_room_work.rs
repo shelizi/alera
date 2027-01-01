@@ -219,6 +219,20 @@ pub(super) async fn remote_work_followed(
         let mut changed = work.version != before;
         let problem = result.as_ref().err().map(words);
         let missing = matches!(result, Err(error) if error.error_code() == Some("not_found"));
+        let refusal = result.as_ref().err().filter(|error| {
+            error
+                .error_code()
+                .is_some_and(super::remote_work::no_longer_accepted)
+        });
+        if let Some(refusal) = refusal {
+            if store
+                .refuse_remote_files(command, &words(refusal), Utc::now())
+                .await?
+            {
+                tell_lead_of_failure(store, command).await;
+                return Ok(true);
+            }
+        }
         if missing && work.version == 0 {
             changed |= store
                 .settle_remote_room_work(command, attempt, None)
@@ -521,6 +535,7 @@ impl ServerActor {
                 "supportsModelChoice":target.features.iter()
                     .any(|feature| feature == PEER_MODEL_CHOICE_FEATURE),
                 "projects":catalog.get("projects").cloned().unwrap_or(json!([])),
+                "moreProjects":catalog["moreProjects"] == true,
                 "profiles":catalog.get("profiles").cloned().unwrap_or(json!([]))})
         });
         Ok(json!({"hosts":hosts.collect::<Vec<_>>()}))

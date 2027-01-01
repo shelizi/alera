@@ -2,7 +2,7 @@
 //! preferences and any other Bot's conversation are independent.
 use super::bot_chat_delivery::waits_for_user;
 use super::room_lead::agent_name;
-use super::{ServerActor, ServerCommand};
+use super::ServerActor;
 use crate::agent_quota::{agent_quota_verdict, QuotaVerdict};
 use crate::management_agent::known_options;
 use crate::management_bot_instructions::conversation_folder;
@@ -187,7 +187,7 @@ impl ServerActor {
         .await?;
         self.rooms.rotation.held = None;
         self.rooms.rotation.checking_chat = None;
-        let _ = self.inbox.send(ServerCommand::BotWakeTick);
+        self.ask_for_bot_wake_tick();
         self.look_at_rooms();
         Ok(())
     }
@@ -448,7 +448,7 @@ impl ServerActor {
             self.rooms.rotation.next = Some(Duration::from_secs(1));
         }
         if formerly_held.is_some() && self.rooms.rotation.held.is_none() {
-            let _ = self.inbox.send(ServerCommand::BotWakeTick);
+            self.ask_for_bot_wake_tick();
         }
         if original != state {
             self.save_rotation(&state).await?;
@@ -500,7 +500,7 @@ impl ServerActor {
         self.look_at_lead_in(Duration::ZERO);
         self.notice_room(None);
         self.look_at_rooms();
-        let _ = self.inbox.send(ServerCommand::BotWakeTick);
+        self.ask_for_bot_wake_tick();
         Ok(())
     }
 }

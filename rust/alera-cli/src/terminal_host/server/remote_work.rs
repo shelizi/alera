@@ -89,6 +89,11 @@ pub(super) fn never_came(kind: &str, code: &str) -> bool {
     }
 }
 
+/// The other computer revoked this one, or is closed to it.
+pub(super) fn no_longer_accepted(code: &str) -> bool {
+    matches!(code, "revoked" | "not_approved")
+}
+
 /// `attempt` is the one a question is about. Sending counts a new one.
 pub(super) async fn exchange(
     service: &AleraAccountService,

@@ -423,7 +423,7 @@ impl ServerActor {
         }
         // Also delivers what tasks beside the actor queued.
         if self.bot_wakes.enabled {
-            let _ = self.inbox.send(ServerCommand::BotWakeTick);
+            self.ask_for_bot_wake_tick();
         }
     }
 

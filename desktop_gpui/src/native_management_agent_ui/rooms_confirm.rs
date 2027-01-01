@@ -7,6 +7,7 @@ use super::{
     *,
 };
 use alera_gpui_desktop::{
+    management_bot_schedules::local_time,
     management_room_waiting::RoomQuestionEnd,
     management_rooms::{QuestionState, RoomMessage, RoomQuestions},
 };
@@ -163,9 +164,15 @@ impl NativeManagementPanel {
             QuestionState::Waiting | QuestionState::Closed => UiIcon::Secure,
         };
         let color = if answered { AGENT_DONE } else { MUTED };
-        let words = match answered {
-            true => self.t("You answered"),
-            false => self.question_end(asked),
+        // When the card sent it, which has no line of its own in the chat.
+        let sent = asked.card_answer_id().and_then(|id| {
+            let message = self.rooms.page_with(id).message(id)?;
+            local_time(message.created_at.as_deref())
+        });
+        let words = match (answered, sent) {
+            (true, Some(time)) => format!("{} · {time}", self.t("You answered")),
+            (true, None) => self.t("You answered"),
+            (false, _) => self.question_end(asked),
         };
         div()
             .flex()

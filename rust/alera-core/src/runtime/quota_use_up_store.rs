@@ -114,6 +114,15 @@ impl RuntimeStore {
     /// Drops a reminder that was not sent before it stopped being true. It was
     /// never told, so it does not count.
     pub async fn drop_queued_quota_use_up(&self, key: &QuotaPeriodKey) -> Result<()> {
+        let waits: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM quotaThresholdAlerts WHERE state='queued' AND substr(dedupeKey,1,length(?1))=?1)",
+        )
+        .bind(prefix(key))
+        .fetch_one(self.pool())
+        .await?;
+        if !waits {
+            return Ok(());
+        }
         let mut tx = self.begin_write().await?;
         let dropped = sqlx::query(
             "DELETE FROM quotaThresholdAlerts WHERE state='queued' AND substr(dedupeKey,1,length(?1))=?1",

@@ -9,6 +9,20 @@ pub fn default_source_branch(branches: &[String]) -> Option<&str> {
         .map(String::as_str)
 }
 
+/// The local branches a new workspace can check out: those that no worktree
+/// has checked out already.
+pub fn free_local_branches(
+    branches: &[String],
+    local: impl Fn(&str) -> bool,
+    checked_out: &[String],
+) -> Vec<String> {
+    branches
+        .iter()
+        .filter(|branch| local(branch) && !checked_out.contains(branch))
+        .cloned()
+        .collect()
+}
+
 /// The branches that contain `query`, without regard to case.
 pub fn matching_source_branches<'a>(branches: &'a [String], query: &str) -> Vec<&'a str> {
     let query = query.trim().to_lowercase();
@@ -52,6 +66,16 @@ mod tests {
         assert_eq!(default_source_branch(&all[..2]), Some("master"));
         assert_eq!(default_source_branch(&all[..1]), Some("a"));
         assert_eq!(default_source_branch(&[]), None);
+    }
+
+    #[test]
+    fn only_local_branches_without_a_worktree_can_be_checked_out() {
+        let all = branches(&["feat/a", "feat/b", "main", "origin/main"]);
+        let local = |name: &str| !name.starts_with("origin/");
+        assert_eq!(
+            free_local_branches(&all, local, &branches(&["main"])),
+            branches(&["feat/a", "feat/b"])
+        );
     }
 
     #[test]

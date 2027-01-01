@@ -119,7 +119,7 @@ impl ServerActor {
         self.notice_room(None);
         self.look_at_rooms();
         // A higher limit frees the reports that wait.
-        let _ = self.inbox.send(ServerCommand::BotWakeTick);
+        self.ask_for_bot_wake_tick();
     }
 
     /// Another choice of the user on this computer replaces the shared one,

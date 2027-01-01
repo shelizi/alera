@@ -2,8 +2,11 @@
 //! an own answer. The app adds it, so an Agent does not have to offer it.
 use super::rooms_choice_mark::{choice_ground, choice_mark};
 use super::rooms_close_question::asks_to_close;
+use super::rooms_undo::taken_back_label;
 use super::rooms_waiting::spot;
+use super::transcript_view::column;
 use super::*;
+use alera_gpui_desktop::editor_chat_context::split_editor_context;
 use alera_gpui_desktop::management_rooms::{RoomMessage, RoomQuestions};
 use std::collections::BTreeSet;
 
@@ -177,7 +180,7 @@ impl NativeManagementPanel {
             .filter(|_| asked.was_answered())?;
         if asked.card_answer_id() == Some(by.id.as_str()) {
             let answer = self.rooms.page_with(&by.id).message(&by.id)?;
-            return Some(self.message_entry(answer, false, true, cx));
+            return self.card_answer(answer, asked.has_typed_words(), cx);
         }
         // Blank when only files were sent.
         let text = by.text.as_ref()?.trim().to_owned();
@@ -229,6 +232,70 @@ impl NativeManagementPanel {
                 }))
                 .into_any_element(),
         )
+    }
+
+    /// The answer a card sent, inside that card. The card has the words, so
+    /// this is only its files and what became of it, without a frame, and
+    /// nothing at all once there is none of that.
+    fn card_answer(
+        &self,
+        message: &RoomMessage,
+        typed: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let muted = || div().min_w_0().text_xs().text_color(rgb(MUTED));
+        let key = format!("room-{}", message.id);
+        let files = self.sent_files(&self.rooms.files, &key, &message.files(), cx);
+        let (_, context) = split_editor_context(&message.text);
+        let copies = typed || files.is_some() || context.is_some();
+        let apart = message.is_apart();
+        let problem = message.problem.as_ref().filter(|_| !apart);
+        let (busy, delivery) = match apart {
+            true => (None, None),
+            false => self.room_progress(message),
+        };
+        let taken_back = message.taken_back.filter(|_| !apart).map(taken_back_label);
+        let taken_back =
+            taken_back.map(|(label, tint)| muted().text_color(rgb(tint)).child(self.t(label)));
+        let actions = self.room_actions(message, false, cx);
+        let foot = copies
+            || busy.is_some()
+            || delivery.is_some()
+            || taken_back.is_some()
+            || !actions.is_empty();
+        if !foot && !apart && problem.is_none() {
+            return None;
+        }
+        let mut entry = div().min_w_0().flex().flex_col().gap(px(2.));
+        if let Some(context) = context {
+            let id = format!("management-room-editor-{}", message.id);
+            entry = entry.child(
+                div()
+                    .flex()
+                    .child(self.editor_context_card(&id, &context, cx)),
+            );
+        }
+        entry = entry.children(files);
+        if apart {
+            entry = entry.children(message.targets.iter().map(|each| self.sent_line(each)));
+        }
+        entry = entry.children(problem.map(|problem| muted().child(self.problem_text(problem))));
+        if foot {
+            let tools = copies.then(|| self.entry_buttons(message, false, cx));
+            entry = entry.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .children(busy.as_ref().map(|busy| self.busy_mark(busy)))
+                    .children(delivery.map(|label| muted().child(self.t(label))))
+                    .children(taken_back)
+                    .children(actions)
+                    .children(tools),
+            );
+        }
+        Some(column(self.with_menu(message, entry, true, cx)).into_any_element())
     }
 
     /// Where the answer is written. While the card is open in the list of what

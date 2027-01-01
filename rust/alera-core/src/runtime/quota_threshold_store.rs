@@ -7,7 +7,7 @@ use super::{
 };
 use anyhow::{bail, Result};
 use chrono::{DateTime, Utc};
-use sqlx::{sqlite::SqliteRow, Row};
+use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
 use uuid::Uuid;
 
 pub const QUOTA_THRESHOLDS: [i64; 4] = [75, 50, 25, 10];
@@ -90,6 +90,66 @@ pub fn lowest_crossed_threshold(remaining_percent: f64) -> Option<i64> {
         .min()
 }
 
+/// The reset key, the lowest threshold told and the cycle of a period.
+type SavedThreshold = (String, Option<i64>, i64);
+
+async fn saved_threshold(
+    connection: &mut SqliteConnection,
+    check: &QuotaThresholdCheck,
+) -> Result<Option<SavedThreshold>> {
+    Ok(sqlx::query_as(
+        "SELECT resetKey, lowestAlertedThreshold, cycle FROM quotaThresholdState WHERE agent=? AND accountKey=? AND periodLabel=?",
+    )
+    .bind(&check.agent)
+    .bind(&check.account_key)
+    .bind(&check.period_label)
+    .fetch_optional(connection)
+    .await?)
+}
+
+/// What a reading does to what is saved about its period.
+struct ThresholdStep {
+    prior: Option<i64>,
+    cycle: i64,
+    crossed: Option<i64>,
+    /// Whether anything saved is different afterwards.
+    changes: bool,
+}
+
+impl ThresholdStep {
+    fn after(saved: Option<&SavedThreshold>, check: &QuotaThresholdCheck) -> Self {
+        let (mut prior, mut cycle) = match saved {
+            Some((reset, threshold, cycle)) if *reset == check.reset_key => (*threshold, *cycle),
+            // Different reset key starts a fresh quota cycle.
+            Some((_, _, cycle)) => (None, cycle + 1),
+            None => (None, 0),
+        };
+        if check.reset_key == "noreset"
+            && prior.is_some_and(|prev| {
+                check.remaining_percent > prev as f64 + NO_RESET_RECOVERY_MARGIN
+            })
+        {
+            prior = None;
+            cycle += 1;
+        }
+        let crossed = lowest_crossed_threshold(check.remaining_percent);
+        let next = match crossed {
+            Some(threshold) if prior.is_none_or(|prev| threshold < prev) => Some(threshold),
+            Some(_) => prior,
+            None => None,
+        };
+        let changes = saved.is_none_or(|(reset, threshold, saved_cycle)| {
+            *reset != check.reset_key || *threshold != next || *saved_cycle != cycle
+        });
+        Self {
+            prior,
+            cycle,
+            crossed,
+            changes,
+        }
+    }
+}
+
 impl RuntimeStore {
     /// Updates threshold tracking for one period and queues an alert only when
     /// a lower threshold than previously alerted for this cycle is crossed.
@@ -106,34 +166,26 @@ impl RuntimeStore {
         {
             return Ok(None);
         }
-        let mut tx = self.begin_write().await?;
-        let existing: Option<(String, Option<i64>, i64)> = sqlx::query_as(
-            "SELECT resetKey, lowestAlertedThreshold, cycle FROM quotaThresholdState WHERE agent=? AND accountKey=? AND periodLabel=?",
-        )
-        .bind(&check.agent)
-        .bind(&check.account_key)
-        .bind(&check.period_label)
-        .fetch_optional(&mut *tx)
-        .await?;
-
-        let (mut prior, mut cycle) = match existing {
-            Some((saved_reset, saved_threshold, saved_cycle)) if saved_reset == check.reset_key => {
-                (saved_threshold, saved_cycle)
-            }
-            // Different reset key starts a fresh quota cycle.
-            Some((_, _, saved_cycle)) => (None, saved_cycle + 1),
-            None => (None, 0),
-        };
-        if check.reset_key == "noreset"
-            && prior.is_some_and(|prev| {
-                check.remaining_percent > prev as f64 + NO_RESET_RECOVERY_MARGIN
-            })
+        // A reading that changes nothing must not wait for the writer.
         {
-            prior = None;
-            cycle += 1;
+            let mut connection = self.pool().acquire().await?;
+            let saved = saved_threshold(&mut connection, check).await?;
+            if !ThresholdStep::after(saved.as_ref(), check).changes {
+                return Ok(None);
+            }
+        }
+        let mut tx = self.begin_write().await?;
+        let saved = saved_threshold(&mut tx, check).await?;
+        let ThresholdStep {
+            prior,
+            cycle,
+            crossed,
+            changes,
+        } = ThresholdStep::after(saved.as_ref(), check);
+        if !changes {
+            return Ok(None);
         }
 
-        let crossed = lowest_crossed_threshold(check.remaining_percent);
         let at = format_timestamp(now);
         let (next_threshold, queued) = match crossed {
             Some(threshold) if prior.is_none_or(|prev| threshold < prev) => {
@@ -268,10 +320,20 @@ impl RuntimeStore {
     }
 
     pub async fn block_quota_threshold_alerts(&self, ids: &[String], reason: &str) -> Result<()> {
+        let news: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM quotaThresholdAlerts WHERE state='queued' AND blockedReason IS NOT ? AND id IN (SELECT value FROM json_each(?)))",
+        )
+        .bind(reason)
+        .bind(serde_json::to_string(ids)?)
+        .fetch_one(self.pool())
+        .await?;
+        if !news {
+            return Ok(());
+        }
         let mut tx = self.begin_write().await?;
         for id in ids {
             sqlx::query(
-                "UPDATE quotaThresholdAlerts SET blockedReason=? WHERE id=? AND state='queued'",
+                "UPDATE quotaThresholdAlerts SET blockedReason=?1 WHERE id=?2 AND state='queued' AND blockedReason IS NOT ?1",
             )
             .bind(reason)
             .bind(id)

@@ -59,6 +59,10 @@ pub(super) const RUNTIME_SCHEMA: &[&str] = &[
         UNIQUE(sessionId,generation,toolCallId)
     );",
     "CREATE INDEX IF NOT EXISTS managementSessionHistoryPageIdx ON managementSessionHistory(sessionId,sequence);",
+    // `bytes` is stored behind the large text of its row. From these the sizes
+    // are summed without reading the texts.
+    "CREATE INDEX IF NOT EXISTS managementSessionHistorySizeIdx ON managementSessionHistory(sessionId,sequence,bytes);",
+    "CREATE INDEX IF NOT EXISTS managementToolDetailSizeIdx ON managementToolDetails(sessionId,sequence,bytes);",
     "CREATE TABLE IF NOT EXISTS managementActionReceipts (
         actionId TEXT PRIMARY KEY,
         sessionId TEXT NOT NULL,

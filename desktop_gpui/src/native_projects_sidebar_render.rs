@@ -141,7 +141,7 @@ impl Workbench {
         let worktree_create_input = self.worktree_create_input.clone();
         let worktree_create_root = self.worktree_create_root.clone();
         let worktree_create_from_existing = self.worktree_create_from_existing;
-        let source_branches = self.render_source_branches(cx);
+        let source_branches = self.render_source_branches(worktree_create_from_existing, cx);
 
         let show_agent_tab_titles = self.settings_extra_values
             .get("agents.showTabTitlesInSidebar")
@@ -999,7 +999,7 @@ impl Workbench {
                     .child(div().text_xs().text_color(rgb(MUTED))
                         .child(tr_message(locale, &format!("Project: {}", worktree_create_root.as_deref()
                             .unwrap_or(workspace_root.as_path()).display()))))
-                    .child(input)
+                    .when(!worktree_create_from_existing, |form| form.child(input))
                     .child(
                         ButtonGroup::new("worktree-create-branch-mode").small().outline()
                             .disabled(worktree_busy || self.mcp_workspace_create_busy)
@@ -1015,7 +1015,7 @@ impl Workbench {
                                 cx.notify();
                             }))
                     )
-                    .when(!worktree_create_from_existing, |form| form.child(source_branches))
+                    .child(source_branches)
                     .child(
                         native_components::action_button(
                             "worktree-create-confirm",

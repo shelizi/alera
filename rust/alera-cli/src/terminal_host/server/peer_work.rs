@@ -444,16 +444,27 @@ impl ServerActor {
                 .await
                 .map_err(|_| "unavailable")?
             {
-                return self
-                    .handle_pending_peer_request(
-                        kind,
-                        &owner,
-                        &id,
-                        catalog.as_ref(),
-                        payload,
-                        pending,
-                    )
-                    .await;
+                // Sent again by a computer that is approved again: nothing of
+                // it ever began here, so it starts like a new one.
+                let again = kind == "peer.dispatch"
+                    && pending.problem.as_deref() == Some("access_closed")
+                    && serde_json::from_str::<Value>(&pending.body).is_ok_and(|it| it == payload);
+                if !again {
+                    return self
+                        .handle_pending_peer_request(
+                            kind,
+                            &owner,
+                            &id,
+                            catalog.as_ref(),
+                            payload,
+                            pending,
+                        )
+                        .await;
+                }
+                store
+                    .reopen_peer_pending_dispatch(&owner, &id)
+                    .await
+                    .map_err(|_| "unavailable")?;
             }
         }
         let assignment = if let Some((assignment, body)) = existing {

@@ -600,6 +600,27 @@ async fn work_that_started_is_counted_once_and_answers_at_the_limit() {
 
 #[cfg(feature = "isolated-host-conformance")]
 #[tokio::test]
+async fn a_task_still_to_be_given_is_not_taken_for_lost() {
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let id = uuid::Uuid::new_v4().to_string();
+    actor
+        .authorized_peer_work(peer("key"), "peer.dispatch", body(&id, "hello"))
+        .await
+        .unwrap();
+    // The group chat is looked at while the Agent still starts.
+    actor.rooms.enabled = true;
+    actor.handle_room_tick(chrono::Utc::now()).await;
+    let open = actor.runtime_store.open_room_messages().await.unwrap();
+    let task = open.iter().find(|message| message.text == "hello").unwrap();
+    assert_eq!(json!(task.delivery), "sending");
+    drain(actor).await;
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
 async fn a_task_is_not_given_after_its_permission_is_gone() {
     let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
     for change in ["none", "project", "profile", "source", "account", "key"] {
@@ -1061,6 +1082,21 @@ async fn closing_access_cancels_tasks_that_wait_for_files_whatever_is_kept() {
         let written = write.run().await;
         assert_eq!(actor.end_peer_file(written).await, Err("not_waiting"));
         assert!(actor.sessions.is_empty());
+
+        // Approved again, the same message starts over with all its files.
+        let mut settings = store.peer_access_settings().await.unwrap();
+        settings.enabled = true;
+        store.set_peer_access_settings(&settings).await.unwrap();
+        store
+            .approve_peer_source("account", "source", "Name", "key")
+            .await
+            .unwrap();
+        let task = with_file(&command, &file, b"hello");
+        let again = actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", task)
+            .await
+            .unwrap();
+        assert_eq!(again["awaitingFiles"], true, "{again}");
     }
 }
 

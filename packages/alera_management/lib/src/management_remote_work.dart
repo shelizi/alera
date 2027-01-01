@@ -240,6 +240,7 @@ class ManagementRemoteHost {
     this.supportsAttachments = false,
     this.supportsModelChoice = false,
     this.projects = const [],
+    this.moreProjects = false,
     this.profiles = const [],
   });
 
@@ -251,6 +252,7 @@ class ManagementRemoteHost {
         problem: json['problem'] as String?,
         supportsAttachments: json['supportsAttachments'] == true,
         supportsModelChoice: json['supportsModelChoice'] == true,
+        moreProjects: json['moreProjects'] == true,
         projects: [
           for (final item in managementItems(json['projects']))
             if (item['id'] case final String id)
@@ -288,6 +290,9 @@ class ManagementRemoteHost {
   /// Whether a model and a thinking level can be chosen for work there.
   final bool supportsModelChoice;
   final List<ManagementRemoteProject> projects;
+
+  /// It allows more projects than its list carries.
+  final bool moreProjects;
   final List<ManagementRemoteProfile> profiles;
 
   /// What the group chat calls a project of this computer.

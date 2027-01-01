@@ -301,7 +301,7 @@ pub(super) async fn insert_outgoing_files(
 /// What people read of a code that the other computer is told.
 fn told_problem(code: &str) -> Option<&'static str> {
     match code {
-        "stopped" => None,
+        "stopped" | "access_closed" => None,
         "attachments_expired" => Some("The files did not finish arriving within 24 hours."),
         "task_too_large" => Some("The message and attached file paths exceed 4096 bytes."),
         _ => Some("The Agent could not be started."),
@@ -837,6 +837,24 @@ impl RuntimeStore {
             .await?;
         tx.commit().await?;
         Ok(Some((assignment_id, message_id)))
+    }
+
+    /// Makes way for the same task again, after it was only ended because
+    /// access was closed while its files were still on their way.
+    pub async fn reopen_peer_pending_dispatch(&self, source: &str, command: &str) -> Result<()> {
+        let mut tx = self.begin_write().await?;
+        for statement in [
+            "DELETE FROM peerIncomingFiles WHERE source=?1 AND command=?2 AND EXISTS(SELECT 1 FROM peerPendingDispatches WHERE source=?1 AND command=?2 AND state='cancelled' AND problem='access_closed')",
+            "DELETE FROM peerPendingDispatches WHERE source=?1 AND command=?2 AND state='cancelled' AND problem='access_closed'",
+        ] {
+            sqlx::query(statement)
+                .bind(source)
+                .bind(command)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Tasks that got no Agent yet and still hold a place and space. Also a start
