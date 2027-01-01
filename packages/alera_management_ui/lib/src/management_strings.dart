@@ -1015,6 +1015,7 @@ const managementStrings = <String, List<String>>{
   'Expand': ['展開', '展开', '拡大'],
   'Expand All': ['全部展開', '全部展开', 'すべて展開'],
   'Expand panel': ['放大面板', '放大面板', 'パネルを拡大'],
+  'External Agent': ['外部 Agent', '外部 Agent', '外部 Agent'],
   'Failed': ['失敗', '失败', '失敗'],
   'Failed after {duration}': [
     '執行 {duration} 後失敗',
