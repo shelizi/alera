@@ -613,6 +613,14 @@ extension _PanelConversationView on _ManagementAgentPanelState {
                   fades: true,
                   rail: rail,
                   onRail: _showMessage,
+                  stampOf: (key) {
+                    final at = _place.rowKeys.indexOf(key);
+                    if (at < 0 || at >= historyRows.length) return null;
+                    final row = historyRows[at];
+                    return managementChatStamp(
+                      messages.getRange(row.start, row.end),
+                    );
+                  },
                   onUserScroll: () => _forceFollow = false,
                   news: () => _leftAt != null && messages.last.key != _leftAt,
                   onNearStart: () {

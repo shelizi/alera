@@ -2,7 +2,7 @@
 //! takes them at once and decides itself when it reads them: within the running
 //! turn, or as the next one. ACP has no such thing, so for other Agents it
 //! depends on what they announce (`management_acp_transport::steering`).
-use super::{about_project::{words, AboutProject}, attachments::{listed, Attachment}, json, state, Command, ManagementAgent, ManagerError, Phase, turn_course::Start, State};
+use super::{about_project::{words, AboutProject}, attachments::{listed, Attachment}, json, state, Command, ManagementAgent, ManagerError, Phase, turn_course::Start, said_at, State};
 use alera_core::management_acp::{ManagementConnection, MAX_PROMPT_BYTES};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -31,6 +31,9 @@ pub(super) struct HeldPrompt {
     /// What a message of Alera is about.
     #[serde(default)]
     pub(super) wake: Value,
+    /// When it was sent. An older Host did not keep that.
+    #[serde(default)]
+    pub(super) sent: Option<u64>,
 }
 
 impl HeldPrompt {
@@ -61,6 +64,7 @@ impl HeldPrompt {
             files,
             project,
             wake,
+            sent: Some(said_at::now()),
         }
     }
 
@@ -80,6 +84,9 @@ impl HeldPrompt {
         }
         if !self.wake.is_null() {
             event["wake"] = self.wake.clone();
+        }
+        if let Some(sent) = self.sent {
+            event["at"] = json!(sent);
         }
         event
     }
@@ -105,6 +112,9 @@ pub(super) struct Waiting {
     /// Stopped before the program read it. It ends as soon as its turn comes.
     #[serde(default)]
     pub(super) cancelled: bool,
+    /// When it was sent. An older Host did not keep that.
+    #[serde(default)]
+    sent: Option<u64>,
 }
 
 impl Waiting {
@@ -119,6 +129,7 @@ impl Waiting {
             told,
             alone,
             cancelled: false,
+            sent: None,
         }
     }
 
@@ -138,6 +149,9 @@ impl Waiting {
         }
         if self.project.is_object() {
             event["project"] = self.project.clone();
+        }
+        if let Some(sent) = self.sent {
+            event["at"] = json!(sent);
         }
         event
     }
@@ -492,6 +506,7 @@ impl ManagementAgent {
             told: Value::Null,
             alone: false,
             cancelled: false,
+            sent: Some(said_at::now()),
         });
         Ok(turn)
     }

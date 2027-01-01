@@ -77,6 +77,7 @@ provider and device acceptance remain pending.
   optional beforeSequence for older pages or afterSequence for incremental
   updates. With neither cursor, return the latest retained chronological
   page; the two cursor directions are mutually exclusive.
+  Events that show as a message may carry `at`, in milliseconds since 1970: when it was sent, or when that piece of a reply arrived. An app takes the first piece's. It is saved with the event and is never told to an Agent. Events saved before Host 1.37.0 have none, except a message from the group chat, which takes the time of its room message.
 - managementAgent.flushHistory: retry retained unsaved events for a stopped
   resident session. Live sessions checkpoint automatically.
 - Existing events, prompt, cancel, permission, stop and actionDecision routes

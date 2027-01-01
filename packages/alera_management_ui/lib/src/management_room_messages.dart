@@ -9,6 +9,7 @@ import 'management_close_question.dart';
 import 'management_follow_scroll.dart';
 import 'management_localizations.dart';
 import 'management_room_accepted.dart';
+import 'management_room_stamp.dart';
 import 'management_room_working.dart';
 import 'management_rooms_controller.dart';
 import 'management_transcript_scroll.dart';
@@ -527,6 +528,13 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
 
     final view = ManagementTranscriptView(
       scroll: _place,
+      stampOf: (key) => switch (places[key]) {
+        final at? when at < messages.length => managementRoomStamp(
+          _rooms,
+          messages[at],
+        ),
+        _ => null,
+      },
       id: 'room',
       hangsAtEnd: true,
       top: 12,

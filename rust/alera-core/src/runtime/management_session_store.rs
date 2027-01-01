@@ -400,6 +400,7 @@ impl RuntimeStore {
                 json!({"sequence":next,"generation":generation,"cursor":cursor,"event":event}),
             );
         }
+        self.date_room_prompts(&mut items).await?;
         Ok(
             json!({"managementSessionId":id,"items":items,"nextSequence":next,"hasMore":total>items.len(),"historyPruned":pruned}),
         )
@@ -445,6 +446,7 @@ impl RuntimeStore {
         }
         let more = total > items.len();
         items.reverse();
+        self.date_room_prompts(&mut items).await?;
         let oldest = items.first().and_then(|v| v["sequence"].as_i64());
         let latest = items.last().and_then(|v| v["sequence"].as_i64());
         Ok(

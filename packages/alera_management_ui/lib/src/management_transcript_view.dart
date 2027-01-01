@@ -5,6 +5,7 @@ import 'management_follow_scroll.dart';
 import 'management_held_list.dart';
 import 'management_localizations.dart';
 import 'management_message_rail.dart';
+import 'management_scroll_time.dart';
 import 'management_transcript_scroll.dart';
 
 /// The rows of a chat with the rail and the button to the latest one. Whoever
@@ -29,6 +30,7 @@ class ManagementTranscriptView extends StatelessWidget {
     this.fades = false,
     this.news,
     this.behind,
+    this.stampOf,
     this.children = const [],
   });
   final ManagementTranscriptScroll scroll;
@@ -66,6 +68,9 @@ class ManagementTranscriptView extends StatelessWidget {
   /// Whether something new is below the view.
   final bool Function()? news;
   final Widget? behind;
+
+  /// When a row was written, for the label beside the scrollbar.
+  final ManagementRowStamp? Function(String row)? stampOf;
 
   /// On top of the rows.
   final List<Widget> children;
@@ -109,49 +114,71 @@ class ManagementTranscriptView extends StatelessWidget {
                   constraints.maxWidth < ManagementMessageRail.roomyWidth
               ? 36.0
               : 12.0;
+          // The desktop brings its own scrollbar. A finger gets one to hold.
+          final held = switch (Theme.of(context).platform) {
+            TargetPlatform.android || TargetPlatform.iOS => true,
+            _ => false,
+          };
+          Widget grabbable(Widget child) => held
+              ? Scrollbar(
+                  controller: scroll.controller,
+                  interactive: true,
+                  child: child,
+                )
+              : child;
           return Stack(
             children: [
               if (behind case final behind?) Positioned.fill(child: behind),
-              NotificationListener<ScrollNotification>(
-                onNotification: _onScroll,
-                child: ManagementChatScrollView(
-                  key: ValueKey('management-history-$id'),
-                  controller: scroll.controller,
-                  physics: ManagementFollowPhysics(() => scroll.following),
-                  keyboardDismissBehavior: dismissesKeyboard
-                      ? ScrollViewKeyboardDismissBehavior.onDrag
-                      : ScrollViewKeyboardDismissBehavior.manual,
-                  anchor: hangsAtEnd ? 1 : 0,
-                  center: center,
-                  holding: () => !scroll.restoring && !scroll.following,
-                  covered: () => view.viewInsets.bottom / view.devicePixelRatio,
-                  slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        12,
-                        hasOlder ? top : 0,
-                        side,
-                        0,
-                      ),
-                      sliver: ManagementHeldList(
-                        holding: () => !scroll.restoring && !scroll.following,
-                        delegate: older,
-                      ),
+              ManagementScrollTime(
+                scroll: scroll,
+                stampOf: stampOf,
+                right: railShown ? 44 : 14,
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: _onScroll,
+                  child: grabbable(
+                    ManagementChatScrollView(
+                      key: ValueKey('management-history-$id'),
+                      controller: scroll.controller,
+                      physics: ManagementFollowPhysics(() => scroll.following),
+                      keyboardDismissBehavior: dismissesKeyboard
+                          ? ScrollViewKeyboardDismissBehavior.onDrag
+                          : ScrollViewKeyboardDismissBehavior.manual,
+                      anchor: hangsAtEnd ? 1 : 0,
+                      center: center,
+                      holding: () => !scroll.restoring && !scroll.following,
+                      covered: () =>
+                          view.viewInsets.bottom / view.devicePixelRatio,
+                      slivers: [
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            12,
+                            hasOlder ? top : 0,
+                            side,
+                            0,
+                          ),
+                          sliver: ManagementHeldList(
+                            holding: () =>
+                                !scroll.restoring && !scroll.following,
+                            delegate: older,
+                          ),
+                        ),
+                        SliverPadding(
+                          key: center,
+                          padding: EdgeInsets.fromLTRB(
+                            12,
+                            hasOlder ? 0 : top,
+                            side,
+                            bottom,
+                          ),
+                          sliver: ManagementHeldList(
+                            holding: () =>
+                                !scroll.restoring && !scroll.following,
+                            delegate: newer,
+                          ),
+                        ),
+                      ],
                     ),
-                    SliverPadding(
-                      key: center,
-                      padding: EdgeInsets.fromLTRB(
-                        12,
-                        hasOlder ? 0 : top,
-                        side,
-                        bottom,
-                      ),
-                      sliver: ManagementHeldList(
-                        holding: () => !scroll.restoring && !scroll.following,
-                        delegate: newer,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
               if (fades)

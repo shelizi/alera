@@ -86,6 +86,20 @@ impl ChatReader {
 
     /// Call with every frame, before the list. True when it needs another one.
     pub fn tend(&self, list: &ListState) -> bool {
+        // Dragging the scrollbar tells the scroll handler nothing.
+        if list.is_scrollbar_dragging() {
+            if at_end(list) {
+                self.follow(list);
+            } else {
+                self.state.set(Reader::Away);
+                self.rested.set(false);
+                if list.is_following_tail() {
+                    list.set_follow_mode(FollowMode::Normal);
+                    hold_first_row(list);
+                }
+            }
+            return false;
+        }
         match self.state.get() {
             Reader::Back => self.follow(list),
             Reader::Away if list.is_following_tail() => {

@@ -4250,6 +4250,7 @@ const managementStrings = <String, List<String>>{
     '请先输入你的答案，才能继续。',
     '続けるには回答を入力してください。',
   ],
+  'Yesterday {time}': ['昨天 {time}', '昨天 {time}', '昨日 {time}'],
   'You': ['你', '你', 'あなた'],
   'You answered': ['你已回答', '你已回答', '回答しました'],
   'You are in charge from this computer.': [

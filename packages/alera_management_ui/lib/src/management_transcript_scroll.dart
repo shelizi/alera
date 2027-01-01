@@ -178,6 +178,11 @@ class ManagementTranscriptScroll {
     return box.localToGlobal(Offset(0, box.size.height), ancestor: viewport).dy;
   }
 
+  /// The rows that show below the upper edge, the uppermost first.
+  Iterable<String> get rowsInView => rowKeys.where(
+    (key) => (_bottomOf(key) ?? 0) > 24 && (_box(key)?.size.height ?? 0) > 0,
+  );
+
   /// The uppermost row in view and how far below the upper edge it ends.
   ({String id, double bottom})? get topRow {
     for (final key in rowKeys) {

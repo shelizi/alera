@@ -185,6 +185,7 @@ impl State {
 
     pub(super) fn push(&mut self, mut value: Value) {
         self.mark_unsure(&mut value);
+        said_at::stamp(&mut value);
         let mut bytes = serde_json::to_vec(&value).map_or(usize::MAX, |v| v.len());
         if bytes > MAX_EVENT_BYTES {
             value = json!({"kind":"omitted","reason":"eventTooLarge","originalBytes":bytes});

@@ -241,6 +241,9 @@ pub struct ManagementMessage {
     pub project: Option<(String, String)>,
     /// What a message of Alera is about, on a `Notice`. None when unknown.
     pub reminder: Option<Reminder>,
+    /// When it was sent, or when a reply began, in milliseconds since 1970.
+    /// Older Hosts do not say it.
+    pub at: Option<i64>,
 }
 impl ManagementMessage {
     /// Written by a person, or by Alera to tell a Bot about its workers.
@@ -687,6 +690,7 @@ impl ManagementCache {
                                 }
                                 out.push(ManagementMessage {
                                     key: format!("{}:{}", event.generation, event.cursor),
+                                    at: value["at"].as_i64(),
                                     kind: "Tool",
                                     text: "Tool call".into(),
                                     tool: Some(ManagementToolCall {
@@ -797,6 +801,7 @@ impl ManagementCache {
             } else {
                 out.push(ManagementMessage {
                     key: format!("{}:{}", event.generation, event.cursor),
+                    at: value["at"].as_i64(),
                     kind,
                     text,
                     tool: None,
@@ -824,6 +829,13 @@ impl ManagementCache {
     }
 }
 fn project(value: &Value) -> Option<Value> {
+    let mut kept = projected(value)?;
+    if value["at"].is_i64() {
+        kept["at"] = value["at"].clone();
+    }
+    Some(kept)
+}
+fn projected(value: &Value) -> Option<Value> {
     match value["kind"].as_str()? {
         "userPrompt"
         | "promptFinished"
@@ -1751,6 +1763,21 @@ mod tests {
         assert!(failed.messages().is_empty() && !failed.loaded);
         let rewound = run(first, 1, vec![prompt("one")], false);
         assert_eq!(rewound.messages().len(), 1);
+    }
+    #[test]
+    fn management_message_keeps_the_time_it_began() {
+        let mut cache = ManagementCache::default();
+        let mut timed = message("one ");
+        timed["at"] = json!(1000);
+        let mut later = message("two");
+        later["at"] = json!(2000);
+        let old = json!({"kind":"userPrompt","text":"From before"});
+        for (cursor, event) in [(1, old), (2, project(&timed).unwrap()), (3, later)] {
+            let event = Event::new("g".into(), cursor, event).unwrap();
+            Arc::make_mut(&mut cache.live).insert(cursor, event);
+        }
+        let times: Vec<_> = cache.project_messages().iter().map(|m| m.at).collect();
+        assert_eq!(times, [None, Some(1000)]);
     }
     #[test]
     fn management_action_keeps_its_line_when_its_state_changes() {
