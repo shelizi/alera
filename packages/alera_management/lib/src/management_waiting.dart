@@ -29,6 +29,10 @@ bool _fits(ManagementRoomOutgoing first, String text, int files) {
   return utf8.encode(text).length <= most;
 }
 
+/// Whether the Host would take [message] with [text] as its words.
+bool managementWaitingTakes(ManagementRoomOutgoing message, String text) =>
+    _fits(message, text, message.attachments.length);
+
 /// [waiting] with what may go out together made into one message, in the order
 /// in which it was written. Only neighbours for the same readers, project and
 /// answered message are joined, so nothing overtakes anything. A joined one
