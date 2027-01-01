@@ -50,7 +50,7 @@ fn a_link_is_never_followed() {
     std::os::unix::fs::symlink(outside.path(), &link).unwrap();
     // A junction needs no rights of its own, unlike a symbolic link.
     #[cfg(windows)]
-    assert!(std::process::Command::new("cmd")
+    assert!(alera_core::child_process::windowless_command("cmd")
         .args(["/C", "mklink", "/J"])
         .arg(&link)
         .arg(outside.path())
