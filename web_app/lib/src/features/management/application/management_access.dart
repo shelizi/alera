@@ -141,8 +141,9 @@ class ManagementAccess extends _$ManagementAccess {
   /// anything may have.
   Stream<String?> get botChanges => _botChanges.stream;
 
-  bool get supportsRoom =>
-      _client?.runtimeCapabilities.contains(mobileRoomsCapability) ?? false;
+  /// Kept while the Host is away, so that the open group chat keeps its header.
+  bool get supportsRoom => _supportsRoom;
+  bool _supportsRoom = false;
 
   /// Uses whichever connection is authorized at the time of a request, so it
   /// outlives a reconnect.
@@ -154,11 +155,17 @@ class ManagementAccess extends _$ManagementAccess {
     if (!identical(session, _session)) {
       _session = session;
       _access = null;
+      _supportsRoom = false;
     }
     final connection = ref.watch(hostConnectionProvider(runtimeId));
     final client = _client = connection.isLoading || connection.hasError
         ? null
         : connection.value;
+    if (client != null) {
+      _supportsRoom = client.runtimeCapabilities.contains(
+        mobileRoomsCapability,
+      );
+    }
     _authorized = null;
     // A request must not outlive the page that asked for it.
     ref.onDispose(() => _authorized = null);

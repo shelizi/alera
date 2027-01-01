@@ -667,11 +667,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         .firstOrNull;
     final onTabs = view == .workspace && workspace != null;
     final chatTitle =
-        view == .chats &&
-        connection.value != null &&
-        !connection.isLoading &&
-        !connection.hasError &&
-        chatHasHeader(ref, _host.id);
+        _chatStays(connection, view) && chatHasHeader(ref, _host.id);
     final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     final body = SafeArea(
       child: Column(
@@ -790,7 +786,10 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     WorkspaceSummary? workspace,
     WorkbenchView view,
   ) {
-    if (connection.error case final error? when !connection.isLoading) {
+    final lost = connection.isLoading || connection.hasError;
+    final keptChat = _chatStays(connection, view);
+    if (connection.error case final error?
+        when !connection.isLoading && !keptChat) {
       return AleraEmptyState(
         icon: LucideIcons.unplug,
         message: context.tr(errorText(error)),
@@ -801,7 +800,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       );
     }
     final client = connection.value;
-    if (client == null || connection.isLoading) {
+    if (client == null || connection.isLoading && !keptChat) {
       return const Center(child: ManagementSpinner.indeterminate());
     }
     return Stack(
@@ -809,13 +808,16 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       children: [
         // Terminals stay attached below the other pages, and their tabs stay
         // in reach above a chat.
-        Offstage(
-          offstage: view != .workspace && (view != .chats || _phone),
+        if (!lost)
+          Offstage(
+            offstage: view != .workspace && (view != .chats || _phone),
           child: ExcludeFocus(
             excluding: view != .workspace,
             child: _tabs(client, catalog, workspace, view),
           ),
         ),
+        if (lost && !_phone)
+          Align(alignment: .topCenter, child: _chatStrip()),
         if (view == .agents)
           AgentsPage(
             runtimeId: _host.id,
@@ -868,6 +870,19 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       ],
     );
   }
+
+  /// A chat that was already open stays while the Host is away, with what was
+  /// typed into it. Everything else holds on to the lost client.
+  bool _chatStays(
+    AsyncValue<MobileRuntimeClient> connection,
+    WorkbenchView view,
+  ) =>
+      view == .chats &&
+      connection.value != null &&
+      (connection.error == null ||
+          isHostReachabilityFailure(
+            normalizeHostConnectionError(connection.error!),
+          ));
 
   Widget _chatStrip() => Container(
     height: AleraWebTokens.headerHeight,
