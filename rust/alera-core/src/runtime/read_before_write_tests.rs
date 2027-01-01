@@ -128,7 +128,7 @@ async fn open_todos_told_already_take_no_lock() {
     };
     let (_, todos) = store.upsert_lead_todo(&bot, patch, start()).await.unwrap();
     let assignments = HashMap::new();
-    let batch = plan_lead_todo_reminders(&todos, &assignments, false).unwrap();
+    let batch = plan_lead_todo_reminders(&todos, &assignments, true).unwrap();
     let tell = || {
         store.enqueue_todo_reminder_batch(
             &batch,

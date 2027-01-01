@@ -17,7 +17,7 @@ pub async fn with_write_wait<F: Future>(work: F) -> (F::Output, Duration) {
     WAITED
         .scope(Cell::new(Duration::ZERO), async {
             let output = work.await;
-            (output, WAITED.get())
+            (output, WAITED.with(Cell::get))
         })
         .await
 }
