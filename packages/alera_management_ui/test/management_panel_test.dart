@@ -1978,7 +1978,9 @@ void main() {
     await settle(tester);
     expect(tester.widget<FilledButton>(once).onPressed, isNull);
     expect(
-      find.text('Incomplete or changed review. Cancel this permission.'),
+      find.text(
+        'The details changed or do not match, so allowing is off. Reject or cancel, then ask the Agent to try again.',
+      ),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);

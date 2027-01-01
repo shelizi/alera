@@ -170,6 +170,9 @@ impl ServerActor {
             | ServerCommand::RelayStatus { .. }
             | ServerCommand::RelayClientConnected { .. }
             | ServerCommand::RelayClientLine { .. }) => self.handle_relay_command(command).await,
+            ServerCommand::DesktopClient { id } => {
+                self.rooms.typed.desktops.insert(id);
+            }
             ServerCommand::ExternalAccessChanged => self.external_changed().await,
             ServerCommand::ConnectorsChanged => {
                 self.broadcast_authenticated_local(event("connectorsChanged", json!({})))

@@ -119,7 +119,8 @@ impl ServerActor {
         }
     }
 
-    /// The work and the native IDs, when only the transcripts can tell.
+    /// The work and the native IDs, when only the transcripts can tell. An
+    /// Agent can go on with its history under a new ID.
     async fn unlinked_conversation(
         &self,
         status: &WorkerStatus<'_>,
@@ -132,8 +133,16 @@ impl ServerActor {
         };
         let other = item.conversation_id.as_deref().is_some_and(|id| id != seen);
         let store = &self.runtime_store;
-        // A message to the work says by itself where the work went.
-        if !other || item.agent_type != "claude" || store.message_awaits_answer(&item).await? {
+        if !other {
+            return Ok(None);
+        }
+        // A message to the work says by itself where the work went. Followed
+        // here, so that everything after this sees the same conversation.
+        if store.message_awaits_answer(&item).await? {
+            store.follow_conversation(&item.id, seen).await?;
+            return Ok(None);
+        }
+        if item.agent_type != "claude" {
             return Ok(None);
         }
         let old = store.assignment_native_conversation(&item.id).await?;
@@ -217,9 +226,15 @@ impl ServerActor {
             self.bot_wakes.links.known.clear();
         }
         self.bot_wakes.links.known.insert(pair, linked);
-        let Some(parked) = parked.filter(|_| linked) else {
+        let parked = parked.unwrap_or_default();
+        if !linked {
+            // Keys behind another conversation are used up, as when it is
+            // known at once.
+            for status in &parked {
+                self.rooms.typed.of_status(&status.status());
+            }
             return;
-        };
+        }
         let Some(first) = parked.first() else {
             return;
         };

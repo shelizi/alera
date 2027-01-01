@@ -309,6 +309,16 @@
     "前往你的回复",
     "自分の回答へ移動"
   ],
+  "Handled in the Terminal": [
+    "已在終端機處理",
+    "已在终端处理",
+    "ターミナルで対応済み"
+  ],
+  "Handled in the Terminal: {reason}": [
+    "已在終端機處理：{reason}",
+    "已在终端处理：{reason}",
+    "ターミナルで対応済み：{reason}"
+  ],
   "Happened at {time}, while this computer was not connected.": [
     "發生於 {time}，當時這台電腦離線。",
     "发生于 {time}，当时这台电脑离线。",
@@ -323,6 +333,11 @@
     "閒置",
     "空闲",
     "待機中"
+  ],
+  "In progress": [
+    "進行中",
+    "进行中",
+    "進行中"
   ],
   "In the Chat": [
     "已納入",
@@ -423,6 +438,21 @@
     "找不到符合的專案。",
     "没有匹配的项目。",
     "一致するプロジェクトがありません。"
+  ],
+  "No update for {count}d": [
+    "{count} 天沒更新",
+    "{count} 天没更新",
+    "{count}日間更新なし"
+  ],
+  "No update for {count}h": [
+    "{count} 小時沒更新",
+    "{count} 小时没更新",
+    "{count}時間更新なし"
+  ],
+  "No update for {count}m": [
+    "{count} 分鐘沒更新",
+    "{count} 分钟没更新",
+    "{count}分間更新なし"
   ],
   "Not Finished": [
     "未完成",
@@ -593,6 +623,11 @@
     "第 {number} 題",
     "第 {number} 题",
     "質問 {number}"
+  ],
+  "Ready to start": [
+    "可以開始",
+    "可以开始",
+    "開始できます"
   ],
   "Ready: {title}": [
     "已就緒：{title}",
@@ -1074,6 +1109,11 @@
     "这个问题已结束。",
     "この質問は終了しました。"
   ],
+  "This question was handled in the Terminal. Your answer was not sent.": [
+    "這個問題已在終端機處理，你的回答沒有送出。",
+    "这个问题已在终端处理，你的回答没有发送。",
+    "この質問はターミナルで対応済みです。回答は送信されませんでした。"
+  ],
   "This turn ended without an answer.": [
     "這一輪結束了，但沒有回答。",
     "这一轮结束了，但没有回答。",
@@ -1133,6 +1173,11 @@
     "查看回報",
     "查看汇报",
     "報告を表示"
+  ],
+  "Waiting for you": [
+    "等你回覆",
+    "等你回复",
+    "あなたの返事待ち"
   ],
   "Waiting for: {title}": [
     "等待中：{title}",

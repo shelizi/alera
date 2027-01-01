@@ -25,6 +25,9 @@ pub(super) fn worker_item(update: &Update) -> Value {
         BotWakeCause::Uncertain => "uncertain",
         BotWakeCause::Undelivered => "undelivered",
         BotWakeCause::QuotaPaused => "quotaPaused",
+        BotWakeCause::UserTyped => "typed",
+        BotWakeCause::TerminalAnswered => "terminalAnswer",
+        BotWakeCause::UnconfirmedInput => "unconfirmedInput",
     };
     json!({"kind":kind,"agent":line(&update.assignment.profile_name),
         "title":line(&update.assignment.title)})

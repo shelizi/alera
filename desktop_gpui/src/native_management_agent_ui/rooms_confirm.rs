@@ -162,6 +162,7 @@ impl NativeManagementPanel {
             QuestionState::Withdrawn => UiIcon::Reset,
             QuestionState::NotNeeded => UiIcon::Blocked,
             QuestionState::Replaced => UiIcon::Refresh,
+            QuestionState::Terminal => UiIcon::Terminal,
             QuestionState::Waiting | QuestionState::Closed => UiIcon::Secure,
         };
         let color = if answered { AGENT_DONE } else { MUTED };
@@ -203,6 +204,12 @@ impl NativeManagementPanel {
             }
             Some(RoomQuestionEnd::NotNeeded) => self.t("Marked as not needed"),
             Some(RoomQuestionEnd::Replaced) => self.t("Asked again in a newer message"),
+            Some(RoomQuestionEnd::Terminal { words }) if words.is_empty() => {
+                self.t("Handled in the Terminal")
+            }
+            Some(RoomQuestionEnd::Terminal { words }) => {
+                self.tf("Handled in the Terminal: {reason}", &[("reason", words)])
+            }
             None => self.t("This question is closed."),
         }
     }

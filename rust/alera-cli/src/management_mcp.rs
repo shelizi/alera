@@ -355,6 +355,7 @@ fn extra_catalog() -> Vec<Value> {
                 "confirm":{"type":"object","properties":{
                     "action":{"type":"string","minLength":1,"maxLength":1000},
                     "affects":{"type":"string","minLength":1,"maxLength":1000}},"required":["action","affects"],"additionalProperties":false},
+                "terminalInputOf":{"type":"string","format":"uuid","description":"assignmentId, when this card waits for the user to type or allow something in that work's Terminal. It closes by itself then, agreeing to nothing."},
                 "replaces":{"type":"string","minLength":1,"maxLength":64,"description":"The link of an earlier question of yours about the same matter."}}),&[],false),
         schema("alera.withdraw_question","Take back a question in the group chat that is out of date or settled in another way, such as in words the user wrote to you. question is its link from openQuestions of alera.list_assignments or from the message you got. The card stays with your reason, written for the user in their language, and its choices cannot be pressed any more. You can withdraw your own questions, and the lead also those of other Bots. It never answers, approves or refuses anything: an approval an Agent waits for stays with the user.",
             json!({"question":{"type":"string","minLength":1,"maxLength":64},"reason":{"type":"string","minLength":1,"maxLength":300}}),
@@ -418,6 +419,10 @@ fn ask_of(args: &Map<String, Value>) -> Result<alera_core::runtime::RoomAsk, &'s
         let id = earlier.strip_prefix(MESSAGE_LINK).unwrap_or(earlier);
         ask.replaces = Some(id.to_owned());
     }
+    if let Some(work) = args.get("terminalInputOf") {
+        let work = work.as_str().filter(|id| uuid::Uuid::parse_str(id).is_ok());
+        ask.waits_for = Some(work.ok_or("terminalInputOf is an assignmentId")?.to_owned());
+    }
     Ok(ask)
 }
 
@@ -459,7 +464,13 @@ impl ExtraRequest {
             "alera.message_worker" => &["assignmentId", "title", "text", "attachmentsFromMessageId"],
             "alera.show_terminal" => &["workspaceId", "tabId"],
             "alera.show_changes" => &["workspaceId"],
-            "alera.ask_user" => &["questions", "confirm", "replaces", "details"],
+            "alera.ask_user" => &[
+                "questions",
+                "confirm",
+                "replaces",
+                "details",
+                "terminalInputOf",
+            ],
             "alera.withdraw_question" => &["question", "reason"],
             "alera.list_assignments" => &["includeCompleted", "limit", "overview"],
             "alera.get_assignment" => &[

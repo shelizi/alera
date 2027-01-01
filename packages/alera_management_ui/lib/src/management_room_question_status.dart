@@ -52,6 +52,12 @@ class ManagementQuestionStatus extends StatelessWidget {
         Icons.refresh,
         'Asked again in a newer message',
       ),
+      ManagementRoomQuestionState.terminal => (
+        Icons.terminal,
+        reason.isEmpty
+            ? 'Handled in the Terminal'
+            : 'Handled in the Terminal: {reason}',
+      ),
       ManagementRoomQuestionState.closed ||
       ManagementRoomQuestionState.waiting => (
         Icons.lock_outline,

@@ -74,6 +74,8 @@ pub(super) struct RoomCourier {
     pub(super) reopened: HashMap<String, Option<tokio::time::Instant>>,
     /// Terminals whose Agent said that it went on with an earlier conversation.
     pub(super) resumed: std::collections::HashSet<String>,
+    /// The keys of the user that no Hook has answered to yet.
+    pub(super) typed: super::terminal_typing::TerminalTyping,
     /// What an Agent said in the turn that still runs.
     pub(super) said: HashMap<String, String>,
     /// Conversations whose first message was compared with older work.

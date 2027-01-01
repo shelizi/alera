@@ -42,15 +42,34 @@ class ManagementPermissionCard extends StatefulWidget {
       : const JsonEncoder.withIndent('  ').convert(_call);
 
   /// Only what can be read in full may be allowed.
-  late final bool _complete =
-      review['reason'] == 'ready' &&
-      _call is Map &&
-      _details.isNotEmpty &&
-      _details.length <= 16384;
+  late final bool _fits = _details.length <= 65536;
 
   late final Set<String> _selectable = review['selectableOptionIds'] is List
       ? (review['selectableOptionIds'] as List).whereType<String>().toSet()
       : const {};
+
+  /// Why an answer is off and what to do about it, if one is.
+  String? get _problem {
+    if (!_fits || review['reason'] == 'tooLarge') {
+      return 'The request is too long to show, so allowing is off. Reject or cancel it, then ask the Agent for a smaller step.';
+    }
+    final options = params['options'] is List
+        ? (params['options']! as List).whereType<Map>()
+        : const <Map>[];
+    return switch (review['reason']) {
+      'ready' => null,
+      'invalidOptions' => 'Alera does not know some of these answers, so they are off. Pick another one or cancel.',
+      'incompleteToolDetails'
+          when options.any(
+            (option) =>
+                option['kind'] == 'allow_once' &&
+                _selectable.contains(option['optionId']),
+          ) =>
+        'The Agent sent only part of the details. Read them before allowing once. Allowing for good is off.',
+      'incompleteToolDetails' => 'The details are incomplete, so allowing is off. Reject or cancel, then ask the Agent to try again.',
+      _ => 'The details changed or do not match, so allowing is off. Reject or cancel, then ask the Agent to try again.',
+    };
+  }
 
   @override
   State<ManagementPermissionCard> createState() =>
@@ -68,8 +87,9 @@ class _ManagementPermissionCardState extends State<ManagementPermissionCard> {
       color: colors.onSurfaceVariant,
     );
     final call = widget._call;
-    final complete = widget._complete;
-    final open = _open ?? !complete;
+    final fits = widget._fits;
+    final problem = widget._problem;
+    final open = _open ?? widget.review['reason'] != 'ready';
     final title = call is Map ? call['title']?.toString() : null;
     final raw = call is Map ? call['rawInput'] : null;
     final command = raw is Map
@@ -97,7 +117,8 @@ class _ManagementPermissionCardState extends State<ManagementPermissionCard> {
       final onPressed =
           !widget.enabled ||
               widget.submitted ||
-              !complete ||
+              // Rejecting needs no details.
+              (!fits && '${option['kind']}'.startsWith('allow')) ||
               !widget._selectable.contains(option['optionId']) ||
               !const [
                 'allow_once',
@@ -163,16 +184,13 @@ class _ManagementPermissionCardState extends State<ManagementPermissionCard> {
             'Details matched to this turn’s tool call.',
             style: muted,
           ),
-        if (!complete)
-          ManagementText(
-            'Incomplete or changed review. Cancel this permission.',
-            style: muted?.copyWith(color: colors.error),
-          ),
+        if (problem != null)
+          ManagementText(problem, style: muted?.copyWith(color: colors.error)),
         if (widget._details.isNotEmpty) ...[
           ManagementTranscriptLine(
             label: managementText(
               context,
-              complete
+              fits
                   ? 'Request details'
                   : 'Request details truncated; cancel this request',
             ),
@@ -182,9 +200,7 @@ class _ManagementPermissionCardState extends State<ManagementPermissionCard> {
           ),
           if (open)
             SelectableText(
-              widget._details.length <= 16384
-                  ? widget._details
-                  : widget._details.substring(0, 16384),
+              fits ? widget._details : widget._details.substring(0, 65536),
               style: theme.textTheme.bodySmall?.copyWith(
                 fontFamily: 'JetBrains Mono',
               ),

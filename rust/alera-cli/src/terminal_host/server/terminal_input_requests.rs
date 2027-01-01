@@ -6,6 +6,7 @@ use crate::terminal_host::protocol::decode_bytes;
 use crate::terminal_host::session::PtyWriteCompletion;
 
 use super::agent_identity_probe::agent_identity_may_change;
+use super::terminal_typing::KeySource;
 use super::ClientKind;
 use super::ServerActor;
 
@@ -189,6 +190,13 @@ impl ServerActor {
             crate::terminal_host::orchestration::agent_prompt_injection::AGENT_PROMPT_SUBMIT,
         )?;
         self.rooms.warm.user_wrote = Some(chrono::Utc::now());
+        let source = self.key_source(client_id, &session_id);
+        if source != KeySource::Program {
+            if let Some(session) = self.sessions.get_mut(&session_id) {
+                session.other_input = false;
+            }
+            self.rooms.typed.note(&session_id, false, source);
+        }
         // Mark only after queue admission. Even an unconfirmed write must not
         // automatically submit a second instruction to this idle epoch.
         self.agent_presence
@@ -339,6 +347,9 @@ impl ServerActor {
                 &String::from_utf8_lossy(&bytes),
             );
         }
+        let source = self.key_source(client_id, &session_id);
+        let asks = self.agent_presence.asks_the_user(&session_id);
+        let submitted = super::terminal_typing::submits(&bytes, deferred_enter, asks);
         self.agent_presence.invalidate_management_input(&session_id);
         let session = self
             .sessions
@@ -359,6 +370,10 @@ impl ServerActor {
             )?;
         } else {
             session.queue_write(completion, &bytes)?;
+        }
+        if submitted {
+            session.other_input = source == KeySource::Program;
+            self.rooms.typed.note(&session_id, asks, source);
         }
         // A key that answers a question leaves nothing in the input.
         if self.agent_presence.get(&session_id).is_some()

@@ -64,16 +64,7 @@ extension _RoomViewPanels on _ManagementRoomViewState {
               _expandedTodoId = _expandedTodoId == id ? null : id;
             });
           },
-          itemSubtitle: (index, _) {
-            final todo = todos[index];
-            final waitTitle = todo.waitTitle ?? todo.waitForAssignmentId;
-            if (waitTitle == null || todo.status == .completed) return null;
-            return managementText(
-              context,
-              todo.isWaiting ? 'Waiting for: {title}' : 'Ready: {title}',
-              {'title': waitTitle},
-            );
-          },
+          itemNote: (index, _) => managementTodoNote(context, todos[index]),
           itemTrailing: _mayWrite
               ? (index, _) {
                   final todo = todos[index];
@@ -84,7 +75,9 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                       icon: Icons.arrow_upward,
                       label: 'Move Up',
                       run: index > 0
-                          ? () => unawaited(_rooms.moveTodo(todo.id, index - 1))
+                          ? () => unawaited(
+                              _rooms.moveTodo(todo.id, todos[index - 1].order),
+                            )
                           : null,
                     ),
                     (
@@ -92,7 +85,9 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                       icon: Icons.arrow_downward,
                       label: 'Move Down',
                       run: index + 1 < todos.length
-                          ? () => unawaited(_rooms.moveTodo(todo.id, index + 1))
+                          ? () => unawaited(
+                              _rooms.moveTodo(todo.id, todos[index + 1].order),
+                            )
                           : null,
                     ),
                   ];

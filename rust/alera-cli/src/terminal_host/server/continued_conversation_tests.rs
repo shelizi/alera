@@ -1,9 +1,13 @@
 #![cfg(test)]
+use super::actor_test_harness::mobile_client;
+use super::bot_work_requests_tests::tool;
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};
 use super::room_delivery_tests::call;
-use super::ServerCommand;
-use alera_core::runtime::{BotAssignmentState as State, RuntimeClaudeQuotaProfile};
+use super::{ClientHandle, ServerCommand};
+use crate::agent_status::AgentHookEvent;
+use alera_core::runtime::{BotAssignmentState as State, BotWakeCause, RuntimeClaudeQuotaProfile};
+use base64::Engine as _;
 use serde_json::json;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
@@ -142,5 +146,85 @@ async fn a_conversation_that_went_on_twice_is_followed() {
     transcript(&fixture, &new, &history, None);
     types(&mut fixture, &new).await;
     read_link(&mut fixture, &mut commands).await;
+    assert_eq!(states(&fixture).await, [State::Accepted, State::Reported]);
+}
+
+const PHONE: u64 = 3;
+
+/// The user types `words` on a paired phone, and the Hooks of the turn arrive
+/// while the transcripts are still to be read.
+async fn types_on_the_phone(fixture: &mut Fixture, native: &str, words: &str) {
+    let (phone, _) = ClientHandle::test_channels();
+    fixture
+        .actor
+        .clients
+        .insert(PHONE, mobile_client(phone, "one"));
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    let _receipts = Box::leak(Box::new(session.capture_test_input()));
+    session.attach(PHONE);
+    let data = base64::engine::general_purpose::STANDARD.encode(format!("{words}\r"));
+    fixture
+        .actor
+        .queue_terminal_input(
+            PHONE,
+            1,
+            &json!({"sessionId":"recipient","dataBase64":data}),
+        )
+        .unwrap();
+    let payload = json!({"hook_event_name":"UserPromptSubmit","session_id":native,
+        "cwd":fixture.dir.path(),"prompt":words});
+    fixture
+        .actor
+        .handle_agent_hook_event(AgentHookEvent {
+            terminal_session_id: "recipient".into(),
+            workspace_id: "workspace".into(),
+            tab_id: "tab-recipient".into(),
+            agent_type: "claude".into(),
+            event_name: Some("UserPromptSubmit".into()),
+            payload,
+        })
+        .await;
+    hook(fixture, "claude", native, "Stop", "Typed and done").await;
+}
+
+async fn typed_notices(fixture: &Fixture) -> usize {
+    let store = &fixture.actor.runtime_store;
+    let wakes = store.queued_bot_wakes().await.unwrap();
+    wakes
+        .iter()
+        .filter(|wake| wake.cause == BotWakeCause::UserTyped)
+        .count()
+}
+
+#[tokio::test]
+async fn words_typed_while_the_transcripts_are_read_are_told_once() {
+    let (old, new, history) = (id(), id(), id());
+    let (mut fixture, mut commands) = accepted(&old).await;
+    transcript(&fixture, &old, &history, Some(&new));
+    transcript(&fixture, &new, &history, None);
+    types_on_the_phone(&mut fixture, &new, "deploy").await;
+    assert_eq!(typed_notices(&fixture).await, 0);
+    read_link(&mut fixture, &mut commands).await;
+    assert_eq!(states(&fixture).await, [State::Accepted, State::Reported]);
+    assert_eq!(typed_notices(&fixture).await, 1);
+    let store = &fixture.actor.runtime_store;
+    let next = store.newest_continuation("assignment").await.unwrap();
+    assert_eq!(store.bot_requirements(&next).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn words_typed_where_a_message_went_are_told_once() {
+    let (old, new) = (id(), id());
+    let (mut fixture, _commands) = accepted(&old).await;
+    // A message to the work that no report answered yet.
+    fixture.actor.rooms.enabled = true;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    let _typed = Box::leak(Box::new(session.capture_test_input()));
+    let request = json!({"assignmentId":"assignment","text":"Now the docs"});
+    tool(&mut fixture, "alera.message_worker", request)
+        .await
+        .unwrap();
+    types_on_the_phone(&mut fixture, &new, "deploy").await;
+    assert_eq!(typed_notices(&fixture).await, 1);
     assert_eq!(states(&fixture).await, [State::Accepted, State::Reported]);
 }

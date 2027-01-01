@@ -217,7 +217,7 @@ tool_call notification for that exact live call supplied both the title
 and rawInput. All diagnostic permission requests were cancelled.
 
 The Host now retains a bounded per-turn tool-call review cache (64
-identities, 16 KiB per call, 256 KiB total). It uses only the current
+identities, 64 KiB per call, 256 KiB total). It uses only the current
 native prompt's tool_call / tool_call_update events. Missing permission
 details may be filled from the observed matching call; explicit
 conflicts, orphan updates, duplicate creation, oversized data and cache
@@ -225,13 +225,17 @@ overflow fail closed. The original request options remain authoritative
 for the ACP response. The review snapshot exposes all valid native
 options, including persistent approval and rejection when explicitly
 selected by the operator. Automatic management approval remains limited
-to one-time approval for verified Alera MCP calls. A changed
+to one-time approval for verified Alera MCP calls. Rejecting and
+cancelling are always possible. With incomplete details that can still be
+read, allowing once is possible after reading them, and allowing for good
+is not. Updates that arrive before their call is announced are kept and do
+not spoil it. Only details that were missing are added to a pending review;
+any other change turns allowing off. A changed
 snapshot invalidates the presented choice rather than silently replacing
 the details, and the Host rechecks the review and turn before sending a
 queued selection. Cancel remains available even if review is incomplete.
-Classic, GPUI and mobile display the correlated details and disable
-unreviewable options. Missing review metadata does not
-authorize any option.
+Classic, GPUI and mobile display the correlated details and say why an answer
+is off. Missing review metadata never authorizes allowing for good.
 
 Each option is addressed by its native option ID. For example, if Devin
 offers five different scopes with the same `allow_always` kind, all five

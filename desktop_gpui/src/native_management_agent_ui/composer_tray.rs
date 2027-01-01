@@ -181,6 +181,45 @@ impl NativeManagementPanel {
         Some(tray)
     }
 
+    /// Where an open todo stands and how long it was not changed.
+    fn room_todo_note(&self, todo: &LeadTodo) -> Option<String> {
+        if todo.status == "completed" {
+            return None;
+        }
+        let work = todo
+            .wait_title
+            .as_deref()
+            .or(todo.wait_for_assignment_id.as_deref());
+        let standing = match (todo.standing.as_deref(), work) {
+            (Some("waitingWork"), _) => Some(self.tf(
+                "Waiting for: {title}",
+                &[("title", work.unwrap_or_default())],
+            )),
+            (Some("waitingUser"), _) => Some(self.t("Waiting for you")),
+            (Some("inProgress"), _) => Some(self.t("In progress")),
+            (Some("ready"), _) => Some(self.t("Ready to start")),
+            (_, Some(title)) => {
+                let key = if todo.is_waiting() {
+                    "Waiting for: {title}"
+                } else {
+                    "Ready: {title}"
+                };
+                Some(self.tf(key, &[("title", title)]))
+            }
+            _ => None,
+        };
+        let age = todo.idle_minutes(chrono::Utc::now()).map(|minutes| {
+            let (key, count) = match minutes {
+                2880.. => ("No update for {count}d", minutes / 1440),
+                60.. => ("No update for {count}h", minutes / 60),
+                _ => ("No update for {count}m", minutes),
+            };
+            self.tf(key, &[("count", &count.to_string())])
+        });
+        let parts: Vec<String> = standing.into_iter().chain(age).collect();
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    }
+
     pub(super) fn room_todo_section(&self, cx: &mut Context<Self>) -> Option<(String, gpui::Div)> {
         let todos = &self.rooms.state.as_ref()?.todos;
         if todos.is_empty() {
@@ -202,21 +241,11 @@ impl NativeManagementPanel {
         let can_control = self.room_can("todos");
         let count = todos.len();
         let rows = todos.iter().enumerate().map(|(index, todo)| {
-            let subtitle = (todo.status != "completed")
-                .then(|| {
-                    todo.wait_title
-                        .as_deref()
-                        .or(todo.wait_for_assignment_id.as_deref())
-                })
-                .flatten()
-                .map(|title| {
-                    let key = if todo.is_waiting() {
-                        "Waiting for: {title}"
-                    } else {
-                        "Ready: {title}"
-                    };
-                    self.tf(key, &[("title", title)])
-                });
+            let subtitle = self.room_todo_note(todo);
+            // The list can leave out old completed ones, so a move names its neighbour.
+            let order_at = |at: usize| todos.get(at).map_or(0, |other| other.order.max(0) as usize);
+            let previous = order_at(index.saturating_sub(1));
+            let next = order_at(index + 1);
             let id_up = todo.id.clone();
             let id_down = todo.id.clone();
             let id_toggle = todo.id.clone();
@@ -236,7 +265,7 @@ impl NativeManagementPanel {
                             busy || index == 0,
                         )
                         .on_click(cx.listener(move |panel, _, _, cx| {
-                            panel.move_room_todo(id_up.clone(), index.saturating_sub(1), cx);
+                            panel.move_room_todo(id_up.clone(), previous, cx);
                         })),
                     )
                     .child(
@@ -247,7 +276,7 @@ impl NativeManagementPanel {
                             busy || index + 1 >= count,
                         )
                         .on_click(cx.listener(move |panel, _, _, cx| {
-                            panel.move_room_todo(id_down.clone(), index + 1, cx);
+                            panel.move_room_todo(id_down.clone(), next, cx);
                         })),
                     )
                     .child(
@@ -401,8 +430,7 @@ impl NativeManagementPanel {
                     .flex_col()
                     .child(div().text_color(rgb(text)).child(task.text.clone()))
                     .children(
-                        subtitle
-                            .map(|line| div().text_xs().text_color(rgb(MUTED)).child(line)),
+                        subtitle.map(|line| div().text_xs().text_color(rgb(MUTED)).child(line)),
                     ),
             )
             .children(trailing)
@@ -435,20 +463,18 @@ impl NativeManagementPanel {
                     .text_color(rgb(text))
                     .child(todo.title.clone()),
             )
-            .children(
-                disclosure.can_expand.then(|| {
-                    icon(
-                        if disclosure.expanded {
-                            UiIcon::ChevronDown
-                        } else {
-                            UiIcon::ChevronRight
-                        },
-                        14.,
-                        MUTED,
-                    )
-                    .flex_shrink_0()
-                }),
-            );
+            .children(disclosure.can_expand.then(|| {
+                icon(
+                    if disclosure.expanded {
+                        UiIcon::ChevronDown
+                    } else {
+                        UiIcon::ChevronRight
+                    },
+                    14.,
+                    MUTED,
+                )
+                .flex_shrink_0()
+            }));
         let title = if disclosure.can_expand {
             let tooltip_label = disclosure.label.clone();
             title
@@ -483,11 +509,14 @@ impl NativeManagementPanel {
                         .child(todo.details.clone()),
                 );
         }
-        if disclosure.expanded {
-            text = text.children(
-                subtitle.map(|line| div().text_xs().text_color(rgb(MUTED)).child(line)),
-            );
-        }
+        text = text.children(subtitle.map(|line| {
+            div()
+                .min_w_0()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .when(!disclosure.expanded, |line| line.truncate())
+                .child(line)
+        }));
         let state = self.t(match todo.tray_status() {
             "completed" => "Completed",
             "in_progress" => "In Progress",

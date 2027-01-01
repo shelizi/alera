@@ -55,11 +55,18 @@ impl ServerActor {
         let bot = bots
             .bot(&room.bot_id)
             .ok_or_else(|| HostError::state("Bot not found"))?;
+        if let Some(work) = &ask.waits_for {
+            self.own_assignment(generation, work).await?;
+        }
         let id = self
             .runtime_store
             .ask_the_user(room, &bot.name, &ask, Utc::now())
             .await
             .map_err(stored)?;
+        if let Some(work) = &ask.waits_for {
+            let set = self.runtime_store.set_question_waits_for(&id, work);
+            set.await.map_err(stored)?;
+        }
         self.announce_question(&id).await;
         self.notice_room(None);
         Ok(

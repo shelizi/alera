@@ -25,6 +25,7 @@ class ManagementTasksTray extends StatelessWidget {
     required this.onToggle,
     this.title = 'Tasks {done}/{count}',
     this.itemSubtitle,
+    this.itemNote,
     this.itemTrailing,
     this.itemDetails,
     this.itemExpanded,
@@ -38,6 +39,9 @@ class ManagementTasksTray extends StatelessWidget {
   final VoidCallback onToggle;
   final String title;
   final String? Function(int index, ManagementTask task)? itemSubtitle;
+
+  /// A line under the title that shows also while the row is closed.
+  final String? Function(int index, ManagementTask task)? itemNote;
   final Widget Function(int index, ManagementTask task)? itemTrailing;
   final String? Function(int index, ManagementTask task)? itemDetails;
   final bool Function(int index, ManagementTask task)? itemExpanded;
@@ -65,12 +69,14 @@ class ManagementTasksTray extends StatelessWidget {
             builder: (context) {
               final details = itemDetails?.call(index, task);
               final subtitle = itemSubtitle?.call(index, task);
+              final note = itemNote?.call(index, task);
               final onToggle = onItemToggle;
               final todoRow = itemDetails != null && onToggle != null;
               final canExpand =
                   todoRow &&
                   ((details?.isNotEmpty ?? false) ||
-                      (subtitle?.isNotEmpty ?? false));
+                      (subtitle?.isNotEmpty ?? false) ||
+                      (note?.isNotEmpty ?? false));
               final expanded =
                   canExpand && (itemExpanded?.call(index, task) ?? false);
               final sign = Icon(
@@ -144,6 +150,15 @@ class ManagementTasksTray extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (note != null)
+                          Text(
+                            note,
+                            maxLines: expanded ? null : 1,
+                            overflow: expanded ? null : TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
                         if (expanded &&
                             details != null &&
                             details.isNotEmpty) ...[

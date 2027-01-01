@@ -63,8 +63,22 @@ impl ServerActor {
             self.ask_for_bot_wake_tick();
         }
         let session = status.session;
+        let typed = self.rooms.typed.of_status(&status);
+        let typed = match self.only_typed(session, typed).await {
+            Ok(typed) => typed,
+            Err(error) => {
+                tracing::warn!("the words typed in a Terminal were not compared: {error}");
+                None
+            }
+        };
         if let Err(error) = self.follow_bot_worker(status, now).await {
             tracing::warn!("the status of a worker was not recorded: {error}");
+        }
+        // Afterwards, so words after accepted work go to the work they began.
+        if let Some(typed) = typed {
+            if let Err(error) = self.record_terminal_input(session, typed, now).await {
+                tracing::warn!("what the user did in a Terminal was not recorded: {error}");
+            }
         }
         if begins {
             self.note_shared_changes(session).await;
@@ -142,21 +156,14 @@ impl ServerActor {
     }
 
     async fn follow_bot_worker(&self, status: WorkerStatus<'_>, now: DateTime<Utc>) -> Result<()> {
-        let Some(mut item) = self.bot_worker(status.session).await? else {
+        let Some(item) = self.bot_worker(status.session).await? else {
             return Ok(());
         };
         let store = &self.runtime_store;
         match (&item.conversation_id, status.conversation) {
-            // Another conversation in the same Terminal is not this work,
-            // unless it is the one a message to the work went into. An Agent
-            // can go on with its history under a new ID.
-            (Some(known), Some(other)) if known != other => {
-                if status.beside || !store.message_awaits_answer(&item).await? {
-                    return Ok(());
-                }
-                store.follow_conversation(&item.id, other).await?;
-                item.conversation_id = Some(other.to_owned());
-            }
+            // Another conversation in the same Terminal is not this work. One
+            // that the work goes on in was followed before this.
+            (Some(known), Some(other)) if known != other => return Ok(()),
             (None, Some(new)) => store.bind_bot_assignment(&item.id, new).await?,
             _ => {}
         }

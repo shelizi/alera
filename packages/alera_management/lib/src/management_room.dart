@@ -316,7 +316,7 @@ class ManagementRoomQuestions {
 /// and when the message was deleted.
 typedef ManagementRoomAnsweredBy = ({String id, String? text});
 
-enum ManagementRoomQuestionEnd { withdrawn, notNeeded, replaced }
+enum ManagementRoomQuestionEnd { withdrawn, notNeeded, replaced, terminal }
 
 /// [by] is the Bot that withdrew it. A newer Host may know other reasons.
 typedef ManagementRoomQuestionEnded = ({

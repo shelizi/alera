@@ -131,7 +131,7 @@ impl ServerActor {
             .time("quotaThresholds", self.process_quota_thresholds(now))
             .await;
         let usage = times.time("workUsage", self.measure_work_usage(now)).await;
-        times
+        let left_todos = times
             .time("todos", self.queue_ready_todo_reminders(now))
             .await;
         let idle = times
@@ -157,6 +157,7 @@ impl ServerActor {
             .chain(hooks)
             .chain(warm)
             .chain(idle)
+            .chain(left_todos)
             .min();
         let working = times
             .time("underWay", self.runtime_store.has_bot_work_under_way())

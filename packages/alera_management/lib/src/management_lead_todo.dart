@@ -34,6 +34,8 @@ final class ManagementLeadTodo {
     this.waitForAssignmentId,
     this.waitTitle,
     this.waitState,
+    this.standing,
+    this.updatedAt,
   });
 
   static ManagementLeadTodo? fromJson(Object? input) {
@@ -68,6 +70,11 @@ final class ManagementLeadTodo {
       waitForAssignmentId: input['waitForAssignmentId'] as String?,
       waitTitle: input['waitTitle'] as String?,
       waitState: input['waitState'] as String?,
+      standing: input['standing'] as String?,
+      updatedAt: switch (input['updatedAt']) {
+        final String value => DateTime.tryParse(value),
+        _ => null,
+      },
     );
   }
 
@@ -85,6 +92,11 @@ final class ManagementLeadTodo {
   final String? waitForAssignmentId;
   final String? waitTitle;
   final String? waitState;
+
+  /// `ready`, `waitingWork`, `waitingUser`, `inProgress` or `completed`, as the
+  /// Host tells it. Null from an older Host.
+  final String? standing;
+  final DateTime? updatedAt;
 
   bool get isWaiting =>
       waitForAssignmentId != null &&

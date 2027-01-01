@@ -66,6 +66,13 @@ pub enum BotWakeCause {
     QuotaPaused,
     /// Reset time arrived, but a quota/upgrade menu is still open on screen.
     QuotaMenuOpen,
+    /// The user typed to its Agent in its Terminal.
+    UserTyped,
+    /// The user answered, in its Terminal, what its screen asked.
+    TerminalAnswered,
+    /// Somebody typed or answered in its Terminal, and Alera cannot tell the
+    /// user from a program there.
+    UnconfirmedInput,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,6 +172,26 @@ pub(super) async fn enqueue(
     Ok(())
 }
 
+/// One notice waits at a time. What happens until it leaves is told with it.
+pub(super) async fn enqueue_once(
+    connection: &mut SqliteConnection,
+    assignment: &BotAssignment,
+    cause: BotWakeCause,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let waiting: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM botWakes WHERE assignmentId=? AND cause=? AND state='queued')",
+    )
+    .bind(&assignment.id)
+    .bind(to_column(cause)?)
+    .fetch_one(&mut *connection)
+    .await?;
+    if !waiting {
+        enqueue_next(connection, assignment, cause, now).await?;
+    }
+    Ok(())
+}
+
 /// For what can happen several times within one turn sequence.
 async fn enqueue_next(
     connection: &mut SqliteConnection,
@@ -249,11 +276,15 @@ impl BotWake {
                             | BotAssignmentState::Reported
                     ));
         }
-        // An answer or undelivered notice stays relevant, whatever became of
-        // the work since.
+        // An answer, an undelivered message and what the user did stay
+        // relevant, whatever became of the work since.
         if matches!(
             self.cause,
-            BotWakeCause::Answered | BotWakeCause::Undelivered
+            BotWakeCause::Answered
+                | BotWakeCause::Undelivered
+                | BotWakeCause::UserTyped
+                | BotWakeCause::TerminalAnswered
+                | BotWakeCause::UnconfirmedInput
         ) {
             return true;
         }
