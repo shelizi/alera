@@ -96,6 +96,39 @@ async fn a_page_never_waits_and_hears_only_of_other_answers() {
     assert_eq!(ask(&["one.txt"])["one.txt"], ["one.txt", "sub/one.txt"]);
 }
 
+#[tokio::test]
+async fn a_worktree_is_walked_less_often_while_nothing_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "one.txt");
+    let names = FileNames::default();
+    let (inbox, _news) = unbounded_channel();
+    let pause = || names.lock().worktrees[root].pause;
+    let look = || {
+        if let Some(tree) = names.lock().worktrees.get_mut(root) {
+            tree.again = Some(Instant::now());
+        }
+        names.known(root, true, &["one.txt"], &inbox);
+    };
+    look();
+    names.settle().await;
+    assert_eq!(pause(), AGAIN);
+    look();
+    names.settle().await;
+    assert_eq!(pause(), AGAIN * 2);
+    for _ in 0..8 {
+        look();
+        names.settle().await;
+    }
+    assert_eq!(pause(), LATEST);
+    let again = names.lock().worktrees[root].again.unwrap();
+    assert!(again > Instant::now() + LATEST - AGAIN);
+    write(root, "sub/one.txt");
+    look();
+    names.settle().await;
+    assert_eq!(pause(), AGAIN);
+}
+
 #[test]
 fn worktrees_that_only_git_knows_are_listed() {
     let dir = tempfile::tempdir().unwrap();
