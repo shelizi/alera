@@ -271,7 +271,11 @@ async fn a_choice_counts_for_one_worker_and_stays_with_its_tab() {
         "{first}"
     );
     // The text of the task says "small" too, so only what comes before it.
-    let (options, _) = first.split_once("\"--\"").unwrap();
+    // cmd quotes the terminator with double quotes, sh and PowerShell with single ones.
+    let (options, _) = first
+        .split_once("\"--\"")
+        .or_else(|| first.split_once("'--'"))
+        .unwrap_or_else(|| panic!("no option terminator: {first}"));
     assert!(!options.contains("small"), "{first}");
     let profile = store.find_agent_profile("mine").await.unwrap().unwrap();
     assert_eq!(profile.managed_config.unwrap()["model"], "small");
