@@ -148,6 +148,15 @@ async fn a_key_that_appears_later_never_stops_narrowing_or_closing() {
         .await
         .unwrap();
     assert_eq!(view["enabled"], false);
+    // Opening again checks every project, changed or not.
+    let opened = access(3, true, shared(false));
+    assert!(ask(&mut actor, &mut commands, "external.setAccess", opened)
+        .await
+        .is_err());
+    let removed = access(3, true, json!([]));
+    ask(&mut actor, &mut commands, "external.setAccess", removed)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

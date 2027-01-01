@@ -313,9 +313,12 @@ fn check_globs(globs: &[String]) -> HostResult<()> {
     Ok(())
 }
 
-/// Only a project that is new or may now be changed is checked, so that a file
-/// that appeared later never stands in the way of closing or narrowing.
+/// Turning access on checks every project. Otherwise only a project that is new
+/// or may now be changed is checked, so that a file that appeared later never
+/// stands in the way of closing or narrowing.
 async fn apply_set_access(store: &RuntimeStore, request: SetAccess) -> HostResult<Scan> {
+    let settings = store.external_settings().await.map_err(stored)?;
+    let opening = request.enabled && !settings.enabled;
     let shared = store.external_projects().await.map_err(stored)?;
     let mut scan = Scan::LastKnown;
     let mut projects = Vec::new();
@@ -323,7 +326,7 @@ async fn apply_set_access(store: &RuntimeStore, request: SetAccess) -> HostResul
         let known = shared
             .iter()
             .find(|project| project.project_id == wanted.project_id);
-        if known.is_none_or(|project| wanted.allow_write && !project.allow_write) {
+        if opening || known.is_none_or(|project| wanted.allow_write && !project.allow_write) {
             if let Some(reason) = blocked_reason(store, &wanted.project_id, Scan::Now).await? {
                 return Err(HostError::state(reason));
             }
