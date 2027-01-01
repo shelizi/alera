@@ -198,6 +198,11 @@ class WorkspaceTabVisitCache {
     }
   }
 
+  void forgetHost(String hostId) {
+    _removeDraftsWhere((key, _) => key.$1 == hostId);
+    _visits.removeWhere((scope, _) => scope.$1 == hostId);
+  }
+
   void forgetTab(WorkspaceTabScope scope, String tabId) {
     _removeDraftsWhere(
       (key, _) => (key.$1, key.$2) == scope && key.$3 == tabId,

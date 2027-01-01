@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_revocation.dart';
 import 'package:alera_mobile/src/features/runtime/infra/relay_crypto.dart';
 
 const _seconds = [1, 2, 4, 8, 16, 30];
@@ -32,6 +33,9 @@ bool isRetryableHostFailure(Object error) {
 }
 
 String hostFailureCause(Object error) {
+  if (isDeviceRevocation(error)) return 'device_revoked';
+  if (error is RelayAccessDenied) return 'relay_not_approved';
+  if (error is AccountSignInRequired) return 'sign_in_required';
   if (error is RuntimeConnectionReplaced) return 'connection_replaced';
   if (error is RelayCryptoException) return 'cryptographic_failure';
   if (error is AleraCloudException) {
@@ -46,6 +50,7 @@ String hostFailureCause(Object error) {
 }
 
 Duration hostRetryDelay(int attempt, Object error, {bool immediate = false}) {
+  if (isDeviceRevocation(error)) return revokedRetryDelay;
   final retryable = isRetryableHostFailure(error);
   final seconds = retryable ? _seconds : _reviewSeconds;
   final milliseconds = seconds[attempt.clamp(0, seconds.length - 1)] * 1000;

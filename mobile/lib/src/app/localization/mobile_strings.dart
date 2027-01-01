@@ -7945,6 +7945,16 @@ const mobileStrings = <String, List<String>>{
         'このホストは統合変更を表示します。ステージ済み・未ステージ差分を分けるには更新してください。',
       ],
   'This Phone': ['此手機', '此手机', 'このスマートフォン'],
+  'This phone has no access. Approve it on the computer or pair it again.': [
+    '這支手機沒有存取權，請在電腦上核准或重新配對',
+    '这部手机没有访问权限，请在电脑上批准或重新配对',
+    'この端末にはアクセス権がありません。パソコンで承認するか、もう一度ペアリングしてください',
+  ],
+  "This phone's access has been revoked. Pair it again.": [
+    '這支手機的存取權已撤銷，請重新配對',
+    '这部手机的访问权限已撤销，请重新配对',
+    'この端末のアクセス権は取り消されました。もう一度ペアリングしてください',
+  ],
   'This binary file type cannot be previewed.': [
     '無法預覽此二進位檔案類型。',
     '无法预览此二进制文件类型。',

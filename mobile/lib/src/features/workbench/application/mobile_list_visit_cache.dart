@@ -33,6 +33,9 @@ class MobileListVisitCache {
 
   int get length => _visits.length;
 
+  void forgetHost(String hostId) =>
+      _visits.removeWhere((scope, _) => scope.$1 == hostId);
+
   MobileListVisit? visit(MobileListScope scope, Object? source) {
     final value = _visits[scope];
     if (source == null || !identical(value?.source.target, source)) return null;

@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
+import 'package:alera_mobile/src/features/hosts/application/revoked_host_cleanup.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_revocation.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_retry_window.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_recovery_metrics.dart';
 import 'package:alera_mobile/src/features/runtime/domain/repeated_log_gate.dart';
@@ -85,6 +88,9 @@ class HostConnectionController extends _$HostConnectionController {
   /// Why the last attempt needs a review. Shown while it is repeated, so the
   /// reason does not disappear every time.
   String? _refusal;
+
+  /// Why this Host was cleared from the phone, until a connection works again.
+  String? _withdrawn;
   HostConnectionHealth _lastHealth = const HostConnectionHealth();
   Stopwatch? _healthyFor;
   Timer? _probeTimer;
@@ -118,6 +124,18 @@ class HostConnectionController extends _$HostConnectionController {
       if (change != null) _handleNetworkPathChange(change);
     });
     ref.listen(hostConnectionHealthControllerProvider(hostId), (_, _) {});
+    // Pairing again is a way back after losing access, and must not wait.
+    ref.listen(pairedHostsControllerProvider, (previous, next) {
+      final before = previous?.value
+          ?.where((host) => host.id == hostId)
+          .firstOrNull;
+      final after = next.value?.where((host) => host.id == hostId).firstOrNull;
+      if (_withdrawn != null &&
+          after != null &&
+          after.pairedAt != before?.pairedAt) {
+        unawaited(reconnectNow());
+      }
+    }, onError: (Object _, StackTrace _) {});
     // A host can remain connected on a dashboard with no terminal route.
     // Release retained histories on system pressure in that case too.
     final memoryObserver = _HostTerminalMemoryObserver(
@@ -287,6 +305,7 @@ class HostConnectionController extends _$HostConnectionController {
     }
     _client = client;
     _refusal = null;
+    _withdrawn = null;
     _pathSuspect = false;
     _recovery.connected();
     _health(
@@ -588,11 +607,36 @@ class HostConnectionController extends _$HostConnectionController {
     _retryTimer?.cancel();
     _retryTimer = null;
     _refusal = isRetryableHostFailure(error) ? null : hostFailureCause(error);
+    if (isDeviceRevocation(error) ||
+        error is RelayAccessDenied ||
+        error is AccountSignInRequired) {
+      final cause = hostFailureCause(error);
+      if (_withdrawn != cause) {
+        _withdrawn = cause;
+        // Signing in again brings the account back, and a direct pairing that
+        // only cannot be reached may still stand.
+        final keepUnsent =
+            error is AccountSignInRequired ||
+            error is RelayAccessDenied && error.pairedDirectly;
+        // Not while a provider is still being built.
+        unawaited(Future.microtask(() => _forgetHost(keepUnsent: keepUnsent)));
+      }
+    }
     if (error is RuntimeConnectionReplaced) {
       _health(HostConnectionHealth(phase: 'blocked', error: _refusal));
       return;
     }
     _armRetryTimer();
+  }
+
+  Future<void> _forgetHost({required bool keepUnsent}) async {
+    if (_disposed) return;
+    _snapshotRetention = null;
+    try {
+      await RevokedHostCleanup.of(ref).run(hostId, keepUnsent: keepUnsent);
+    } on Object catch (error, stackTrace) {
+      _logger.warning('could not clear host $hostId', error, stackTrace);
+    }
   }
 
   void _armRetryTimer() {

@@ -146,6 +146,13 @@ class MobileWorkspaceBrowseCache {
     }
   }
 
+  void forgetHost(String host) {
+    // The names are only found again by searching, so all of them may go.
+    filenames.clear();
+    _directories.removeWhere((key, _) => key.$1 == host);
+    _texts.removeWhere((key, _) => key.$1 == host);
+  }
+
   void invalidateWorkspace(String host, String workspace) {
     filenames.invalidateWorkspace(host, workspace);
     _directories.removeWhere((key, _) => key.$1 == host && key.$2 == workspace);

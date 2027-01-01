@@ -338,6 +338,12 @@ class MobileGitReadCache {
     _pending.removeWhere((key, _) => affected(key));
   }
 
+  void forgetHost(String host) {
+    graphs.invalidateWhere((key) => key.host == host);
+    _entries.removeWhere((key, _) => key.host == host);
+    _pending.removeWhere((key, _) => key.host == host);
+  }
+
   void invalidateWorkspace(String host, String workspace) {
     graphs.invalidateWhere(
       (key) => key.host == host && key.workspace == workspace,
