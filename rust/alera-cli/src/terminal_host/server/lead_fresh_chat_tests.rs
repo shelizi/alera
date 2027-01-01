@@ -1,7 +1,9 @@
+use super::super::bot_work_requests_tests::tool;
 use super::super::bot_worker_dispatch_tests::Fixture;
-use super::super::room_delivery_tests::{call, room};
+use super::super::bot_worker_tracking_tests::{hook, working};
+use super::super::room_delivery_tests::{call, post, room};
 use super::*;
-use alera_core::runtime::NewRoomMessage;
+use alera_core::runtime::{NewLeadRule, NewRoomMessage};
 
 fn live(generation: &str, count: u32, first: u64, before: u64, after: u64) -> Value {
     json!({"generation":generation,"compaction":
@@ -173,4 +175,131 @@ async fn a_queued_message_holds_a_new_conversation_back() {
         .await
         .unwrap();
     assert!(blocked.contains(&"messages"), "{blocked:?}");
+}
+
+#[tokio::test]
+async fn an_open_question_is_told_and_does_not_hold_a_new_conversation_back() {
+    let mut fixture = room().await;
+    let (chat, bot) = (fixture.chat.clone(), fixture.bot.clone());
+    let lead = json!({"projectId":"project","botId":bot});
+    call(&mut fixture, "setRoomLead", lead).await.unwrap();
+    let to = json!({"target":{"kind":"bot","id":bot}});
+    post(&mut fixture, "Add storage", to).await.unwrap();
+    let asked = json!({"questions":[{"question":"Which database?",
+        "options":[{"label":"SQLite"},{"label":"Postgres"}]}]});
+    tool(&mut fixture, "alera.ask_user", asked).await.unwrap();
+
+    let state = Fresh::default();
+    let blocked = fixture
+        .actor
+        .fresh_blockers(&bot, &chat, &state, true)
+        .await
+        .unwrap();
+    assert!(!blocked.contains(&"approval"), "{blocked:?}");
+    let brief = fixture.actor.fresh_lead_brief(&bot).await.unwrap();
+    assert!(brief.contains("Which database?"), "{brief}");
+}
+
+#[tokio::test]
+async fn only_a_report_without_a_reason_holds_a_new_conversation_back() {
+    let mut fixture = working("claude").await;
+    let native = "550e8400-e29b-41d4-a716-446655440078";
+    hook(&mut fixture, "claude", native, "UserPromptSubmit", "").await;
+    hook(&mut fixture, "claude", native, "Stop", "Done.").await;
+    let store = fixture.actor.runtime_store.clone();
+    let item = store.bot_assignment("assignment").await.unwrap().unwrap();
+    let chat = fixture.chat.clone();
+    let state = Fresh::default();
+
+    let blocked = fixture
+        .actor
+        .fresh_blockers(&item.bot_id, &chat, &state, true)
+        .await
+        .unwrap();
+    assert!(blocked.contains(&"reports"), "{blocked:?}");
+
+    store
+        .note_open_reason(&item.id, "Waits for CI", Utc::now())
+        .await
+        .unwrap();
+    let blocked = fixture
+        .actor
+        .fresh_blockers(&item.bot_id, &chat, &state, true)
+        .await
+        .unwrap();
+    assert!(!blocked.contains(&"reports"), "{blocked:?}");
+    let brief = fixture.actor.fresh_lead_brief(&item.bot_id).await.unwrap();
+    assert!(brief.contains("waits because: Waits for CI"), "{brief}");
+}
+
+#[tokio::test]
+async fn the_user_can_retire_a_rule_and_it_leaves_the_instructions() {
+    let mut fixture = resumable().await;
+    let (chat, bot) = (fixture.chat.clone(), fixture.bot.clone());
+    let store = fixture.actor.runtime_store.clone();
+    let source = NewRoomMessage {
+        id: uuid::Uuid::new_v4().to_string(),
+        project_id: Some("project".into()),
+        text: "Never deploy on Fridays.".into(),
+        ..Default::default()
+    };
+    store
+        .post_room_message(source.clone(), Utc::now())
+        .await
+        .unwrap();
+    let rule = NewLeadRule {
+        topic: "Deploying".into(),
+        text: "Never deploy on Fridays.".into(),
+        source_message_id: source.id.clone(),
+        replaces: Vec::new(),
+    };
+    let (id, _) = store.add_lead_rule(&bot, rule, Utc::now()).await.unwrap();
+    let all = fixture.actor.bots().await.unwrap();
+    fixture.actor.instruct_chats(all.bot(&bot).unwrap()).await;
+    let file = conversation_folder(&fixture.actor.runtime_dir, &chat).join("AGENTS.md");
+    let told = || std::fs::read_to_string(&file).unwrap();
+    assert!(told().contains("Never deploy on Fridays."));
+    let view = fixture.actor.fresh_chat_view().await.unwrap();
+    assert_eq!(view["rules"][0]["sourceMessageId"], json!(source.id));
+
+    fixture
+        .actor
+        .set_fresh_chat("freshChat.retireRule", &id)
+        .await
+        .unwrap();
+    assert!(!told().contains("Never deploy on Fridays."));
+    let view = fixture.actor.fresh_chat_view().await.unwrap();
+    assert_eq!(view["rules"], json!([]));
+}
+
+#[tokio::test]
+async fn a_second_press_of_renew_is_the_same_one() {
+    let mut fixture = resumable().await;
+    for _ in 0..2 {
+        fixture
+            .actor
+            .set_fresh_chat("freshChat.renew", "now")
+            .await
+            .unwrap();
+    }
+    let state = fixture.actor.looked_at_fresh().await.unwrap().unwrap().2;
+    assert_eq!(state.earlier.len(), 1);
+}
+
+#[test]
+fn failures_wait_longer_and_then_stop() {
+    let now = Utc::now();
+    let mut state = Fresh {
+        approved: true,
+        ..Default::default()
+    };
+    state.failed(now, "No.".into());
+    assert!(!state.wants(now));
+    assert!(state.wants(now + Duration::minutes(6)));
+    state.failed(now, "No.".into());
+    assert!(!state.wants(now + Duration::minutes(6)));
+    state.failed(now, "No.".into());
+    assert!(state.stopped() && !state.wants(now + Duration::days(1)));
+    state.recovered();
+    assert!(state.wants(now));
 }

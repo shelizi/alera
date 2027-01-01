@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::sync::OnceLock;
 
 /// A rule reaches every later conversation, so a secret must never become one.
-fn looks_secret(text: &str) -> bool {
+pub(super) fn looks_secret(text: &str) -> bool {
     static SHAPES: OnceLock<Regex> = OnceLock::new();
     let shapes = SHAPES.get_or_init(|| {
         Regex::new(concat!(
@@ -96,7 +96,7 @@ impl ServerActor {
     }
 
     /// Writes them into the instruction files of the lead's chats.
-    async fn rules_changed(&mut self, bot: &str) {
+    pub(super) async fn rules_changed(&mut self, bot: &str) {
         match self.bots().await {
             Ok(all) => {
                 if let Some(bot) = all.bot(bot) {
@@ -105,6 +105,7 @@ impl ServerActor {
             }
             Err(error) => tracing::warn!("the rules were not written down: {error}"),
         }
+        self.notice_room(None);
     }
 }
 
