@@ -1082,6 +1082,21 @@ async fn closing_access_cancels_tasks_that_wait_for_files_whatever_is_kept() {
         let written = write.run().await;
         assert_eq!(actor.end_peer_file(written).await, Err("not_waiting"));
         assert!(actor.sessions.is_empty());
+
+        // Approved again, the same message starts over with all its files.
+        let mut settings = store.peer_access_settings().await.unwrap();
+        settings.enabled = true;
+        store.set_peer_access_settings(&settings).await.unwrap();
+        store
+            .approve_peer_source("account", "source", "Name", "key")
+            .await
+            .unwrap();
+        let task = with_file(&command, &file, b"hello");
+        let again = actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", task)
+            .await
+            .unwrap();
+        assert_eq!(again["awaitingFiles"], true, "{again}");
     }
 }
 
