@@ -153,9 +153,14 @@ fn attach_plan(
     let work = history.work_kinds(
         agent,
         account,
-        now,
+        chrono::Utc::now().timestamp_millis().max(now),
         100.0 - week.used - cannot_use,
-        session.map(|session| 100.0 - session.used),
+        session.and_then(|session| {
+            Some((
+                100.0 - session.used,
+                session.resets_at?.min(week.resets_at?),
+            ))
+        }),
     );
     if work.is_empty() {
         plan["workSamplesNeeded"] = json!(MIN_WORK_SAMPLES);

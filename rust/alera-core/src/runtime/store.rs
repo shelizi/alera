@@ -245,6 +245,14 @@ impl RuntimeStore {
         {
             sqlx::query(*statement).execute(&self.pool).await?;
         }
+        self.ensure_column(
+            "workUsage",
+            "algorithmVersion",
+            "INTEGER NOT NULL DEFAULT 0",
+        )
+        .await?;
+        self.ensure_column("quotaRecoveryWatches", "lastRemaining", "REAL")
+            .await?;
         self.ensure_column("leadTodos", "title", "TEXT NOT NULL DEFAULT ''")
             .await?;
         super::lead_todo_store::migrate_legacy_titles(&self.pool).await?;

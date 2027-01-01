@@ -29,6 +29,54 @@ const RESET_WINDOW_TOLERANCE_MS: i64 = 2 * 60_000;
 /// No account can have this name.
 const UNNAMED_ACCOUNT: &str = "#unnamed";
 const RESET_DELTA_EPSILON: f64 = 0.0001;
+const AGY_WEEKLY_LABEL: &str = "Claude And GPT Models - Weekly";
+const AGY_JUMP: f64 = 25.0;
+const AGY_CONFIRM_TOLERANCE: f64 = 5.0;
+const AGY_CONFIRM_WITHIN_MS: i64 = 45 * 60_000;
+const MIN_ROLLING_PACE_MS: i64 = 20 * 60_000;
+
+fn rolling_agy_window(agent: &str, label: &str, resets_at: Option<i64>) -> Option<i64> {
+    if agent != "agy" || resets_at.is_some() {
+        return None;
+    }
+    let label = label.to_ascii_lowercase();
+    if label.ends_with(" - weekly") {
+        Some(WEEK_MS)
+    } else if label.ends_with(" - 5 hour") {
+        Some(SESSION_MS)
+    } else {
+        None
+    }
+}
+
+#[derive(Clone, Debug)]
+struct AgyWeeklyReading {
+    accepted: f64,
+    observed_at: i64,
+    pending: Option<(i64, f64)>,
+}
+
+impl AgyWeeklyReading {
+    /// Reprocessing a cached reply cannot confirm a jump.
+    fn observe(&mut self, used: f64, at: i64) -> bool {
+        if at <= self.observed_at {
+            return self.pending.is_some() || used != self.accepted;
+        }
+        self.observed_at = at;
+        let confirmed = self.pending.is_some_and(|(prior_at, value)| {
+            at.saturating_sub(prior_at) <= AGY_CONFIRM_WITHIN_MS
+                && (used - value).abs() <= AGY_CONFIRM_TOLERANCE
+        });
+        if (used - self.accepted).abs() < AGY_JUMP || confirmed {
+            self.accepted = used;
+            self.pending = None;
+            false
+        } else {
+            self.pending = Some((at, used));
+            true
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct QuotaPaceKey {
@@ -71,6 +119,7 @@ struct BurnRate {
 pub(crate) struct QuotaPaceHistory {
     series: std::collections::BTreeMap<QuotaPaceKey, Vec<QuotaPacePoint>>,
     unsaved: Vec<QuotaReadingChange>,
+    agy_weekly: std::collections::BTreeMap<String, AgyWeeklyReading>,
     /// Oldest first.
     work: Vec<MeasuredWork>,
 }
@@ -138,6 +187,84 @@ impl QuotaPaceHistory {
         self.unsaved = changes;
     }
 
+    /// Keep a suspicious untimed Claude/GPT weekly reading out of dispatch,
+    /// alerts and persisted pace until a distinct poll confirms it.
+    pub(crate) fn stabilize_payload(&mut self, payload: &mut Value) {
+        let Some(snapshots) = payload.get_mut("snapshots").and_then(Value::as_array_mut) else {
+            return;
+        };
+        for snapshot in snapshots {
+            if snapshot["provider"] != "agy" || snapshot["status"] != "ok" {
+                continue;
+            }
+            if matches!(
+                snapshot["dataQuality"].as_str(),
+                Some("estimated" | "identity-unverified")
+            ) {
+                continue;
+            }
+            let Some(at) = snapshot["updatedAt"].as_i64() else {
+                continue;
+            };
+            // Key by the raw identity in memory only. Different local accounts
+            // whose names cannot be displayed must not confirm each other.
+            let account = snapshot["accountId"]
+                .as_str()
+                .unwrap_or("default")
+                .to_owned();
+            if !self.agy_weekly.contains_key(&account) && self.agy_weekly.len() >= MAX_PACE_PERIODS
+            {
+                if let Some(oldest) = self
+                    .agy_weekly
+                    .iter()
+                    .min_by_key(|(_, reading)| reading.observed_at)
+                    .map(|(key, _)| key.clone())
+                {
+                    self.agy_weekly.remove(&oldest);
+                }
+            }
+            let history_name = history_account(&account);
+            let last = (history_name.as_deref() != Some(UNNAMED_ACCOUNT))
+                .then(|| {
+                    self.points("agy", history_name.as_deref(), AGY_WEEKLY_LABEL)
+                        .last()
+                })
+                .flatten()
+                .filter(|last| last.resets_at.is_none())
+                .and_then(|last| Some((last.used_percent?, last.last_seen_at)));
+            let Some(buckets) = snapshot.get_mut("buckets").and_then(Value::as_array_mut) else {
+                continue;
+            };
+            let Some(bucket) = buckets
+                .iter_mut()
+                .find(|bucket| bucket["name"] == AGY_WEEKLY_LABEL)
+            else {
+                continue;
+            };
+            if bucket["resetsAt"].as_i64().is_some() {
+                self.agy_weekly.remove(&account);
+                continue;
+            }
+            let Some(used) =
+                finite(bucket.get("usedPercent")).filter(|n| (0.0..=100.0).contains(n))
+            else {
+                continue;
+            };
+            let reading = self.agy_weekly.entry(account).or_insert_with(|| {
+                let (accepted, observed_at) = last.unwrap_or((used, at));
+                AgyWeeklyReading {
+                    accepted,
+                    observed_at,
+                    pending: None,
+                }
+            });
+            if reading.observe(used, at) {
+                bucket["usedPercent"] = json!(reading.accepted);
+                bucket["readingPending"] = json!(true);
+            }
+        }
+    }
+
     /// Records every non-estimated `ok` period from a quota snapshot payload.
     pub(crate) fn record_payload(&mut self, payload: &Value) {
         let Some(snapshots) = payload.get("snapshots").and_then(Value::as_array) else {
@@ -165,6 +292,9 @@ impl QuotaPaceHistory {
                 .and_then(Value::as_str)
                 .and_then(history_account);
             for period in periods_of(agent, snapshot) {
+                if period["readingPending"] == true {
+                    continue;
+                }
                 let used_percent = finite(period.get("usedPercent"));
                 let remaining_amount = finite(period.get("remainingAmount"));
                 if used_percent.is_none() && remaining_amount.is_none() {
@@ -270,20 +400,32 @@ impl QuotaPaceHistory {
         current: &QuotaPacePoint,
     ) -> Option<BurnRate> {
         let now = current.fetched_at;
-        let half_life = half_life_ms(label);
+        let rolling = rolling_agy_window(agent, label, current.resets_at);
+        let half_life = rolling.map_or_else(|| half_life_ms(label), |window| (window / 7) as f64);
         // The weight of all time from an age up to now.
         let weight_since = |at: i64| 1.0 - 0.5_f64.powf((now - at) as f64 / half_life);
         let mut later = current;
         let (mut later_at, mut later_level) = (now, current.level()?);
         let (mut used, mut weight) = (0.0, 0.0);
+        let (mut intervals, mut saw_recovery) = (0, false);
         for point in self.points(agent, account, label).iter().rev() {
             if point.fetched_at >= now {
                 continue;
             }
-            if did_reset_between(point, later) {
+            let level = point.level()?;
+            if rolling.is_some() {
+                // Do not treat gradual replenishment as a new period. Avoid
+                // extrapolating across old, unconfirmed weekly jumps.
+                if point.resets_at.is_some()
+                    || (label == AGY_WEEKLY_LABEL && (later_level - level).abs() >= AGY_JUMP)
+                {
+                    break;
+                }
+                intervals += 1;
+                saw_recovery |= level > later_level;
+            } else if did_reset_between(point, later) {
                 break;
             }
-            let level = point.level()?;
             for at in [point.last_seen_at.min(now), point.fetched_at] {
                 let elapsed = later_at - at;
                 if elapsed > 0 {
@@ -296,6 +438,9 @@ impl QuotaPaceHistory {
             later = point;
         }
         let span_ms = now - later_at;
+        if rolling.is_some() && (intervals < 2 || span_ms < MIN_ROLLING_PACE_MS || !saw_recovery) {
+            return None;
+        }
         (span_ms >= MIN_PACE_GAP_MS && weight > 0.0).then(|| BurnRate {
             per_ms: (used / weight).max(0.0),
             span_ms,
@@ -401,7 +546,17 @@ fn pace_for_period(
     period: &Value,
     history: &QuotaPaceHistory,
 ) -> Value {
-    let insufficient = || json!({ "status": "insufficient", "reason": INSUFFICIENT_PACE });
+    let rolling = period["rolling"] == true;
+    let insufficient = || {
+        json!({ "status": "insufficient", "reason": if rolling {
+        "Not enough readings to estimate use and replenishment of this rolling quota."
+    } else {
+        INSUFFICIENT_PACE
+    } })
+    };
+    if period["readingPending"] == true {
+        return json!({"status":"insufficient","reason":"Waiting for another reading to confirm this quota change."});
+    }
     let Some(fetched_at) = fetched_at else {
         return insufficient();
     };
@@ -454,15 +609,20 @@ fn pace_for_period(
     let pace_at = fetched_at.saturating_add(pace_ms);
     match resets_at {
         Some(reset) if reset <= fetched_at => insufficient(),
-        Some(reset) if reset < pace_at => {
-            estimated_pace("estimated", fetched_at, reset, resets_at, "reset", Some(pace_at))
-        }
+        Some(reset) if reset < pace_at => estimated_pace(
+            "estimated",
+            fetched_at,
+            reset,
+            resets_at,
+            "reset",
+            Some(pace_at),
+        ),
         _ => estimated_pace(
             "estimated",
             fetched_at,
             pace_at,
             resets_at,
-            "pace",
+            if rolling { "netRollingPace" } else { "pace" },
             Some(pace_at),
         ),
     }
@@ -809,7 +969,10 @@ mod quota_pace_tests {
         assert_eq!(exhausted_row["periods"][0]["pace"]["status"], "exhausted");
         assert_eq!(exhausted_row["estimatedRemainingMs"], 0);
         assert_eq!(exhausted_row["soonestRunsOutAt"], now);
-        assert_eq!(exhausted_row["periods"][0]["pace"]["runsOutBeforeReset"], true);
+        assert_eq!(
+            exhausted_row["periods"][0]["pace"]["runsOutBeforeReset"],
+            true
+        );
     }
 
     #[test]
@@ -858,5 +1021,84 @@ mod quota_pace_tests {
             }));
         }
         assert!(history.series.len() <= MAX_PACE_PERIODS);
+    }
+}
+
+#[cfg(test)]
+mod rolling_quota_tests {
+    use super::*;
+
+    const START: i64 = 1_000_000_000_000;
+
+    fn agy(at: i64, weekly: f64, gemini: f64) -> Value {
+        json!({"snapshots": [{
+            "provider": "agy", "accountId": "default", "status": "ok", "updatedAt": at,
+            "buckets": [
+                {"name": AGY_WEEKLY_LABEL, "usedPercent": weekly},
+                {"name": "Gemini Models - 5 Hour", "usedPercent": gemini},
+            ]
+        }]})
+    }
+
+    #[test]
+    fn only_untimed_claude_gpt_weekly_jumps_need_distinct_confirmation() {
+        let mut history = QuotaPaceHistory::default();
+        let readings = [
+            (0, 50.0, 50.0, false),
+            (1, 9.0, 50.0, true),
+            (1, 9.0, 50.0, true),
+            (2, 97.0, 50.0, true),
+            (3, 96.0, 96.0, false),
+            (4, 90.0, 90.0, false),
+            (5, 94.0, 94.0, false),
+            (6, 50.0, 94.0, true),
+        ];
+        for (minute, used, accepted, held) in readings {
+            let mut payload = agy(START + minute * MIN_PACE_GAP_MS, used, used);
+            history.stabilize_payload(&mut payload);
+            let buckets = &payload["snapshots"][0]["buckets"];
+            assert_eq!(buckets[0]["usedPercent"], accepted);
+            assert_eq!(buckets[0]["readingPending"] == true, held);
+            assert_eq!(buckets[1]["usedPercent"], used);
+            history.record_payload(&payload);
+        }
+        let retained: Vec<_> = history
+            .points("agy", None, AGY_WEEKLY_LABEL)
+            .iter()
+            .filter_map(|p| p.used_percent)
+            .collect();
+        assert_eq!(retained, [50.0, 96.0, 90.0, 94.0]);
+    }
+
+    #[test]
+    fn rolling_pace_uses_negative_intervals_and_marks_insufficient_history() {
+        let label = "Gemini Models - 5 Hour";
+        let mut history = QuotaPaceHistory::default();
+        for (i, used) in [11.03, 10.3, 10.11, 9.42, 8.68, 8.37, 8.16]
+            .into_iter()
+            .enumerate()
+        {
+            history.record_payload(&agy(START + i as i64 * 15 * MIN_PACE_GAP_MS, 50.0, used));
+        }
+        let now = START + 7 * 15 * MIN_PACE_GAP_MS;
+        let read = |used| json!({"rolling": true, "usedPercent": used});
+        assert_eq!(
+            pace_for_period("agy", None, label, Some(now), &read(0.0), &history)["status"],
+            "insufficient"
+        );
+        let estimated = pace_for_period("agy", None, label, Some(now), &read(14.0), &history);
+        assert_eq!(estimated["limitedBy"], "netRollingPace");
+        assert!(estimated["estimatedRemainingMs"].as_i64().unwrap() > HOUR_MS);
+        assert_eq!(
+            pace_for_period(
+                "agy",
+                None,
+                label,
+                Some(now),
+                &read(14.0),
+                &QuotaPaceHistory::default()
+            )["status"],
+            "insufficient"
+        );
     }
 }

@@ -25,6 +25,7 @@ struct WorkPiece {
     ended_at: i64,
     week: f64,
     session: Option<f64>,
+    duration_ms: i64,
 }
 
 /// The mean of the values, recent ones counting more.
@@ -84,6 +85,7 @@ impl QuotaPaceHistory {
                     account_key,
                     week: None,
                     session: None,
+                    week_per_session: None,
                 });
                 rises.len() - 1
             });
@@ -92,6 +94,21 @@ impl QuotaPaceHistory {
             } else {
                 rises[at].session = rise;
             }
+        }
+        for item in &mut rises {
+            let series_for = |length| {
+                self.series
+                    .iter()
+                    .find(|(key, _)| {
+                        key.agent == agent
+                            && key.account.as_deref().unwrap_or("default") == item.account_key
+                            && window_ms(&key.label) == Some(length)
+                    })
+                    .map(|(_, points)| points.as_slice())
+                    .unwrap_or_default()
+            };
+            item.week_per_session =
+                quota_exchange(series_for(SESSION_MS), series_for(WEEK_MS)).week_per_session;
         }
         rises
     }
@@ -105,12 +122,24 @@ impl QuotaPaceHistory {
         account: Option<&str>,
         now: i64,
         week_left: f64,
-        session_left: Option<f64>,
+        session_left: Option<(f64, i64)>,
     ) -> Vec<Value> {
         let account = account.unwrap_or("default");
         let mut kinds: std::collections::BTreeMap<(Option<&str>, Option<&str>), WorkKind> =
             Default::default();
+        let older_assignments: std::collections::HashSet<_> = self
+            .work
+            .iter()
+            .filter(|work| {
+                work.used.algorithm_version
+                    != alera_core::runtime::WorkUse::CURRENT_ALGORITHM_VERSION
+            })
+            .map(|work| work.assignment_id.as_str())
+            .collect();
         for work in &self.work {
+            if older_assignments.contains(work.assignment_id.as_str()) {
+                continue;
+            }
             let Some(week) = work.used.week_percent else {
                 continue;
             };
@@ -123,6 +152,9 @@ impl QuotaPaceHistory {
             let piece = kind.pieces.entry(work.assignment_id.clone()).or_default();
             piece.ended_at = piece.ended_at.max(work.ended_at);
             piece.week += week;
+            piece.duration_ms = piece
+                .duration_ms
+                .saturating_add(work.ended_at.saturating_sub(work.started_at).max(0));
             if let Some(session) = work.used.session_percent {
                 *piece.session.get_or_insert(0.0) += session;
             }
@@ -142,7 +174,9 @@ impl QuotaPaceHistory {
                     now,
                 );
                 let session = recent_mean(
-                    pieces.filter_map(|piece| Some((piece.ended_at, piece.session?))),
+                    pieces
+                        .clone()
+                        .filter_map(|piece| Some((piece.ended_at, piece.session?))),
                     now,
                 );
                 let mut row = json!({
@@ -157,8 +191,33 @@ impl QuotaPaceHistory {
                 if let Some(count) = more_work(week_left, week) {
                     row["moreUntilReset"] = json!(count);
                 }
-                if let Some(count) = session_left.and_then(|left| more_work(left, session)) {
-                    row["moreNow"] = json!(count);
+                let timed = pieces.filter(|piece| piece.duration_ms > 0 && piece.session.is_some());
+                if let Some((left, reset)) = session_left.filter(|(_, reset)| *reset > now) {
+                    if timed.clone().count() >= MIN_WORK_SAMPLES {
+                        let duration = recent_mean(
+                            timed
+                                .clone()
+                                .map(|piece| (piece.ended_at, piece.duration_ms as f64)),
+                            now,
+                        );
+                        let measured_session = recent_mean(
+                            timed.filter_map(|piece| Some((piece.ended_at, piece.session?))),
+                            now,
+                        );
+                        if let (Some(time_count), Some(quota_count), Some(week_count)) = (
+                            more_work((reset - now) as f64, duration),
+                            more_work(left, measured_session),
+                            more_work(week_left, week),
+                        ) {
+                            let quota_count = quota_count.min(week_count);
+                            row["moreNow"] = json!(time_count.min(quota_count));
+                            row["moreNowLimitedBy"] = json!(if time_count < quota_count {
+                                "timeBeforeReset"
+                            } else {
+                                "quota"
+                            });
+                        }
+                    }
                 }
                 row
             })
@@ -184,7 +243,7 @@ fn rise_around(points: &[QuotaPacePoint], from: i64, until: i64) -> Option<Quota
     Some(QuotaRise {
         from: begins,
         until: ends,
-        percent: points[last].used_percent? - points[first].used_percent?,
+        percent: (points[last].used_percent? - points[first].used_percent?).max(0.0),
     })
 }
 
@@ -243,8 +302,10 @@ mod quota_work_tests {
         MeasuredWork {
             assignment_id: id.into(),
             agent: "claude".into(),
+            started_at: NOW - 10 * MINUTE,
             ended_at: NOW,
             used: WorkUse {
+                algorithm_version: WorkUse::CURRENT_ALGORITHM_VERSION,
                 account_key: Some("default".into()),
                 model: Some(model.into()),
                 effort: Some("high".into()),
@@ -268,7 +329,7 @@ mod quota_work_tests {
             work("d", "opus", None),
             work("e", "haiku", Some(0.1)),
         ]);
-        let kinds = history.work_kinds("claude", None, NOW, 15.0, Some(50.0));
+        let kinds = history.work_kinds("claude", None, NOW, 15.0, Some((50.0, NOW + 22 * MINUTE)));
         assert_eq!(
             kinds,
             [json!({
@@ -278,7 +339,8 @@ mod quota_work_tests {
                 "weekPercent": 2.0,
                 "fiveHourPercent": 20.0,
                 "moreUntilReset": 7,
-                "moreNow": 2,
+                "moreNow": 1,
+                "moreNowLimitedBy": "timeBeforeReset",
             })]
         );
         assert!(history
@@ -287,6 +349,26 @@ mod quota_work_tests {
         assert!(history
             .work_kinds("codex", None, NOW, 15.0, None)
             .is_empty());
+    }
+
+    #[test]
+    fn old_and_mixed_assignments_do_not_count_toward_the_new_mean() {
+        let mut history = QuotaPaceHistory::default();
+        let mut old = work("a", "opus", Some(99.0));
+        old.used.algorithm_version = 0;
+        history.add_measured_work([
+            old,
+            work("a", "opus", Some(1.0)),
+            work("b", "opus", Some(1.0)),
+            work("c", "opus", Some(1.0)),
+        ]);
+        assert!(history
+            .work_kinds("claude", None, NOW, 100.0, Some((99.0, NOW + 22 * MINUTE)))
+            .is_empty());
+        history.add_measured_work([work("d", "opus", Some(1.0))]);
+        let kinds = history.work_kinds("claude", None, NOW, 100.0, None);
+        assert_eq!(kinds[0]["weekPercent"], 1.0);
+        assert!(kinds[0].get("moreNow").is_none());
     }
 
     #[test]

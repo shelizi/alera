@@ -27,7 +27,8 @@ pub(super) const WORK_USAGE_SCHEMA: &[&str] = &[
         outputTokens INTEGER,
         weekPercent REAL,
         sessionPercent REAL,
-        shared INTEGER NOT NULL DEFAULT 0
+        shared INTEGER NOT NULL DEFAULT 0,
+        algorithmVersion INTEGER NOT NULL DEFAULT 0
     );",
     "CREATE INDEX IF NOT EXISTS workUsageAssignmentIdx ON workUsage(assignmentId);",
     "CREATE INDEX IF NOT EXISTS workUsagePendingIdx ON workUsage(endedAt) WHERE measuredAt IS NULL;",
@@ -45,6 +46,7 @@ pub struct EndedWork {
     pub workspace_id: Option<String>,
     /// The ID the Agent gave its conversation.
     pub native_id: Option<String>,
+    pub dispatched_effort: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,6 +60,7 @@ pub struct WorkTokens {
 /// What could be read. Everything that is missing is no data and not zero.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WorkUse {
+    pub algorithm_version: i64,
     pub account_key: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
@@ -69,10 +72,15 @@ pub struct WorkUse {
     pub shared: bool,
 }
 
+impl WorkUse {
+    pub const CURRENT_ALGORITHM_VERSION: i64 = 1;
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct MeasuredWork {
     pub assignment_id: String,
     pub agent: String,
+    pub started_at: i64,
     pub ended_at: i64,
     pub used: WorkUse,
 }
@@ -91,10 +99,11 @@ pub(super) async fn begin_turn(
     at: DateTime<Utc>,
 ) -> Result<()> {
     if is_measured(item) {
-        sqlx::query("INSERT INTO workUsage(assignmentId,agent,startedAt) SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM workUsage WHERE assignmentId=?1 AND endedAt IS NULL)")
+        sqlx::query("INSERT INTO workUsage(assignmentId,agent,startedAt,effort) SELECT ?1,?2,?3,(SELECT json_extract(payloadJson,'$.dispatchEffort') FROM workspaceTabs WHERE id=?4 AND json_valid(payloadJson)) WHERE NOT EXISTS(SELECT 1 FROM workUsage WHERE assignmentId=?1 AND endedAt IS NULL)")
             .bind(&item.id)
             .bind(&item.agent_type)
             .bind(at.timestamp_millis())
+            .bind(&item.tab_id)
             .execute(connection)
             .await?;
     }
@@ -142,8 +151,10 @@ fn measured(row: &SqliteRow) -> Result<MeasuredWork> {
     Ok(MeasuredWork {
         assignment_id: row.try_get("assignmentId")?,
         agent: row.try_get("agent")?,
+        started_at: row.try_get("startedAt")?,
         ended_at: row.try_get("endedAt")?,
         used: WorkUse {
+            algorithm_version: row.try_get("algorithmVersion")?,
             account_key: row.try_get("accountKey")?,
             model: row.try_get("model")?,
             effort: row.try_get("effort")?,
@@ -166,7 +177,7 @@ fn measured(row: &SqliteRow) -> Result<MeasuredWork> {
 impl RuntimeStore {
     /// Oldest first.
     pub async fn ended_work_to_measure(&self) -> Result<Vec<EndedWork>> {
-        let rows = sqlx::query("SELECT u.id,u.assignmentId,u.agent,u.startedAt,u.endedAt,a.workspaceId,c.nativeId FROM workUsage u LEFT JOIN botAssignments a ON a.id=u.assignmentId LEFT JOIN assignmentConversations c ON c.assignmentId=u.assignmentId WHERE u.endedAt IS NOT NULL AND u.measuredAt IS NULL ORDER BY u.endedAt,u.id")
+        let rows = sqlx::query("SELECT u.id,u.assignmentId,u.agent,u.startedAt,u.endedAt,a.workspaceId,c.nativeId,u.effort FROM workUsage u LEFT JOIN botAssignments a ON a.id=u.assignmentId LEFT JOIN assignmentConversations c ON c.assignmentId=u.assignmentId WHERE u.endedAt IS NOT NULL AND u.measuredAt IS NULL ORDER BY u.endedAt,u.id")
             .fetch_all(self.pool())
             .await?;
         rows.iter()
@@ -179,6 +190,7 @@ impl RuntimeStore {
                     ended_at: row.try_get("endedAt")?,
                     workspace_id: row.try_get("workspaceId")?,
                     native_id: row.try_get("nativeId")?,
+                    dispatched_effort: row.try_get("effort")?,
                 })
             })
             .collect()
@@ -187,7 +199,7 @@ impl RuntimeStore {
     /// Without anything read, the row says that there is no data.
     pub async fn save_work_use(&self, id: i64, used: &WorkUse, now: DateTime<Utc>) -> Result<()> {
         let tokens = used.tokens;
-        sqlx::query("UPDATE workUsage SET measuredAt=?,accountKey=?,model=?,effort=?,inputTokens=?,cachedInputTokens=?,cacheCreationTokens=?,outputTokens=?,weekPercent=?,sessionPercent=?,shared=? WHERE id=?")
+        sqlx::query("UPDATE workUsage SET measuredAt=?,accountKey=?,model=?,effort=?,inputTokens=?,cachedInputTokens=?,cacheCreationTokens=?,outputTokens=?,weekPercent=?,sessionPercent=?,shared=?,algorithmVersion=? WHERE id=? AND measuredAt IS NULL")
             .bind(now.timestamp_millis())
             .bind(&used.account_key)
             .bind(&used.model)
@@ -199,6 +211,7 @@ impl RuntimeStore {
             .bind(used.week_percent)
             .bind(used.session_percent)
             .bind(used.shared)
+            .bind(used.algorithm_version)
             .bind(id)
             .execute(self.pool())
             .await?;
@@ -277,6 +290,7 @@ mod tests {
         assert_eq!(ended[0].native_id.as_deref(), Some("native"));
 
         let used = WorkUse {
+            algorithm_version: WorkUse::CURRENT_ALGORITHM_VERSION,
             account_key: Some("default".into()),
             model: Some("gpt-6".into()),
             effort: Some("high".into()),

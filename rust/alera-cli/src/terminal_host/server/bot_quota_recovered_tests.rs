@@ -75,18 +75,90 @@ async fn an_early_reset_is_told_once_and_so_is_the_next_one() {
     let at = |minutes| start + Duration::minutes(minutes);
     let used =
         |minute, used, resets| json!([read("codex", at(minute), &[("Week", used, at(resets))])]);
-    told(&mut fixture, at(0), used(0, 100.0, 600)).await;
-    // A reset credit was used, and the provider keeps the time.
-    let messages = told(&mut fixture, at(20), used(20, 0.0, 600)).await;
+    told(&mut fixture, at(0), used(0, 81.0, 600)).await;
+    // The credit takes effect before the old reset and starts a new window.
+    let messages = told(&mut fixture, at(20), used(20, 0.0, 900)).await;
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(messages[0].contains("codex has quota again"));
-    let again = told(&mut fixture, at(35), used(35, 1.0, 600)).await;
+    assert!(messages[0].contains("reset early"));
+    assert!(messages[0].contains("Remaining: 100%"));
+    assert!(messages[0].contains(&at(900).to_rfc3339()[..16]));
+    let again = told(&mut fixture, at(35), used(35, 1.0, 900)).await;
     assert!(again.is_empty(), "{again:?}");
 
-    told(&mut fixture, at(300), used(300, 100.0, 600)).await;
-    let messages = told(&mut fixture, at(601), used(601, 0.0, 10_000)).await;
+    told(&mut fixture, at(300), used(300, 100.0, 900)).await;
+    let messages = told(&mut fixture, at(901), used(901, 0.0, 10_000)).await;
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(messages[0].contains("codex has quota again"));
+    assert!(messages[0].contains("scheduled reset"));
+}
+
+#[tokio::test]
+async fn codex_five_hour_reset_is_reported_even_when_the_week_is_exhausted() {
+    let mut fixture = setup_lead(&["codex"]).await;
+    let start = Utc::now();
+    let at = |minutes| start + Duration::minutes(minutes);
+    let readings = |minute, used, reset| {
+        json!([read(
+            "codex",
+            at(minute),
+            &[("5 Hour", used, at(reset)), ("Week", 100.0, at(600))]
+        )])
+    };
+    told(&mut fixture, at(0), readings(0, 81.0, 60)).await;
+    let messages = told(&mut fixture, at(20), readings(20, 0.0, 320)).await;
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].contains("Period: 5 Hour"));
+    assert!(messages[0].contains("reset early"));
+    assert!(messages[0].contains("another period still limits work"));
+    assert!(told(&mut fixture, at(35), readings(35, 0.0, 320))
+        .await
+        .is_empty());
+}
+
+#[tokio::test]
+async fn agy_rolling_quota_notifies_once_when_it_can_take_work_again() {
+    let mut fixture = setup_lead(&["agy"]).await;
+    let start = Utc::now();
+    let readings = |minutes, used| {
+        json!([{
+            "provider": "agy",
+            "accountId": "default",
+            "status": "ok",
+            "updatedAt": (start + Duration::minutes(minutes)).timestamp_millis(),
+            "buckets": [{"name": "Gemini Models - 5 Hour", "usedPercent": used}]
+        }])
+    };
+    // The initial low-usage warning (if any) is not a recovery alert.
+    told(&mut fixture, start, readings(0, 95.0)).await;
+    let messages = told(
+        &mut fixture,
+        start + Duration::minutes(15),
+        readings(15, 90.0),
+    )
+    .await;
+    assert!(messages.iter().all(|m| !m.contains("recovered part")));
+    let messages = told(
+        &mut fixture,
+        start + Duration::minutes(30),
+        readings(30, 75.0),
+    )
+    .await;
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|m| m.contains("recovered part of its rolling quota"))
+            .count(),
+        1
+    );
+    assert!(messages.iter().all(|m| !m.contains("reset early")));
+    let messages = told(
+        &mut fixture,
+        start + Duration::minutes(45),
+        readings(45, 60.0),
+    )
+    .await;
+    assert!(messages.iter().all(|m| !m.contains("recovered part")));
 }
 
 #[tokio::test]

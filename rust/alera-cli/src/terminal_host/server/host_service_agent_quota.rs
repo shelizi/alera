@@ -413,7 +413,8 @@ impl ServerActor {
             return;
         }
         match result {
-            Ok(fresh) => {
+            Ok(mut fresh) => {
+                self.agent_quota_pace.stabilize_payload(&mut fresh);
                 let merged = self
                     .agent_quota_cache
                     .as_ref()
@@ -458,7 +459,8 @@ impl ServerActor {
         result: HostResult<Value>,
     ) {
         match result {
-            Ok(fresh) => {
+            Ok(mut fresh) => {
+                self.agent_quota_pace.stabilize_payload(&mut fresh);
                 let cached = self
                     .agent_quota_cache
                     .as_ref()

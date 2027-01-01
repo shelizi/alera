@@ -147,6 +147,33 @@ pub(super) fn price_usage(
     (cost, savings, UsageCostSource::ModelPriced)
 }
 
+/// Dollars per million tokens, scaled back to a weight per token. Using
+/// these units lets an unpriced model retain the old 1:0.1:1:5 ratios.
+pub(super) fn quota_weight(
+    table: &RateTable,
+    record: &super::transcripts::UsageRecord,
+) -> Option<f64> {
+    let rate = lookup_rate(table, &record.model)?;
+    if rate.input <= 0.0 || rate.output <= 0.0 {
+        return None;
+    }
+    let totals = &record.totals;
+    let cache_write = if record.provider == super::UsageProvider::Claude {
+        let long = record
+            .cache_creation_one_hour
+            .min(totals.cache_creation_tokens);
+        let short = totals.cache_creation_tokens - long;
+        (short as f64 * 1.25 + long as f64 * 2.0) * rate.input
+    } else {
+        totals.cache_creation_tokens as f64 * rate.cache_creation
+    };
+    let cost = totals.uncached_input_tokens as f64 * rate.input
+        + totals.cached_input_tokens as f64 * rate.cache_read
+        + cache_write
+        + totals.output_tokens as f64 * rate.output;
+    (cost.is_finite() && cost > 0.0).then_some(cost * 1_000_000.0)
+}
+
 fn lookup_rate<'a>(table: &'a RateTable, model: &str) -> Option<&'a ModelRate> {
     let normalized = normalize_model(model);
     if matches!(

@@ -23,7 +23,15 @@ fn count(tokens: u64) -> i64 {
 }
 
 fn work_use(read: Option<SessionUse>, effort: Option<String>) -> WorkUse {
-    read.map_or_else(WorkUse::default, |used| WorkUse {
+    let Some(used) = read else {
+        return WorkUse {
+            effort,
+            algorithm_version: WorkUse::CURRENT_ALGORITHM_VERSION,
+            ..WorkUse::default()
+        };
+    };
+    WorkUse {
+        algorithm_version: WorkUse::CURRENT_ALGORITHM_VERSION,
         account_key: Some(used.account_key),
         model: Some(used.model),
         effort,
@@ -36,7 +44,7 @@ fn work_use(read: Option<SessionUse>, effort: Option<String>) -> WorkUse {
         week_percent: used.week_percent,
         session_percent: used.session_percent,
         shared: used.shared,
-    })
+    }
 }
 
 impl ServerActor {
@@ -116,6 +124,7 @@ impl ServerActor {
             self.agent_quota_pace.add_measured_work([MeasuredWork {
                 assignment_id: work.assignment_id,
                 agent: work.agent,
+                started_at: work.started_at,
                 ended_at: work.ended_at,
                 used,
             }]);
@@ -131,7 +140,7 @@ async fn read(
     rises: Vec<AccountRise>,
 ) -> (Option<SessionUse>, Option<String>) {
     let (Some(native), Ok(settings)) = (&work.native_id, store.agent_quota_settings().await) else {
-        return (None, None);
+        return (None, work.dispatched_effort.clone());
     };
     let used = read_session_use(
         &work.agent,
@@ -143,14 +152,14 @@ async fn read(
     )
     .await;
     let effort = match &work.workspace_id {
-        Some(workspace) if used.is_some() => {
+        Some(workspace) => {
             read_terminal_transcript_model(store, &work.agent, workspace, native)
                 .await
                 .1
         }
         _ => None,
     };
-    (used, effort)
+    (used, effort.or_else(|| work.dispatched_effort.clone()))
 }
 
 #[cfg(test)]
@@ -202,6 +211,14 @@ mod tests {
         assert_eq!(stored.len(), 1);
         assert_eq!(stored[0].used.week_percent, Some(1.5));
         assert_eq!(stored[0].used.tokens.unwrap().output, 4);
+    }
+
+    #[test]
+    fn effort_is_kept_even_without_readable_transcript_usage() {
+        let used = work_use(None, Some("high".into()));
+        assert_eq!(used.effort.as_deref(), Some("high"));
+        assert_eq!(used.algorithm_version, WorkUse::CURRENT_ALGORITHM_VERSION);
+        assert!(used.tokens.is_none());
     }
 
     #[tokio::test]
