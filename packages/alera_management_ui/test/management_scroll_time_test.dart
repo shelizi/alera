@@ -1,4 +1,5 @@
 import 'package:alera_management_ui/src/management_chat_find.dart';
+import 'package:alera_management_ui/src/management_end_viewport.dart';
 import 'package:alera_management_ui/src/management_localizations.dart';
 import 'package:alera_management_ui/src/management_scroll_time.dart';
 import 'package:alera_management_ui/src/management_transcript_scroll.dart';
@@ -70,7 +71,7 @@ Future<void> open(WidgetTester tester, Chat chat, Widget view) async {
 Future<void> wheel(WidgetTester tester) async {
   await tester.sendEventToBinding(
     PointerScrollEvent(
-      position: tester.getCenter(find.byType(CustomScrollView)),
+      position: tester.getCenter(find.byType(ManagementChatScrollView)),
       scrollDelta: const Offset(0, -300),
     ),
   );
@@ -127,7 +128,7 @@ void main() {
     final chat = Chat();
     await open(tester, chat, chat.view(390));
     final finger = await tester.startGesture(
-      tester.getCenter(find.byType(CustomScrollView)),
+      tester.getCenter(find.byType(ManagementChatScrollView)),
     );
     await finger.moveBy(const Offset(0, 100));
     await finger.moveBy(const Offset(0, 100));
