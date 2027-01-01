@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:alera_management_ui/src/management_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'management_rooms_test.dart' hide main;
@@ -55,7 +58,25 @@ Future<void> _show(
 
 Finder get _copy => find.widgetWithIcon(IconButton, Icons.copy);
 
+/// The test font makes Latin letters and digits about twice as wide as a phone
+/// shows them, so what stands in one row is measured with the font of Android.
+Future<void> _loadRoboto() async {
+  final fonts =
+      '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
+  final roboto = FontLoader('Roboto');
+  for (final weight in ['regular', 'medium']) {
+    roboto.addFont(
+      File('$fonts/roboto-$weight.ttf')
+          .readAsBytes()
+          .then((bytes) => bytes.buffer.asByteData()),
+    );
+  }
+  await roboto.load();
+}
+
 void main() {
+  setUpAll(_loadRoboto);
+
   testWidgets('an own message on its way has one heading row', (tester) async {
     await _show(tester, _rooms(), 412);
 
@@ -76,8 +97,7 @@ void main() {
     await close(tester);
   });
 
-  // The test font makes digits much wider than they are, so the buttons may
-  // take a second row here that a real phone does not need.
+  // The buttons may take a second row here.
   testWidgets('at 360 the state stays beside the name', (tester) async {
     await _show(tester, _rooms(), 360);
 
@@ -110,7 +130,9 @@ void main() {
   ) async {
     await _show(tester, _rooms(), 412);
     final before = tester.getRect(_copy).height;
-    final working = tester.getRect(find.text('Tidy it up', findRichText: true));
+    final working = tester.getRect(
+      find.text('@Scout Tidy it up', findRichText: true),
+    );
     final above = working.top - tester.getRect(_copy).top;
     await close(tester);
 
@@ -118,7 +140,7 @@ void main() {
     expect(find.text('收回'), findsNothing);
     expect(tester.getRect(_copy).height, before);
     expect(
-      tester.getRect(find.text('Tidy it up', findRichText: true)).top -
+      tester.getRect(find.text('@Scout Tidy it up', findRichText: true)).top -
           tester.getRect(_copy).top,
       closeTo(above, 1),
     );
