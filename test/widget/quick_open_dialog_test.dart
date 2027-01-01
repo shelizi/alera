@@ -905,7 +905,9 @@ void main() {
     expect(find.text('main.dart'), findsNothing);
     // One row, not the whole height of the list.
     expect(
-      tester.getSize(find.byKey(const ValueKey('quick-open-path-result'))).height,
+      tester
+          .getSize(find.byKey(const ValueKey('quick-open-path-result')))
+          .height,
       lessThan(80),
     );
 
