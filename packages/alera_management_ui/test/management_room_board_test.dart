@@ -493,4 +493,31 @@ void main() {
     expect(store.saved, isEmpty);
     await close(tester);
   });
+
+  testWidgets('a phone filters the Agent types with one dropdown', (
+    tester,
+  ) async {
+    final rooms = Board(agentTypes: const {'asks': 'claude', 'works': 'codex'});
+    await _enter(tester, rooms, width: 390, phone: true);
+    await tester.tap(_open);
+    await settle(tester);
+
+    final menu = find.byKey(
+      const ValueKey('management-room-agent-filter-menu'),
+    );
+    expect(find.byType(FilterChip), findsNothing);
+    expect(tester.getSize(menu).height, greaterThanOrEqualTo(44));
+    expect(_in(menu, 'All Agents'), findsOneWidget);
+
+    await tester.tap(menu);
+    await settle(tester);
+    await tester.tap(
+      find.byKey(const ValueKey('management-room-agent-filter-claude')),
+    );
+    await settle(tester);
+    expect(_in(menu, 'claude'), findsOneWidget);
+    expect(card('asks'), findsOneWidget);
+    expect(card('works'), findsNothing);
+    await close(tester);
+  });
 }

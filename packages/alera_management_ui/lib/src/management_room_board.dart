@@ -4,6 +4,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_agent_type_filter.dart';
+import 'management_agent_type_filter_menu.dart';
 import 'management_localizations.dart';
 import 'management_room_work.dart';
 import 'management_rooms_controller.dart';
@@ -197,12 +198,12 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
         if (_items != null && options.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-            child: AgentTypeFilterBar(
-              options: options,
-              onToggle: _filter.toggle,
-              onClear: _filter.clear,
-              agentIcon: widget.agentIcon,
-              keyPrefix: 'management-room-agent-filter',
+            child: LayoutBuilder(
+              builder: (context, size) => _typeFilter(
+                context,
+                options,
+                menu: widget.touch && size.maxWidth < 676,
+              ),
             ),
           ),
         Expanded(
@@ -281,6 +282,31 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
       ],
     );
   }
+
+  /// A phone has no room for a row of chips, so it gets one dropdown.
+  Widget _typeFilter(
+    BuildContext context,
+    List<AgentTypeFilterOption> options, {
+    required bool menu,
+  }) => menu
+      ? AgentTypeFilterMenu(
+          options: options,
+          onToggle: _filter.toggle,
+          onClear: _filter.clear,
+          agentIcon: widget.agentIcon,
+          keyPrefix: 'management-room-agent-filter',
+          allAgentsLabel: managementText(context, 'All Agents'),
+          allLabel: managementText(context, 'All'),
+          countLabel: (count) =>
+              managementText(context, '{count} Agent Types', {'count': count}),
+        )
+      : AgentTypeFilterBar(
+          options: options,
+          onToggle: _filter.toggle,
+          onClear: _filter.clear,
+          agentIcon: widget.agentIcon,
+          keyPrefix: 'management-room-agent-filter',
+        );
 
   Widget _emptyColumnHint(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 4),
