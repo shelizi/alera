@@ -144,3 +144,15 @@ async fn feedback_nobody_claims_is_told_once() {
         .count();
     assert_eq!(told, 1);
 }
+
+/// The cards of the group chat and the board read the same list.
+#[tokio::test]
+async fn the_group_chat_says_what_it_knows_of_external_work() {
+    let fixture = waiting().await;
+    let store = fixture.actor.runtime_store.clone();
+    let item = store.bot_assignment(WORK).await.unwrap().unwrap();
+    let shown = fixture.actor.show_assignments(&[item]).await.unwrap();
+    assert_eq!(shown[0]["external"]["number"], 1);
+    assert_eq!(shown[0]["external"]["claimed"], false);
+    assert_eq!(shown[0]["external"]["agentName"], "Dot");
+}
