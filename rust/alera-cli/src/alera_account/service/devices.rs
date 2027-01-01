@@ -24,12 +24,12 @@ pub(crate) struct DeviceChange {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct DeviceChallenge {
-    challenge_id: String,
-    public_key: String,
+pub(super) struct DeviceChallenge {
+    pub(super) challenge_id: String,
+    pub(super) public_key: String,
 }
 
-fn decode_key(encoded: &str) -> Result<[u8; 32]> {
+pub(super) fn decode_key(encoded: &str) -> Result<[u8; 32]> {
     URL_SAFE_NO_PAD
         .decode(encoded)
         .ok()
@@ -44,8 +44,8 @@ fn fingerprint(key: &[u8]) -> String {
         .collect()
 }
 
-/// Mirrors `proof_mac` in `cloud/src/relay/devices.rs`.
-fn device_proof(
+/// Mirrors `proof_mac` in `cloud/src/relay/challenges.rs`.
+pub(super) fn device_proof(
     identity: &IdentityKeyPair,
     challenge_key: &[u8; 32],
     fields: &[&str],

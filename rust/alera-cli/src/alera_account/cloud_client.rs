@@ -413,10 +413,14 @@ impl CloudAccountClient {
         access_token: &str,
         runtime_id: &str,
         role: Option<&str>,
+        proof: Option<Value>,
     ) -> Result<RelayGrant> {
         let mut body = serde_json::json!({ "runtimeId": runtime_id });
         if let Some(role) = role {
             body["role"] = role.into();
+        }
+        if let Some(proof) = proof {
+            body["deviceProof"] = proof;
         }
         let grant: RelayGrant = self
             .json(

@@ -1,6 +1,7 @@
 mod configuration;
 mod devices;
 mod lead_settings;
+mod relay_proof;
 #[cfg(test)]
 mod lead_settings_tests;
 pub(crate) use devices::DeviceChange;
@@ -516,7 +517,7 @@ impl AleraAccountService {
     pub(crate) async fn relay_grant(&self) -> Result<super::cloud_client::RelayGrant> {
         let _ = self.relay_identity().await?;
         let token = self.access_token().await?;
-        match self.cloud.relay_grant(&token, &self.runtime_id, None).await {
+        match self.proven_grant(&token, &self.runtime_id, None).await {
             Err(error)
                 if error
                     .downcast_ref::<CloudRequestError>()
@@ -532,7 +533,7 @@ impl AleraAccountService {
                     }
                 }
                 let refreshed = self.access_token().await?;
-                self.cloud.relay_grant(&refreshed, &self.runtime_id, None).await
+                self.proven_grant(&refreshed, &self.runtime_id, None).await
             }
             result => result,
         }
@@ -544,7 +545,7 @@ impl AleraAccountService {
         target: &str,
     ) -> Result<super::cloud_client::RelayGrant> {
         let token = self.access_token().await?;
-        self.cloud.relay_grant(&token, target, Some("peer")).await
+        self.proven_grant(&token, target, Some("peer")).await
     }
 
     /// The other approved Hosts of the account, connected or not.
