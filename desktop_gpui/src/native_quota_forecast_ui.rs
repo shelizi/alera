@@ -5,7 +5,7 @@ use crate::native_status_bar::StatusBar;
 use alera_gpui_desktop::agent_quota::QuotaSnapshot;
 use alera_gpui_desktop::agent_quota_forecast::{forecast_date, QuotaForecast, QuotaHistory};
 use alera_gpui_desktop::native_i18n::{tr, UiLocale};
-use alera_gpui_desktop::visual_tokens::{AGENT_DONE, AGENT_WAITING, FAINT};
+use alera_gpui_desktop::visual_tokens::{ACCENT, AGENT_DONE, AGENT_WAITING, FAINT};
 use gpui::{canvas, point, PathBuilder};
 
 const CHART_HEIGHT: f32 = 64.0;
@@ -158,6 +158,25 @@ impl StatusBar {
         .detach();
     }
 
+    fn restore_quota_forecast(&mut self, provider: String, period: String, cx: &mut Context<Self>) {
+        let bridge = self.runtime_bridge(cx);
+        cx.spawn(async move |view, cx| {
+            let restored = cx
+                .background_spawn(async move {
+                    bridge?
+                        .agent_quota_restore_forecast(&provider, &period)
+                        .ok()
+                })
+                .await;
+            if restored.is_some() {
+                let _ = view.update(cx, |view, cx| {
+                    view.refresh_agent_quotas(false, None, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
     /// Nothing for a row without a forecast, which is also what an earlier
     /// Host sends.
     pub(super) fn quota_forecast_section(
@@ -225,6 +244,22 @@ impl StatusBar {
             snapshot.account_id.clone(),
             forecast.period_label.clone(),
         );
+        let restore = forecast
+            .accuracy
+            .as_ref()
+            .is_some_and(|accuracy| accuracy.adjusted)
+            .then(|| {
+                let (owner, provider, period) = (owner.clone(), provider.clone(), period.clone());
+                div()
+                    .id(gpui::SharedString::from(format!("{id}:restore")))
+                    .cursor_pointer()
+                    .child(line(ACCENT, tr(locale, "Restore Defaults")))
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |view, cx| {
+                            view.restore_quota_forecast(provider.clone(), period.clone(), cx);
+                        });
+                    })
+            });
         let conclusion = div()
             .id(gpui::SharedString::from(id))
             .w_full()
@@ -277,6 +312,7 @@ impl StatusBar {
                             .map(|text| line(TEXT, text)),
                     )
                     .children(updated_at.map(|text| line(FAINT, text)))
+                    .children(restore)
                     .child(match history {
                         None => line(FAINT, tr(locale, "Reading history…")).into_any_element(),
                         Some(history) if history.points.is_empty() => {

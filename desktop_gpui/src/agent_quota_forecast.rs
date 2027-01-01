@@ -14,6 +14,7 @@ pub struct QuotaForecast {
     pub short: bool,
     /// The limit of the account that ends first.
     pub soonest: bool,
+    pub accuracy: Option<QuotaAccuracy>,
     pub resets_at: Option<i64>,
     pub runs_out_at: Option<i64>,
     pub early_by_ms: Option<i64>,
@@ -23,6 +24,44 @@ pub struct QuotaForecast {
     pub use_per_period_percent: Option<f64>,
     pub work_samples_needed: Option<u32>,
     pub usual_work: Vec<QuotaWork>,
+}
+
+/// How far off the estimates of a limit were.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct QuotaAccuracy {
+    pub samples: u32,
+    pub error_percent: Option<f64>,
+    /// Whether other settings than the built-in ones are in use.
+    pub adjusted: bool,
+    pub change: Option<String>,
+    pub changed_at: Option<i64>,
+}
+
+impl QuotaAccuracy {
+    fn lines(&self, locale: UiLocale) -> Vec<String> {
+        let mut lines = vec![match self.error_percent {
+            Some(error) => filled(
+                locale,
+                "Recent {count} estimates were off by {percent}% on average",
+                &[
+                    ("count", self.samples.to_string()),
+                    ("percent", percent(error)),
+                ],
+            ),
+            None => tr(locale, "Still gathering records"),
+        }];
+        let change = match self.change.as_deref() {
+            Some("adjusted") => Some("Estimates were adjusted on {date}"),
+            Some("reverted") => Some("Estimates went back to the defaults on {date}"),
+            Some("restored") => Some("Defaults were restored on {date}"),
+            _ => None,
+        };
+        if let (Some(change), Some(at)) = (change, self.changed_at) {
+            lines.push(filled(locale, change, &[("date", forecast_date(at))]));
+        }
+        lines
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -252,6 +291,9 @@ impl QuotaForecast {
                 "Not enough finished work to tell what one piece takes",
             ));
         }
+        if let Some(accuracy) = &self.accuracy {
+            lines.extend(accuracy.lines(locale));
+        }
         lines
     }
 }
@@ -321,6 +363,22 @@ mod tests {
         assert_eq!(
             past.conclusion_text(UiLocale::English),
             "At this pace it is about to run out"
+        );
+    }
+
+    #[test]
+    fn the_details_say_how_far_off_estimates_were() {
+        let few = forecast(serde_json::json!({"accuracy": {"samples": 1}}));
+        assert_eq!(
+            few.detail_lines(UiLocale::English),
+            vec!["Still gathering records"]
+        );
+        let known = forecast(serde_json::json!({
+            "accuracy": {"samples": 12, "errorPercent": 6.2},
+        }));
+        assert_eq!(
+            known.detail_lines(UiLocale::English),
+            vec!["Recent 12 estimates were off by 6% on average"]
         );
     }
 

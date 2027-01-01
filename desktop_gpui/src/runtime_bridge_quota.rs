@@ -83,6 +83,28 @@ impl RuntimeCliBridge {
         serde_json::from_value(data).map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
     }
 
+    /// Puts the built-in estimate settings of the local Host back.
+    pub fn agent_quota_restore_forecast(
+        &self,
+        provider: &str,
+        period_label: &str,
+    ) -> io::Result<()> {
+        if !self.has_control_file() {
+            return Err(io::Error::new(
+                ErrorKind::NotConnected,
+                "Classic Runtime Host is not running",
+            ));
+        }
+        self.rpc_client
+            .request_with_timeout(
+                "agentQuota.restoreForecast",
+                serde_json::json!({"provider": provider, "periodLabel": period_label}),
+                QUOTA_TIMEOUT,
+            )
+            .map(|_| ())
+            .map_err(|error| io::Error::other(error.message))
+    }
+
     fn agent_quota_snapshot_cli(
         &self,
         force_refresh: bool,
