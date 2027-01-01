@@ -87,7 +87,8 @@ void main() {
     controller.hold(offline: false, forbidden: false);
     await pumpEventQueue();
     expect(lost, 0);
-    rooms.messages.last['delivery'] = 'failed';
+    // A new map: the page read before holds the old one.
+    rooms.messages.last = {...rooms.messages.last, 'delivery': 'failed'};
     rooms.changes.add(null);
     await pumpEventQueue();
     expect(lost, 1);

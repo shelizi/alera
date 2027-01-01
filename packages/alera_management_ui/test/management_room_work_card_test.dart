@@ -56,6 +56,10 @@ Future<void> _show(
   tester.platformDispatcher.textScaleFactorTestValue = scale;
   addTearDown(tester.view.reset);
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  // A narrow panel lists no chats, so the group chat is chosen up front.
+  rooms.host.memory.selectedRoom = '';
+  // Without lead settings no line about a missing lead takes the height.
+  rooms.settings = false;
   await tester.pumpWidget(
     rooms.panel(
       phone: true,
@@ -66,8 +70,6 @@ Future<void> _show(
       openReview: (_, _) {},
     ),
   );
-  await settle(tester);
-  await tester.tap(find.byKey(entrance));
   await settle(tester);
 }
 

@@ -13,7 +13,14 @@ Finder words(String text) => find.textContaining(text, findRichText: true);
 Future<Rooms> open(WidgetTester tester, List<String> reports) async {
   final rooms = Rooms()..host.memory.selectedRoom = '';
   reports.forEach(rooms.report);
-  await tester.pumpWidget(rooms.panel(expanded: false, phone: true));
+  // A report card leads with its title here, and its words begin lower.
+  tester.view
+    ..physicalSize = const Size(800, 720)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    rooms.panel(expanded: false, phone: true, height: 720),
+  );
   await settle(tester);
   return rooms;
 }

@@ -42,6 +42,7 @@ void main() {
         findsOneWidget,
       );
       await tester.ensureVisible(accept);
+      await tester.pump();
       await tester.tap(accept);
       await settle(tester);
       expect(rooms.state, 'accepted');
@@ -131,6 +132,7 @@ void main() {
     );
     await open(tester);
     await tester.ensureVisible(accept);
+    await tester.pump();
     await tester.tap(accept);
     await settle(tester);
     expect(rooms.state, 'reported');
@@ -240,6 +242,7 @@ void main() {
           findsOneWidget,
         );
         await tester.ensureVisible(askLead);
+        await tester.pump();
         await tester.tap(askLead);
         await settle(tester);
         expect(rooms.leadAsked, [
@@ -320,6 +323,7 @@ void main() {
           throw StateError('The user paused this Bot.');
     await open(tester);
     await tester.ensureVisible(askLead);
+    await tester.pump();
     await tester.tap(askLead);
     await settle(tester);
     expect(find.textContaining('The user paused this Bot.'), findsOneWidget);

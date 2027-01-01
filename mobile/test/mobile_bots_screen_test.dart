@@ -216,6 +216,18 @@ Future<void> _choose(WidgetTester tester, Finder menu, String action) async {
 
 final _bot = find.byKey(const ValueKey('mobile-bot-$_botId'));
 
+/// Pumps until the access was asked for once more. A fixed time may hold two
+/// checks, as their timer runs while the page is opened.
+Future<void> _nextCheck(WidgetTester tester, _Runtime runtime) async {
+  int checks() => runtime.calls.where((call) => call.$1 == 'access').length;
+  final before = checks();
+  for (var i = 0; i < 100 && checks() == before; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  await tester.pump();
+  expect(checks(), before + 1);
+}
+
 void main() {
   testWidgets('a Bot opens its own chat, and back returns to the list', (
     tester,
@@ -512,14 +524,12 @@ void main() {
     runtime
       ..accessFailure = TimeoutException('no answer')
       ..lastActivityAt = DateTime.now().toUtc().add(const Duration(hours: 1));
-    await tester.pump(const Duration(seconds: 4));
-    await _settle(tester);
+    await _nextCheck(tester, runtime);
     expect(find.text(mobileManagementSlowMessage), findsOneWidget);
     expect(find.text('Disconnected · cached history only'), findsNothing);
 
     // The second one in a row stops what needs permission.
-    await tester.pump(const Duration(seconds: 4));
-    await _settle(tester);
+    await _nextCheck(tester, runtime);
     expect(find.byType(ManagementSlowNote), findsOneWidget);
     expect(
       tester.widget<ManagementSlowNote>(find.byType(ManagementSlowNote)).slow,
