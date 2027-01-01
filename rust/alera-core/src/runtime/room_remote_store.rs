@@ -426,6 +426,49 @@ impl RuntimeStore {
         Ok(Some(body))
     }
 
+    /// For a task whose files had not all arrived when the other computer
+    /// stopped accepting this one. It drops such a task there, so the message
+    /// failed and may be sent again with all its files. False for any other.
+    pub async fn refuse_remote_files(
+        &self,
+        command: &str,
+        problem: &str,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let mut tx = self.begin_write().await?;
+        let moved = sqlx::query(
+            "UPDATE roomMessages SET delivery='failed',problem=?2
+            WHERE id=?1 AND delivery IN ('sending','uncertain')
+                AND EXISTS(SELECT 1 FROM roomRemoteWork WHERE command=?1)
+                AND NOT EXISTS(SELECT 1 FROM remoteReports WHERE command=?1)
+                AND EXISTS(SELECT 1 FROM remoteOutgoingFiles WHERE command=?1 AND state<>'sent')",
+        )
+        .bind(command)
+        .bind(problem)
+        .execute(&mut *tx)
+        .await?;
+        if moved.rows_affected() != 1 {
+            return Ok(false);
+        }
+        // Also what had arrived is deleted there.
+        sqlx::query("UPDATE remoteOutgoingFiles SET state='failed',sentBytes=0,problem=?,updatedAt=? WHERE command=?")
+            .bind(problem)
+            .bind(format_timestamp(now))
+            .bind(command)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE remoteAssignments SET pending=0,attempt=attempt+1 WHERE command=?")
+            .bind(command)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE roomRemoteWork SET contactProblem=NULL,stopping=0 WHERE command=?")
+            .bind(command)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     /// What became of a message the other computer did not confirm: unknown as
     /// long as it may have arrived, and failed when it surely did not. True
     /// when something changed. An answer names the attempt it is about and

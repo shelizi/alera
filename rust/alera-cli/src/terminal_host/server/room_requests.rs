@@ -392,6 +392,12 @@ impl ServerActor {
                 if elsewhere.map_err(stored)? {
                     return self.cancel_remote_message(&request.message_id).await;
                 }
+                // A task that surely did not arrive can be dropped too.
+                if self.is_remote_work(&request.message_id).await? {
+                    return self
+                        .change_room_message(payload, RoomDelivery::Failed, RoomDelivery::Cancelled)
+                        .await;
+                }
                 self.change_room_message(payload, RoomDelivery::Queued, RoomDelivery::Cancelled)
                     .await
             }
