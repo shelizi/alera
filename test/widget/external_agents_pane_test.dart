@@ -224,7 +224,7 @@ void main() {
     final reads = host.sent.where((type) => type == 'external.access').length;
     await _press(tester, find.text('Allow Changes'));
     expect(host.last('external.setAccess')['projects'], [
-      {'projectId': 'p1', 'allowWrite': true},
+      {'projectId': 'p1', 'allowWrite': true, 'allowCommands': false},
     ]);
     expect(
       host.sent.where((type) => type == 'external.access').length,
