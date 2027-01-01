@@ -262,6 +262,7 @@ fn build_command(
     if let Some(environment) = environment {
         command.envs(environment);
     }
+    alera_core::executable_search::protect_command(command.as_std_mut());
     // The shell does not necessarily exec the command it was given, so killing
     // the child alone can leave the real process running with the output pipes
     // still open. Its own group makes the whole invocation killable at once.

@@ -448,7 +448,7 @@ fn agy_launchers_on_path() -> Vec<PathBuf> {
         Vec::new()
     };
     let mut found = Vec::new();
-    for directory in std::env::split_paths(&path) {
+    for directory in std::env::split_paths(&path).filter(|directory| directory.is_absolute()) {
         if extensions.is_empty() {
             let candidate = directory.join("agy");
             if candidate.is_file() {

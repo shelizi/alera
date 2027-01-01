@@ -351,7 +351,7 @@ pub(crate) fn windows_program_search_path() -> OsString {
 
 fn joined(path: &OsStr, more: Vec<PathBuf>) -> OsString {
     let mut folders: Vec<_> = env::split_paths(path)
-        .filter(|folder| !folder.as_os_str().is_empty())
+        .filter(|folder| folder.is_absolute())
         .collect();
     for folder in more {
         if !folders.contains(&folder) {

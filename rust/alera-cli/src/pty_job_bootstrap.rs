@@ -66,6 +66,7 @@ pub(crate) fn command_builder(
         command.env(key, value);
     }
     command.env(BOOTSTRAP_REQUEST_ENV, request);
+    command.env(alera_core::executable_search::NO_CURRENT_DIRECTORY, "1");
     Ok(command)
 }
 
@@ -95,12 +96,12 @@ fn run_inner() -> Result<i32, String> {
     // must inherit both, so CREATE_NO_WINDOW from the normal command boundary
     // is intentionally not applicable here.
     let resolved =
-        alera_core::process_shell::resolve_windows_executable(&request.shell, None, None);
+        alera_core::process_shell::resolve_windows_executable(&request.shell, None);
     let is_batch =
         resolved.to_lowercase().ends_with(".cmd") || resolved.to_lowercase().ends_with(".bat");
     #[allow(clippy::disallowed_methods)]
     let mut command = if is_batch {
-        let mut cmd = Command::new("cmd.exe");
+        let mut cmd = Command::new(alera_core::executable_search::system_command_shell());
         cmd.args(["/c", &resolved]);
         cmd
     } else {

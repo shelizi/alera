@@ -176,6 +176,7 @@ fn base_command(exe: &Path, format: MediaFormat) -> Command {
     let mut command = Command::new(exe);
     // Ignore FFREPORT, proxy variables, user config and workspace cwd.
     command.env_clear();
+    crate::executable_search::protect_command(&mut command);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

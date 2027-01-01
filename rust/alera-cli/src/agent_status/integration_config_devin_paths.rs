@@ -13,7 +13,7 @@ pub(super) fn portable_config_path(environment: &BTreeMap<String, String>) -> Op
         .unwrap_or(".COM;.EXE;.BAT;.CMD");
     for directory in environment.get("PATH")?.split(';') {
         let directory = directory.trim().trim_matches('"');
-        if directory.is_empty() {
+        if !Path::new(directory).is_absolute() {
             continue;
         }
         for extension in extensions.split(';').filter(|value| !value.is_empty()) {
