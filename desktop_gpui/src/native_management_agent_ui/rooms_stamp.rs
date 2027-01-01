@@ -1,6 +1,6 @@
-//! When the uppermost message of the group chat was written, and the work it
-//! belongs to, beside the scrollbar while the reader scrolls or holds it. It is
-//! a view of its own, so that only the label is drawn again.
+//! When the uppermost message of a chat was said, beside the scrollbar while
+//! the reader scrolls or holds it, and in the group chat the work it belongs
+//! to. It is a view of its own, so that only the label is drawn again.
 use super::*;
 use alera_gpui_desktop::management_rooms::RoomMessage;
 use chrono::{DateTime, Datelike, Local};
@@ -54,6 +54,8 @@ fn work_line(width: f32, task: Option<&str>, project: Option<&str>) -> Option<St
 
 pub(super) struct RoomStamp {
     owner: gpui::WeakEntity<NativeManagementPanel>,
+    /// Of the conversation with a Bot, not of the group chat.
+    chat: bool,
     /// Shown up to then. Only the wheel and the scrollbar set it, so neither
     /// following the end nor a jump shows anything.
     until: Option<Instant>,
@@ -61,9 +63,10 @@ pub(super) struct RoomStamp {
 }
 
 impl RoomStamp {
-    pub(super) fn new(owner: gpui::WeakEntity<NativeManagementPanel>) -> Self {
+    pub(super) fn new(owner: gpui::WeakEntity<NativeManagementPanel>, chat: bool) -> Self {
         Self {
             owner,
+            chat,
             until: None,
             timer: None,
         }
@@ -93,11 +96,15 @@ impl Render for RoomStamp {
             return div();
         };
         let panel = owner.read(cx);
-        let rows = panel.rooms.rows.clone();
+        let Some(rows) = panel.stamped_list(self.chat) else {
+            return div();
+        };
         let now = Instant::now();
         if rows.is_scrollbar_dragging() {
             // Who holds the scrollbar was not led anywhere anymore.
-            panel.rooms.stays.take();
+            if !self.chat {
+                panel.rooms.stays.take();
+            }
             self.until = Some(now + LINGER);
             self.timer = None;
         } else if let Some(left) = self
@@ -116,23 +123,20 @@ impl Render for RoomStamp {
         let panel = owner.read(cx);
         let view = rows.viewport_bounds();
         let (width, height) = (f32::from(view.size.width), f32::from(view.size.height));
-        let messages = &panel.rooms.page.messages;
-        let top = (rows.logical_scroll_top().item_ix..messages.len()).find(|index| {
-            rows.bounds_for_item(*index)
-                .is_none_or(|bounds| bounds.bottom() - view.top() > px(24.))
-        });
-        let Some((message, at)) = top.and_then(|index| {
-            let message = &messages[index];
-            let at = DateTime::parse_from_rfc3339(message.created_at.as_deref()?).ok()?;
-            Some((message, at.with_timezone(&Local)))
-        }) else {
+        // A row without a message leaves it to the next one.
+        let found = (rows.logical_scroll_top().item_ix..rows.item_count())
+            .filter(|index| {
+                rows.bounds_for_item(*index)
+                    .is_none_or(|bounds| bounds.bottom() - view.top() > px(24.))
+            })
+            .find_map(|index| panel.stamp_of(self.chat, index, width));
+        let Some((Some(at), line)) = found else {
             return div();
         };
         let time = match when(at, Local::now()) {
             When::Today(time) | When::Before(time) => time,
             When::Yesterday(time) => panel.tf("Yesterday {time}", &[("time", &time)]),
         };
-        let line = panel.stamp_work(message, width);
         let tall = if line.is_some() { 40. } else { 22. };
         let most = f32::from(rows.max_offset_for_scrollbar().y);
         let done = if most > 0. {
@@ -174,7 +178,43 @@ impl Render for RoomStamp {
     }
 }
 
+/// When a message was said, if that is known, and the line about its work.
+type Stamp = (Option<DateTime<Local>>, Option<String>);
+
 impl NativeManagementPanel {
+    /// The list of the shown chat.
+    fn stamped_list(&self, chat: bool) -> Option<gpui::ListState> {
+        if !chat {
+            return Some(self.rooms.rows.clone());
+        }
+        let local = self.local.get(self.selected.as_ref()?)?;
+        Some(local.history_list.clone())
+    }
+
+    /// None for a row of the list that shows no message.
+    fn stamp_of(&self, chat: bool, row: usize, width: f32) -> Option<Stamp> {
+        if !chat {
+            let message = self.rooms.page.messages.get(row)?;
+            let at = message.created_at.as_deref();
+            let at = at.and_then(|at| DateTime::parse_from_rfc3339(at).ok());
+            let at = at.map(|at| at.with_timezone(&Local));
+            return Some((at, self.stamp_work(message, width)));
+        }
+        let local = self.local.get(self.selected.as_ref()?)?;
+        // The first row of the list is its header.
+        let shown = local.chat.rows.get(row.checked_sub(1)?)?;
+        let said = self.messages.get(shown.range.clone())?.iter();
+        let mut said = said.filter(|message| {
+            matches!(
+                message.kind,
+                "You" | "Notice" | "Agent" | "Thought" | "Tool"
+            )
+        });
+        let message = said.next()?;
+        let at = message.at.and_then(DateTime::from_timestamp_millis);
+        Some((at.map(|at| at.with_timezone(&Local)), None))
+    }
+
     /// What is known about the work of a message, without guessing.
     fn stamp_work(&self, message: &RoomMessage, width: f32) -> Option<String> {
         let work = message

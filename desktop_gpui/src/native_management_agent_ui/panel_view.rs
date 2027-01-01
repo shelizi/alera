@@ -4,6 +4,7 @@ use super::{
     chat_find::{HideChatFind, NextChatMatch, PreviousChatMatch, ShowChatFind, ShowRoomSearch},
     *,
 };
+use gpui_kit::base::Scrollbar;
 
 impl NativeManagementPanel {
     /// `picker` puts the session picker where the title is.
@@ -157,8 +158,26 @@ impl NativeManagementPanel {
                     .flex()
                     .flex_col()
                     .child(messages)
+                    .on_scroll_wheel(cx.listener(|panel, _, _, cx| {
+                        panel
+                            .motion
+                            .chat_stamp
+                            .update(cx, |stamp, cx| stamp.wake(cx));
+                    }))
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .child(Scrollbar::vertical(&local.history_list)),
+                    )
                     .children(self.empty_chat(id, &record))
                     .children(self.message_rail(id, cx))
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .child(self.motion.chat_stamp.clone()),
+                    )
                     .children(self.jump_button(id, cx))
                     .when(self.center, |transcript| {
                         transcript.children(self.page_header(id, cx))

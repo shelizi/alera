@@ -122,7 +122,7 @@ impl NativeManagementPanel {
             }
             cx.notify();
         });
-        rail(&local.history_list, rows, hint, jump)
+        rail(&local.history_list, rows, hint, jump).map(|rail| rail.right(px(18.)))
     }
 
     /// The same for the group chat.
