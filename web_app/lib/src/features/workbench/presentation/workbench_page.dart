@@ -310,6 +310,8 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       .openHosts: _showHosts,
       .openAutomations: () => _showView(.automations),
       .openSettings: _showSettings,
+      // There without a workspace too, to say why nothing can be searched.
+      .quickOpen: _showQuickOpen,
       if (projects != null && projects.canAdd)
         .addProject: () => unawaited(projects.add()),
       if (workspaces != null &&
@@ -318,7 +320,6 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
           project.supportsLinkedWorkspaces)
         .newWorkspace: () => unawaited(workspaces.create(project)),
       if (workspace != null) ...{
-        .quickOpen: () => _showQuickOpen(workspace.id),
         .togglePanel: _fixedPanel
             ? _layout.togglePanel
             : () => _scaffold.currentState?.openEndDrawer(),
@@ -413,22 +414,32 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     );
   }
 
-  void _showQuickOpen(String workspaceId) => unawaited(
+  void _showQuickOpen() => unawaited(
     showDialog<void>(
       context: context,
-      builder: (_) => QuickOpen(
-        runtimeId: _host.id,
-        workspaceId: workspaceId,
-        icon: LucideIcons.file,
-        folders: {
-          for (final workspace
-              in ref.read(hostCatalogProvider(_host.id)).value?.workspaces ??
-                  const <WorkspaceSummary>[])
-            if (!workspace.isArchived) workspace.id: workspace.path,
-        },
-        onOpen: (workspaceId, document) {
-          _openWorkspace(workspaceId);
-          _openDocument(workspaceId, document);
+      builder: (_) => Consumer(
+        builder: (_, ref, _) {
+          final catalog = ref.watch(hostCatalogProvider(_host.id)).value;
+          final workspaceId = _workspaceOf(
+            catalog,
+            ref.watch(workbenchPlaceControllerProvider)?.workspaceId,
+          )?.id;
+          return QuickOpen(
+            // Nothing found in one workspace is kept for another.
+            key: ValueKey(workspaceId),
+            runtimeId: _host.id,
+            workspaceId: workspaceId,
+            icon: LucideIcons.file,
+            folders: {
+              for (final workspace
+                  in catalog?.workspaces ?? const <WorkspaceSummary>[])
+                if (!workspace.isArchived) workspace.id: workspace.path,
+            },
+            onOpen: (workspaceId, document) {
+              _openWorkspace(workspaceId);
+              _openDocument(workspaceId, document);
+            },
+          );
         },
       ),
     ),
@@ -558,6 +569,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                             sidebarOpen:
                                 fixedSidebar && !layout.sidebarCollapsed,
                             onToggleSidebar: _toggleSidebar,
+                            onQuickOpen: _showQuickOpen,
                             onCommandPalette: _showPalette,
                             onSettings: _showSettings,
                             projects: fixedSidebar && !layout.sidebarCollapsed
@@ -719,7 +731,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         .new(
           label: 'Quick Open',
           icon: LucideIcons.file,
-          onSelected: () => _showQuickOpen(workspace.id),
+          onSelected: _showQuickOpen,
         ),
       .new(
         label: 'Automations',

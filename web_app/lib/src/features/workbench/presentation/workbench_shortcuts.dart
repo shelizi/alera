@@ -40,12 +40,42 @@ class const WorkbenchShortcuts({
 
 /// Hands every key its descendants leave alone to [WorkbenchShortcuts].
 class const WorkbenchShortcutListener({super.key, required final Widget child})
-    extends StatelessWidget {
+    extends StatefulWidget {
+  @override
+  State<WorkbenchShortcutListener> createState() => _ListenerState();
+}
+
+class _ListenerState extends State<WorkbenchShortcutListener> {
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_keepFromPrinting);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_keepFromPrinting);
+    super.dispose();
+  }
+
+  /// The browser prints the page for a Quick Open shortcut nobody took, which
+  /// happens below a dialog. A key taken here is not given to the browser,
+  /// and still reaches whatever has the focus.
+  bool _keepFromPrinting(KeyEvent event) =>
+      event is! KeyUpEvent &&
+      WorkbenchCommand.quickOpen.bindings.any(
+        (binding) => binding.matches(
+          event.logicalKey,
+          HardwareKeyboard.instance,
+          platform: defaultTargetPlatform,
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => FocusScope(
     // Without a focused widget no key would arrive here at all.
     autofocus: true,
     onKeyEvent: (_, event) => WorkbenchShortcuts.handle(context, event),
-    child: child,
+    child: widget.child,
   );
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_mobile/remote_client.dart';
@@ -6,7 +7,9 @@ import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/domain/typed_path.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_command.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -65,7 +68,9 @@ class const CommandPalette({
 class const QuickOpen({
   super.key,
   required final String runtimeId,
-  required final String workspaceId,
+
+  /// Null while no workspace is open.
+  required final String? workspaceId,
   required final IconData icon,
 
   /// The folders of the workspaces of this Host by their id.
@@ -77,7 +82,29 @@ class const QuickOpen({
   Widget build(BuildContext context) => _Palette(
     hint: 'Search files by name, or paste a path',
     empty: 'No matching files.',
+    again: WorkbenchCommand.quickOpen,
     results: (ref, query) {
+      final workspaceId = this.workspaceId;
+      if (workspaceId == null) {
+        return _unavailable(
+          StateError('Open a workspace to search its files.'),
+        );
+      }
+      final connection = ref.watch(hostConnectionProvider(runtimeId));
+      if (connection.error case final error? when !connection.isLoading) {
+        return _unavailable(error);
+      }
+      final client = connection.value;
+      if (client == null || connection.isLoading) {
+        return _unavailable(StateError('Waiting for the Host to connect.'));
+      }
+      if (!client.supportsCodexWorkspaceFiles) {
+        return _unavailable(
+          UnsupportedError(
+            'Update the paired Alera runtime to browse workspace files.',
+          ),
+        );
+      }
       // Held here so that changing the query keeps the same index.
       ref.watch(workspaceFileIndexProvider(runtimeId, workspaceId));
       final typed = TypedPath.parse(query);
@@ -101,6 +128,10 @@ class const QuickOpen({
           );
     },
   );
+
+  /// Why nothing can be searched.
+  static AsyncValue<List<PaletteEntry>> _unavailable(Object reason) =>
+      AsyncError(reason, .empty);
 
   /// The file of a whole path, in the innermost workspace that has it.
   AsyncValue<List<PaletteEntry>> _whole(TypedPath typed) {
@@ -142,6 +173,9 @@ class const _Palette({
     String query,
   )
   results,
+
+  /// The command that opened it. Its shortcut leads back to the input.
+  final WorkbenchCommand? again,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<_Palette> createState() => _PaletteState();
@@ -152,6 +186,8 @@ class _PaletteState extends ConsumerState<_Palette> {
   static const _typingPause = Duration(milliseconds: 80);
 
   final _scroll = ScrollController();
+  final _input = TextEditingController();
+  final _focus = FocusNode();
   List<PaletteEntry> _entries = const [];
   Timer? _typing;
   String _query = '';
@@ -161,6 +197,8 @@ class _PaletteState extends ConsumerState<_Palette> {
   void dispose() {
     _typing?.cancel();
     _scroll.dispose();
+    _input.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -193,10 +231,18 @@ class _PaletteState extends ConsumerState<_Palette> {
     entry.onSelected();
   }
 
+  void _backToInput() {
+    _focus.requestFocus();
+    _input.selection = .new(baseOffset: 0, extentOffset: _input.text.length);
+  }
+
   @override
   Widget build(BuildContext context) {
     final results = widget.results(ref, _query);
-    _entries = results.value ?? _entries;
+    // What was found before must not open while nothing can be searched.
+    _entries = results.hasError && !results.isLoading
+        ? const []
+        : results.value ?? _entries;
     if (_selected >= _entries.length) _selected = 0;
     return Dialog(
       alignment: const Alignment(0, -0.5),
@@ -207,6 +253,13 @@ class _PaletteState extends ConsumerState<_Palette> {
           bindings: {
             const SingleActivator(LogicalKeyboardKey.arrowDown): () => _step(1),
             const SingleActivator(LogicalKeyboardKey.arrowUp): () => _step(-1),
+            for (final binding
+                in widget.again?.bindings ?? const <KeyBinding>[])
+              SingleActivator(
+                binding.key,
+                control: binding.mod && defaultTargetPlatform != .macOS,
+                meta: binding.mod && defaultTargetPlatform == .macOS,
+              ): _backToInput,
           },
           child: Column(
             crossAxisAlignment: .stretch,
@@ -215,6 +268,8 @@ class _PaletteState extends ConsumerState<_Palette> {
                 padding: const EdgeInsets.all(AleraTokens.space8),
                 child: TextField(
                   autofocus: true,
+                  controller: _input,
+                  focusNode: _focus,
                   decoration: InputDecoration(
                     hintText: context.tr(widget.hint),
                   ),
@@ -269,9 +324,28 @@ class _PaletteState extends ConsumerState<_Palette> {
                 size: AleraTokens.space16,
                 color: AleraTokens.foregroundMuted,
               ),
-              Text(entry.title, style: text.bodyMedium),
+              // A long name must not push the row over its edge.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: math.min(
+                    240,
+                    MediaQuery.sizeOf(context).width * 0.4,
+                  ),
+                ),
+                child: Text(
+                  entry.title,
+                  maxLines: 1,
+                  overflow: .ellipsis,
+                  style: text.bodyMedium,
+                ),
+              ),
               Expanded(
-                child: Text(entry.detail, overflow: .ellipsis, style: muted),
+                child: Text(
+                  entry.detail,
+                  maxLines: 1,
+                  overflow: .ellipsis,
+                  style: muted,
+                ),
               ),
               if (entry.shortcut case final shortcut?)
                 Text(shortcut, style: muted),
