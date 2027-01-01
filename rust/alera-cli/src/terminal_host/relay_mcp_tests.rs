@@ -70,6 +70,7 @@ async fn relay_mcp_queue_is_bounded_and_duplicates_do_not_replace_original() {
         Some(McpRelayConfig {
             runtime_dir: root.path().to_owned(),
             access,
+            external: None,
         }),
         verifier,
     );
@@ -124,6 +125,7 @@ async fn relay_mcp_cancel_and_disconnect_close_live_rpc_and_reconnect_rejects_re
     let config = McpRelayConfig {
         runtime_dir: root.path().to_owned(),
         access,
+        external: None,
     };
     let mut mcp = link(Some(config.clone()), verifier.clone());
 
@@ -197,6 +199,7 @@ async fn relay_mcp_deadline_and_policy_change_apply_before_execution() {
         Some(McpRelayConfig {
             runtime_dir: root.path().to_owned(),
             access,
+            external: None,
         }),
         verifier,
     );

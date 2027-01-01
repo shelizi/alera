@@ -165,6 +165,7 @@ impl PushEvent {
             "lost" => format!("{who} ended without a report"),
             "wakesLow" => format!("{who} is close to its limit for today"),
             "wakesUsedUp" => format!("{who} reached its limit for today"),
+            "externalWaiting" => format!("{who} may be waiting for your approval"),
             _ => format!("{who} needs a decision"),
         };
         Self {

@@ -128,7 +128,7 @@ mod tests {
             "iss": "https://cloud.example", "sub": "account", "aud": "alera-runtime-mcp",
             "iat": 100, "nbf": 95, "exp": exp, "jti": id, "accountId": "account",
             "runtimeId": "runtime", "grantId": "grant", "clientId": "client",
-            "clientName": "Example", "tool": "workspace_list", "access": access
+            "clientName": "Example", "tool": "workspace_list", "access": access, "canWrite": false
         }))
         .unwrap()
     }

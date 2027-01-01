@@ -145,6 +145,9 @@ impl Fixture {
             header::SEC_WEBSOCKET_PROTOCOL,
             CONTROL_PROTOCOL.parse().unwrap(),
         );
+        request
+            .headers_mut()
+            .insert("alera-mcp-version", "2".parse().unwrap());
         let (socket, response) = connect_async(request).await?;
         assert_eq!(
             response.headers()[header::SEC_WEBSOCKET_PROTOCOL],
@@ -179,6 +182,8 @@ impl Fixture {
                 client_name: "Fixture",
                 tool: "list_projects",
                 access: McpToolAccess::Read,
+                can_write: false,
+                args_sha256: &hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b"{}")),
             })
             .await
             .unwrap();
@@ -190,7 +195,7 @@ impl Fixture {
         timeout_ms: u64,
     ) -> JoinHandle<Result<serde_json::Value, RelayError>> {
         let relay = self.relay.clone();
-        tokio::spawn(async move { relay.dispatch(&token, json!({}), timeout_ms).await })
+        tokio::spawn(async move { relay.dispatch(&token, "{}", timeout_ms).await })
     }
 }
 fn http_status(error: Error) -> u16 {
@@ -648,4 +653,57 @@ async fn browser_grant_subprotocol_admits_one_mobile_credential_and_is_not_echoe
             401
         );
     }
+}
+
+#[tokio::test]
+async fn websocket_without_version_header_is_outdated_and_revocations_are_confirmed() {
+    let fixture = Fixture::start().await;
+    let account = fixture.policy.account;
+    let lease = fixture.lease("runtime", account, 1).await;
+    let mut request = format!("{}/v1/relay/runtime", fixture.origin)
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        header::AUTHORIZATION,
+        format!("Bearer {lease}").parse().unwrap(),
+    );
+    let (_old, _) = connect_async(request).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while fixture
+            .relay
+            .test_connection_id(account, "runtime")
+            .is_none()
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let (_, token) = fixture.call().await;
+    assert_eq!(
+        fixture.dispatch(token, 1000).await.unwrap(),
+        Err(RelayError::HostOutdated)
+    );
+    let grant = Uuid::new_v4();
+    assert!(!fixture.relay.revoke(account, "runtime", grant));
+
+    let lease = fixture.lease("runtime", account, 1).await;
+    let mut socket = fixture.connect(&lease, "runtime").await.unwrap();
+    // The new socket may still be announcing its version.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!fixture.relay.revoke(account, "runtime", grant));
+    assert_eq!(
+        data(receive(&mut socket).await),
+        json!({"type":"mcp.revoke","grantId":grant})
+    );
+    let mut answer = b"\x00\x04~mcp".to_vec();
+    answer.extend(serde_json::to_vec(&json!({"type":"mcp.revoked","grantId":grant})).unwrap());
+    send_bytes(&mut socket, &answer).await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !fixture.relay.revoke(account, "runtime", grant) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
 }

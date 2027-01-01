@@ -13,6 +13,7 @@ use super::room_requests::stored;
 use super::{ServerActor, ServerCommand};
 use crate::terminal_host::host_error::HostResult;
 use alera_core::runtime::{RoomAttachment, RoomAuthor, RoomMessage, RoomTargetKind, RuntimeStore};
+use alera_core::sensitive_names::is_secret_file_name;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -146,20 +147,7 @@ pub(super) fn is_secret(path: &Path) -> bool {
             || matches!(part.as_str(), "appdata" | "library")
     });
     let name = path.file_name().unwrap_or_default();
-    let name = name.to_string_lossy().to_ascii_lowercase();
-    let kind = name.rsplit_once('.').map_or("", |(_, kind)| kind);
-    hidden
-        || [
-            "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "credential", "secret", "password",
-            "token", "apikey", "api_key", "api-key",
-        ]
-        .iter()
-        .any(|word| name.contains(word))
-        || [
-            "env", "pem", "key", "pfx", "p12", "p8", "jks", "keystore", "kdbx", "ppk", "asc",
-            "gpg", "sqlite", "db", "mobileprovision",
-        ]
-        .contains(&kind)
+    hidden || is_secret_file_name(&name.to_string_lossy())
 }
 
 /// When a phone may have the file. What lies behind a link counts, whatever

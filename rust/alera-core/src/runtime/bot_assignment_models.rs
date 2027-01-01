@@ -95,12 +95,34 @@ pub enum BotAssignmentEvent {
     Uncertain {
         error: String,
     },
+    /// An external Agent claimed the work, or claimed it again after feedback.
+    ExternalClaimed,
+    ExternalAsked,
+    /// Claimed again with the answer.
+    ExternalAnswered,
+    ExternalReported {
+        report: String,
+        /// The Agent says it could not do the work.
+        failed: bool,
+    },
+    /// Its lease ran out long ago and nobody claimed it again.
+    ExternalAbandoned {
+        error: String,
+    },
 }
 
 impl BotAssignmentEvent {
     pub(super) fn state(&self) -> BotAssignmentState {
         match self {
-            Self::Started { .. } | Self::Begun | Self::Resumed => BotAssignmentState::Running,
+            Self::Started { .. }
+            | Self::Begun
+            | Self::Resumed
+            | Self::ExternalClaimed
+            | Self::ExternalAnswered => BotAssignmentState::Running,
+            Self::ExternalAsked => BotAssignmentState::NeedsInput,
+            Self::ExternalReported { failed: true, .. } => BotAssignmentState::Failed,
+            Self::ExternalReported { .. } => BotAssignmentState::Reported,
+            Self::ExternalAbandoned { .. } => BotAssignmentState::Lost,
             Self::NeedsInput => BotAssignmentState::NeedsInput,
             Self::Reported { .. } => BotAssignmentState::Reported,
             Self::Accepted { .. } => BotAssignmentState::Accepted,

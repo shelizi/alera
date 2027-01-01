@@ -2,6 +2,7 @@
 //! Never forwards to workspace-root branch routes or updates registry metadata.
 use super::super::mobile_workspace_git_branches as branch_rules;
 use super::*;
+use alera_core::sensitive_names::is_windows_reserved_name;
 use git2::{build::CheckoutBuilder, BranchType, ErrorCode, FileMode, StatusOptions};
 
 fn unavailable() -> HostError {
@@ -15,34 +16,7 @@ pub(super) fn branch_name(name: &str) -> HostResult<()> {
     branch_rules::valid_name(name)?;
     if !portable_path(name)
         || name.split('/').any(|part| {
-            let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
-            part.ends_with('.')
-                || part.ends_with(' ')
-                || matches!(
-                    stem.as_str(),
-                    "CON"
-                        | "PRN"
-                        | "AUX"
-                        | "NUL"
-                        | "COM1"
-                        | "COM2"
-                        | "COM3"
-                        | "COM4"
-                        | "COM5"
-                        | "COM6"
-                        | "COM7"
-                        | "COM8"
-                        | "COM9"
-                        | "LPT1"
-                        | "LPT2"
-                        | "LPT3"
-                        | "LPT4"
-                        | "LPT5"
-                        | "LPT6"
-                        | "LPT7"
-                        | "LPT8"
-                        | "LPT9"
-                )
+            part.ends_with('.') || part.ends_with(' ') || is_windows_reserved_name(part)
         })
     {
         return Err(HostError::format("Invalid nested local branch name."));

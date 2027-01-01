@@ -63,6 +63,8 @@ pub struct RelayAudience {
     pub hosts: Arc<PeerAccess>,
     /// Tells phones what they may do.
     pub desk: Arc<AccessDesk>,
+    /// Answers the calls of external Agents.
+    pub(super) external: Option<McpRelayConfig>,
 }
 
 #[cfg(test)]
@@ -75,6 +77,7 @@ impl RelayAudience {
             phones: true,
             hosts: Arc::new(PeerAccess::new(store)),
             desk: Default::default(),
+            external: None,
         }
     }
 }
@@ -154,7 +157,7 @@ async fn run(
         report(&inbox, generation, "connecting", None, None, &health);
         let result = tokio::select! {
             _ = &mut stop => return,
-            result = connect_and_serve(&audience, service.as_ref(), &runtime_id, &inbox, &next_client_id, &verifier, &mut backoff, generation, None, &mut health) => result,
+            result = connect_and_serve(&audience, service.as_ref(), &runtime_id, &inbox, &next_client_id, &verifier, &mut backoff, generation, audience.external.clone(), &mut health) => result,
         };
         health.ended(tokio::time::Instant::now());
         let Err(error) = result else {
@@ -232,8 +235,18 @@ async fn connect_and_serve(
         let identity = Arc::new(service.relay_identity().await?);
         let grant = service.relay_grant().await?;
         validate_runtime_grant(&grant, &identity, runtime_id)?;
+        let mut request = relay_request(&grant.relay_url, &grant.grant)?;
+        if mcp_config
+            .as_ref()
+            .is_some_and(|mcp| mcp.external.is_some())
+        {
+            request.headers_mut().insert(
+                "alera-mcp-version",
+                tokio_tungstenite::tungstenite::http::HeaderValue::from_static("2"),
+            );
+        }
         let (socket, response) = connect_async_with_config(
-            relay_request(&grant.relay_url, &grant.grant)?,
+            request,
             Some(
                 tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
                     .max_message_size(Some(1024 * 1024 + 130))

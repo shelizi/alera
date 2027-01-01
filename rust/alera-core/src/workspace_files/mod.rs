@@ -1062,18 +1062,7 @@ pub(crate) fn mobile_workspace_leaf_name_is_safe(name: &std::ffi::OsStr) -> bool
     {
         return false;
     }
-    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
-    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$") {
-        return false;
-    }
-    let stem_bytes = stem.as_bytes();
-    if stem_bytes.len() == 4
-        && (&stem_bytes[..3] == b"COM" || &stem_bytes[..3] == b"LPT")
-        && (b'1'..=b'9').contains(&stem_bytes[3])
-    {
-        return false;
-    }
-    true
+    !crate::sensitive_names::is_windows_reserved_name(name)
 }
 
 fn open_workspace_file_without_symlinks(

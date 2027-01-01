@@ -24,6 +24,7 @@ mod commit_operations;
 #[path = "git_commit_ops_tests.rs"]
 mod commit_ops_tests;
 mod commit_replay_operations;
+mod external_commit;
 pub mod explorer_ancestors;
 pub mod hosted_review;
 mod index_changes;
@@ -63,6 +64,7 @@ pub use commit_message_prompt::{
 };
 pub use commit_operations::{checkout_commit, reset_to_commit, revert_commit, GitResetMode};
 pub use commit_replay_operations::{cherry_pick_commit, drop_commit, rebase_onto};
+pub use external_commit::{commit_external_changes, ExternalCommit, ExternalCommitError};
 pub use merge_operations::{
     abort_merge_in_progress, merge_conflict_preview, merge_conflicted_paths, merge_in_progress,
     merge_ref, resolve_merge_conflict, resolve_merge_conflict_content, GitMergeConflictPreview,

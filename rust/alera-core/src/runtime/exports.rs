@@ -163,3 +163,29 @@ pub use crate::desktop_settings_contract::SHARED_DESKTOP_PATHS;
 
 pub use super::workspace_section_store::WorkspaceSection;
 pub use super::write_wait::with_write_wait;
+
+// external_access_store
+pub use super::external_access_store::{
+    ExternalAgent, ExternalAgentChoice, ExternalGrant, ExternalProject, ExternalSettings,
+    ExternalStanding, MAX_EXTERNAL_AGENT_CONCURRENT, MAX_PENDING_EXTERNAL_GRANTS,
+};
+pub use super::external_request_store::{
+    ExternalAuditEntry, ExternalRequestKey, ExternalRequestRecord,
+};
+pub use super::external_secret_files::{
+    is_secret_file_name, last_secret_files, tracked_secret_files,
+};
+
+// external_work_store
+pub use super::external_work_store::{
+    external_changes, known_external_risks, take_external_work_changes, trim_external_history,
+    ExternalCaller, ExternalChanges, ExternalClaimed, ExternalCommit, ExternalMessage,
+    ExternalRefusal, ExternalUse, ExternalWork, EXTERNAL_AGENT_TYPE, EXTERNAL_BUSY,
+    EXTERNAL_NEEDS_FRESH_WORKTREE, EXTERNAL_NOT_SHARED, EXTERNAL_PROFILE_PREFIX,
+    EXTERNAL_UNAVAILABLE, MAX_RISK_PATHS,
+};
+
+// connector_store
+pub use super::connector_store::{
+    Connector, ConnectorSend, ConnectorSendKey, SlackConfig, SlackNotify,
+};

@@ -29,6 +29,8 @@ use tokio::{
 };
 
 const CONTROL_PROTOCOL: &str = "alera-relay-control-v1";
+/// A Host that understands version 2 of the MCP frames says so here.
+const MCP_VERSION_HEADER: &str = "alera-mcp-version";
 /// Browsers cannot set `Authorization` on a WebSocket. They offer the grant as
 /// one extra subprotocol, which is never echoed back in the response.
 const GRANT_PROTOCOL_PREFIX: &str = "alera-relay-grant.";
@@ -81,6 +83,13 @@ pub(crate) trait RuntimeAuthorizer: Send + Sync {
     /// Best-effort update of the connected device's source IP and last
     /// connection timestamp. Implementations must never log `client_ip`.
     async fn record_connection(&self, _identity: &PeerIdentity, _client_ip: Option<&str>) {}
+}
+
+/// What the upgrade request offered to speak.
+#[derive(Clone, Copy)]
+struct Offered {
+    control: bool,
+    mcp_v2: bool,
 }
 
 #[derive(Clone)]
@@ -289,6 +298,12 @@ async fn upgrade(
             h.to_str()
                 .is_ok_and(|v| v.split(',').any(|p| p.trim() == CONTROL_PROTOCOL))
         });
+    let offered = Offered {
+        control: negotiated,
+        mcp_v2: headers
+            .get(MCP_VERSION_HEADER)
+            .is_some_and(|value| value.as_bytes() == b"2"),
+    };
     let token = token.to_owned();
     ws.protocols([CONTROL_PROTOCOL])
         .max_frame_size(FRAME_LIMIT)
@@ -298,7 +313,7 @@ async fn upgrade(
         .on_upgrade(move |socket| async move {
             let _slot = slot;
             serve(
-                socket, state, identity, token, policy, negotiated, attempt, client_ip,
+                socket, state, identity, token, policy, offered, attempt, client_ip,
             )
             .await;
         })
@@ -378,10 +393,11 @@ async fn serve(
     mut identity: PeerIdentity,
     token: String,
     policy: McpAccess,
-    negotiated: bool,
+    offered: Offered,
     attempt: Attempt,
     client_ip: Option<String>,
 ) {
+    let negotiated = offered.control;
     match access(&state, &identity).await {
         Ok(current) if current == policy => {}
         Ok(_) => {
@@ -417,6 +433,9 @@ async fn serve(
             Role::Runtime => Some(state.relay.register(&token, policy)?),
             Role::Mobile | Role::Host => None,
         };
+        if let Some(link) = mcp.as_ref().filter(|_| offered.mcp_v2) {
+            link.speak_v2();
+        }
         Ok::<_, RelayError>((peer, mcp))
     })();
     let (mut peer, mut mcp) = match registered {

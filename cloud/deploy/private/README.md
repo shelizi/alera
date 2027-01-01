@@ -148,7 +148,8 @@ treat the old database as a synchronized fallback.
 - `proxy`: Caddy, the same network namespace, UID/GID 65532, no Linux
   capabilities, admin API disabled. In the default configuration it listens
   at :8080, published only on host 127.0.0.1:16769. It forwards the private API
-  and upgrades WebSockets; no public MCP or remote admin endpoint is added.
+  and upgrades WebSockets; no remote admin endpoint is added, and `/mcp`
+  answers 404 unless external authorization is turned on.
 - The proxy does not mount SQLite or secret files. Certificate/config
   directories have separate named volumes. Only the Rust container mounts
   `private-secrets/`, read-only.
@@ -239,6 +240,23 @@ provider-specific callback requirements; confirm the actual desktop and
 phone browser sign-in before exposing the service. The private server does
 not auto-create accounts from any verified email. Pre-link the immutable
 provider subject after verifying ownership.
+
+### External authorization (optional)
+
+Lets an external application such as ChatGPT be authorized to reach one of your computers. It is off by default; without it the OAuth paths answer 404 and nothing else changes.
+
+1. Set `ALERA_EXTERNAL_OAUTH=enabled` in `.env.private` and start the service again. The public origin must be HTTPS.
+2. Register the application with the exact redirect URI it shows. The secret is printed once: `alera-cloud private oauth-client-add "ChatGPT" "https://chatgpt.com/connector_platform_oauth_redirect"`. Web Admin has the same under its external applications page. Update a Web Admin gateway to the new `Caddyfile.admin`.
+3. Give the computer `read` or `full` access (`device-policy`). Consent cannot raise it, and gives writing only when the application asked for it. With `read`, or a read only consent, the application still sees the task and the files of shared projects, takes work and reports to the lead; only changing and committing files needs `full` and a consent that writes.
+4. Enter the client ID and secret in the application, with `https://<host>/mcp` as the server URL. Its authorization server is discovered from there.
+
+An existing reverse proxy in front of Alera (Option A) must pass `/mcp` bodies up to 256 KiB and wait at least 45 seconds for its answer. Rebuild the proxy image of the standalone gateway, and update a Web Admin gateway, because the route and its limits are in the Caddy files.
+
+Local accounts sign in with their password. To also offer Google or GitHub, create a separate OAuth application at the provider with the redirect URI `https://<host>/oauth/callback` and set `ALERA_EXTERNAL_OAUTH_GOOGLE_CLIENT_ID` with `..._CLIENT_SECRET_FILE`, or the `GITHUB` pair. Only identities already linked to an account can sign in.
+
+The owner revokes a grant on the consent page (start the connection again to reach it), the operator with `oauth-grant-list <account>` and `oauth-grant-revoke <grant>`, and `oauth-client-revoke <client>` ends an application with all its grants. A password reset ends the account's grants. A restore deletes all grants, but keeps the registered applications as they were in the backup: revoke again any that was revoked after it.
+
+SQLite migration `0010` and private PostgreSQL migration `0004` only add the `external_oauth_*` tables. Back up before upgrading: an older binary refuses the newer schema.
 
 ## Option A — existing HTTPS reverse proxy (recommended)
 
@@ -379,8 +397,8 @@ docker compose --env-file .env.private -f docker-compose.private.yml exec cloud 
    this Docker or real OAuth environment.
 
 Use `device-policy ... off` to disable access without permanent revocation,
-or `device-revoke` to revoke the existing device identity. Do not choose
-staged MCP policy read/full for normal remote access.
+or `device-revoke` to revoke the existing device identity. Choose the
+MCP policy read or full only for a computer that external agents may reach.
 
 A device that is not approved cannot use configuration sync either. After updating an older server, approve the desktops and phones that should keep synchronizing.
 

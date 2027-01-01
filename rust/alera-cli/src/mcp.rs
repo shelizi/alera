@@ -370,6 +370,7 @@ pub(crate) fn tool_definitions() -> Vec<Value> {
                 "reuseExistingBranch":{"type":"boolean","default":false},
                 "name":{"type":"string"},
                 "parentWorkspaceId":{"type":"string"},
+                "skipSetup":{"type":"boolean","default":false,"description":"Run no setup and copy nothing. Needed for a worktree an external Agent works in. The Workspace is not opened in a window."},
                 "windowId":{"type":"string"}
             },"required":["sourceBranch","newBranchName"],"additionalProperties":false},
             "annotations":{"readOnlyHint":false}
@@ -849,6 +850,9 @@ async fn execute_tool_connected(
                 "truncated": result.matches > limit
             }))
         }
+        "alera.create_workspace" if args["skipSetup"] == true => {
+            create_without_setup(client, args).await
+        }
         "alera.open_file"
         | "alera.reveal_file"
         | "alera.focus_workspace"
@@ -980,6 +984,46 @@ async fn execute_tool_connected(
     }
 }
 
+/// The window runs the setup of a Workspace it creates, so this asks the Host.
+async fn create_without_setup(
+    client: &mut ScopedMcpClient<'_>,
+    args: &Value,
+) -> Result<Value, String> {
+    let project = match optional_str(args, "projectId")? {
+        Some(project) => project,
+        None => {
+            let caller = caller_workspace(client).await?;
+            let workspaces = host_array(client, "workspace.listAll", &json!({})).await?;
+            workspaces
+                .iter()
+                .find(|workspace| workspace["id"] == caller.as_str())
+                .and_then(|workspace| workspace["projectId"].as_str())
+                .ok_or("Specify the projectId")?
+                .to_owned()
+        }
+    };
+    let mut request = json!({"projectId":project,
+        "branch":required_str(args, "newBranchName")?,"skipSetup":true});
+    if args["reuseExistingBranch"] == true {
+        request["reuseExistingBranch"] = json!(true);
+    } else {
+        request["sourceBranch"] = json!(required_str(args, "sourceBranch")?);
+    }
+    for name in ["name", "parentWorkspaceId"] {
+        if let Some(value) = optional_str(args, name)? {
+            request[name] = json!(value);
+        }
+    }
+    let created = client
+        .request_value_with_deadline("workspace.createManaged", &request, 180_000)
+        .await
+        .map_err(host_error)?;
+    let id = created["workspace"]["id"]
+        .as_str()
+        .ok_or("Host did not confirm a new Workspace")?;
+    Ok(json!({"kind":"workspaceCreated","workspaceId":id,"projectId":project,"setupSkipped":true}))
+}
+
 async fn execute_ui_tool(
     client: &mut ScopedMcpClient<'_>,
     name: &str,
@@ -1008,6 +1052,10 @@ async fn execute_ui_tool(
         _ => return Err("Unknown MCP UI tool".to_string()),
     };
     let mut arguments = args.as_object().cloned().unwrap_or_default();
+    // False is the ordinary creation, which the window does not know about.
+    if name == "alera.create_workspace" {
+        arguments.remove("skipSetup");
+    }
     if client.management.is_some() && management_workspace_argument(name) {
         arguments.remove("workspaceId");
     }
@@ -1224,6 +1272,7 @@ fn check_keys(tool: &str, args: &Value) -> Result<(), String> {
             "reuseExistingBranch",
             "name",
             "parentWorkspaceId",
+            "skipSetup",
             "windowId",
         ],
         "alera.list_tabs" => &["workspaceId", "projectId", "limit", "afterTabId"],

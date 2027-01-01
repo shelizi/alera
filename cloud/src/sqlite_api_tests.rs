@@ -108,6 +108,7 @@ impl Fixture {
             Url::parse(&format!("ws://{address}/v1/relay")).unwrap(),
             admission,
             monitor.clone(),
+            None,
         )
         .unwrap();
         let server = tokio::spawn(async move {

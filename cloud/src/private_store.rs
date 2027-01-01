@@ -81,7 +81,13 @@ pub(super) async fn sqlite_overview(
 
 #[async_trait]
 pub(super) trait PrivateStore:
-    CredentialRepository + super::migration::MigrationSource + Clone + Send + Sync + 'static
+    CredentialRepository
+    + crate::external_oauth::OAuthStore
+    + super::migration::MigrationSource
+    + Clone
+    + Send
+    + Sync
+    + 'static
 {
     fn driver(&self) -> DatabaseDriver;
     async fn overview(&self, now: i64) -> anyhow::Result<Overview>;
@@ -139,6 +145,7 @@ pub(super) trait PrivateStore:
         relay: Url,
         trust: bool,
         monitor: crate::mcp_websocket::RelayMonitor,
+        external: Option<crate::external_oauth::ExternalSettings>,
     ) -> anyhow::Result<Router>;
     async fn cleanup(&self) -> anyhow::Result<()>;
     fn spawn_cleanup(&self) -> JoinHandle<()>;
@@ -205,6 +212,15 @@ impl PrivateStore for SqliteStore {
             "active local credential not found"
         );
         sqlx::query("UPDATE refresh_token_families SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL").bind(now).bind(account.to_string()).execute(&mut *tx).await?;
+        sqlx::query("UPDATE external_oauth_grants SET revoked_at=?,revoke_reason='password_reset' WHERE account_id=? AND revoked_at IS NULL").bind(now).bind(account.to_string()).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM external_oauth_codes WHERE account_id=?")
+            .bind(account.to_string())
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM external_oauth_requests WHERE account_id=?")
+            .bind(account.to_string())
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -334,8 +350,9 @@ impl PrivateStore for SqliteStore {
         relay: Url,
         trust: bool,
         monitor: crate::mcp_websocket::RelayMonitor,
+        external: Option<crate::external_oauth::ExternalSettings>,
     ) -> anyhow::Result<Router> {
-        crate::sqlite_api::router(self.clone(), tokens, oauth, relay, trust, monitor)
+        crate::sqlite_api::router(self.clone(), tokens, oauth, relay, trust, monitor, external)
     }
     async fn cleanup(&self) -> anyhow::Result<()> {
         crate::private_maintenance::run_once(self, chrono::Utc::now().timestamp()).await?;
@@ -373,6 +390,15 @@ impl PrivateStore for PrivatePostgresStore {
             "active local credential not found"
         );
         sqlx::query("UPDATE refresh_token_families SET revoked_at=$1 WHERE account_id=$2 AND revoked_at IS NULL").bind(now).bind(account.to_string()).execute(&mut *tx).await?;
+        sqlx::query("UPDATE external_oauth_grants SET revoked_at=$1,revoke_reason='password_reset' WHERE account_id=$2 AND revoked_at IS NULL").bind(now).bind(account.to_string()).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM external_oauth_codes WHERE account_id=$1")
+            .bind(account.to_string())
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM external_oauth_requests WHERE account_id=$1")
+            .bind(account.to_string())
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -504,8 +530,17 @@ impl PrivateStore for PrivatePostgresStore {
         relay: Url,
         trust: bool,
         monitor: crate::mcp_websocket::RelayMonitor,
+        external: Option<crate::external_oauth::ExternalSettings>,
     ) -> anyhow::Result<Router> {
-        crate::private_postgres_api::router(self.clone(), tokens, oauth, relay, trust, monitor)
+        crate::private_postgres_api::router(
+            self.clone(),
+            tokens,
+            oauth,
+            relay,
+            trust,
+            monitor,
+            external,
+        )
     }
     async fn cleanup(&self) -> anyhow::Result<()> {
         crate::private_postgres_maintenance::run_once(self, chrono::Utc::now().timestamp()).await?;

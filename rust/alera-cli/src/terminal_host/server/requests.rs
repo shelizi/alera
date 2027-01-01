@@ -436,6 +436,9 @@ impl ServerActor {
                 .handle_management_agent_request(client_id, request_type, payload)
                 .await;
         }
+        if request_type == "external.dispatchNow" {
+            return self.dispatch_external_now(client_id, payload).await;
+        }
         if request_type.starts_with("managementMcp.") {
             return self
                 .handle_management_mcp_request(client_id, request_type, payload)

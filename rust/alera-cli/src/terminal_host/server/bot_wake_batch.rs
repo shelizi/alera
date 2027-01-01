@@ -226,7 +226,9 @@ impl ServerActor {
             let full_report = if matches!(
                 wake.cause,
                 BotWakeCause::Reported | BotWakeCause::CheckRequested
-            ) {
+            ) || (assignment.is_external()
+                && wake.cause == BotWakeCause::Failed)
+            {
                 store.assignment_full_report(&wake.assignment_id).await?
             } else {
                 None

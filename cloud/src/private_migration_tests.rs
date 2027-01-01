@@ -30,8 +30,8 @@ async fn live_preflight_counts_source_and_refuses_missing_nonempty_or_dirty_targ
         .enroll(account, Role::Runtime, "pc", "PC", &[2; 32], 1)
         .await?;
     let inventory = source.migration_inventory().await?;
-    assert_eq!(inventory.rows.len(), 7);
-    assert_eq!(inventory.discarded.len(), 6);
+    assert_eq!(inventory.rows.len(), 8);
+    assert_eq!(inventory.discarded.len(), 10);
     assert_eq!(inventory.rows["accounts"], 1);
     assert_eq!(inventory.rows["relay_devices"], 1);
     assert_eq!(inventory.discarded["refresh_token_families"], 0);

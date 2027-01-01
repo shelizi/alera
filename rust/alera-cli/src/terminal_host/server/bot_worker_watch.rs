@@ -125,9 +125,10 @@ impl ServerActor {
     async fn find_stalled_workers(&self, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
         let store = &self.runtime_store;
         let silent_for = Duration::minutes(store.keep_warm_settings().await?.silent_minutes);
-        let mut next: Option<DateTime<Utc>> = None;
+        let mut next = self.look_after_external_work(silent_for, now).await?;
         for item in store.open_bot_assignments().await? {
-            if item.state != BotAssignmentState::Running
+            if item.is_external()
+                || item.state != BotAssignmentState::Running
                 || item.bot_id == USER_ASSIGNMENTS
                 || !self.reports_automatically(&item.agent_type).await
             {
@@ -214,6 +215,14 @@ impl ServerActor {
         now: DateTime<Utc>,
     ) -> Result<Option<String>> {
         let store = &self.runtime_store;
+        if item.is_external() && wake.cause != BotWakeCause::Shared {
+            let stalled = (wake.cause == BotWakeCause::Stalled).then_some(wake.created_at);
+            let detail = self.external_wake_detail(item, stalled).await?;
+            if detail.is_none() {
+                store.consume_bot_wake(&wake.id).await?;
+            }
+            return Ok(detail);
+        }
         match wake.cause {
             BotWakeCause::Stalled => {
                 let silent = self

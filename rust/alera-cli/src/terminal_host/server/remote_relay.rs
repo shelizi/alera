@@ -1,11 +1,16 @@
+use std::sync::Arc;
+
 use chrono::Utc;
 use serde_json::json;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 use crate::terminal_host::client::ClientHandle;
 
+use crate::terminal_host::external_agent::ExternalDispatcher;
 use crate::terminal_host::protocol::event;
+use crate::terminal_host::relay_mcp::McpRelayConfig;
 use crate::terminal_host::relay_runtime;
+use crate::terminal_host::remote_mcp_policy::McpAccess;
 
 use super::{client_delivery, ClientKind, ClientState, ServerActor, ServerCommand};
 
@@ -133,12 +138,24 @@ impl ServerActor {
         }
         // Report the missing sign-in even when nobody may connect, but never
         // spawn a remote relay without phones or other computers to serve.
+        let external_enabled = self.external_enabled().await;
         let audience = relay_runtime::RelayAudience {
             phones: self.mobile_gateway.is_some(),
             hosts: self.account_push.peer_access.clone(),
             desk: self.access_desk.clone(),
+            // Also when it is off, so that a call is answered with that.
+            external: Some(McpRelayConfig {
+                runtime_dir: self.runtime_dir.clone(),
+                // The read-only tools of the first gateway stay off.
+                access: watch::channel(McpAccess::Off).1,
+                external: Some(Arc::new(ExternalDispatcher::new(
+                    self.runtime_store.clone(),
+                    self.inbox.clone(),
+                    self.runtime_dir.clone(),
+                ))),
+            }),
         };
-        if !audience.phones && !audience.hosts.is_open().await {
+        if !audience.phones && !external_enabled && !audience.hosts.is_open().await {
             return;
         }
         self.account_push.relay_status = json!({"state":"connecting","enabled":true});
@@ -171,6 +188,25 @@ impl ServerActor {
         }
         self.dispose_relay_clients().await;
         self.broadcast_authenticated(event("mobileRelayChanged", json!({ "enabled": false })));
+    }
+
+    async fn external_enabled(&self) -> bool {
+        self.runtime_store
+            .external_settings()
+            .await
+            .is_ok_and(|settings| settings.enabled)
+    }
+
+    /// External Agents reach this computer over the relay even without phones
+    /// or other computers, and it is not kept open for them once turned off.
+    /// A relay that serves somebody already is left as it is.
+    pub(super) async fn apply_external_access(&mut self) {
+        let running = self.account_push.relay_task.is_some();
+        let wanted = self.external_enabled().await;
+        let others = self.mobile_gateway.is_some() || self.account_push.peer_access.is_open().await;
+        if wanted != running && !others {
+            self.restart_remote_relay().await;
+        }
     }
 
     async fn dispose_relay_clients(&mut self) {

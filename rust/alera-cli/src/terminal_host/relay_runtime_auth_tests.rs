@@ -134,7 +134,7 @@ fn call_claims() -> Value {
         "sub":"account", "accountId":"account", "runtimeId":"runtime",
         "iat":now, "nbf":now-5, "exp":now+120, "jti":"call",
         "grantId":"consent", "clientId":"https://client.example/metadata",
-        "clientName":"Fixture", "tool":"workspace_list", "access":"read"
+        "clientName":"Fixture", "tool":"workspace_list", "access":"read", "canWrite":false
     })
 }
 

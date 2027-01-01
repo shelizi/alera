@@ -25,6 +25,25 @@ pub enum ServerCommand {
         generation: u64,
         payload: Value,
     },
+    /// A connection of an external Agent waits, or access changed.
+    ExternalAccessChanged,
+    /// A connector or its settings changed.
+    ConnectorsChanged,
+    /// A wake of external work was tried.
+    ExternalWakeChanged {
+        bot_id: String,
+    },
+    /// A wake that nothing followed.
+    ExternalWakeUnclaimed {
+        assignment_id: String,
+        attempt: i64,
+    },
+    /// The answer to a revocation, once the changes that had begun are done.
+    ExternalReply {
+        client_id: u64,
+        request_id: i64,
+        result: HostResult<Value>,
+    },
     /// Another computer asks to connect.
     PeerAccessChanged,
     PeerPoll,

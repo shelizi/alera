@@ -79,6 +79,30 @@ impl ServerActor {
         }
     }
 
+    /// An external Agent did not answer a wake, so it may be waiting for the
+    /// user to approve the call where it runs. Told once for each wake.
+    pub(super) async fn announce_unclaimed_wake(&self, assignment: &str, attempt: i64) {
+        let item = match self.runtime_store.bot_assignment(assignment).await {
+            Ok(Some(item)) => item,
+            Ok(None) => return,
+            Err(error) => {
+                tracing::warn!("an unanswered wake was not announced: {error}");
+                return;
+            }
+        };
+        self.announce(RoomNotice {
+            kind: "externalWaiting",
+            id: format!("{}:{attempt}", item.id),
+            title: one_line(&item.title),
+            agent_name: item.profile_name,
+            agent_type: Some(item.agent_type),
+            project_id: Some(item.project_id),
+            workspace_id: Some(item.workspace_id),
+            tab_id: None,
+            session_id: None,
+        });
+    }
+
     /// Nothing here is about one project or Agent.
     pub(super) fn announce_wake_limit(&self, kind: &'static str, id: String, title: &str, bot: &str) {
         self.announce(RoomNotice {

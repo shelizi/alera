@@ -117,6 +117,10 @@ pub(super) async fn follow_turn(
     before: State,
     now: DateTime<Utc>,
 ) -> Result<()> {
+    // It runs on another company's computers, so nothing here can be measured.
+    if item.is_external() {
+        return Ok(());
+    }
     match item.state {
         State::Running => {
             let first = before == State::Preparing;

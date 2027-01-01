@@ -23,6 +23,7 @@ pub mod process_shell;
 pub mod reading_diff;
 #[cfg(feature = "runtime")]
 pub mod runtime;
+pub mod sensitive_names;
 pub mod web_preview;
 pub mod windows_terminal_shell;
 pub mod whisper_models;

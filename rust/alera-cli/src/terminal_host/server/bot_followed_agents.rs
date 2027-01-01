@@ -371,6 +371,9 @@ impl ServerActor {
                 "This Bot is paused. Only the user can resume it.",
             ));
         }
+        if item.is_external() {
+            return self.message_external_work(&item, text).await;
+        }
         let item = match item.is_of_a_bot() {
             true if can_be_told(&item) => item,
             true => {

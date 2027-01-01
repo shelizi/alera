@@ -275,6 +275,9 @@ impl RuntimeStore {
         self.migrate_peer_files().await?;
         self.migrate_peer_control().await?;
         self.migrate_remote_room_work().await?;
+        self.migrate_external_access().await?;
+        self.migrate_external_work().await?;
+        self.migrate_connectors().await?;
         for statement in super::bot_requirement_store::BOT_REQUIREMENT_SCHEMA
             .iter()
             .chain(super::bot_closing_store::BOT_CLOSING_SCHEMA)

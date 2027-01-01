@@ -9,9 +9,11 @@ mod client_write_failure;
 // Kept for re-enabling cloud services; the portable privacy build does not call it.
 #[allow(dead_code)]
 mod client_budget;
+pub(crate) mod connectors;
 pub mod control_file;
 pub mod demand_driven_ticker;
 pub mod diagnostics;
+mod external_agent;
 pub mod frame_codec;
 pub(crate) mod history_repository;
 mod history_store;

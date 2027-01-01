@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use super::super::actor_test_harness::test_actor;
 use crate::terminal_host::control_file::write_control_file;
 
-const CONTROL_FILE: [&str; 55] = [
+const CONTROL_FILE: [&str; 56] = [
     "configurationSyncV1",
     "leadSettingsSyncV1",
     "automaticTabTitleV1",
@@ -63,9 +63,10 @@ const CONTROL_FILE: [&str; 55] = [
     "workspaceRemovalRequiresCleanV1",
     "workspaceRemovalBranchChoiceV1",
     "automationsV1",
+    "externalAgentsV1",
 ];
 
-const STATUS: [&str; 59] = [
+const STATUS: [&str; 60] = [
     "configurationSyncV1",
     "leadSettingsSyncV1",
     "automaticTabTitleV1",
@@ -125,6 +126,7 @@ const STATUS: [&str; 59] = [
     "shellEnvironmentReloadV1",
     "hostDiagnosticsLogsV1",
     "automationsV1",
+    "externalAgentsV1",
 ];
 
 #[test]

@@ -22,6 +22,8 @@ use std::{net::SocketAddr, sync::Arc};
 mod auth;
 #[path = "private_web_admin_database.rs"]
 mod database_admin;
+#[path = "private_web_admin_external.rs"]
+mod external;
 #[path = "private_web_admin_maintenance.rs"]
 mod maintenance;
 #[path = "private_web_admin_operations.rs"]
@@ -365,6 +367,19 @@ fn router_with_ops<S: PrivateStore>(
             get(devices::<S>).post(reset_devices::<S>),
         )
         .route("/api/accounts/{account}/policy", post(update_policy::<S>))
+        .route(
+            "/api/oauth-clients",
+            get(external::clients::<S>).post(external::add_client::<S>),
+        )
+        .route(
+            "/api/oauth-clients/{client}/revoke",
+            post(external::revoke_client::<S>),
+        )
+        .route("/api/accounts/{account}/grants", get(external::grants::<S>))
+        .route(
+            "/api/oauth-grants/{grant}/revoke",
+            post(external::revoke_grant::<S>),
+        )
         .route("/api/backups", get(backups::<S>))
         .route("/api/backups/action", post(operations::backup_action::<S>))
         .route(
