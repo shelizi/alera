@@ -46,20 +46,27 @@ List<ManagementRoomOutgoing> managementMergeWaiting(
       together.length == 1
           ? first
           : (ManagementRoomOutgoing(
-              id: newId(),
-              text: together.map((message) => message.text).join('\n\n'),
-              projectId: first.projectId,
-              workspaceId: first.workspaceId,
-              target: first.target,
-              alsoTo: first.alsoTo,
-              replyTo: first.replyTo,
-              quote: first.quote,
-              choice: together.last.choice,
-              attachments: [
-                for (final message in together) ...message.attachments,
-              ],
-              sentAt: together.last.sentAt,
-            )..waiting = true),
+                id: newId(),
+                text: together.map((message) => message.text).join('\n\n'),
+                projectId: first.projectId,
+                workspaceId: first.workspaceId,
+                target: first.target,
+                alsoTo: first.alsoTo,
+                replyTo: first.replyTo,
+                quote: first.quote,
+                choice: together.last.choice,
+                attachments: [
+                  for (final message in together) ...message.attachments,
+                ],
+                sentAt: together.last.sentAt,
+              )
+              ..waiting = true
+              ..joined = [
+                for (final message in together) ...[
+                  message.id,
+                  ...message.joined,
+                ],
+              ]),
     );
     together = [];
   }

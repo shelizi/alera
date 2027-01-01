@@ -56,10 +56,12 @@ extension _RoomViewSending on _ManagementRoomViewState {
       _clearRecipient();
       _to.target = taken.target;
       _to.alsoTo = taken.alsoTo;
-      _to.replyTo = switch (taken.replyTo) {
-        final replied? => _rooms.message(replied),
-        null => null,
-      };
+      _to.replyTo = ManagementRoomAddress.answered(
+        _rooms,
+        taken.replyTo,
+        taken.quote,
+        taken.projectId,
+      );
       _to.about = taken.projectId.isEmpty ? null : taken.projectId;
     });
     _tagRecipient();
@@ -110,7 +112,12 @@ extension _RoomViewSending on _ManagementRoomViewState {
         _clearRecipient();
         _to.target = message.target;
         _to.alsoTo = [for (final each in message.targets.skip(1)) each.target];
-        _to.replyTo = _rooms.message(message.replyTo);
+        _to.replyTo = ManagementRoomAddress.answered(
+          _rooms,
+          message.replyTo,
+          message.quote ?? made?.quote,
+          message.projectId,
+        );
         _to.about = message.projectId.isEmpty ? null : message.projectId;
         _offer();
       });

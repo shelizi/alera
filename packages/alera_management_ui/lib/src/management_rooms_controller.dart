@@ -13,6 +13,7 @@ import 'management_room_approvals.dart';
 import 'management_room_changes_card.dart';
 import 'management_room_history.dart';
 import 'management_room_lead_setup.dart';
+import 'management_room_outbox.dart';
 import 'management_room_pinning.dart';
 import 'management_room_read_marks.dart';
 import 'management_room_todos.dart';
@@ -33,10 +34,6 @@ typedef _KeptRoom = ({
 /// would not help.
 const _leadWroteIt =
     'The lead wrote this message, and someone on the other computer is in charge now. Write it again yourself.';
-
-class _NotConfirmed implements Exception {
-  const _NotConfirmed();
-}
 
 /// Follows the group chat. The Host announces every change, so nothing is
 /// polled.
@@ -128,27 +125,8 @@ class ManagementRoomsController extends ChangeNotifier {
   Timer? _finishedAgain;
 
   /// Seconds between looks while answers take too long.
-  static const _tryAgainAfter = [2, 5, 10, 20];
+  static const _tryAgainAfter = managementRoomTryAgainAfter;
   Timer? _tryAgain;
-
-  /// Sends again what got no answer while the link still looks there.
-  Timer? _sendAgain;
-  int _unanswered = 0;
-
-  /// Whether [error] leaves open what the Host would say.
-  bool _noAnswer(Object error) =>
-      error is ManagementUnanswered ||
-      error is TimeoutException ||
-      _offline && managementHostReason(error) == null;
-
-  /// With the link lost, what waits leaves when it is back. It may also be the
-  /// error that comes first, or a link that never shows as lost.
-  void _sendLater() {
-    if (_disposed || _sendAgain?.isActive == true) return;
-    final wait =
-        _tryAgainAfter[math.min(_unanswered++, _tryAgainAfter.length - 1)];
-    _sendAgain = Timer(Duration(seconds: wait), _sendWaiting);
-  }
 
   /// Answers in a row that took too long. They are counted apart, because the
   /// rooms may be answered while the messages never are.
@@ -185,13 +163,46 @@ class ManagementRoomsController extends ChangeNotifier {
   final _lost = <String>{};
   final _posted = <String>{};
 
-  /// In the order in which they were sent.
-  List<ManagementRoomOutgoing> _outgoing = [];
-  Future<void> _line = Future.value();
-
-  /// Further messages of work on another computer wait only for each other:
-  /// one of them may wait for the user to answer.
-  final _workLines = <String, Future<void>>{};
+  late final ManagementRoomOutbox _outbox = ManagementRoomOutbox(
+    client: () => client,
+    answers: () => _answers,
+    agents: openAgents,
+    ready: () => _state != null,
+    starting: (outgoing) {
+      if (outgoing.joined.isNotEmpty) {
+        _joined[outgoing.id] = outgoing.joined;
+        // Written here, so its failure is told here too.
+        if (outgoing.joined.any(_posted.contains)) _posted.add(outgoing.id);
+      }
+      _lost.remove(outgoing.id);
+      _error = null;
+      _notify();
+    },
+    leftOut: (outgoing) => _leftOut(
+      files: outgoing.attachments.isNotEmpty,
+      several: outgoing.alsoTo.isNotEmpty,
+      adds: outgoing.join != null,
+    ),
+    uploadChat: (outgoing) {
+      final target = outgoing.target;
+      return (target != null && target.bot
+              ? chatOf(outgoing.projectId, target.id)
+              : null) ??
+          lead?.chatId;
+    },
+    worker: worker,
+    confirmed: _confirmed,
+    undoes: () => undoes ?? false,
+    delivered: _delivered,
+    reload: () {
+      if (!_disposed && _project != null) unawaited(_loadMessages());
+    },
+    disposed: () => _disposed,
+    notify: _notify,
+  );
+  List<ManagementRoomOutgoing> get _outgoing => _outbox.items;
+  bool get _offline => _outbox.offline;
+  bool get _forbidden => _outbox.forbidden;
 
   /// False for a Host without a group chat.
   bool get supported => _supported;
@@ -424,34 +435,9 @@ class ManagementRoomsController extends ChangeNotifier {
     Future<bool> Function()? kept,
     Future<void>? ready,
   }) {
-    _writeDown = kept;
-    if (answers != null && !identical(answers, _answers.waiting)) {
-      answers.addAll(_answers.waiting);
-      _answers.waiting = answers;
-    }
-    if (!identical(outgoing, _outgoing)) {
-      outgoing.addAll(_outgoing);
-      _outgoing = outgoing;
-    }
-    if (ready == null) return;
-    unawaited(
-      ready.then((_) {
-        if (_disposed) return;
-        for (final each in _outgoing) {
-          each
-            ..offline = _offline
-            ..forbidden = _forbidden;
-        }
-        _notify();
-        _sendWaiting();
-      }),
-    );
+    _outbox.keepIn(outgoing, waitingAnswers: answers, kept: kept, ready: ready);
   }
 
-  Future<bool> Function()? _writeDown;
-  bool _toldFiles = false;
-  bool _offline = false;
-  bool _forbidden = false;
   bool get offline => _offline;
 
   /// Whether the answer to a question waits for the Host or is on its way.
@@ -468,96 +454,25 @@ class ManagementRoomsController extends ChangeNotifier {
     _notify();
   }
 
-  /// Those in [_line] or on their way now.
-  final _sending = <String>{};
-
-  void _keepWaiting() => unawaited(
-    _writeDown?.call().then((leftOut) {
-      if (leftOut && !_toldFiles && !_disposed) {
-        _answers.notice = 'No room to keep the files of waiting messages. A reload loses them.';
-        _notify();
-      }
-      _toldFiles = leftOut;
-    }),
-  );
-
   /// Whether the Host cannot be asked, and whether the user may not write. In
   /// both cases messages wait here; once neither holds they leave.
   void hold({required bool offline, required bool forbidden}) {
     if (offline == _offline && forbidden == _forbidden) return;
-    final back = (_offline || _forbidden) && !offline && !forbidden;
     final reread = _offline && !offline && _error == _notLoaded;
     // It is read again, and said again if that fails.
     if (reread) _error = null;
-    _offline = offline;
-    _forbidden = forbidden;
-    for (final each in _outgoing) {
-      each
-        ..offline = offline
-        ..forbidden = forbidden;
-    }
+    final back = _outbox.block(offline: offline, forbidden: forbidden);
     _notify();
     if (reread) refresh();
-    if (back) _sendWaiting();
-  }
-
-  /// What waits goes out in the order in which it was written: first what the
-  /// Host may already have, with the same ID, then the rest, joined where the
-  /// readers are the same.
-  void _sendWaiting() {
-    if (_disposed || _offline || _forbidden) return;
-    for (final answer in [..._answers.waiting.values]) {
-      if (_sending.add(answer.id)) {
-        _line = _line.then(
-          (_) => _answers
-              .send(answer)
-              .whenComplete(() => _sending.remove(answer.id)),
-        );
-      }
-    }
-    if (_state == null) return;
-    final next = <ManagementRoomOutgoing>[];
-    var together = <ManagementRoomOutgoing>[];
-    void join() {
-      next.addAll(managementMergeWaiting(together, () => const Uuid().v4()));
-      together = [];
-    }
-
-    final send = <ManagementRoomOutgoing>[];
-    for (final each in _outgoing) {
-      if (each.waiting && !_sending.contains(each.id)) {
-        together.add(each);
-        continue;
-      }
-      join();
-      next.add(each);
-    }
-    join();
-    for (final each in next) {
-      if ((each.waiting || each.unconfirmed) && !_sending.contains(each.id)) {
-        send.add(each);
-      }
-    }
-    if (send.isEmpty) return;
-    _outgoing
-      ..clear()
-      ..addAll(next);
-    for (final each in send) {
-      // Its ID is fixed from here on, whatever happens to the app.
-      each
-        ..waiting = false
-        ..unconfirmed = true;
-    }
-    _keepWaiting();
-    send.forEach(_send);
+    if (back) _outbox.sendWaiting();
   }
 
   /// Sends what waits where no group chat is shown, and tells why an answer
   /// was not sent after all.
   Future<String?> flushAnswers() async {
     await _loadRooms();
-    _sendWaiting();
-    await _line;
+    _outbox.sendWaiting();
+    await _outbox.line;
     return _answers.notice;
   }
 
@@ -820,7 +735,7 @@ class ManagementRoomsController extends ChangeNotifier {
         }
         _notify();
         // Those of an earlier start waited for the group chat to be known.
-        _sendWaiting();
+        _outbox.sendWaiting();
       } while (_roomsAgain && !_disposed);
     } on ParallelWaitError catch (error) {
       _roomsKnown = false;
@@ -905,12 +820,7 @@ class ManagementRoomsController extends ChangeNotifier {
           }
           _page = page;
           _history.take(page, between);
-          final waited = _outgoing.length;
-          _outgoing.removeWhere(
-            (outgoing) =>
-                page.messages.any((message) => message.id == outgoing.id),
-          );
-          final arrived = _outgoing.length < waited;
+          final arrived = _outbox.arrived(page.messages);
           _workers = {
             ..._workers,
             for (final worker in page.workers) worker.id: worker,
@@ -922,7 +832,7 @@ class ManagementRoomsController extends ChangeNotifier {
           _forgetSentNow();
           _loaded = true;
           _pageFrom = asked;
-          if (arrived) _keepWaiting();
+          if (arrived) _outbox.keepWaiting();
         } on TimeoutException {
           _slowMessages++;
           _tryAgainLater();
@@ -1221,6 +1131,12 @@ class ManagementRoomsController extends ChangeNotifier {
   /// The newest message written on this device.
   String? lastSent;
 
+  /// The IDs that were joined into a message, by its ID.
+  final _joined = <String, List<String>>{};
+
+  /// The IDs under which the message [id] was written.
+  List<String> writtenAs(String id) => [id, ...?_joined[id]];
+
   /// Shows the message at once and sends it. False when it cannot be sent at
   /// all, so the text stays where it was written. With [startIn], a new Agent
   /// of the profile [target] starts in that worktree and gets the text as its
@@ -1232,6 +1148,7 @@ class ManagementRoomsController extends ChangeNotifier {
     ManagementRoomTarget? target,
     List<ManagementRoomTarget> alsoTo = const [],
     String? replyTo,
+    ManagementRoomMessage? quoted,
     String? startIn,
     ManagementRemoteStart? remote,
     ManagementWorkerChoice choice = (model: null, effort: null),
@@ -1257,13 +1174,14 @@ class ManagementRoomsController extends ChangeNotifier {
             : managementIsRemoteProject(_project))) {
       open('');
     }
-    // An Agent is only started or added while the Host is there to do it.
-    if ((_offline || _forbidden) &&
-        (_forbidden || startIn != null || remote != null || join != null)) {
+    if (_outbox.refuses(
+      needsHost: startIn != null || remote != null || join != null,
+    )) {
       return false;
     }
     final worker = target == null || target.bot ? null : _workers[target.id];
-    final answered = message(replyTo);
+    // [quoted] stands for the answered message while it is not loaded.
+    final answered = message(replyTo) ?? quoted;
     final outgoing = ManagementRoomOutgoing(
       id: const Uuid().v4(),
       text: text,
@@ -1275,7 +1193,9 @@ class ManagementRoomsController extends ChangeNotifier {
       target: target,
       alsoTo: alsoTo,
       replyTo: replyTo,
-      quote: answered == null
+      quote:
+          answered == null ||
+              answered.authorName.isEmpty && answered.text.isEmpty
           ? null
           : (author: answered.authorName, text: answered.text),
       startIn: startIn,
@@ -1285,238 +1205,44 @@ class ManagementRoomsController extends ChangeNotifier {
       attachments: attachments,
       sentAt: DateTime.now(),
     );
-    _outgoing.add(outgoing);
     _posted.add(outgoing.id);
     lastSent = outgoing.id;
-    if (_offline) {
-      outgoing
-        ..waiting = true
-        ..offline = true;
-      _keepWaiting();
-      _notify();
-    } else {
-      _send(outgoing);
-    }
+    _outbox.add(outgoing);
     return true;
   }
 
-  /// One after the other, so the Host stores them in this order. A start takes
-  /// long and holds up nothing.
-  void _send(ManagementRoomOutgoing outgoing) {
-    _sending.add(outgoing.id);
-    _lost.remove(outgoing.id);
-    outgoing.problem = null;
-    _error = null;
-    _notify();
-    final target = outgoing.target;
-    final elsewhere =
-        target != null && !target.bot && worker(target.id)?.remote != null
-        ? target.id
-        : null;
-    Future<void> deliver() =>
-        _deliver(outgoing)
-            .whenComplete(() => _sending.remove(outgoing.id))
-            .whenComplete(_keepWaiting);
-    if (outgoing.startIn != null || outgoing.remote != null) {
-      unawaited(deliver());
-    } else if (elsewhere != null) {
-      _workLines[elsewhere] = (_workLines[elsewhere] ?? Future.value()).then(
-        (_) => deliver(),
-      );
-    } else {
-      _line = _line.then((_) => deliver());
-    }
-  }
-
-  /// An upload belongs to a chat: that of the Bot asked, or of the lead.
-  Future<void> _upload(ManagementRoomOutgoing outgoing) async {
-    if (outgoing.attachments.every((file) => file.ready)) return;
-    final target = outgoing.target;
-    final chat =
-        (target != null && target.bot
-            ? chatOf(outgoing.projectId, target.id)
-            : null) ??
-        lead?.chatId;
-    if (chat == null) throw StateError('No chat holds uploads');
-    for (final (index, file) in outgoing.attachments.indexed) {
-      if (file.ready) continue;
-      final saved = await client.upload(chat, const Uuid().v4(), file);
-      outgoing.attachments = [...outgoing.attachments]..[index] = saved;
-    }
-  }
-
-  Future<void> _deliver(ManagementRoomOutgoing outgoing) async {
-    // The link went while it waited for its turn.
-    if ((_offline || _forbidden) && outgoing.isPlain) {
-      outgoing.waiting = !outgoing.unconfirmed;
-      return _notify();
-    }
-    // Taken back before its turn came.
-    if (!_outgoing.contains(outgoing)) return;
-    final startIn = outgoing.startIn;
-    // Also one that waited while the Host was changed.
-    final leftOut = _leftOut(
-      files: outgoing.attachments.isNotEmpty,
-      several: outgoing.alsoTo.isNotEmpty,
-      adds: outgoing.join != null,
-    );
-    if (leftOut != null) {
-      outgoing.problem = leftOut;
-      return _notify();
-    }
-    try {
-      await _upload(outgoing);
-    } catch (error) {
-      if (outgoing.isPlain && _noAnswer(error)) {
-        outgoing
-          ..waiting = true
-          ..unconfirmed = false;
-        _sendLater();
-        return _notify();
+  /// Takes over what the Host stored. A future only where it has to be read.
+  Future<void>? _delivered(
+    ManagementRoomOutgoing outgoing,
+    ManagementRoomMessage? stored,
+  ) {
+    final words = managementWordsOnly(outgoing.text);
+    if (words.isNotEmpty) _sent.add(words);
+    if (stored != null && stored.held) _held[stored.id] = outgoing;
+    if (outgoing.remote != null) {
+      _sentElsewhere[outgoing.id] = outgoing;
+      if (_sentElsewhere.length > 20) {
+        _sentElsewhere.remove(_sentElsewhere.keys.first);
       }
-      outgoing.problem = 'The files could not be sent. Try again.';
-      return _notify();
     }
-    if (outgoing.join case final join?) {
-      final added = await openAgents.follow(join);
-      if (added == null) {
-        outgoing.problem =
-            openAgents.error ??
-            'The Agent could not be added. It may be closed.';
-        return _notify();
-      }
-      outgoing.join = null;
-      outgoing.target = (
-        bot: false,
-        id: added.assignmentId!,
-        name: outgoing.target!.name,
-      );
+    if (stored == null) {
+      if (_project != null) return _loadMessages();
+    } else if (_shows(stored) && _loaded) {
+      _messages = [
+        for (final message in _messages)
+          if (message.id != stored.id) message,
+        stored,
+      ]..sort((a, b) => a.sequence.compareTo(b.sequence));
     }
-    // A further message for work on another computer.
-    final elsewhere = switch (outgoing.target) {
-      (bot: false, :final id, name: _) =>
-        worker(id)?.remote != null ? id : null,
-      _ => null,
-    };
-    if (outgoing.isPlain) {
-      // Written down before it leaves, so a restart cannot send it twice.
-      outgoing.unconfirmed = true;
-      _keepWaiting();
-    }
-    try {
-      final remote = outgoing.remote;
-      Future<ManagementRoomMessage?> post(bool confirmed) =>
-          client.postRoomMessage(
-            id: outgoing.id,
-            projectId: outgoing.projectId,
-            workspaceId: outgoing.workspaceId,
-            text: outgoing.text,
-            target: outgoing.target,
-            alsoTo: outgoing.alsoTo,
-            replyTo: outgoing.replyTo,
-            attachments: outgoing.attachments,
-            undo: undoes ?? false,
-            confirmed: confirmed,
-          );
-      Future<ManagementRoomMessage?> further() async {
-        ManagementRoomMessage? stored;
-        final sent = await _confirmed(
-          elsewhere!,
-          ManagementPeerOrder.send,
-          (confirmed) async => stored = await post(confirmed),
-        );
-        if (!sent) throw const _NotConfirmed();
-        return stored;
-      }
-
-      final stored = await (remote != null
-          ? client.startRemoteRoomWorker(
-              choice: outgoing.choice,
-              id: outgoing.id,
-              start: remote,
-              text: outgoing.text,
-              attachments: outgoing.attachments,
-            )
-          : elsewhere != null
-          ? further()
-          : startIn == null
-          ? post(false)
-          : client.startRoomWorker(
-              id: outgoing.id,
-              projectId: outgoing.projectId,
-              workspaceId: startIn,
-              profileId: outgoing.target!.id,
-              text: outgoing.text,
-              choice: outgoing.choice,
-              attachments: outgoing.attachments,
-            ));
-      final words = managementWordsOnly(outgoing.text);
-      if (words.isNotEmpty) _sent.add(words);
-      if (stored != null && stored.held) _held[stored.id] = outgoing;
-      if (outgoing.remote != null) {
-        _sentElsewhere[outgoing.id] = outgoing;
-        if (_sentElsewhere.length > 20) {
-          _sentElsewhere.remove(_sentElsewhere.keys.first);
-        }
-      }
-      if (stored == null) {
-        if (_project != null) await _loadMessages();
-      } else if (_shows(stored) && _loaded) {
-        _messages = [
-          for (final message in _messages)
-            if (message.id != stored.id) message,
-          stored,
-        ]..sort((a, b) => a.sequence.compareTo(b.sequence));
-      }
-      _outgoing.remove(outgoing);
-      _unanswered = 0;
-      if (!_disposed && _project != null) unawaited(_loadMessages());
-    } on _NotConfirmed {
-      // The words stay, and Retry asks again.
-      outgoing.unconfirmed = false;
-      outgoing.problem =
-          'Not sent. Someone on the other computer is in charge of this work.';
-    } catch (error) {
-      // Without an answer of the Host it is not known whether it arrived.
-      outgoing.unconfirmed =
-          outgoing.isPlain && (_offline || managementHostReason(error) == null);
-      if (outgoing.isPlain && _noAnswer(error)) {
-        _sendLater();
-        return _notify();
-      }
-      outgoing.problem = elsewhere != null
-          ? managementHostReason(error) ?? 'The message could not be sent to the other computer. Try again.'
-          : outgoing.remote != null
-          ? managementHostReason(error) ??
-                'The work could not be sent to the other computer. Try again.'
-          : startIn == null
-          ? 'The message could not be sent. The recipient may be gone.'
-          : outgoing.choice == (model: null, effort: null)
-          ? 'The Agent could not start. The worktree may be in use.'
-          : 'The Agent could not start. The worktree may be in use, or the Agent does not take this model or thinking level.';
-    }
-    _notify();
+    return null;
   }
 
   /// Takes a message that was never handed to the Host out of the queue, to
   /// be written again. Null once it may have left.
-  ManagementRoomOutgoing? takeWaiting(String id) {
-    final taken = _outgoing
-        .where((each) => each.id == id && each.waiting && !each.unconfirmed)
-        .firstOrNull;
-    if (taken == null) return null;
-    _outgoing.remove(taken);
-    _keepWaiting();
-    _notify();
-    return taken;
-  }
+  ManagementRoomOutgoing? takeWaiting(String id) => _outbox.takeWaiting(id);
 
   /// Drops a message that could not be sent.
-  void discard(ManagementRoomMessage message) {
-    _outgoing.removeWhere((outgoing) => outgoing.id == message.id);
-    _keepWaiting();
-    _notify();
-  }
+  void discard(ManagementRoomMessage message) => _outbox.discard(message.id);
 
   Future<bool> cancel(ManagementRoomMessage message) async {
     final cancelled = await _act(
@@ -1555,17 +1281,17 @@ class ManagementRoomsController extends ChangeNotifier {
     if (_error == failed.error) _error = null;
   }
 
-  late final _answers = ManagementRoomAnswers(
+  late final ManagementRoomAnswers _answers = ManagementRoomAnswers(
     client: () => client,
     act: _act,
     offline: () => _offline,
     forbidden: () => _forbidden,
     disposed: () => _disposed,
-    noAnswer: _noAnswer,
+    noAnswer: (error) => _outbox.noAnswer(error),
     looks: () => showsRelations,
     look: look,
-    keep: _keepWaiting,
-    sendLater: _sendLater,
+    keep: () => _outbox.keepWaiting(),
+    sendLater: () => _outbox.sendLater(),
     lost: () => onLost?.call(),
     refresh: refresh,
     notify: _notify,
@@ -1682,11 +1408,7 @@ class ManagementRoomsController extends ChangeNotifier {
   }
 
   Future<bool> retry(ManagementRoomMessage message) async {
-    for (final outgoing in _outgoing) {
-      if (outgoing.id != message.id) continue;
-      if (outgoing.problem != null) _send(outgoing);
-      return true;
-    }
+    if (_outbox.retry(message.id)) return true;
     final problem = _leftOut(
       files: message.attachments.any((file) => !file.deleted),
       several: message.targets.length > 1,
@@ -1907,7 +1629,7 @@ class ManagementRoomsController extends ChangeNotifier {
     _leadSetup.close();
     _finishedAgain?.cancel();
     _tryAgain?.cancel();
-    _sendAgain?.cancel();
+    _outbox.dispose();
     unawaited(_changes.cancel());
     openAgents.dispose();
     super.dispose();
