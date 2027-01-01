@@ -89,6 +89,7 @@ class const ExternalPendingGroup({
 class const ExternalConnectedGroup({
   super.key,
   required final ExternalAgentsController controller,
+  required final bool useSubagents,
 }) extends StatelessWidget {
   Future<void> _access(
     BuildContext context,
@@ -163,6 +164,12 @@ class const ExternalConnectedGroup({
               ),
               if (!agent.revoked && agent.grantId == null)
                 ExternalNote(context.tr('Not connected right now.')),
+              if (!agent.revoked && !useSubagents)
+                ExternalNote(
+                  context.tr(
+                    'One item at once, because Dot may not start subagents.',
+                  ),
+                ),
             ],
             controls: agent.revoked
                 ? <Widget>[AleraBadge(label: context.tr('Revoked'))]
@@ -190,8 +197,8 @@ class const ExternalConnectedGroup({
                       width: 150,
                       child: AleraDropdownField<int>(
                         key: ValueKey('external-concurrent-${agent.agentId}'),
-                        value: agent.maxConcurrent,
-                        enabled: !controller.busy,
+                        value: useSubagents ? agent.maxConcurrent : 1,
+                        enabled: !controller.busy && useSubagents,
                         entries: <AleraDropdownFieldEntry<int>>[
                           for (var most = 1; most <= 4; most++)
                             AleraDropdownFieldEntry<int>(

@@ -1,11 +1,13 @@
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
-import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/external_agents/application/external_agents_controller.dart';
 import 'package:alera/src/features/external_agents/domain/slack_connector.dart';
 import 'package:alera/src/features/external_agents/presentation/external_agents_dialogs.dart';
+import 'package:alera/src/features/external_agents/presentation/external_agents_fold.dart';
 import 'package:alera/src/features/external_agents/presentation/external_agents_row.dart';
+import 'package:alera/src/features/external_agents/presentation/external_agents_secret_row.dart';
 import 'package:alera/src/features/external_agents/presentation/external_agents_words.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 final RegExp _channelId = RegExp(r'^[CG][A-Z0-9]{2,31}$');
@@ -33,20 +35,59 @@ class _ExternalSlackGroupState extends State<ExternalSlackGroup> {
   late final TextEditingController _channel;
   late final TextEditingController _label;
   late final TextEditingController _member;
-  bool? _enabled;
   Set<String>? _notices;
   Set<String>? _projects;
   String? _problem;
+  late bool _open;
+
+  /// What the fields were last filled from, and whether it had trouble.
+  late SlackConnector _shown;
+  late bool _troubled;
 
   SlackConnector get _saved =>
       widget.controller.slack ?? const SlackConnector();
 
+  bool get _hasTrouble =>
+      _saved.problem != null ||
+      _saved.notifyProblem != null ||
+      widget.controller.slackError != null;
+
+  bool get _dirty {
+    final saved = _saved;
+    return _channel.text.trim() != saved.channelId ||
+        _label.text.trim() != saved.channelLabel ||
+        _member.text.trim() != saved.dotMemberId ||
+        (_notices != null && !setEquals(_notices, saved.notices)) ||
+        (_projects != null && !setEquals(_projects, saved.projects.toSet()));
+  }
+
   @override
   void initState() {
     super.initState();
-    _channel = TextEditingController(text: _saved.channelId);
-    _label = TextEditingController(text: _saved.channelLabel);
-    _member = TextEditingController(text: _saved.dotMemberId);
+    _shown = _saved;
+    _troubled = _hasTrouble;
+    _open = _troubled;
+    _channel = TextEditingController(text: _shown.channelId);
+    _label = TextEditingController(text: _shown.channelLabel);
+    _member = TextEditingController(text: _shown.dotMemberId);
+  }
+
+  @override
+  void didUpdateWidget(ExternalSlackGroup oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final saved = _saved;
+    // A field the user has not changed follows what is stored.
+    void follow(TextEditingController field, String before, String now) {
+      if (before != now && field.text.trim() == before) field.text = now;
+    }
+
+    follow(_channel, _shown.channelId, saved.channelId);
+    follow(_label, _shown.channelLabel, saved.channelLabel);
+    follow(_member, _shown.dotMemberId, saved.dotMemberId);
+    _shown = saved;
+    final troubled = _hasTrouble;
+    if (troubled && !_troubled) _open = true;
+    _troubled = troubled;
   }
 
   @override
@@ -57,41 +98,68 @@ class _ExternalSlackGroupState extends State<ExternalSlackGroup> {
     super.dispose();
   }
 
+  Future<void> _switch(bool on) async {
+    setState(() => _problem = null);
+    if (!on) {
+      // Stopping is sent at once, whatever else is still being edited.
+      await widget.controller.turnOffSlack();
+      return;
+    }
+    if (_dirty) {
+      setState(() => _problem = 'Save your changes before turning it on.');
+      return;
+    }
+    final saved = _saved;
+    if (saved.channelId.isEmpty ||
+        saved.dotMemberId.isEmpty ||
+        !saved.hasUserToken) {
+      setState(
+        () => _problem = 'Save the channel ID and the member ID, and paste the user token, before turning it on.',
+      );
+      return;
+    }
+    final agreed = await confirmExternalChange(
+      context,
+      title: 'Turn On Slack Wake?',
+      message: context.tr(
+        'Alera will post fixed messages to this channel in your name when work waits for Dot.',
+      ),
+      confirmLabel: 'Turn On',
+    );
+    if (!agreed || !mounted) return;
+    await widget.controller.saveSlack(_saved.copyWith(enabled: true));
+  }
+
   Future<void> _save() async {
     final channel = _channel.text.trim();
     final member = _member.text.trim();
-    final enabled = _enabled ?? _saved.enabled;
+    final on = _saved.enabled;
     if ((channel.isNotEmpty && !_channelId.hasMatch(channel)) ||
         (member.isNotEmpty && !_memberId.hasMatch(member)) ||
-        (enabled && (channel.isEmpty || member.isEmpty))) {
+        (on && (channel.isEmpty || member.isEmpty))) {
       setState(
         () => _problem = 'Enter a channel ID that starts with C or G, and the member ID of Dot, which starts with U.',
       );
       return;
     }
-    if (enabled && !_saved.hasUserToken) {
-      setState(() => _problem = 'Paste the user token before turning it on.');
-      return;
-    }
-    final projects = _projects ?? _saved.projects.toSet();
-    final widens =
-        !_saved.enabled ||
-        projects.any((project) => !_saved.projects.contains(project));
     setState(() => _problem = null);
-    if (enabled && widens) {
+    final projects = _projects ?? _saved.projects.toSet();
+    if (on &&
+        (channel != _saved.channelId ||
+            member != _saved.dotMemberId ||
+            projects.any((project) => !_saved.projects.contains(project)))) {
       final agreed = await confirmExternalChange(
         context,
-        title: 'Turn On Slack Wake?',
+        title: 'Change Where Alera Posts?',
         message: context.tr(
-          'Alera will post fixed messages to this channel in your name when work waits for Dot.',
+          'Slack wake is on. From now on Alera posts in your name with these settings.',
         ),
-        confirmLabel: 'Turn On',
+        confirmLabel: 'Save',
       );
       if (!agreed || !mounted) return;
     }
     final done = await widget.controller.saveSlack(
       _saved.copyWith(
-        enabled: enabled,
         channelId: channel,
         channelLabel: _label.text.trim(),
         dotMemberId: member,
@@ -101,7 +169,6 @@ class _ExternalSlackGroupState extends State<ExternalSlackGroup> {
     );
     if (done && mounted) {
       setState(() {
-        _enabled = null;
         _notices = null;
         _projects = null;
       });
@@ -112,6 +179,7 @@ class _ExternalSlackGroupState extends State<ExternalSlackGroup> {
       TextField(
         key: ValueKey('external-slack-$id'),
         controller: controller,
+        onChanged: (_) => setState(() {}),
         decoration: InputDecoration(labelText: context.tr(label)),
       );
 
@@ -121,223 +189,205 @@ class _ExternalSlackGroupState extends State<ExternalSlackGroup> {
     final saved = _saved;
     final notices = _notices ?? saved.notices;
     final projects = _projects ?? saved.projects.toSet();
-    return AleraSettingsGroup(
+    final served = widget.projects.any((each) => projects.contains(each.id));
+    final configured =
+        saved.saved && saved.hasUserToken && saved.channelId.isNotEmpty;
+    return ExternalFold(
+      id: 'slack',
       title: 'Slack Wake And Notices',
-      description: 'This token can post messages as you. Alera only posts fixed messages to the channel below. To revoke it, remove the app in Slack.',
-      children: <Widget>[
-        ExternalRow(
-          title: context.tr('Wake Dot Through Slack'),
-          details: <Widget>[
-            if (saved.problem case final problem?)
-              ExternalNote(
-                slackProblem(context, problem),
-                color: AleraTokens.error,
-              ),
-            if (saved.notifyProblem case final problem?)
-              ExternalNote(
-                slackProblem(context, problem),
-                color: AleraTokens.warning,
-              ),
-            ExternalNote(
-              context.tr(
-                'Work that already waited before you turn this on is not woken. Use Dispatch Now on its card.',
-              ),
-            ),
-          ],
-          controls: <Widget>[
-            Switch(
-              key: const ValueKey('external-slack-enabled'),
-              value: _enabled ?? saved.enabled,
-              onChanged: (value) => setState(() => _enabled = value),
-            ),
-          ],
+      badge: controller.slack == null
+          ? null
+          : saved.enabled
+          ? 'Turned On'
+          : saved.problem != null || configured
+          ? 'Turned Off'
+          : 'Not Set Up',
+      open: _open,
+      onToggle: () => setState(() => _open = !_open),
+      details: <Widget>[
+        ExternalNote(
+          context.tr(
+            'This token can post messages as you. Alera only posts fixed messages to the channel below. To revoke it, remove the app in Slack.',
+          ),
         ),
-        Padding(
-          padding: const EdgeInsets.all(AleraTokens.space16),
-          child: Column(
-            crossAxisAlignment: .stretch,
-            children: <Widget>[
-              _field('channel', 'Channel ID', _channel),
-              const SizedBox(height: AleraTokens.space8),
-              _field('label', 'Channel Name', _label),
-              const SizedBox(height: AleraTokens.space8),
-              _field('member', 'Member ID Of Dot', _member),
-              const SizedBox(height: AleraTokens.space12),
-              Text(context.tr('Projects To Wake For')),
-              const SizedBox(height: AleraTokens.space4),
-              ExternalNote(
-                context.tr(
-                  projects.isEmpty
-                      ? 'No project is chosen, so Slack serves no work at all.'
-                      : 'Only work in these projects wakes Dot and sends notices.',
-                ),
-                color: projects.isEmpty ? AleraTokens.warning : null,
-              ),
-              for (final project in widget.projects)
-                Row(
-                  children: <Widget>[
-                    Checkbox(
-                      key: ValueKey('external-slack-project-${project.id}'),
-                      value: projects.contains(project.id),
-                      onChanged: (value) => setState(
-                        () => _projects = <String>{
-                          for (final each in projects)
-                            if (each != project.id) each,
-                          if (value == true) project.id,
-                        },
-                      ),
+        if (controller.slackError case final failure?) ...<Widget>[
+          ExternalNote(
+            '${context.tr('The Slack settings could not be read.')} '
+            '${externalReason(context, failure.toString())}',
+            color: AleraTokens.error,
+          ),
+          TextButton(
+            key: const ValueKey('external-slack-retry'),
+            onPressed: controller.refreshSlack,
+            child: Text(context.tr('Try Again')),
+          ),
+        ],
+      ],
+      children: controller.slack == null
+          ? const <Widget>[]
+          : <Widget>[
+              ExternalRow(
+                title: context.tr('Wake Dot Through Slack'),
+                details: <Widget>[
+                  if (saved.problem case final problem?)
+                    ExternalNote(
+                      slackProblem(context, problem),
+                      color: AleraTokens.error,
                     ),
-                    const SizedBox(width: AleraTokens.space8),
-                    Expanded(child: Text(project.name)),
-                  ],
-                ),
-              const SizedBox(height: AleraTokens.space12),
-              Text(context.tr('Notices')),
-              const SizedBox(height: AleraTokens.space4),
-              ExternalNote(
-                context.tr(
-                  'Notices need a webhook address. They carry only the work number and a fixed sentence.',
-                ),
-              ),
-              for (final kind in slackNoticeKinds)
-                Row(
-                  children: <Widget>[
-                    Checkbox(
-                      value: notices.contains(kind),
-                      onChanged: (value) => setState(
-                        () => _notices = <String>{
-                          for (final each in notices)
-                            if (each != kind) each,
-                          if (value == true) kind,
-                        },
-                      ),
+                  if (saved.notifyProblem case final problem?)
+                    ExternalNote(
+                      slackProblem(context, problem),
+                      color: AleraTokens.warning,
                     ),
-                    const SizedBox(width: AleraTokens.space8),
-                    Expanded(child: Text(context.tr(_noticeLabels[kind]!))),
-                  ],
-                ),
-              if (_problem case final problem?)
-                ExternalNote(context.tr(problem), color: AleraTokens.error),
-              const SizedBox(height: AleraTokens.space8),
-              Wrap(
-                spacing: AleraTokens.space8,
-                runSpacing: AleraTokens.space8,
-                children: <Widget>[
-                  FilledButton(
-                    key: const ValueKey('external-slack-save'),
-                    onPressed: controller.busy ? null : _save,
-                    child: Text(context.tr('Save Slack Settings')),
+                  ExternalNote(
+                    context.tr(
+                      'Work that already waited before you turn this on is not woken. Use Dispatch Now on its card.',
+                    ),
                   ),
-                  OutlinedButton(
-                    onPressed:
-                        controller.busy || !saved.saved || !saved.hasUserToken
+                ],
+                controls: <Widget>[
+                  Switch(
+                    key: const ValueKey('external-slack-enabled'),
+                    value: saved.enabled,
+                    // Turning it off does not wait for another request.
+                    onChanged:
+                        controller.turningOff ||
+                            (controller.busy && !saved.enabled)
                         ? null
-                        : controller.testSlack,
-                    child: Text(context.tr('Send Test Message')),
+                        : _switch,
                   ),
                 ],
               ),
-              if (controller.testResult case final result?)
-                ExternalNote(
-                  result.isEmpty
-                      ? context.tr('The test message was sent.')
-                      : slackProblem(context, result),
-                  color: result.isEmpty
-                      ? AleraTokens.success
-                      : AleraTokens.error,
+              Padding(
+                padding: const EdgeInsets.all(AleraTokens.space16),
+                child: Column(
+                  crossAxisAlignment: .stretch,
+                  children: <Widget>[
+                    _field('channel', 'Channel ID', _channel),
+                    const SizedBox(height: AleraTokens.space8),
+                    _field('label', 'Channel Name', _label),
+                    const SizedBox(height: AleraTokens.space8),
+                    _field('member', 'Member ID Of Dot', _member),
+                    const SizedBox(height: AleraTokens.space12),
+                    Text(context.tr('Projects To Wake For')),
+                    const SizedBox(height: AleraTokens.space4),
+                    ExternalNote(
+                      context.tr(
+                        !served
+                            ? 'No project is chosen, so Slack serves no work at all.'
+                            : 'Only work in these projects wakes Dot and sends notices.',
+                      ),
+                      color: served ? null : AleraTokens.warning,
+                    ),
+                    for (final project in widget.projects)
+                      Row(
+                        children: <Widget>[
+                          Checkbox(
+                            key: ValueKey(
+                              'external-slack-project-${project.id}',
+                            ),
+                            value: projects.contains(project.id),
+                            onChanged: (value) => setState(
+                              () => _projects = <String>{
+                                for (final each in projects)
+                                  if (each != project.id) each,
+                                if (value == true) project.id,
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: AleraTokens.space8),
+                          Expanded(child: Text(project.name)),
+                        ],
+                      ),
+                    const SizedBox(height: AleraTokens.space12),
+                    Text(context.tr('Notices')),
+                    const SizedBox(height: AleraTokens.space4),
+                    ExternalNote(
+                      context.tr(
+                        'Notices need a webhook address. They carry only the work number and a fixed sentence.',
+                      ),
+                    ),
+                    for (final kind in slackNoticeKinds)
+                      Row(
+                        children: <Widget>[
+                          Checkbox(
+                            value: notices.contains(kind),
+                            onChanged: (value) => setState(
+                              () => _notices = <String>{
+                                for (final each in notices)
+                                  if (each != kind) each,
+                                if (value == true) kind,
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: AleraTokens.space8),
+                          Expanded(
+                            child: Text(context.tr(_noticeLabels[kind]!)),
+                          ),
+                        ],
+                      ),
+                    if (_problem case final problem?)
+                      ExternalNote(
+                        context.tr(problem),
+                        color: AleraTokens.error,
+                      ),
+                    if (_dirty)
+                      ExternalNote(
+                        context.tr('Not saved yet.'),
+                        color: AleraTokens.warning,
+                      ),
+                    const SizedBox(height: AleraTokens.space8),
+                    Wrap(
+                      spacing: AleraTokens.space8,
+                      runSpacing: AleraTokens.space8,
+                      children: <Widget>[
+                        FilledButton(
+                          key: const ValueKey('external-slack-save'),
+                          onPressed: controller.busy || controller.turningOff
+                              ? null
+                              : _save,
+                          child: Text(context.tr('Save Slack Settings')),
+                        ),
+                        OutlinedButton(
+                          onPressed:
+                              controller.busy ||
+                                  !saved.saved ||
+                                  !saved.hasUserToken
+                              ? null
+                              : controller.testSlack,
+                          child: Text(context.tr('Send Test Message')),
+                        ),
+                      ],
+                    ),
+                    if (controller.testResult case final result?)
+                      ExternalNote(
+                        result.isEmpty
+                            ? context.tr('The test message was sent.')
+                            : slackProblem(context, result),
+                        color: result.isEmpty
+                            ? AleraTokens.success
+                            : AleraTokens.error,
+                      ),
+                  ],
                 ),
+              ),
+              ExternalSecretRow(
+                controller: controller,
+                secret: 'userToken',
+                title: 'User Token',
+                prefix: 'xoxp-',
+                isSet: saved.hasUserToken,
+                enabled: saved.saved,
+              ),
+              ExternalSecretRow(
+                controller: controller,
+                secret: 'webhook',
+                title: 'Webhook Address',
+                prefix: 'https://hooks.slack.com/services/',
+                isSet: saved.hasWebhook,
+                enabled: saved.saved,
+              ),
             ],
-          ),
-        ),
-        _SecretRow(
-          controller: controller,
-          secret: 'userToken',
-          title: 'User Token',
-          prefix: 'xoxp-',
-          isSet: saved.hasUserToken,
-          enabled: saved.saved,
-        ),
-        _SecretRow(
-          controller: controller,
-          secret: 'webhook',
-          title: 'Webhook Address',
-          prefix: 'https://hooks.slack.com/services/',
-          isSet: saved.hasWebhook,
-          enabled: saved.saved,
-        ),
-      ],
     );
   }
-}
-
-/// A secret can only be pasted or replaced. It is never shown again.
-class const _SecretRow({
-  required final ExternalAgentsController controller,
-  required final String secret,
-  required final String title,
-  required final String prefix,
-  required final bool isSet,
-  required final bool enabled,
-}) extends StatefulWidget {
-  @override
-  State<_SecretRow> createState() => _SecretRowState();
-}
-
-class _SecretRowState extends State<_SecretRow> {
-  final TextEditingController _value = TextEditingController();
-  String? _problem;
-
-  @override
-  void dispose() {
-    _value.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    final value = _value.text.trim();
-    if (!value.startsWith(widget.prefix)) {
-      setState(() => _problem = 'This does not look like the right value.');
-      return;
-    }
-    final done = await widget.controller.setSecret(widget.secret, value);
-    if (!mounted) return;
-    if (done) _value.clear();
-    setState(() => _problem = done ? null : 'It could not be saved.');
-  }
-
-  @override
-  Widget build(BuildContext context) => ExternalRow(
-    title: context.tr(widget.title),
-    details: <Widget>[
-      ExternalNote(
-        context.tr(
-          !widget.enabled
-              ? 'Save the Slack settings first.'
-              : widget.isSet
-              ? 'Saved. It is not shown again.'
-              : 'Not set.',
-        ),
-      ),
-      if (_problem case final problem?)
-        ExternalNote(context.tr(problem), color: AleraTokens.error),
-    ],
-    controls: <Widget>[
-      SizedBox(
-        width: 220,
-        child: TextField(
-          key: ValueKey('external-slack-${widget.secret}'),
-          controller: _value,
-          enabled: widget.enabled,
-          obscureText: true,
-          enableSuggestions: false,
-          autocorrect: false,
-        ),
-      ),
-      OutlinedButton(
-        key: ValueKey('external-slack-save-${widget.secret}'),
-        onPressed: widget.enabled ? _save : null,
-        child: Text(context.tr(widget.isSet ? 'Replace' : 'Save')),
-      ),
-    ],
-  );
 }

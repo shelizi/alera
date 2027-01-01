@@ -18,6 +18,8 @@ class _Host implements RuntimeHostClient {
   bool enabled;
   Map<String, Object?>? connector;
   String? refusal;
+  String? secretRefusal;
+  String? connectorFailure;
   final List<(String, Map<String, Object?>)> requests = [];
   final StreamController<RuntimeHostEvent> events =
       StreamController<RuntimeHostEvent>.broadcast();
@@ -67,7 +69,7 @@ class _Host implements RuntimeHostClient {
         };
       case 'external.setAccess':
         if (refusal case final refusal?) {
-          throw TerminalHostConflictException(code: 'state', message: refusal);
+          throw StateError(refusal);
         }
         enabled = payload['enabled']! as bool;
         return <String, Object?>{};
@@ -83,16 +85,26 @@ class _Host implements RuntimeHostClient {
             },
           ],
         };
+      case 'connector.set':
+        connector = <String, Object?>{
+          ...?connector,
+          ...payload,
+          'id': connector?['id'] ?? 'c1',
+        };
+        return <String, Object?>{
+          'connectors': [connector],
+        };
+      case 'connector.setSecret':
+        if (secretRefusal case final refusal?) throw StateError(refusal);
+        return <String, Object?>{};
       case 'connector.list':
+        if (connectorFailure case final failure?) throw StateError(failure);
         if (connector case final connector?) {
           return <String, Object?>{
             'connectors': [connector],
           };
         }
-        throw const TerminalHostConflictException(
-          code: 'unknownRequest',
-          message: 'Unknown request.',
-        );
+        throw StateError('Unknown terminal host request: connector.list');
       default:
         return <String, Object?>{};
     }
@@ -134,6 +146,9 @@ Future<void> _pump(
   );
   await tester.pumpAndSettle();
 }
+
+Future<void> _open(WidgetTester tester, String section) =>
+    _press(tester, find.byKey(ValueKey('external-$section-toggle')));
 
 Future<void> _press(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
@@ -250,6 +265,7 @@ void main() {
       },
     );
     await _pump(tester, host);
+    await _open(tester, 'slack');
     final field = find.byKey(const ValueKey('external-slack-userToken'));
     expect(tester.widget<TextField>(field).controller!.text, isEmpty);
     expect(tester.widget<TextField>(field).obscureText, isTrue);
@@ -274,6 +290,7 @@ void main() {
       connector: <String, Object?>{'id': 'c1', 'kind': 'slack'},
     );
     await _pump(tester, host);
+    await _open(tester, 'slack');
     expect(
       find.text('No project is chosen, so Slack serves no work at all.'),
       findsOneWidget,
@@ -304,6 +321,112 @@ void main() {
     expect(host.last('connector.set')['projects'], ['p1']);
   });
 
+  testWidgets('turns Slack off at once and keeps the unsaved input', (
+    tester,
+  ) async {
+    final host = _Host(
+      connector: <String, Object?>{
+        'id': 'c1',
+        'kind': 'slack',
+        'enabled': true,
+        'hasUserToken': true,
+        'config': {'channelId': 'C123', 'dotMemberId': 'U123'},
+      },
+    );
+    await _pump(tester, host);
+    await _open(tester, 'slack');
+    final channel = find.byKey(const ValueKey('external-slack-channel'));
+    await tester.enterText(channel, 'C999');
+    await tester.pump();
+    expect(find.text('Not saved yet.'), findsOneWidget);
+
+    await _press(tester, find.byKey(const ValueKey('external-slack-enabled')));
+    expect(host.last('connector.set')['enabled'], isFalse);
+    expect((host.last('connector.set')['config']! as Map)['channelId'], 'C123');
+    expect(tester.widget<TextField>(channel).controller!.text, 'C999');
+  });
+
+  testWidgets('confirms a new channel while Slack is on', (tester) async {
+    final host = _Host(
+      connector: <String, Object?>{
+        'id': 'c1',
+        'kind': 'slack',
+        'enabled': true,
+        'hasUserToken': true,
+        'config': {'channelId': 'C123', 'dotMemberId': 'U123'},
+      },
+    );
+    await _pump(tester, host);
+    await _open(tester, 'slack');
+    await tester.enterText(
+      find.byKey(const ValueKey('external-slack-channel')),
+      'C999',
+    );
+    await _press(tester, find.byKey(const ValueKey('external-slack-save')));
+    expect(host.sent, isNot(contains('connector.set')));
+    await _press(tester, find.text('Save').last);
+    expect(host.sent, contains('connector.set'));
+  });
+
+  testWidgets('says why a secret was refused and clears the field', (
+    tester,
+  ) async {
+    final host = _Host(
+      connector: <String, Object?>{'id': 'c1', 'kind': 'slack'},
+    )..secretRefusal = 'The credential store of this computer refused.';
+    await _pump(tester, host);
+    await _open(tester, 'slack');
+    final field = find.byKey(const ValueKey('external-slack-userToken'));
+    await tester.ensureVisible(field);
+    await tester.enterText(field, 'xoxp-secret');
+    await _press(
+      tester,
+      find.byKey(const ValueKey('external-slack-save-userToken')),
+    );
+    expect(
+      find.text('The credential store of this computer refused.'),
+      findsOneWidget,
+    );
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+  });
+
+  testWidgets('stores the subagent choice before Slack is set up', (
+    tester,
+  ) async {
+    final host = _Host(connector: <String, Object?>{'kind': 'other'});
+    await _pump(tester, host);
+    await _open(tester, 'texts');
+    await _press(tester, find.byKey(const ValueKey('external-use-subagents')));
+    expect(host.last('connector.set')['enabled'], isFalse);
+    expect(
+      (host.last('connector.set')['config']! as Map)['useSubagents'],
+      isFalse,
+    );
+    expect(
+      find.text('One item at once, because Dot may not start subagents.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('keeps the input when Slack cannot be read for a moment', (
+    tester,
+  ) async {
+    final host = _Host(
+      connector: <String, Object?>{'id': 'c1', 'kind': 'slack'},
+    );
+    await _pump(tester, host);
+    await _open(tester, 'slack');
+    final channel = find.byKey(const ValueKey('external-slack-channel'));
+    await tester.enterText(channel, 'C999');
+    host.connectorFailure = 'Terminal host error.';
+    host.events.add(
+      const RuntimeHostEvent('connectorsChanged', <String, Object?>{}),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('external-slack-retry')), findsOneWidget);
+    expect(tester.widget<TextField>(channel).controller!.text, 'C999');
+  });
+
   testWidgets('copies the instructions that match the subagent switch', (
     tester,
   ) async {
@@ -318,6 +441,7 @@ void main() {
       },
     );
     await _pump(tester, _Host());
+    await _open(tester, 'texts');
     final copy = find.byKey(const ValueKey('external-copy-instructions'));
     await _press(tester, copy);
     expect(copied, contains('【開新 agent】'));
@@ -333,10 +457,9 @@ void main() {
       _Host(connector: <String, Object?>{'id': 'c1', 'kind': 'slack'}),
       size: const Size(420, 2400),
     );
-    await _press(
-      tester,
-      find.byKey(const ValueKey('external-advanced-toggle')),
-    );
+    await _open(tester, 'texts');
+    await _open(tester, 'slack');
+    await _open(tester, 'advanced');
     expect(tester.takeException(), isNull);
   });
 }

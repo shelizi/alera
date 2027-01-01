@@ -61,13 +61,56 @@ class ExternalAgentsController extends ChangeNotifier {
     _notify();
   }
 
+  /// Why the connector could not be read. What was read before stays.
+  Object? slackError;
+  int _slackRead = 0;
+
   Future<void> refreshSlack() async {
+    final read = ++_slackRead;
     try {
-      slack = await _repository.slack();
-    } catch (_) {
+      final value = await _repository.slack();
+      if (_disposed || read != _slackRead) return;
+      slack = value;
+      slackError = null;
+    } catch (failure) {
+      if (_disposed || read != _slackRead) return;
       // A Host without these requests shows no such section.
-      slack = null;
+      if (failure.toString().contains('Unknown terminal host request')) {
+        slack = null;
+        slackError = null;
+      } else {
+        slackError = failure;
+      }
     }
+    _notify();
+  }
+
+  /// The reply holds the new connector, so a second save cannot make another.
+  Future<void> _store(SlackConnector connector) async {
+    final stored = await _repository.saveSlack(connector);
+    if (!stored.saved) return;
+    _slackRead++;
+    slack = stored;
+    slackError = null;
+  }
+
+  bool turningOff = false;
+
+  /// Not held back by another request, because it stops messages in the name
+  /// of the user.
+  Future<void> turnOffSlack() async {
+    final current = slack;
+    if (current == null || !current.saved || turningOff) return;
+    turningOff = true;
+    error = null;
+    _notify();
+    try {
+      await _store(current.copyWith(enabled: false));
+    } catch (failure) {
+      error = failure;
+    }
+    await refreshSlack();
+    turningOff = false;
     _notify();
   }
 
@@ -178,22 +221,23 @@ class ExternalAgentsController extends ChangeNotifier {
   }
 
   Future<bool> saveSlack(SlackConnector connector) async {
-    final done = await _change(() => _repository.saveSlack(connector));
+    if (turningOff) return false;
+    final done = await _change(() => _store(connector));
     await refreshSlack();
     return done;
   }
 
-  /// The failure is not kept, because it could repeat the secret.
-  Future<bool> setSecret(String secret, String value) async {
+  /// Null when it was stored, or why not, with the secret taken out.
+  Future<String?> setSecret(String secret, String value) async {
     final id = slack?.id ?? '';
-    if (id.isEmpty) return false;
+    if (id.isEmpty) return 'Save the Slack settings first.';
     try {
       await _repository.setSecret(id, secret, value);
-    } catch (_) {
-      return false;
+    } catch (failure) {
+      return failure.toString().replaceAll(value, '…');
     }
     await refreshSlack();
-    return true;
+    return null;
   }
 
   /// What the last test message said: empty when it was sent.

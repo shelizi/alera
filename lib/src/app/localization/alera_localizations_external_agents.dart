@@ -3,6 +3,19 @@ part of 'alera_localizations.dart';
 /// External Agents, such as Dot. The wake sentences stay in Chinese because the
 /// Host sends them as they are.
 const Map<String, String> _traditionalChineseExternalAgents = <String, String>{
+  'Save your changes before turning it on.': '請先儲存變更，再開啟。',
+  'Save the channel ID and the member ID, and paste the user token, before turning it on.':
+      '開啟前請先儲存頻道 ID 和成員 ID，並貼上使用者權杖。',
+  'Change Where Alera Posts?': '更改 Alera 的發文設定？',
+  'Slack wake is on. From now on Alera posts in your name with these settings.':
+      'Slack 叫醒已開啟。之後 Alera 會照這些設定用你的名義發訊息。',
+  'Not saved yet.': '尚未儲存。',
+  'Turned On': '已開啟',
+  'Turned Off': '已停用',
+  'Not Set Up': '未設定',
+  'The Slack settings could not be read.': '讀不到 Slack 設定。',
+  'One item at once, because Dot may not start subagents.':
+      '同時只做 1 件，因為沒有讓 Dot 開子代理。',
   'Slack refused the token. Install the app again and paste the new token, or ask the workspace admin. ({code})':
       'Slack 不接受這組權杖。請重新安裝 app 貼新權杖，或找工作區管理員。（{code}）',
   'Slack cannot post to this channel. Check the channel. ({code})':
@@ -17,7 +30,6 @@ const Map<String, String> _traditionalChineseExternalAgents = <String, String>{
   'Slack refused the message. ({code})': 'Slack 拒絕了這則訊息。（{code}）',
   'Enter a channel ID that starts with C or G, and the member ID of Dot, which starts with U.':
       '請填以 C 或 G 開頭的頻道 ID，以及以 U 開頭的 Dot 成員 ID。',
-  'Paste the user token before turning it on.': '開啟前請先貼上使用者權杖。',
   'Work that already waited before you turn this on is not woken. Use Dispatch Now on its card.':
       '開啟之前就在等的工作不會自動叫醒，請到該工作卡片按「立刻派」。',
   'Projects To Wake For': '要服務的專案',
@@ -180,7 +192,6 @@ const Map<String, String> _traditionalChineseExternalAgents = <String, String>{
   'User Token': '使用者權杖',
   'Webhook Address': 'Webhook 網址',
   'This does not look like the right value.': '這個值的格式不對。',
-  'It could not be saved.': '無法儲存。',
   'Save the Slack settings first.': '請先儲存 Slack 設定。',
   'Saved. It is not shown again.': '已儲存，之後不會再顯示。',
   'Not set.': '尚未設定。',
@@ -191,6 +202,19 @@ const Map<String, String> _traditionalChineseExternalAgents = <String, String>{
 };
 
 const Map<String, String> _simplifiedChineseExternalAgents = <String, String>{
+  'Save your changes before turning it on.': '请先保存更改，再开启。',
+  'Save the channel ID and the member ID, and paste the user token, before turning it on.':
+      '开启前请先保存频道 ID 和成员 ID，并贴上用户令牌。',
+  'Change Where Alera Posts?': '更改 Alera 的发文设置？',
+  'Slack wake is on. From now on Alera posts in your name with these settings.':
+      'Slack 唤醒已开启。之后 Alera 会按这些设置以你的名义发消息。',
+  'Not saved yet.': '尚未保存。',
+  'Turned On': '已开启',
+  'Turned Off': '已停用',
+  'Not Set Up': '未设置',
+  'The Slack settings could not be read.': '读不到 Slack 设置。',
+  'One item at once, because Dot may not start subagents.':
+      '同时只做 1 件，因为没有让 Dot 开子代理。',
   'Slack refused the token. Install the app again and paste the new token, or ask the workspace admin. ({code})':
       'Slack 不接受这组令牌。请重新安装 app 贴新令牌，或找工作区管理员。（{code}）',
   'Slack cannot post to this channel. Check the channel. ({code})':
@@ -205,7 +229,6 @@ const Map<String, String> _simplifiedChineseExternalAgents = <String, String>{
   'Slack refused the message. ({code})': 'Slack 拒绝了这条消息。（{code}）',
   'Enter a channel ID that starts with C or G, and the member ID of Dot, which starts with U.':
       '请填以 C 或 G 开头的频道 ID，以及以 U 开头的 Dot 成员 ID。',
-  'Paste the user token before turning it on.': '开启前请先贴上用户令牌。',
   'Work that already waited before you turn this on is not woken. Use Dispatch Now on its card.':
       '开启之前就在等的工作不会自动唤醒，请到该工作卡片按“立刻派”。',
   'Projects To Wake For': '要服务的项目',
@@ -368,7 +391,6 @@ const Map<String, String> _simplifiedChineseExternalAgents = <String, String>{
   'User Token': '用户令牌',
   'Webhook Address': 'Webhook 网址',
   'This does not look like the right value.': '这个值的格式不对。',
-  'It could not be saved.': '无法保存。',
   'Save the Slack settings first.': '请先保存 Slack 设置。',
   'Saved. It is not shown again.': '已保存，之后不会再显示。',
   'Not set.': '尚未设置。',
@@ -379,6 +401,19 @@ const Map<String, String> _simplifiedChineseExternalAgents = <String, String>{
 };
 
 const Map<String, String> _japaneseExternalAgents = <String, String>{
+  'Save your changes before turning it on.': 'オンにする前に変更を保存してください。',
+  'Save the channel ID and the member ID, and paste the user token, before turning it on.':
+      'オンにする前にチャンネル ID とメンバー ID を保存し、ユーザートークンを貼り付けてください。',
+  'Change Where Alera Posts?': 'Alera の投稿設定を変更しますか？',
+  'Slack wake is on. From now on Alera posts in your name with these settings.':
+      'Slack の呼び出しはオンです。今後 Alera はこの設定であなたの名前で投稿します。',
+  'Not saved yet.': 'まだ保存されていません。',
+  'Turned On': 'オン',
+  'Turned Off': 'オフ',
+  'Not Set Up': '未設定',
+  'The Slack settings could not be read.': 'Slack の設定を読み込めませんでした。',
+  'One item at once, because Dot may not start subagents.':
+      'Dot にサブエージェントの起動を許可していないため、同時に 1 件だけです。',
   'Slack refused the token. Install the app again and paste the new token, or ask the workspace admin. ({code})': 'Slack がトークンを拒否しました。アプリを再インストールして新しいトークンを貼るか、ワークスペース管理者に相談してください。（{code}）',
   'Slack cannot post to this channel. Check the channel. ({code})':
       'このチャンネルに投稿できません。チャンネルを確認してください。（{code}）',
@@ -392,7 +427,6 @@ const Map<String, String> _japaneseExternalAgents = <String, String>{
   'Slack refused the message. ({code})': 'Slack がメッセージを拒否しました。（{code}）',
   'Enter a channel ID that starts with C or G, and the member ID of Dot, which starts with U.':
       'C か G で始まるチャンネル ID と、U で始まる Dot のメンバー ID を入力してください。',
-  'Paste the user token before turning it on.': 'オンにする前にユーザートークンを貼り付けてください。',
   'Work that already waited before you turn this on is not woken. Use Dispatch Now on its card.':
       'オンにする前から待っていた作業は自動では呼び出されません。その作業のカードで「今すぐ依頼」を押してください。',
   'Projects To Wake For': '呼び出し対象のプロジェクト',
@@ -555,7 +589,6 @@ const Map<String, String> _japaneseExternalAgents = <String, String>{
   'User Token': 'ユーザートークン',
   'Webhook Address': 'Webhook の URL',
   'This does not look like the right value.': '値の形式が正しくないようです。',
-  'It could not be saved.': '保存できませんでした。',
   'Save the Slack settings first.': '先に Slack の設定を保存してください。',
   'Saved. It is not shown again.': '保存済みです。再表示はされません。',
   'Not set.': '未設定です。',

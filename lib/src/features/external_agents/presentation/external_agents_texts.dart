@@ -1,7 +1,7 @@
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
-import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/external_agents/domain/dot_instructions.dart';
+import 'package:alera/src/features/external_agents/presentation/external_agents_fold.dart';
 import 'package:alera/src/features/external_agents/presentation/external_agents_row.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,9 +12,19 @@ class const ExternalTextsGroup({
   required final bool useSubagents,
   required final String channelName,
   required final ValueChanged<bool>? onUseSubagents,
-}) extends StatelessWidget {
+}) extends StatefulWidget {
+  @override
+  State<ExternalTextsGroup> createState() => _ExternalTextsGroupState();
+}
+
+class _ExternalTextsGroupState extends State<ExternalTextsGroup> {
+  bool _open = false;
+
   @override
   Widget build(BuildContext context) {
+    final useSubagents = widget.useSubagents;
+    final channelName = widget.channelName;
+    final onUseSubagents = widget.onUseSubagents;
     final channel = channelName.trim().replaceFirst('#', '');
     final instructions = context.trTemplate(
       useSubagents
@@ -27,8 +37,11 @@ class const ExternalTextsGroup({
     final consent = context.tr(
       useSubagents ? dotConsentWithSubagents : dotConsentWithoutSubagents,
     );
-    return AleraSettingsGroup(
+    return ExternalFold(
+      id: 'texts',
       title: 'Text For Dot',
+      open: _open,
+      onToggle: () => setState(() => _open = !_open),
       children: <Widget>[
         ExternalRow(
           title: context.tr('Let Dot Start Subagents'),

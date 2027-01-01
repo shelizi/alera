@@ -1,9 +1,9 @@
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
-import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/external_agents/application/external_agents_controller.dart';
 import 'package:alera/src/features/external_agents/domain/external_access.dart';
 import 'package:alera/src/features/external_agents/presentation/external_agents_dialogs.dart';
+import 'package:alera/src/features/external_agents/presentation/external_agents_fold.dart';
 import 'package:alera/src/features/external_agents/presentation/external_agents_row.dart';
 import 'package:alera/src/features/external_agents/presentation/external_agents_words.dart';
 import 'package:flutter/foundation.dart';
@@ -75,69 +75,66 @@ class _ExternalAdvancedGroupState extends State<ExternalAdvancedGroup> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    return AleraSettingsGroup(
+    return ExternalFold(
+      id: 'advanced',
       title: 'Advanced',
+      open: _open,
+      onToggle: _toggle,
+      details: <Widget>[
+        ExternalNote(context.tr('Hidden Files And Recent Calls')),
+      ],
       children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.all(AleraTokens.space16),
+          child: Column(
+            crossAxisAlignment: .start,
+            children: <Widget>[
+              Text(context.tr('More Hidden File Names')),
+              const SizedBox(height: AleraTokens.space4),
+              ExternalNote(
+                context.tr(
+                  'One pattern per line, such as *.local. Keys, credentials and ignored files are always hidden.',
+                ),
+              ),
+              const SizedBox(height: AleraTokens.space8),
+              TextField(
+                key: const ValueKey('external-deny-globs'),
+                controller: _globs,
+                minLines: 2,
+                maxLines: 8,
+              ),
+              const SizedBox(height: AleraTokens.space8),
+              OutlinedButton(
+                onPressed: controller.busy ? null : _save,
+                child: Text(context.tr('Save File Names')),
+              ),
+            ],
+          ),
+        ),
         ExternalRow(
-          title: context.tr('Hidden Files And Recent Calls'),
+          title: context.tr('Recent Calls'),
+          details: <Widget>[
+            if (controller.auditError case final failure?)
+              ExternalNote(
+                externalReason(context, failure.toString()),
+                color: AleraTokens.error,
+              )
+            else if (controller.auditLoaded && controller.audit.isEmpty)
+              ExternalNote(context.tr('No calls yet.')),
+            for (final record in controller.audit) _record(context, record),
+          ],
           controls: <Widget>[
             TextButton(
-              key: const ValueKey('external-advanced-toggle'),
-              onPressed: _toggle,
-              child: Text(context.tr(_open ? 'Hide' : 'Show')),
+              onPressed: controller.loadAudit,
+              child: Text(context.tr('Refresh')),
             ),
+            if (controller.auditHasMore)
+              TextButton(
+                onPressed: () => controller.loadAudit(more: true),
+                child: Text(context.tr('Load More')),
+              ),
           ],
         ),
-        if (_open) ...<Widget>[
-          Padding(
-            padding: const EdgeInsets.all(AleraTokens.space16),
-            child: Column(
-              crossAxisAlignment: .start,
-              children: <Widget>[
-                Text(context.tr('More Hidden File Names')),
-                const SizedBox(height: AleraTokens.space4),
-                ExternalNote(
-                  context.tr(
-                    'One pattern per line, such as *.local. Keys, credentials and ignored files are always hidden.',
-                  ),
-                ),
-                const SizedBox(height: AleraTokens.space8),
-                TextField(
-                  key: const ValueKey('external-deny-globs'),
-                  controller: _globs,
-                  minLines: 2,
-                  maxLines: 8,
-                ),
-                const SizedBox(height: AleraTokens.space8),
-                OutlinedButton(
-                  onPressed: controller.busy ? null : _save,
-                  child: Text(context.tr('Save File Names')),
-                ),
-              ],
-            ),
-          ),
-          ExternalRow(
-            title: context.tr('Recent Calls'),
-            details: <Widget>[
-              if (controller.auditError case final failure?)
-                ExternalNote(failure.toString(), color: AleraTokens.error)
-              else if (controller.auditLoaded && controller.audit.isEmpty)
-                ExternalNote(context.tr('No calls yet.')),
-              for (final record in controller.audit) _record(context, record),
-            ],
-            controls: <Widget>[
-              TextButton(
-                onPressed: controller.loadAudit,
-                child: Text(context.tr('Refresh')),
-              ),
-              if (controller.auditHasMore)
-                TextButton(
-                  onPressed: () => controller.loadAudit(more: true),
-                  child: Text(context.tr('Load More')),
-                ),
-            ],
-          ),
-        ],
       ],
     );
   }

@@ -88,8 +88,10 @@ class RuntimeExternalAgentsRepository(final RuntimeHostClient _client) {
   Future<SlackConnector> slack() async =>
       SlackConnector.fromList(await _client.runtimeRequest('connector.list'));
 
-  Future<void> saveSlack(SlackConnector connector) =>
-      _client.runtimeRequest('connector.set', connector.toSetPayload());
+  Future<SlackConnector> saveSlack(SlackConnector connector) async =>
+      SlackConnector.fromList(
+        await _client.runtimeRequest('connector.set', connector.toSetPayload()),
+      );
 
   /// [secret] is `userToken` or `webhook`. The value is never read back.
   Future<void> setSecret(String connectorId, String secret, String value) =>

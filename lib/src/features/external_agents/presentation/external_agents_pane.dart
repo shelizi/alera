@@ -29,7 +29,7 @@ class _ExternalAgentsSettingsPaneState
     extends ConsumerState<ExternalAgentsSettingsPane> {
   late final ExternalAgentsController _controller;
 
-  /// Used while there is no connector to keep it.
+  /// Used where the Host has no connector to keep it.
   bool _useSubagents = true;
 
   @override
@@ -62,7 +62,19 @@ class _ExternalAgentsSettingsPaneState
     await _controller.setEnabled(enabled);
   }
 
+  /// Kept by the connector, which is stored turned off if there is none yet.
+  void _setSubagents(bool value) {
+    final slack = _controller.slack;
+    if (slack == null) {
+      setState(() => _useSubagents = value);
+    } else {
+      _controller.saveSlack(slack.copyWith(useSubagents: value));
+    }
+  }
+
+  /// Keyed, so that an error above does not throw away what is being typed.
   Widget _keyed(String id, Widget child) => Padding(
+    key: ValueKey('external-block-$id'),
     padding: const EdgeInsets.only(bottom: AleraTokens.space16),
     child: KeyedSubtree(key: widget.groupKeys[id], child: child),
   );
@@ -110,7 +122,7 @@ class _ExternalAgentsSettingsPaneState
         return Column(
           mainAxisSize: .min,
           children: <Widget>[
-            Text(failure.toString()),
+            Text(externalReason(context, failure.toString())),
             TextButton(
               onPressed: _controller.refresh,
               child: Text(context.tr('Try Again')),
@@ -128,6 +140,7 @@ class _ExternalAgentsSettingsPaneState
         children: <Widget>[
           if (_controller.error case final failure?)
             Padding(
+              key: const ValueKey('external-error'),
               padding: const EdgeInsets.only(bottom: AleraTokens.space12),
               child: ExternalNote(
                 externalReason(context, failure.toString()),
@@ -137,7 +150,13 @@ class _ExternalAgentsSettingsPaneState
           _keyed('external', _master(access)),
           if (access.enabled) ...<Widget>[
             _keyed('pending', ExternalPendingGroup(controller: _controller)),
-            _keyed('agents', ExternalConnectedGroup(controller: _controller)),
+            _keyed(
+              'agents',
+              ExternalConnectedGroup(
+                controller: _controller,
+                useSubagents: useSubagents,
+              ),
+            ),
             _keyed(
               'projects',
               ExternalProjectsGroup(
@@ -148,30 +167,21 @@ class _ExternalAgentsSettingsPaneState
                 ],
               ),
             ),
-            _keyed('advanced', ExternalAdvancedGroup(controller: _controller)),
             _keyed(
               'texts',
               ExternalTextsGroup(
                 useSubagents: useSubagents,
                 channelName: _controller.slack?.channelLabel ?? '',
-                onUseSubagents: _controller.busy
+                onUseSubagents:
+                    _controller.busy ||
+                        _controller.turningOff ||
+                        (_controller.slack == null &&
+                            _controller.slackError != null)
                     ? null
-                    : (value) {
-                        final slack = _controller.slack;
-                        if (slack == null || !slack.saved) {
-                          setState(() => _useSubagents = value);
-                          _controller.slack = slack?.copyWith(
-                            useSubagents: value,
-                          );
-                        } else {
-                          _controller.saveSlack(
-                            slack.copyWith(useSubagents: value),
-                          );
-                        }
-                      },
+                    : _setSubagents,
               ),
             ),
-            if (_controller.slack != null)
+            if (_controller.slack != null || _controller.slackError != null)
               _keyed(
                 'slack',
                 ExternalSlackGroup(
@@ -183,6 +193,7 @@ class _ExternalAgentsSettingsPaneState
                   ],
                 ),
               ),
+            _keyed('advanced', ExternalAdvancedGroup(controller: _controller)),
           ],
         ],
       ),

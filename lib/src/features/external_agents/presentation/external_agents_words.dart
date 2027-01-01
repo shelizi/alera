@@ -13,10 +13,13 @@ final RegExp _secretFiles = RegExp(
   r'^(.*): version control holds keys or credentials: (.*)$',
   dotAll: true,
 );
+final RegExp _errorPrefix = RegExp(r'^(Bad state|FormatException): ');
 final RegExp _noRepository = RegExp(r'^(.*): not a readable git repository\.$');
 
 /// The Host says why in English. The known reasons are translated.
-String externalReason(BuildContext context, String reason) {
+String externalReason(BuildContext context, String failure) {
+  // The client wraps a refusal of the Host in an error with its own prefix.
+  final reason = failure.replaceFirst(_errorPrefix, '');
   if (_secretFiles.firstMatch(reason) case final match?) {
     return context.trTemplate(
       'Version control holds keys or credentials: {files}',
