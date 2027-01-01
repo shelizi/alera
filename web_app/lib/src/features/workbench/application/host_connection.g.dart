@@ -53,7 +53,7 @@ final class HostConnectionProvider
   }
 }
 
-String _$hostConnectionHash() => r'8278e8d2200cf9c920d0242b4d33e4cde01bcbf0';
+String _$hostConnectionHash() => r'fab927042a2cccb7caafea8105f4b0e34313f272';
 
 /// The live client of one Host. A lost transport reconnects with backoff.
 
@@ -163,7 +163,7 @@ final class HostCatalogProvider
   }
 }
 
-String _$hostCatalogHash() => r'f0c42340ce8e2c8cec0c83cf690aa95cbd75c765';
+String _$hostCatalogHash() => r'e0934301ec5a73c77afbc3560bdaf7305afa89ef';
 
 final class HostCatalogFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<HostCatalog>, String> {

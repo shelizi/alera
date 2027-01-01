@@ -56,7 +56,7 @@ final class AgentQuotasProvider
   }
 }
 
-String _$agentQuotasHash() => r'149ec9e135b19d0bd6b0045aa28c279211908c46';
+String _$agentQuotasHash() => r'f412bfe7350591e279406e8a171dedbc7504269d';
 
 /// What is left of the plans of the Agents, in the desktop's order. Null with
 /// a Host that cannot tell.
