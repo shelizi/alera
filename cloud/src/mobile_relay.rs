@@ -385,6 +385,8 @@ impl MobileRelay {
         let Some(group) = state.groups.get_mut(key) else {
             return;
         };
+        #[allow(clippy::collapsible_match)]
+        // Retiring a client changes the group, which a guard may not do.
         match identity.role {
             Role::Runtime if group.runtime.generation == generation => {
                 group.close(code);
@@ -528,16 +530,15 @@ impl PeerLink {
                 if !target.ready {
                     return Ok(());
                 }
-                if self.relay.enqueue(target, bytes).is_err() {
-                    if self
+                if self.relay.enqueue(target, bytes).is_err()
+                    && self
                         .relay
                         .disconnect_client(group, &id, 1013, true)
                         .is_err()
-                    {
-                        group.close(1013);
-                        state.groups.remove(&self.key);
-                        return Err(RelayError::Busy);
-                    }
+                {
+                    group.close(1013);
+                    state.groups.remove(&self.key);
+                    return Err(RelayError::Busy);
                 }
             }
         }

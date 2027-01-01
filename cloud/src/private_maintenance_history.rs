@@ -112,7 +112,7 @@ pub(super) fn archive(root: &Path, id: Uuid, value: &Value) -> anyhow::Result<()
     );
     let bytes = serde_json::to_vec(value)?;
     ensure!(
-        bytes.len() as u64 + 1 <= MAX_RECORD,
+        (bytes.len() as u64) < MAX_RECORD,
         "maintenance history record too large"
     );
     let mut file = tempfile::NamedTempFile::new_in(&dir)?;

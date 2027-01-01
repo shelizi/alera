@@ -215,7 +215,7 @@ fn read(root: &Path, scope: &Scope, now: i64) -> anyhow::Result<Value> {
         return Ok(unavailable("scopeMismatch"));
     }
     let age = now.saturating_sub(record.observed_at);
-    if age < 0 || age > MAX_AGE {
+    if !(0..=MAX_AGE).contains(&age) {
         return Ok(unavailable("stale"));
     }
     if !record.running {

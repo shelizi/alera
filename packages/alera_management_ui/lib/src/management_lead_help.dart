@@ -53,45 +53,47 @@ class ManagementLeadHelp extends StatelessWidget {
     return Padding(
       key: const Key('management-lead-help'),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
+      // The messages keep their place on a small screen, also with large text.
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: min(280, height * 0.4)),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: ManagementText(
-                  message,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-              if (onCheck != null && !typing)
-                TextButton(
-                  key: const Key('management-lead-check'),
-                  style: _compact,
-                  onPressed: checking ? null : onCheck,
-                  child: ManagementText(
-                    checking ? 'Checking...' : 'Check Again',
-                  ),
-                ),
-            ],
-          ),
-          // The messages keep their place on a small screen.
-          if (problems.isNotEmpty && !typing)
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: min(200, height * 0.3)),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              // The button takes the next line where it does not fit.
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    for (final problem in problems) ..._help(context, problem),
+                    ManagementText(
+                      message,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                    if (onCheck != null && !typing)
+                      TextButton(
+                        key: const Key('management-lead-check'),
+                        style: _compact,
+                        onPressed: checking ? null : onCheck,
+                        child: ManagementText(
+                          checking ? 'Checking...' : 'Check Again',
+                        ),
+                      ),
                   ],
                 ),
               ),
-            ),
-          if (check == .nothing && !typing)
-            const ManagementText('Checked again. No Agent is ready yet.'),
-        ],
+              if (!typing) ...[
+                for (final problem in problems) ..._help(context, problem),
+                if (check == .nothing)
+                  const ManagementText('Checked again. No Agent is ready yet.'),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

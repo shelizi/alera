@@ -1,6 +1,7 @@
 //! The binary must reject unsupported mode/driver pairs before opening any DB.
 use std::process::Command;
 
+#[allow(clippy::disallowed_methods, clippy::expect_used)] // Starts the built binary for the tests.
 fn run(mode: Option<&str>, driver: Option<&str>, args: &[&str]) -> std::process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_alera-cloud"));
     command
@@ -63,6 +64,7 @@ fn private_postgres_requires_its_own_connection_config() {
 
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL cluster and empty alera_private_cli and alera_private_occupied databases"]
+#[allow(clippy::disallowed_methods)] // The test starts the built binary.
 async fn private_postgres_binary_init_admin_serve_and_revocation() -> anyhow::Result<()> {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
     use serde_json::{json, Value};
@@ -288,6 +290,7 @@ fn migration_cli_rejects_unconfirmed_or_wrong_direction() {
 }
 #[test]
 #[ignore = "requires disposable PostgreSQL cluster and empty alera_private_migrate_cli database"]
+#[allow(clippy::disallowed_methods)] // The test starts the built binary.
 fn migration_cli_roundtrip_with_secret_file() -> anyhow::Result<()> {
     use serde_json::Value;
     use url::Url;

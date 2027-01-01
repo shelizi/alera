@@ -10,11 +10,7 @@ use anyhow::{ensure, Context};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection as _, PgConnection};
-use std::{
-    fs,
-    path::PathBuf,
-    time::Duration,
-};
+use std::{fs, path::PathBuf, time::Duration};
 
 const TARGET_FILE: &str = "ALERA_WEB_ADMIN_RESTORE_POSTGRES_URL_FILE";
 

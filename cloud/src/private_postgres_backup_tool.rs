@@ -227,6 +227,7 @@ impl Tools {
             opts.mode(0o600);
         }
         let file = opts.open(path)?;
+        #[allow(clippy::disallowed_methods)] // Runs the configured PostgreSQL client program.
         let mut command = Command::new(&self.dump);
         source.configure(&mut command, passfile.path());
         command
@@ -246,6 +247,7 @@ impl Tools {
     }
     pub(super) fn verify(&self, path: &Path) -> anyhow::Result<()> {
         live_diagnostics::regular_file(path)?;
+        #[allow(clippy::disallowed_methods)] // Runs the configured PostgreSQL client program.
         let mut command = Command::new(&self.restore);
         clean_env(&mut command);
         // Decode the complete archive to SQL, discard stdout. This checks
@@ -264,6 +266,7 @@ impl Tools {
     ) -> anyhow::Result<()> {
         live_diagnostics::regular_file(path)?;
         let passfile = target.passfile(dir)?;
+        #[allow(clippy::disallowed_methods)] // Runs the configured PostgreSQL client program.
         let mut command = Command::new(&self.restore);
         target.configure(&mut command, passfile.path());
         // No --clean, --create, arbitrary SQL or role override. The caller

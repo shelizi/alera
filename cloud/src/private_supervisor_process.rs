@@ -30,6 +30,7 @@ impl Children {
             ("serve", &mut children.relay),
             ("web-admin", &mut children.admin),
         ] {
+            #[allow(clippy::disallowed_methods)] // The supervisor starts its own binary.
             let mut command = Command::new(&exe);
             command
                 .args(["private", name])
