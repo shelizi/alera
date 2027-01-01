@@ -166,3 +166,19 @@ async fn a_large_diff_is_cut_and_says_so() {
         .unwrap();
     assert!(one.get("truncated").is_none());
 }
+
+/// git2 panicked on the mode Windows reports for a link in the worktree.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_link_on_windows_is_hidden_and_not_a_failure() {
+    let fixture = Fixture::new().await;
+    let target = fixture.outside.join("linked.rs");
+    std::fs::write(&target, "outside words\n").unwrap();
+    // Making a link needs a right that not every Windows user has.
+    if std::os::windows::fs::symlink_file(&target, fixture.worktree.join("link.rs")).is_err() {
+        return;
+    }
+    let result = fixture.call("diff", json!({})).await.unwrap();
+    assert_eq!(result["hiddenFiles"], 1);
+    assert!(!result["patch"].as_str().unwrap().contains("outside words"));
+}

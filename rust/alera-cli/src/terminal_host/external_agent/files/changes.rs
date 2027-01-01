@@ -94,9 +94,16 @@ pub(super) fn diff(
                 continue;
             }
         }
-        let special = [delta.old_file().mode(), delta.new_file().mode()]
-            .iter()
-            .any(|mode| matches!(mode, FileMode::Link | FileMode::Commit));
+        // git2 panics on the mode Windows gives a symbolic link in the worktree,
+        // so a link is told apart before any mode is asked for.
+        let linked = file.path().is_some_and(|path| {
+            let found = worktree.join(path).symlink_metadata();
+            found.is_ok_and(|found| found.file_type().is_symlink())
+        });
+        let special = linked
+            || [delta.old_file().mode(), delta.new_file().mode()]
+                .iter()
+                .any(|mode| matches!(mode, FileMode::Link | FileMode::Commit));
         let Some(path) = path.filter(|path| !special && shows(&view, path)) else {
             hidden += 1;
             continue;
