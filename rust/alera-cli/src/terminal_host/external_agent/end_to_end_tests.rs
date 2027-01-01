@@ -436,7 +436,7 @@ async fn a_new_read_only_connection_waits_then_reports_but_changes_nothing() {
         .ok(
             "work_report",
             "read",
-            json!({ "claimId": claim, "requestId": "request-report",
+            json!({ "claimId": claim, "requestId": "request-report-read-only",
                 "outcome": "done", "summary": "Read the file." }),
         )
         .await;
@@ -457,7 +457,8 @@ async fn a_revocation_waits_for_the_writes_and_stops_one_not_yet_made() {
 
     // Stands for a change that is being written.
     let worktree = dunce::canonicalize(repo.path()).unwrap();
-    let writing = super::super::worktree_lock(&worktree).lock_owned().await;
+    let lock = super::super::worktree_lock(&worktree);
+    let writing = lock.clone().lock_owned().await;
     let id = uuid::Uuid::new_v4().to_string();
     let arguments = json!({ "claimId": claim, "requestId": "request-patch-revoked", "changes": [
         { "op": "create", "path": "b.txt", "content": "new\n" }
@@ -475,6 +476,18 @@ async fn a_revocation_waits_for_the_writes_and_stops_one_not_yet_made() {
     )
     .unwrap();
     assert!(cloud.link.handle_frame(&patch).unwrap().is_none());
+    // Revoked before it waits for the lock, it is refused at once instead. This
+    // test and its guard hold the lock twice; the waiting change is the third.
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while Arc::strong_count(&lock) < 3 {
+            tokio::select! {
+                reply = cloud.link.next_result() => panic!("answered early: {reply:?}"),
+                () = tokio::time::sleep(Duration::from_millis(10)) => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
     let short = Duration::from_millis(500);
     assert!(tokio::time::timeout(short, cloud.link.next_result())
         .await
