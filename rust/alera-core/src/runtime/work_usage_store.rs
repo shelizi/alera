@@ -366,6 +366,52 @@ impl RuntimeStore {
         Ok(Some(count))
     }
 
+    /// Stores a completed lead Bot turn directly under `lead:{chat_id}`.
+    pub async fn insert_lead_work_use(
+        &self,
+        assignment_id: &str,
+        agent: &str,
+        started_at: i64,
+        ended_at: i64,
+        used: &WorkUse,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let tokens = used.tokens;
+        sqlx::query(
+            "INSERT INTO workUsage(assignmentId,agent,startedAt,endedAt,measuredAt,accountKey,model,effort,inputTokens,cachedInputTokens,cacheCreationTokens,outputTokens,weekPercent,sessionPercent,shared,algorithmVersion) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        )
+        .bind(assignment_id)
+        .bind(agent)
+        .bind(started_at)
+        .bind(ended_at)
+        .bind(now.timestamp_millis())
+        .bind(&used.account_key)
+        .bind(&used.model)
+        .bind(&used.effort)
+        .bind(tokens.map(|t| t.input))
+        .bind(tokens.map(|t| t.cached_input))
+        .bind(tokens.map(|t| t.cache_creation))
+        .bind(tokens.map(|t| t.output))
+        .bind(used.week_percent)
+        .bind(used.session_percent)
+        .bind(used.shared)
+        .bind(used.algorithm_version)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Currently running local assignments with a readable native conversation ID.
+    pub async fn running_assignments_for_usage(&self) -> Result<Vec<(String, String, String)>> {
+        sqlx::query_as(
+            "SELECT a.id,a.agentType,c.nativeId FROM botAssignments a JOIN assignmentConversations c ON c.assignmentId=a.id WHERE a.state='running' AND a.profileId<>? AND a.workerBotId IS NULL AND a.hostId IS NULL",
+        )
+        .bind(FOLLOWED_AGENT)
+        .fetch_all(self.pool())
+        .await
+        .map_err(Into::into)
+    }
+
     /// Turns with a figure, oldest first.
     pub async fn measured_work_since(&self, since: i64) -> Result<Vec<MeasuredWork>> {
         sqlx::query("SELECT * FROM workUsage WHERE measuredAt IS NOT NULL AND inputTokens IS NOT NULL AND endedAt>=? ORDER BY endedAt,id")

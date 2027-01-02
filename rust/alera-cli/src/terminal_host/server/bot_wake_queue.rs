@@ -131,6 +131,9 @@ impl ServerActor {
             .time("quotaPauses", self.process_quota_pauses(now))
             .await;
         let usage = times.time("workUsage", self.measure_work_usage(now)).await;
+        let running_usage = times
+            .time("runningWorkUsage", self.sample_running_work_usage(now))
+            .await;
         let left_todos = times
             .time("todos", self.queue_ready_todo_reminders(now))
             .await;
@@ -154,6 +157,7 @@ impl ServerActor {
             .chain(quota)
             .chain(thresholds)
             .chain(usage)
+            .chain(running_usage)
             .chain(hooks)
             .chain(warm)
             .chain(idle)

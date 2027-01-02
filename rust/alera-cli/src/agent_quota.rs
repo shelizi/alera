@@ -710,8 +710,8 @@ include!("agent_quota/quota_backtest.rs");
 include!("agent_quota/quota_backtest_tests.rs");
 mod usage;
 pub(crate) use usage::{
-    fetch_agent_usage, fetch_native_usage_profiles, read_session_use, AccountRise, QuotaRise,
-    SessionUse,
+    fetch_agent_usage, fetch_native_usage_profiles, read_session_delta, read_session_use,
+    AccountRise, QuotaRise, SessionDeltaUse, SessionUse, TranscriptCursor,
 };
 
 fn numeric(value: &Value) -> Option<f64> {

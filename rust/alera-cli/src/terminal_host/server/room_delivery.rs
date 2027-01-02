@@ -581,6 +581,8 @@ impl ServerActor {
                 chat.posted_sequence = turn.until;
                 self.notice_lead_work(&answered).await?;
                 if turn.complete && chat.project_id.is_none() {
+                    self.record_lead_turn_usage(&chat.chat_id, &chat.bot_id, now)
+                        .await;
                     self.check_todos_after_turn(&chat.bot_id, &chat.chat_id, now)
                         .await;
                 }

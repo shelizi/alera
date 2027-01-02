@@ -365,6 +365,18 @@ pub enum ServerCommand {
         result: HostResult<Value>,
     },
     WorkUseRead(Box<super::bot_work_usage::WorkUseRead>),
+    RunningWorkSampled {
+        assignment_id: String,
+        agent: String,
+        delta: Box<crate::agent_quota::SessionDeltaUse>,
+        sampled_at: i64,
+    },
+    LeadTurnUsageRead {
+        chat_id: String,
+        agent: String,
+        ended_at: i64,
+        delta: Box<crate::agent_quota::SessionDeltaUse>,
+    },
     QuotaCalibrated {
         generation: u64,
         rows: Vec<alera_core::runtime::QuotaCalibrationRow>,

@@ -247,6 +247,179 @@ fn session_use(
     })
 }
 
+/// Byte cursor for reading only newly appended lines from one session file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TranscriptCursor {
+    pub(crate) path: PathBuf,
+    pub(crate) account_key: String,
+    pub(crate) offset: u64,
+    pub(crate) model: String,
+}
+
+/// Token delta read strictly from bytes appended after a previous cursor.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SessionDeltaUse {
+    pub(crate) account_key: String,
+    pub(crate) model: String,
+    pub(crate) input: u64,
+    pub(crate) cached_input: u64,
+    pub(crate) cache_creation: u64,
+    pub(crate) output: u64,
+    pub(crate) weight: f64,
+    pub(crate) cursor: TranscriptCursor,
+}
+
+fn read_appended_records(
+    path: &Path,
+    provider: UsageProvider,
+    from_offset: u64,
+) -> Option<(Vec<UsageRecord>, u64)> {
+    use std::io::{BufRead, Seek, SeekFrom};
+    let metadata = path.metadata().ok()?;
+    let len = metadata.len();
+    let start = if len < from_offset { 0 } else { from_offset };
+    if start == len {
+        return Some((Vec::new(), len));
+    }
+    let mut file = std::fs::File::open(path).ok()?;
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut reader = std::io::BufReader::new(file);
+    let mut records = Vec::new();
+    let mut codex_state = CodexScanState::default();
+    let mut buf = String::new();
+    let mut consumed = start;
+    loop {
+        buf.clear();
+        let n = reader.read_line(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        // Only consume complete newline-terminated lines so partial writes are
+        // picked up on the next delta read.
+        if !buf.ends_with('\n') {
+            break;
+        }
+        consumed = consumed.saturating_add(n as u64);
+        let line = buf.trim_end_matches(&['\r', '\n'][..]);
+        if !might_carry_usage(line, provider) {
+            continue;
+        }
+        match provider {
+            UsageProvider::Claude => records.extend(parse_claude_line(line)),
+            UsageProvider::Codex => records.extend(parse_codex_line(line, &mut codex_state)),
+            UsageProvider::Grok => records.extend(parse_grok_line(line)),
+        }
+    }
+    Some((records, consumed))
+}
+
+fn delta_from_file(
+    path: &Path,
+    provider: UsageProvider,
+    account_key: String,
+    from_offset: u64,
+    last_model: String,
+    rates: &pricing::RateTable,
+) -> Option<SessionDeltaUse> {
+    let (records, next_offset) = read_appended_records(path, provider, from_offset)?;
+    let mut totals = UsageTokenTotals::default();
+    let mut weight = 0.0;
+    let mut model = last_model;
+    for record in records {
+        totals.add(&record.totals);
+        weight += pricing::quota_weight(rates, &record)
+            .unwrap_or_else(|| fallback_weight(&record.totals));
+        if !record.model.is_empty() {
+            model = record.model;
+        }
+    }
+    Some(SessionDeltaUse {
+        account_key: account_key.clone(),
+        model: model.clone(),
+        input: totals.uncached_input_tokens,
+        cached_input: totals.cached_input_tokens,
+        cache_creation: totals.cache_creation_tokens,
+        output: totals.output_tokens,
+        weight,
+        cursor: TranscriptCursor {
+            path: path.to_path_buf(),
+            account_key,
+            offset: next_offset,
+            model,
+        },
+    })
+}
+
+/// Reads only newly appended bytes of a running worker or finished lead turn.
+/// Once a `TranscriptCursor` is known, no directory walk is performed.
+pub(crate) async fn read_session_delta(
+    agent: &str,
+    claude_profiles: Value,
+    session: String,
+    cursor: Option<TranscriptCursor>,
+) -> Option<SessionDeltaUse> {
+    let provider = [
+        UsageProvider::Claude,
+        UsageProvider::Codex,
+        UsageProvider::Grok,
+    ]
+    .into_iter()
+    .find(|provider| provider.as_str() == agent)?;
+    let (rates, _) = pricing::cached_rates_for_native_usage().await;
+    if let Some(existing) = cursor.filter(|c| c.path.is_file()) {
+        return tokio::task::spawn_blocking(move || {
+            delta_from_file(
+                &existing.path,
+                provider,
+                existing.account_key,
+                existing.offset,
+                existing.model,
+                &rates,
+            )
+        })
+        .await
+        .ok()?;
+    }
+    if session.len() < 8 {
+        return None;
+    }
+    let request = UsageRequest {
+        since_day: String::new(),
+        until_day: String::new(),
+        include_grok: provider == UsageProvider::Grok,
+        grok_executable_path: None,
+        claude_default_enabled: true,
+        claude_profiles: serde_json::from_value(claude_profiles).unwrap_or_default(),
+    };
+    let mut sources = resolve_sources(&request).await.ok()?;
+    sources.retain(|source| source.provider == provider);
+    tokio::task::spawn_blocking(move || {
+        for source in &sources {
+            if !source.directory.is_dir() {
+                continue;
+            }
+            let earliest = now_millis() - 24 * 60 * 60 * 1000;
+            let (files, _) = list_transcript_files(&source.directory, earliest, source.provider);
+            let Some(path) = files.into_iter().find(|path| {
+                path.strip_prefix(&source.directory)
+                    .is_ok_and(|rel| rel.to_string_lossy().contains(&session))
+            }) else {
+                continue;
+            };
+            let account_key = crate::agent_quota::history_account(&source.account_id)
+                .unwrap_or_else(|| "default".to_string());
+            if let Some(delta) =
+                delta_from_file(&path, provider, account_key, 0, String::new(), &rates)
+            {
+                return Some(delta);
+            }
+        }
+        None
+    })
+    .await
+    .ok()?
+}
+
 #[cfg(test)]
 mod work_usage_tests {
     use super::*;
@@ -407,5 +580,31 @@ mod work_usage_tests {
         std::fs::write(dir.path().join(format!("{OWN}.jsonl")), "{}").unwrap();
         assert_eq!(read(OWN), None);
         assert_eq!(read("2807"), None);
+    }
+
+    #[test]
+    fn read_appended_records_reads_only_new_complete_lines_after_offset() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("delta.jsonl");
+        let start = now_millis() - 30_000;
+        let first = format!("{}\n", line(OWN, "m1", start, 100));
+        std::fs::write(&path, &first).unwrap();
+
+        let (r1, off1) = read_appended_records(&path, UsageProvider::Claude, 0).unwrap();
+        assert_eq!(r1.len(), 1);
+        assert_eq!(r1[0].totals.output_tokens, 100);
+        assert_eq!(off1, first.len() as u64);
+
+        // Appending a second line reads only the new line; a partial line waits.
+        let second = format!("{}\n{{\"type\":\"ass", line(OWN, "m2", start + 1000, 250));
+        let mut content = first.clone();
+        content.push_str(&second);
+        std::fs::write(&path, &content).unwrap();
+
+        let (r2, off2) = read_appended_records(&path, UsageProvider::Claude, off1).unwrap();
+        assert_eq!(r2.len(), 1);
+        assert_eq!(r2[0].totals.output_tokens, 250);
+        let expected_off2 = first.len() + format!("{}\n", line(OWN, "m2", start + 1000, 250)).len();
+        assert_eq!(off2, expected_off2 as u64);
     }
 }

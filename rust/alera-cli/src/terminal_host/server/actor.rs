@@ -636,6 +636,21 @@ impl ServerActor {
             ServerCommand::WorkUseRead(read) => {
                 self.finish_work_usage(*read, chrono::Utc::now()).await
             }
+            ServerCommand::RunningWorkSampled {
+                assignment_id,
+                agent,
+                delta,
+                sampled_at,
+            } => self.finish_running_work_sample(assignment_id, agent, *delta, sampled_at),
+            ServerCommand::LeadTurnUsageRead {
+                chat_id,
+                agent,
+                ended_at,
+                delta,
+            } => {
+                self.finish_lead_turn_usage(chat_id, agent, ended_at, *delta, chrono::Utc::now())
+                    .await
+            }
             ServerCommand::AgentQuotaClaudeTuiFinished {
                 client_id,
                 request_id,
