@@ -8,6 +8,7 @@ import 'management_dispatch_order_editor.dart';
 import 'management_lead_fresh_chat.dart';
 import 'management_localizations.dart';
 import 'management_rooms_controller.dart';
+import 'management_sub_page.dart';
 
 const managementLeadInstructions =
     "Answer short questions yourself. Do only quick work yourself and give long work, including tests, to an Agent. For a project, plan briefly, hand each part to a suitable Agent and check the result. Use an open Agent when it fits, otherwise start one, Claude if none is named. When you pass a message on, quote the user and add what to do, what is decided, and what the Agent needs. Check alera.list_agent_quotas before large tasks: skip Agents nearly out and use up weekly quotas before they reset.";
@@ -91,6 +92,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   @override
   void dispose() {
     _instructions.dispose();
+    _orderChanges.dispose();
     for (final row in [..._orderRows, ..._leadRows]) {
       row.dispose();
     }
@@ -147,6 +149,75 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
         reordered(_knownLeadOrder, _leadRows);
   }
 
+  /// The rows live here, so that leaving their page loses nothing.
+  final _orderChanges = ValueNotifier(0);
+
+  void _changeOrder(VoidCallback change) {
+    change();
+    _orderChanges.value++;
+  }
+
+  Widget _orderEditor(bool lead) {
+    final rows = lead ? _leadRows : _orderRows;
+    return ManagementDispatchOrderEditor(
+      lead: lead,
+      rows: rows,
+      enabled: !_saving,
+      onAdd: () => _changeOrder(() => _addOrderRow(rows, lead)),
+      onMoveUp: (index) =>
+          _changeOrder(() => _moveOrderRow(rows, index, index - 1)),
+      onMoveDown: (index) =>
+          _changeOrder(() => _moveOrderRow(rows, index, index + 1)),
+      onRemove: (index) => _changeOrder(() => _removeOrderRow(rows, index)),
+      onAgentChanged: (index, agent) => _changeOrder(
+        () => setState(() {
+          rows[index].agent = agent;
+          _invalidOrder = false;
+        }),
+      ),
+      loadModels: (agent) =>
+          widget.rooms.client.roomAgentModels('installed:$agent'),
+    );
+  }
+
+  Future<void> _openOrder(bool lead) async {
+    final locale = managementLocale(context);
+    await showDialog<void>(
+      context: context,
+      useSafeArea: false,
+      builder: (_) => ManagementLocaleScope(
+        locale: locale,
+        child: ManagementSubPage(
+          title: lead ? 'Lead Agent Order' : 'Dispatch Order',
+          child: ListenableBuilder(
+            listenable: _orderChanges,
+            builder: (context, _) => SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: _orderEditor(lead),
+            ),
+          ),
+        ),
+      ),
+    );
+    // Models and efforts were typed into the rows themselves.
+    if (mounted) setState(() {});
+  }
+
+  Widget _orderSummary({required bool lead}) {
+    final rows = lead ? _leadRows : _orderRows;
+    final known = (lead ? _knownLeadOrder : _knownOrder)!;
+    final entries = [for (final row in rows) row.toEntry()];
+    return ManagementDispatchOrderSummary(
+      lead: lead,
+      agents: [
+        for (final row in rows) managementDispatchAgentName(context, row.agent),
+      ],
+      changed: !sameDispatchOrder(entries, known),
+      invalid: !validLocalDispatchOrder(entries),
+      onOpen: () => unawaited(_openOrder(lead)),
+    );
+  }
+
   void _close() {
     // Saving may end while the dialog is already on its way out.
     if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context);
@@ -201,190 +272,187 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        _hint(
+          context,
+          'The lead gets every message that names nobody. You can still write to others with @.',
+        ),
+        if (widget.rooms.settingsNews case final device?)
+          ManagementText(
+            '{device} uploaded newer lead settings. Review them in Settings > Configuration Sync.',
+            key: const Key('management-lead-news'),
+            values: {'device': device},
+            style: TextStyle(color: theme.colorScheme.primary),
+          ),
+        TextField(
+          key: const Key('management-lead-instructions'),
+          controller: _instructions,
+          enabled: !_saving,
+          maxLength: _maxInstructions,
+          minLines: 3,
+          maxLines: 6,
+          decoration: InputDecoration(
+            labelText: managementText(context, 'Instructions'),
+            alignLabelWithHint: true,
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: _saving
+                ? null
+                : () => setState(
+                    () => _instructions.text = managementText(
+                      context,
+                      managementLeadInstructions,
+                    ),
+                  ),
+            child: const ManagementText('Restore Default'),
+          ),
+        ),
+        SwitchListTile(
+          key: const Key('management-lead-asks'),
+          contentPadding: EdgeInsets.zero,
+          title: const ManagementText('Ask Before Starting Workers'),
+          subtitle: const ManagementText(
+            'The lead asks in the group chat and waits for your answer. This is an instruction to it, not a lock.',
+          ),
+          value: _asksFirst,
+          onChanged: _saving
+              ? null
+              : (value) => setState(() => _asksFirst = value),
+        ),
+        if (_knownLimit != null)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const ManagementText('Workers at the Same Time'),
+            subtitle: const ManagementText(
+              'How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.',
+            ),
+            trailing: DropdownButton<int>(
+              key: const Key('management-worker-limit'),
+              value: _limit,
+              items: [
+                for (final limit in managementWorkerLimits)
+                  DropdownMenuItem(
+                    value: limit,
+                    child: limit == 0
+                        ? const ManagementText('No Limit')
+                        : Text('$limit'),
+                  ),
+              ],
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() => _limit = value),
+            ),
+          ),
+        if (_knownReportFormat != null)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const ManagementText('Agent Report Format'),
+            subtitle: const ManagementText(
+              'Outline (default) asks Agents for commit hash, key files, test results, and risks, adding details only when needed. Full keeps the existing format with no extra instructions.',
+            ),
+            trailing: DropdownButton<String>(
+              key: const Key('management-report-format'),
+              value: _reportFormat,
+              items: const [
+                DropdownMenuItem(
+                  value: 'outline',
+                  child: ManagementText('Outline'),
+                ),
+                DropdownMenuItem(value: 'full', child: ManagementText('Full')),
+              ],
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() => _reportFormat = value),
+            ),
+          ),
+        if (_knownLeadOrder != null) _orderSummary(lead: true),
+        if (_knownOrder != null) _orderSummary(lead: false),
+        ManagementFreshChatSettings(
+          rooms: widget.rooms,
+          sourceBlocked: _changed,
+          // What was typed must not be lost to a link.
+          onSource: (message) => Navigator.of(context).pop(message),
+        ),
+        if (widget.rooms.wakesADay != null || widget.rooms.keepWarm != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const Key('management-lead-checks'),
+              onPressed: () => unawaited(
+                showManagementCheckSettings(context, rooms: widget.rooms),
+              ),
+              icon: const Icon(Icons.autorenew, size: 16),
+              label: const ManagementText('Automatic Checks'),
+            ),
+          ),
+        if (_invalidOrder)
+          ManagementText(
+            'Duplicate entries or invalid model/effort values cannot be saved.',
+            key: const Key('management-dispatch-order-error'),
+            style: TextStyle(color: theme.colorScheme.error),
+          ),
+        if (_failed)
+          ManagementText(
+            'The lead could not be changed. Wait until it has answered, then try again.',
+            style: TextStyle(color: theme.colorScheme.error),
+          ),
+      ],
+    );
+    final actions = <Widget>[
+      TextButton(onPressed: _close, child: const ManagementText('Cancel')),
+      FilledButton(
+        key: const Key('management-lead-save'),
+        onPressed: !_saving ? () => unawaited(_save()) : null,
+        child: const ManagementText('Save'),
+      ),
+    ];
+    if (managementFullScreen(context)) {
+      return Dialog.fullscreen(
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: ManagementText(
+                  'Lead Settings',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: content,
+                ),
+              ),
+              // Saving stays in reach however long the settings are.
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: OverflowBar(
+                  alignment: MainAxisAlignment.end,
+                  spacing: 8,
+                  children: actions,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return AlertDialog(
       scrollable: true,
       insetPadding: const EdgeInsets.all(16),
       title: const ManagementText('Lead Settings'),
-      content: SizedBox(
-        width: 460,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 12,
-          children: [
-            _hint(
-              context,
-              'The lead gets every message that names nobody. You can still write to others with @.',
-            ),
-            if (widget.rooms.settingsNews case final device?)
-              ManagementText(
-                '{device} uploaded newer lead settings. Review them in Settings > Configuration Sync.',
-                key: const Key('management-lead-news'),
-                values: {'device': device},
-                style: TextStyle(color: theme.colorScheme.primary),
-              ),
-            TextField(
-              key: const Key('management-lead-instructions'),
-              controller: _instructions,
-              enabled: !_saving,
-              maxLength: _maxInstructions,
-              minLines: 3,
-              maxLines: 6,
-              decoration: InputDecoration(
-                labelText: managementText(context, 'Instructions'),
-                alignLabelWithHint: true,
-              ),
-              onChanged: (_) => setState(() {}),
-            ),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                onPressed: _saving
-                    ? null
-                    : () => setState(
-                        () => _instructions.text = managementText(
-                          context,
-                          managementLeadInstructions,
-                        ),
-                      ),
-                child: const ManagementText('Restore Default'),
-              ),
-            ),
-            SwitchListTile(
-              key: const Key('management-lead-asks'),
-              contentPadding: EdgeInsets.zero,
-              title: const ManagementText('Ask Before Starting Workers'),
-              subtitle: const ManagementText(
-                'The lead asks in the group chat and waits for your answer. This is an instruction to it, not a lock.',
-              ),
-              value: _asksFirst,
-              onChanged: _saving
-                  ? null
-                  : (value) => setState(() => _asksFirst = value),
-            ),
-            if (_knownLimit != null)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const ManagementText('Workers at the Same Time'),
-                subtitle: const ManagementText(
-                  'How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.',
-                ),
-                trailing: DropdownButton<int>(
-                  key: const Key('management-worker-limit'),
-                  value: _limit,
-                  items: [
-                    for (final limit in managementWorkerLimits)
-                      DropdownMenuItem(
-                        value: limit,
-                        child: limit == 0
-                            ? const ManagementText('No Limit')
-                            : Text('$limit'),
-                      ),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (value) => setState(() => _limit = value),
-                ),
-              ),
-            if (_knownReportFormat != null)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const ManagementText('Agent Report Format'),
-                subtitle: const ManagementText(
-                  'Outline (default) asks Agents for commit hash, key files, test results, and risks, adding details only when needed. Full keeps the existing format with no extra instructions.',
-                ),
-                trailing: DropdownButton<String>(
-                  key: const Key('management-report-format'),
-                  value: _reportFormat,
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'outline',
-                      child: ManagementText('Outline'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'full',
-                      child: ManagementText('Full'),
-                    ),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (value) => setState(() => _reportFormat = value),
-                ),
-              ),
-            if (_knownLeadOrder != null)
-              ManagementDispatchOrderEditor(
-                lead: true,
-                rows: _leadRows,
-                enabled: !_saving,
-                onAdd: () => _addOrderRow(_leadRows, true),
-                onMoveUp: (index) => _moveOrderRow(_leadRows, index, index - 1),
-                onMoveDown: (index) =>
-                    _moveOrderRow(_leadRows, index, index + 1),
-                onRemove: (index) => _removeOrderRow(_leadRows, index),
-                onAgentChanged: (index, agent) => setState(() {
-                  _leadRows[index].agent = agent;
-                  _invalidOrder = false;
-                }),
-                loadModels: (agent) =>
-                    widget.rooms.client.roomAgentModels('installed:$agent'),
-              ),
-            if (_knownOrder != null)
-              ManagementDispatchOrderEditor(
-                rows: _orderRows,
-                enabled: !_saving,
-                onAdd: () => _addOrderRow(_orderRows, false),
-                onMoveUp: (index) =>
-                    _moveOrderRow(_orderRows, index, index - 1),
-                onMoveDown: (index) =>
-                    _moveOrderRow(_orderRows, index, index + 1),
-                onRemove: (index) => _removeOrderRow(_orderRows, index),
-                onAgentChanged: (index, agent) => setState(() {
-                  _orderRows[index].agent = agent;
-                  _invalidOrder = false;
-                }),
-                loadModels: (agent) =>
-                    widget.rooms.client.roomAgentModels('installed:$agent'),
-              ),
-            ManagementFreshChatSettings(
-              rooms: widget.rooms,
-              sourceBlocked: _changed,
-              // What was typed must not be lost to a link.
-              onSource: (message) => Navigator.of(context).pop(message),
-            ),
-            if (widget.rooms.wakesADay != null || widget.rooms.keepWarm != null)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  key: const Key('management-lead-checks'),
-                  onPressed: () => unawaited(
-                    showManagementCheckSettings(context, rooms: widget.rooms),
-                  ),
-                  icon: const Icon(Icons.autorenew, size: 16),
-                  label: const ManagementText('Automatic Checks'),
-                ),
-              ),
-            if (_invalidOrder)
-              ManagementText(
-                'Duplicate entries or invalid model/effort values cannot be saved.',
-                key: const Key('management-dispatch-order-error'),
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
-            if (_failed)
-              ManagementText(
-                'The lead could not be changed. Wait until it has answered, then try again.',
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: _close, child: const ManagementText('Cancel')),
-        FilledButton(
-          key: const Key('management-lead-save'),
-          onPressed: !_saving ? () => unawaited(_save()) : null,
-          child: const ManagementText('Save'),
-        ),
-      ],
+      content: SizedBox(width: 460, child: content),
+      actions: actions,
     );
   }
 

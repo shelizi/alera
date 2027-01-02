@@ -1646,6 +1646,7 @@ const managementStrings = <String, List<String>>{
   'Not Needed': ['不用處理', '无需处理', '対応不要'],
   'Not Sent': ['未送出', '未发送', '未送信'],
   'Not Sent, No Permission': ['沒有權限，未送出', '没有权限，未发送', '権限がないため未送信'],
+  'Not Set': ['未設定', '未设置', '未設定'],
   'Not Signed In': ['尚未登入', '尚未登录', '未ログイン'],
   'Not Started': ['未開始', '未开始', '未着手'],
   'Not Taken Back': ['收回失敗', '收回失败', '取り消せませんでした'],
@@ -1681,6 +1682,7 @@ const managementStrings = <String, List<String>>{
     '无需处理。请不必等这个决定，继续做或结束工作。',
     '対応不要です。この決定を待たずに続けるか、作業を終えてください。',
   ],
+  'Not saved yet.': ['尚未儲存。', '尚未保存。', 'まだ保存されていません。'],
   'Not sent yet: a phone uses this Terminal and has text there that was not sent. The message goes out when that text is sent or the phone leaves the Terminal.':
       [
         '尚未送出：手機正在使用這個終端機，裡面有還沒送出的文字。送出那段文字，或手機離開這個終端機後，就會送出這則訊息。',

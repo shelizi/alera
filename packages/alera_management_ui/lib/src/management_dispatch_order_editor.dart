@@ -6,6 +6,7 @@ import 'management_localizations.dart';
 
 export 'management_dispatch_order_row.dart'
     show
+        managementDispatchAgentName,
         maxManagementDispatchOrderEntries,
         managementDispatchOrderAgents,
         managementLeadAgents,
@@ -114,6 +115,68 @@ class ManagementDispatchOrderEditor extends StatelessWidget {
             loadModels: loadModels,
           ),
       ],
+    );
+  }
+}
+
+/// One line in the settings for one of the orders, which is edited on a page of
+/// its own. What needs attention shows here while the page is closed.
+class ManagementDispatchOrderSummary extends StatelessWidget {
+  const ManagementDispatchOrderSummary({
+    super.key,
+    required this.lead,
+    required this.agents,
+    required this.changed,
+    required this.invalid,
+    required this.onOpen,
+  });
+
+  final bool lead;
+
+  /// The names of the Agents, in the order.
+  final List<String> agents;
+  final bool changed;
+  final bool invalid;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return ListTile(
+      key: Key(
+        lead ? 'management-lead-order-open' : 'management-dispatch-order-open',
+      ),
+      contentPadding: EdgeInsets.zero,
+      title: ManagementText(lead ? 'Lead Agent Order' : 'Dispatch Order'),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (agents.isEmpty)
+            ManagementText('Not Set', style: muted)
+          else
+            Text(
+              agents.join(' › '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: muted,
+            ),
+          if (invalid)
+            ManagementText(
+              'Duplicate entries or invalid model/effort values cannot be saved.',
+              style: muted?.copyWith(color: theme.colorScheme.error),
+            )
+          else if (changed)
+            ManagementText(
+              'Not saved yet.',
+              style: muted?.copyWith(color: theme.colorScheme.primary),
+            ),
+        ],
+      ),
+      trailing: const Icon(Icons.chevron_right, size: 20),
+      onTap: onOpen,
     );
   }
 }

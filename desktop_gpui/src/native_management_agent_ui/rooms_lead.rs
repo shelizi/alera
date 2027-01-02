@@ -146,6 +146,7 @@ impl NativeManagementPanel {
         self.rooms.error = None;
         self.rooms.lead_menu = false;
         self.rooms.standing_rules = None;
+        self.rooms.order_page = None;
         cx.notify();
         if self.rooms.lead_form.take().is_some() || !self.can_set_lead() {
             return;
@@ -257,6 +258,83 @@ impl NativeManagementPanel {
             }
         }
         Ok((request != json!({})).then_some(request))
+    }
+
+    /// One line for one of the orders. What needs attention shows here while
+    /// its page is closed.
+    fn order_summary(
+        &self,
+        rows: &[dispatch_order::DispatchOrderRow],
+        lead: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let entries: Vec<_> = rows.iter().map(|row| row.to_entry(cx)).collect();
+        let saved = if lead {
+            self.lead_order()
+        } else {
+            self.dispatch_order()
+        };
+        let title = self.t(if lead {
+            "Lead Agent Order"
+        } else {
+            "Dispatch Order"
+        });
+        let names = if entries.is_empty() {
+            self.t("Not Set")
+        } else {
+            let names = entries
+                .iter()
+                .map(|entry| dispatch_order::agent_label(&entry.agent));
+            names.collect::<Vec<_>>().join(" › ")
+        };
+        let problem = dispatch_order::collect_and_validate(rows, cx).err();
+        let changed = saved.as_deref() != Some(entries.as_slice());
+        let note = match problem {
+            Some(problem) => Some((self.t(problem), AGENT_BLOCKED)),
+            None => changed.then(|| (self.t("Not saved yet."), TEXT)),
+        };
+        let id = if lead {
+            "management-lead-order-open"
+        } else {
+            "management-dispatch-order-open"
+        };
+        let open =
+            action(id, format!("{title} ›"), true).on_click(cx.listener(move |panel, _, _, cx| {
+                panel.rooms.order_page = Some(lead);
+                cx.notify();
+            }));
+        div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .child(open)
+            .child(
+                div()
+                    .w_full()
+                    .truncate()
+                    .px_2()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(names),
+            )
+            .children(
+                note.map(|(text, color)| div().px_2().text_xs().text_color(rgb(color)).child(text)),
+            )
+    }
+
+    pub(super) fn order_page_view(
+        &self,
+        form: &LeadForm,
+        lead: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let rows = if lead {
+            form.lead_order.as_deref()
+        } else {
+            form.dispatch_order.as_deref()
+        };
+        let rows = rows.unwrap_or_default();
+        dispatch_order::render_dispatch_order(self, rows, lead, self.rooms.busy, cx)
     }
 
     /// None while it stays as it is.
@@ -467,11 +545,11 @@ impl NativeManagementPanel {
         let lead_order = form
             .lead_order
             .as_deref()
-            .map(|rows| dispatch_order::render_dispatch_order(self, rows, true, busy, cx));
+            .map(|rows| self.order_summary(rows, true, cx));
         let order = form
             .dispatch_order
             .as_deref()
-            .map(|rows| dispatch_order::render_dispatch_order(self, rows, false, busy, cx));
+            .map(|rows| self.order_summary(rows, false, cx));
         let checks = self.has_checks().then(|| {
             let open = action("management-lead-checks", self.t("Automatic Checks"), true)
                 .on_click(cx.listener(|panel, _, _, cx| panel.open_checks(cx)));

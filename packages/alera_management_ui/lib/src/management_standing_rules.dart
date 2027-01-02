@@ -5,9 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'management_localizations.dart';
 import 'management_rooms_controller.dart';
-
-/// Narrower windows get the whole screen.
-const _fullScreenBelow = 600.0;
+import 'management_sub_page.dart';
 
 String _oneLine(String text) => text.replaceAll(RegExp(r'\s+'), ' ').trim();
 
@@ -153,52 +151,14 @@ class _ManagementStandingRulesState extends State<ManagementStandingRules> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final narrow = MediaQuery.sizeOf(context).width < _fullScreenBelow;
-    final header = Padding(
-      padding: const EdgeInsets.fromLTRB(4, 4, 16, 0),
-      child: Row(
-        children: [
-          IconButton(
-            key: const Key('management-rules-back'),
-            tooltip: managementText(context, 'Back'),
-            onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.arrow_back),
-          ),
-          Expanded(
-            child: Semantics(
-              header: true,
-              child: ManagementText(
-                'Standing Rules',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-    final page = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        header,
-        Expanded(
-          child: ListenableBuilder(
-            listenable: widget.rooms,
-            builder: (context, _) => _list(context),
-          ),
-        ),
-      ],
-    );
-    return narrow
-        ? Dialog.fullscreen(child: SafeArea(child: page))
-        : Dialog(
-            child: SizedBox(
-              width: 720,
-              height: MediaQuery.sizeOf(context).height * 0.85,
-              child: page,
-            ),
-          );
-  }
+  Widget build(BuildContext context) => ManagementSubPage(
+    title: 'Standing Rules',
+    backKey: const Key('management-rules-back'),
+    child: ListenableBuilder(
+      listenable: widget.rooms,
+      builder: (context, _) => _list(context),
+    ),
+  );
 
   Widget _list(BuildContext context) {
     final theme = Theme.of(context);
