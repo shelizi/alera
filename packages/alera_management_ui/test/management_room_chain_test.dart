@@ -6,7 +6,8 @@ void main() {
   test('goes on to the next question and keeps the shown one otherwise', () {
     final chain = ManagementRoomQuestionChain()..toggle('a', ['a', 'b']);
     expect(chain.update(['a', 'b', 'c']), isFalse);
-    expect((chain.current, chain.ids), ('a', ['a', 'b', 'c']));
+    expect(chain.current, 'a');
+    expect(chain.ids, ['a', 'b', 'c']);
     expect(chain.update(['b', 'c']), isTrue);
     expect(chain.current, 'b');
     chain.show('a', ['b', 'c']);

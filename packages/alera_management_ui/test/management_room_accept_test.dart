@@ -98,6 +98,7 @@ void main() {
       expect(stop, shown ? findsOneWidget : findsNothing);
       if (shown) {
         await tester.ensureVisible(stop);
+        await tester.pump();
         await tester.tap(stop);
         await settle(tester);
         expect(stopped, [worker]);

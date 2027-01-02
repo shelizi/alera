@@ -80,7 +80,8 @@ void main() {
     expect((opened, sends), (1, 0));
     await tester.tap(find.byKey(const Key('management-room-agree')));
     await tester.pump();
-    expect((sends, answers), (1, isEmpty));
+    expect(sends, 1);
+    expect(answers, isEmpty);
     await tester.tap(find.byKey(const Key('management-room-refuse')));
     await tester.pump();
     expect(sends, 1);

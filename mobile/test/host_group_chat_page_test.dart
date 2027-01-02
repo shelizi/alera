@@ -155,9 +155,10 @@ void main() {
       expect(chat.width, size.width);
       expect(chat.bottom, closeTo(bar.top, 2));
       expect(bar.left, 0, reason: 'the first of the sections');
+      // On the narrowest phone the bar scrolls rather than cut a word.
       expect(
         tester.getRect(section('quotas')).right,
-        size.width,
+        greaterThanOrEqualTo(size.width),
         reason: 'nothing floats beside them',
       );
       expect(find.byTooltip('Collapse'), findsNothing);

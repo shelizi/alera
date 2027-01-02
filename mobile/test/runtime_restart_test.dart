@@ -71,6 +71,11 @@ void main() {
       ),
     );
     await _pumpUntil(tester, find.text('General'));
+    // The hooks are behind one counted row.
+    final hooks = find.textContaining('Status Hooks (');
+    await tester.scrollUntilVisible(hooks, 200);
+    await tester.tap(hooks);
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('fx Status'), 200);
     await tester.pump();
 
@@ -82,6 +87,8 @@ void main() {
       findsOneWidget,
     );
 
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tester.fling(find.byType(ListView), const Offset(0, 3000), 2000);
     await tester.pumpAndSettle();
 
