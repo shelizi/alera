@@ -8,6 +8,7 @@ class ManagementChatScrollView extends CustomScrollView {
     super.key,
     super.controller,
     super.physics,
+    super.scrollBehavior,
     super.keyboardDismissBehavior,
     super.anchor,
     super.center,

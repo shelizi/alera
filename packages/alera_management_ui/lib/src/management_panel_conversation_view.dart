@@ -610,6 +610,7 @@ extension _PanelConversationView on _ManagementAgentPanelState {
                   top: _single ? 48 : 16,
                   bottom: _single ? 32 : 24,
                   hasOlder: olderCount > 0,
+                  leading: earlier ? 1 : 0,
                   dismissesKeyboard: _touch,
                   fades: true,
                   rail: rail,

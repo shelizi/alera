@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import 'management_follow_scroll.dart';
+import 'management_transcript_pivot.dart';
 
 /// Where the reader of a chat is: at the end, which is followed, or further
 /// up, which is kept. It knows rows only by their keys.
@@ -32,6 +33,13 @@ class ManagementTranscriptScroll {
   final railCurrent = ValueNotifier<String?>(null);
   final showsJump = ValueNotifier(false);
 
+  /// How the rows are split while the handle decides what shows.
+  final pivot = ValueNotifier<ManagementTranscriptPivot?>(null);
+
+  /// How far down the handle is while it is held.
+  final handle = ValueNotifier<double?>(null);
+  bool dragging = false;
+
   /// A saved place is about to be shown again.
   bool restoring = false;
   bool userScrolling = false;
@@ -50,6 +58,8 @@ class ManagementTranscriptScroll {
       ..dispose();
     railCurrent.dispose();
     showsJump.dispose();
+    pivot.dispose();
+    handle.dispose();
   }
 
   // During a layout/session transition the old and new ListViews can briefly
@@ -61,7 +71,7 @@ class ManagementTranscriptScroll {
     return pos.hasPixels && pos.hasContentDimensions ? pos : null;
   }
 
-  bool get following => !restoring && followsEnd();
+  bool get following => !restoring && !dragging && followsEnd();
 
   void setFollowing(bool value) {
     saveFollowsEnd(value && !stays);
@@ -88,11 +98,94 @@ class ManagementTranscriptScroll {
         pos.extentAfter > ManagementFollowPhysics.jumpDistance;
   }
 
+  /// The first row, counted with those before it, that begins as far down as
+  /// its place in all [count] rows says. The handle stands for that one.
+  int rowAtHandle(int count, int leading) {
+    final (pos, viewport) = (position, _viewport);
+    if (pos == null || viewport == null) return count;
+    if (pos.extentAfter <= ManagementFollowPhysics.rearmDistance) return count;
+    if (pos.extentBefore <= 0.5) return 0;
+    var after = 0;
+    for (final (index, key) in rowKeys.indexed) {
+      final box = _box(key);
+      if (box == null) continue;
+      final row = index + leading;
+      final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+      if (top >= row * viewport.size.height / count - 0.5) return row;
+      after = row + 1;
+    }
+    return after.clamp(0, count);
+  }
+
+  void startDrag() {
+    _interaction++;
+    stopShowing();
+    restoring = stays = false;
+    dragging = true;
+    setFollowing(false);
+  }
+
+  /// Shows the rows from [row] on, of the [count] there were with [keys].
+  void showRow(
+    int row,
+    List<String> keys, {
+    required int count,
+    required int leading,
+  }) {
+    final known = (row - leading).clamp(0, keys.length - 1);
+    position?.jumpTo(0);
+    pivot.value = (
+      key: keys[known],
+      offset: row - leading - known,
+      anchor: row / count,
+    );
+    _fill(first: row == 0);
+  }
+
+  /// A short list must not leave a part of the view empty. At the [first] row
+  /// the room above it shows.
+  void _fill({required bool first}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final (pos, viewport) = (position, _viewport);
+      if (pos == null || viewport == null || rowKeys.isEmpty) return;
+      if (first) return pos.jumpTo(pos.minScrollExtent);
+      final height = viewport.size.height;
+      final start = _box(rowKeys.first)
+          ?.localToGlobal(Offset.zero, ancestor: viewport);
+      final last = _bottomOf(rowKeys.last);
+      final gap = start != null && start.dy > height / 3
+          ? start.dy
+          : last != null && last < height * 2 / 3
+          ? last - height
+          : null;
+      if (gap != null) {
+        pos.jumpTo(
+          (pos.pixels + gap).clamp(pos.minScrollExtent, pos.maxScrollExtent),
+        );
+      }
+    });
+  }
+
+  void endDrag({required bool atEnd}) {
+    dragging = false;
+    handle.value = null;
+    if (atEnd) {
+      jumpToLatest();
+    } else {
+      setFollowing(false);
+      remember();
+    }
+  }
+
   void jumpToLatest() {
+    final split = pivot.value != null;
+    pivot.value = null;
     restoring = stays = false;
     setFollowing(true);
     final pos = position;
     if (pos != null) pos.jumpTo(pos.maxScrollExtent);
+    // The end is counted anew once the rows are split as before.
+    if (split) scrollToLatest(() => following);
   }
 
   /// After the next frame, unless the reader moves or [still] is false.
@@ -107,6 +200,7 @@ class ManagementTranscriptScroll {
 
   /// Shows [offset] again, or the end without one, once [ready].
   void restore(double? offset, {required bool Function() ready}) {
+    pivot.value = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!ready() || !restoring) return;
       final pos = position;
@@ -137,6 +231,8 @@ class ManagementTranscriptScroll {
     final interaction = ++_interaction;
     _search++;
     restoring = true;
+    // A place saved for another chat counts from its own rows.
+    if (start != null) pivot.value = null;
     void step(int left) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!still()) return;
@@ -313,7 +409,7 @@ class ManagementTranscriptScroll {
       userScrolling = false;
       remember();
     }
-    if (notification is ScrollUpdateNotification && !restoring) {
+    if (notification is ScrollUpdateNotification && !restoring && !dragging) {
       setFollowing(
         managementFollowsAfterScroll(
           following: following,
