@@ -988,6 +988,7 @@ const mobileStrings = <String, List<String>>{
   'Character': ['字元', '字符', '文字'],
   'Character Below': ['下方輸入字元', '下方输入字符', '下の文字を入力'],
   'Characters': ['字元', '字符', '文字'],
+  'Chat': ['聊天', '聊天', 'チャット'],
   'Check Agent receipt again': [
     '再次檢查 Agent 回執',
     '再次检查 Agent 回执',
