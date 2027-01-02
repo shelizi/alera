@@ -805,9 +805,15 @@ mod tests {
         let compact = compact_quota_view(&view, DispatchOrderMode::Auto, &[], NOW);
         let lines = compact["agents"].as_array().unwrap();
         assert_eq!(lines.len(), 2);
-        assert!(lines[0].as_str().unwrap().starts_with("#1 devin: blocked | "));
+        assert!(lines[0]
+            .as_str()
+            .unwrap()
+            .starts_with("#1 devin: blocked | "));
         assert!(lines[0].as_str().unwrap().contains("resets in 5h"));
-        assert!(lines[1].as_str().unwrap().starts_with("#2 grok: blocked | "));
+        assert!(lines[1]
+            .as_str()
+            .unwrap()
+            .starts_with("#2 grok: blocked | "));
         assert!(lines[1].as_str().unwrap().contains("resets in 12h"));
         assert_eq!(compact["unavailable"], "unavailable/not installed: fx");
     }

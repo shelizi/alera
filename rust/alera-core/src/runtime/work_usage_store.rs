@@ -629,10 +629,11 @@ mod tests {
         pool.close().await;
 
         let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
-        let cols: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info('workUsage')")
-            .fetch_all(store.pool())
-            .await
-            .unwrap();
+        let cols: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('workUsage')")
+                .fetch_all(store.pool())
+                .await
+                .unwrap();
         assert!(cols.contains(&"workType".to_string()));
         assert!(cols.contains(&"estimatedWeekPercent".to_string()));
         assert!(cols.contains(&"estimatedP80WeekPercent".to_string()));

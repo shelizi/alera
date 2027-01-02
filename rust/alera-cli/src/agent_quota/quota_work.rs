@@ -300,9 +300,7 @@ impl QuotaPaceHistory {
                 continue;
             }
             let (Some(pct), Some(t)) = (
-                work.used
-                    .week_percent
-                    .filter(|v| v.is_finite() && *v > 0.0),
+                work.used.week_percent.filter(|v| v.is_finite() && *v > 0.0),
                 work.used.tokens,
             ) else {
                 continue;

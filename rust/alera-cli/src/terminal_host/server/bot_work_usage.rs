@@ -122,7 +122,8 @@ impl ServerActor {
     pub(super) async fn finish_work_usage(&mut self, read: WorkUseRead, now: DateTime<Utc>) {
         self.bot_wakes.measures_work = false;
         let WorkUseRead { work, used, effort } = read;
-        self.agent_quota_pace.clear_running_work(&work.assignment_id);
+        self.agent_quota_pace
+            .clear_running_work(&work.assignment_id);
         let ran_build_or_test = used.as_ref().is_some_and(|u| u.ran_build_or_test);
         let used = work_use(used, effort);
         if let Err(error) = self.runtime_store.save_work_use(work.id, &used, now).await {
@@ -483,7 +484,13 @@ mod tests {
         };
         fixture
             .actor
-            .finish_lead_turn_usage(chat_id.clone(), "claude".into(), now.timestamp_millis(), delta, now)
+            .finish_lead_turn_usage(
+                chat_id.clone(),
+                "claude".into(),
+                now.timestamp_millis(),
+                delta,
+                now,
+            )
             .await;
         assert_eq!(
             fixture
