@@ -1,39 +1,44 @@
 //! Shared temporary directory management and synchronous SQLite pool closing
 //! for tests.
 //!
-//! On Windows, `sqlx::SqlitePool::drop` releases OS file handles lazily on a
-//! background worker thread, so `tempfile::TempDir::drop` fails silently with
-//! sharing violations and leaves `.tmp*` folders holding `runtime.sqlite*` and
-//! `terminal_history.sqlite*`. Test stores attach [`CloseOnDropPool`] so pool
-//! handles close synchronously before the directory is removed, and
-//! [`TestTempDir`] marks directories with an explicit prefix plus lock file so
-//! future test runs can safely sweep aborted leftovers older than 24 hours.
+//! Kept outside `#[cfg(test)]` (like `store_for_tests.rs`) because `alera-cli`
+//! tests need these helpers without adding a Cargo feature that would compile
+//! `alera-core` twice. Nothing outside tests calls them; in production
+//! `RuntimeStore::close_on_drop` is always `None` and the closer thread is
+//! never spawned.
+//!
+//! Uses only normal `alera-core` dependencies (`std`, `tokio/rt`, `tokio/sync`,
+//! `sqlx`, `uuid`) so release builds do not pull in `tempfile` (`dev-dependencies`).
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Sender, SyncSender};
-use std::sync::{Mutex, Once, OnceLock, PoisonError};
+use std::sync::mpsc;
+use std::sync::{Once, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use sqlx::SqlitePool;
+use tokio::sync::mpsc as tokio_mpsc;
+use uuid::Uuid;
 
 /// Explicit prefix identifying temporary directories owned by Alera tests.
 #[doc(hidden)]
 pub const TEST_TEMP_DIR_PREFIX: &str = "alera-test-";
 const TEST_TEMP_LOCK_FILE: &str = ".alera-test.lock";
 const STALE_TEST_TEMP_DIR_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+const POOL_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+const CREATE_ATTEMPTS: usize = 32;
 #[cfg(windows)]
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 #[cfg(windows)]
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
 
-type CloseRequest = (SqlitePool, SyncSender<()>);
+type CloseRequest = (SqlitePool, mpsc::SyncSender<()>);
 
-fn pool_closer() -> &'static Mutex<Sender<CloseRequest>> {
-    static CLOSER: OnceLock<Mutex<Sender<CloseRequest>>> = OnceLock::new();
+fn pool_closer() -> &'static tokio_mpsc::UnboundedSender<CloseRequest> {
+    static CLOSER: OnceLock<tokio_mpsc::UnboundedSender<CloseRequest>> = OnceLock::new();
     CLOSER.get_or_init(|| {
-        let (tx, rx) = mpsc::channel::<CloseRequest>();
+        let (tx, mut rx) = tokio_mpsc::unbounded_channel::<CloseRequest>();
         std::thread::Builder::new()
             .name("alera-test-db-closer".to_owned())
             .spawn(move || {
@@ -43,27 +48,31 @@ fn pool_closer() -> &'static Mutex<Sender<CloseRequest>> {
                 else {
                     return;
                 };
-                while let Ok((pool, done)) = rx.recv() {
-                    runtime.block_on(pool.close());
-                    let _ = done.send(());
-                }
+                // Spawn each close concurrently so a pool whose connection is
+                // still held on a single-threaded test runtime never blocks
+                // subsequent pools from closing.
+                runtime.block_on(async move {
+                    while let Some((pool, done)) = rx.recv().await {
+                        tokio::spawn(async move {
+                            pool.close().await;
+                            let _ = done.send(());
+                        });
+                    }
+                });
             })
             .expect("spawn test db closer thread");
-        Mutex::new(tx)
+        tx
     })
 }
 
-/// Closes a SQLite pool synchronously from `Drop` without panicking inside a
-/// `current_thread` Tokio runtime.
+/// Closes a SQLite pool synchronously from `Drop` with a bounded timeout so a
+/// connection held on the caller's single-threaded Tokio runtime cannot hang
+/// the test run.
 #[doc(hidden)]
 pub fn close_pool_sync_for_test(pool: SqlitePool) {
     let (done_tx, done_rx) = mpsc::sync_channel(0);
-    let sent = {
-        let guard = pool_closer().lock().unwrap_or_else(PoisonError::into_inner);
-        guard.send((pool, done_tx)).is_ok()
-    };
-    if sent {
-        let _ = done_rx.recv();
+    if pool_closer().send((pool, done_tx)).is_ok() {
+        let _ = done_rx.recv_timeout(POOL_CLOSE_TIMEOUT);
     }
 }
 
@@ -90,7 +99,7 @@ impl Drop for CloseOnDropPool {
 #[doc(hidden)]
 pub struct TestTempDir {
     lock: Option<File>,
-    dir: tempfile::TempDir,
+    path: PathBuf,
 }
 
 impl TestTempDir {
@@ -100,33 +109,58 @@ impl TestTempDir {
     }
 
     pub fn new_in(base: &Path) -> io::Result<Self> {
-        let dir = tempfile::Builder::new()
-            .prefix(TEST_TEMP_DIR_PREFIX)
-            .tempdir_in(base)?;
-        let lock_path = dir.path().join(TEST_TEMP_LOCK_FILE);
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
+        let mut last_error = None;
+        for _ in 0..CREATE_ATTEMPTS {
+            let path = base.join(format!("{TEST_TEMP_DIR_PREFIX}{}", Uuid::new_v4()));
+            match fs::create_dir(&path) {
+                Ok(()) => {
+                    let lock_path = path.join(TEST_TEMP_LOCK_FILE);
+                    let mut options = OpenOptions::new();
+                    options.read(true).write(true).create_new(true);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::OpenOptionsExt;
+                        options.mode(0o600);
+                    }
+                    let lock = match options.open(&lock_path) {
+                        Ok(file) => file,
+                        Err(error) => {
+                            let _ = remove_dir_no_follow(&path);
+                            return Err(error);
+                        }
+                    };
+                    if let Err(error) = lock.lock() {
+                        drop(lock);
+                        let _ = remove_dir_no_follow(&path);
+                        return Err(error);
+                    }
+                    return Ok(Self {
+                        lock: Some(lock),
+                        path,
+                    });
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    last_error = Some(error);
+                }
+                Err(error) => return Err(error),
+            }
         }
-        let lock = options.open(&lock_path)?;
-        lock.lock()?;
-        Ok(Self {
-            lock: Some(lock),
-            dir,
-        })
+        Err(last_error.unwrap_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "could not create unique test temp directory",
+            )
+        }))
     }
 
     pub fn path(&self) -> &Path {
-        self.dir.path()
+        &self.path
     }
 }
 
 impl AsRef<Path> for TestTempDir {
     fn as_ref(&self) -> &Path {
-        self.dir.path()
+        &self.path
     }
 }
 
@@ -134,14 +168,15 @@ impl Deref for TestTempDir {
     type Target = Path;
 
     fn deref(&self) -> &Self::Target {
-        self.dir.path()
+        &self.path
     }
 }
 
 impl Drop for TestTempDir {
     fn drop(&mut self) {
-        // Release the lock handle before `TempDir` removes the folder (Windows).
+        // Release the lock handle before removing the directory (Windows).
         drop(self.lock.take());
+        let _ = remove_dir_no_follow(&self.path);
     }
 }
 
@@ -260,6 +295,7 @@ pub fn sweep_stale_test_temp_dirs_in(base: &Path, now: SystemTime, max_age: Dura
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     fn make_fake_stale(base: &Path, name: &str, with_lock: bool) -> PathBuf {
         let dir = base.join(name);
@@ -313,6 +349,36 @@ mod tests {
         assert!(path.join(TEST_TEMP_LOCK_FILE).is_file());
         drop(dir);
         assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn held_connection_drop_returns_within_timeout_and_does_not_block_other_pool() {
+        let dir1 = TestTempDir::new().unwrap();
+        let dir2 = TestTempDir::new().unwrap();
+        let store1 = crate::runtime::RuntimeStore::open_for_test(dir1.path())
+            .await
+            .unwrap();
+        let store2 = crate::runtime::RuntimeStore::open_for_test(dir2.path())
+            .await
+            .unwrap();
+        let conn = store1.pool().acquire().await.unwrap();
+
+        let drop_thread = std::thread::spawn(move || {
+            let started = Instant::now();
+            drop(store1);
+            started.elapsed()
+        });
+        std::thread::sleep(Duration::from_millis(50));
+
+        // Second pool with no held connection must close immediately without
+        // waiting on store1's held connection.
+        let second_started = Instant::now();
+        drop(store2);
+        assert!(second_started.elapsed() < POOL_CLOSE_TIMEOUT);
+
+        let first_elapsed = drop_thread.join().unwrap();
+        assert!(first_elapsed < POOL_CLOSE_TIMEOUT + Duration::from_secs(2));
+        drop(conn);
     }
 
     #[cfg(unix)]
