@@ -437,22 +437,28 @@ pub(super) fn compact_quota_view(
             let Some(agent) = row["agent"].as_str() else {
                 continue;
             };
+            let verdict = agent_quota_verdict(view, agent);
+            let row_exhausted = matches!(verdict, QuotaVerdict::Exhausted { .. })
+                || row["verdict"].as_str() == Some("exhausted");
             let status_ok = row["status"].as_str() == Some("ok");
             let has_periods = row["periods"]
                 .as_array()
                 .is_some_and(|periods| !periods.is_empty());
-            if !status_ok || !has_periods {
+            // Exhausted Agents with a valid reading (e.g. Devin, Grok) keep
+            // their own line showing reset time instead of being folded into
+            // unavailable/not installed.
+            if (!status_ok || !has_periods) && !row_exhausted {
                 unavailable.insert(agent.to_string());
                 continue;
             }
             if !seen_readable.insert(agent.to_string()) {
                 continue;
             }
-            let verdict = agent_quota_verdict(view, agent);
-            let exhausted = matches!(verdict, QuotaVerdict::Exhausted { .. });
+            let exhausted = row_exhausted;
             let verdict_label = match verdict {
                 QuotaVerdict::Available { .. } => "ok",
                 QuotaVerdict::Exhausted { .. } => "blocked",
+                QuotaVerdict::Unknown { .. } if exhausted => "blocked",
                 QuotaVerdict::Unknown { .. } => "unknown",
             };
             let candidate = quota_pacing_candidate(Some(view), agent, now_ms);
@@ -483,10 +489,15 @@ pub(super) fn compact_quota_view(
                     .or_else(|| periods.first())
             });
             let horizon = if exhausted {
-                match soonest_period
+                let reset_at = soonest_period
                     .and_then(|p| p["resetsAt"].as_i64())
-                    .filter(|at| *at > now_ms)
-                {
+                    .or_else(|| row["resetsAt"].as_i64())
+                    .or(match verdict {
+                        QuotaVerdict::Exhausted { resets_at } => resets_at,
+                        _ => None,
+                    })
+                    .filter(|at| *at > now_ms);
+                match reset_at {
                     Some(at) => format!("resets in {}", fmt_span_ms(at - now_ms)),
                     None => "reset unknown".to_string(),
                 }
@@ -766,5 +777,38 @@ mod tests {
             compact["unavailable"],
             "unavailable/not installed: devin, fx, grok"
         );
+    }
+
+    #[test]
+    fn exhausted_agents_stay_on_their_own_line_with_reset_time() {
+        let view = json!({
+            "fromCache": true,
+            "stale": false,
+            "agents": [
+                {
+                    "agent": "devin",
+                    "status": "ok",
+                    "verdict": "exhausted",
+                    "resetsAt": NOW + 5 * HOUR_MS,
+                    "periods": [{"label": "Monthly", "scope": "blocking", "usedPercent": 100.0, "remainingPercent": 0.0, "resetsAt": NOW + 5 * HOUR_MS}]
+                },
+                {
+                    "agent": "grok",
+                    "status": "error",
+                    "verdict": "exhausted",
+                    "resetsAt": NOW + 12 * HOUR_MS,
+                    "periods": []
+                },
+                {"agent": "fx", "status": "unavailable", "periods": []}
+            ]
+        });
+        let compact = compact_quota_view(&view, DispatchOrderMode::Auto, &[], NOW);
+        let lines = compact["agents"].as_array().unwrap();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].as_str().unwrap().starts_with("#1 devin: blocked | "));
+        assert!(lines[0].as_str().unwrap().contains("resets in 5h"));
+        assert!(lines[1].as_str().unwrap().starts_with("#2 grok: blocked | "));
+        assert!(lines[1].as_str().unwrap().contains("resets in 12h"));
+        assert_eq!(compact["unavailable"], "unavailable/not installed: fx");
     }
 }
