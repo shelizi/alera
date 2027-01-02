@@ -53,10 +53,15 @@ class _PeerAccessSettingsPaneState
   @override
   void initState() {
     super.initState();
-    _rereads = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => ref.invalidate(peerAccessStatusProvider),
-    );
+    _rereads = Timer.periodic(const Duration(seconds: 30), (_) {
+      // Nothing is read for a window nobody sees.
+      switch (WidgetsBinding.instance.lifecycleState) {
+        case AppLifecycleState.hidden || AppLifecycleState.paused:
+          return;
+        default:
+          ref.invalidate(peerAccessStatusProvider);
+      }
+    });
   }
 
   @override
@@ -529,6 +534,8 @@ class _PeerAccessSettingsPaneState
   Widget build(BuildContext context) {
     final statusAsync = ref.watch(peerAccessStatusProvider);
     return statusAsync.when(
+      // A later read that fails keeps the page and what is not saved on it.
+      skipError: true,
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, _) => AleraEmptyState(
         icon: AleraIcons.public,
@@ -561,6 +568,15 @@ class _PeerAccessSettingsPaneState
                   icon: _noticeIsWarning
                       ? AleraIcons.warning
                       : AleraIcons.success,
+                ),
+                const SizedBox(height: AleraTokens.space12),
+              ],
+              if (statusAsync.error case final error?) ...<Widget>[
+                _buildBanner(
+                  context,
+                  message: _formatError(context, error),
+                  color: AleraTokens.error,
+                  icon: AleraIcons.error,
                 ),
                 const SizedBox(height: AleraTokens.space12),
               ],

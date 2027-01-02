@@ -76,6 +76,24 @@ void main() {
     expect(find.text('Waiting For Approval'), findsOneWidget);
   });
 
+  testWidgets('a failed later read keeps the page', (tester) async {
+    final client = await pumpPane(tester);
+    client.failStatus = true;
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(find.text('Other computer access unavailable'), findsNothing);
+    expect(find.textContaining('status failed'), findsOneWidget);
+  });
+
+  testWidgets('a hidden window reads nothing', (tester) async {
+    final client = await pumpPane(tester);
+    final before = client.requestsOfType('peerAccess.status').length;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump(const Duration(seconds: 61));
+    expect(client.requestsOfType('peerAccess.status'), hasLength(before));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  });
+
   testWidgets('defaults off and states OS user and non-sandbox risks plainly', (
     tester,
   ) async {
@@ -337,6 +355,7 @@ class _FakePeerRuntimeHostClient implements RuntimeHostClient {
   final List<_Request> _requests = <_Request>[];
 
   bool cloudEnabled = true;
+  bool failStatus = false;
   bool signedIn = true;
   bool enabled = false;
   bool includeQuestion = false;
@@ -364,6 +383,7 @@ class _FakePeerRuntimeHostClient implements RuntimeHostClient {
     _requests.add(_Request(type, Map<String, Object?>.from(payload)));
     switch (type) {
       case 'peerAccess.status':
+        if (failStatus) throw StateError('status failed');
         return _status();
       case 'peerHosts.list':
         return <String, Object?>{'server': 'ok', 'hosts': hosts};

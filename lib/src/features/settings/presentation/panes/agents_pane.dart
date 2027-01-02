@@ -342,9 +342,13 @@ class _BuiltinMcpDiagnosticsState
     extends ConsumerState<_BuiltinMcpDiagnostics> {
   Future<Map<Object?, Object?>>? _snapshot;
   StreamSubscription<Object?>? _changes;
+  Timer? _due;
+  bool _loading = false;
+  bool _again = false;
 
   @override
   void dispose() {
+    _due?.cancel();
     unawaited(_changes?.cancel());
     super.dispose();
   }
@@ -360,8 +364,34 @@ class _BuiltinMcpDiagnosticsState
             'managementSessionChanged',
           }.contains(event.name),
         )
-        .listen((_) => setState(() => _snapshot = _load()));
-    setState(() => _snapshot = _load());
+        .listen((_) => _changed());
+    unawaited(_reload());
+  }
+
+  /// A busy Agent sends many notices, which are answered by one read.
+  void _changed() {
+    if (_due?.isActive ?? false) return;
+    _due = Timer(const Duration(milliseconds: 800), _reload);
+  }
+
+  Future<void> _reload() async {
+    if (_loading) {
+      _again = true;
+      return;
+    }
+    _loading = true;
+    final next = _load();
+    setState(() => _snapshot = next);
+    try {
+      await next;
+    } catch (_) {
+      // The builder shows the failure.
+    }
+    _loading = false;
+    if (_again && mounted) {
+      _again = false;
+      _changed();
+    }
   }
 
   Future<Map<Object?, Object?>> _load() async {
@@ -391,7 +421,8 @@ class _BuiltinMcpDiagnosticsState
               onPressed: waiting ? null : _show,
               child: Text(context.tr('Refresh MCP diagnostics')),
             ),
-            if (waiting)
+            // What is shown stays while it is read again.
+            if (waiting && data == null)
               const LinearProgressIndicator()
             else if (snapshot.hasError)
               Text(context.tr('MCP diagnostics unavailable'))

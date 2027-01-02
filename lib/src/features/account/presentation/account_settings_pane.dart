@@ -361,14 +361,14 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
+            child: Text(dialogContext.tr('Cancel')),
           ),
           if (cloud.enabled) ...[
             TextButton(
               onPressed: () =>
                   Navigator.of(dialogContext)
                       .pop((controller.text.trim(), false)),
-              child: const Text('Save'),
+              child: Text(dialogContext.tr('Save')),
             ),
             // Enabling another server is agreed to here, never carried over.
             FilledButton(
@@ -382,7 +382,7 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
               onPressed: () =>
                   Navigator.of(dialogContext)
                       .pop((controller.text.trim(), false)),
-              child: const Text('Save'),
+              child: Text(dialogContext.tr('Save')),
             ),
         ],
       ),
