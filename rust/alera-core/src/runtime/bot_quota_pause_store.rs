@@ -20,6 +20,66 @@ pub const QUOTA_AUTO_RESUME_KEY: &str = "bots.quotaAutoResume";
 /// Stop auto-resuming after this many consecutive auto-resumes on one
 /// assignment without user intervention or a completed non-quota report.
 pub const MAX_CONSECUTIVE_AUTO_RESUMES: i64 = 3;
+/// Setting key controlling handover when quota reset takes too long.
+pub const QUOTA_HANDOVER_KEY: &str = "agents.quotaHandover";
+/// Setting key for the wait threshold (in minutes) before handing over.
+pub const QUOTA_HANDOVER_AFTER_MINUTES_KEY: &str = "agents.quotaHandoverAfterMinutes";
+pub const DEFAULT_QUOTA_HANDOVER_AFTER_MINUTES: i64 = 60;
+pub const UNKNOWN_RESET_HANDOVER_AFTER_MINUTES: i64 = 30;
+pub const MAX_QUOTA_HANDOVERS: i64 = 2;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QuotaHandoverMode {
+    Off,
+    AskLead,
+    #[default]
+    Auto,
+}
+
+impl QuotaHandoverMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::AskLead => "askLead",
+            Self::Auto => "auto",
+        }
+    }
+
+    pub fn from_stored(value: &str) -> Option<Self> {
+        match value.trim() {
+            "off" => Some(Self::Off),
+            "askLead" => Some(Self::AskLead),
+            "auto" => Some(Self::Auto),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotQuotaHandover {
+    pub old_assignment_id: String,
+    pub new_assignment_id: String,
+    pub root_assignment_id: String,
+    pub handover_number: i64,
+    pub to_profile_name: String,
+    pub to_agent_type: String,
+    pub state: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug)]
+pub struct NewQuotaHandover {
+    pub old_assignment_id: String,
+    pub new_assignment_id: String,
+    pub new_task: String,
+    pub profile_id: String,
+    pub profile_name: String,
+    pub agent_type: String,
+    pub work_type: Option<String>,
+}
 
 pub(super) const BOT_QUOTA_PAUSE_SCHEMA: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS botQuotaPauses (
@@ -44,6 +104,10 @@ pub(super) const BOT_QUOTA_PAUSE_SCHEMA: &[&str] = &[
         limitReachedAt TEXT,
         menuDismissEpoch INTEGER,
         unverifiedNotifiedAt TEXT,
+        handoverState TEXT,
+        handoverToAssignmentId TEXT,
+        handoverToProfileName TEXT,
+        handoverNotifiedAt TEXT,
         stoppedAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL
     );",
@@ -57,6 +121,18 @@ pub(super) const BOT_QUOTA_PAUSE_SCHEMA: &[&str] = &[
         haltedByAssignmentId TEXT,
         PRIMARY KEY(agent,accountKey)
     );",
+    "CREATE TABLE IF NOT EXISTS botQuotaHandovers (
+        oldAssignmentId TEXT PRIMARY KEY REFERENCES botAssignments(id) ON DELETE CASCADE,
+        newAssignmentId TEXT NOT NULL UNIQUE,
+        rootAssignmentId TEXT NOT NULL,
+        handoverNumber INTEGER NOT NULL,
+        toProfileName TEXT NOT NULL,
+        toAgentType TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('starting','done','rolledBack')),
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL
+    );",
+    "CREATE INDEX IF NOT EXISTS botQuotaHandoversRootIdx ON botQuotaHandovers(rootAssignmentId,state);",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +166,10 @@ pub struct BotQuotaPause {
     pub limit_reached_at: Option<DateTime<Utc>>,
     pub menu_dismiss_epoch: Option<i64>,
     pub unverified_notified_at: Option<DateTime<Utc>>,
+    pub handover_state: Option<String>,
+    pub handover_to_assignment_id: Option<String>,
+    pub handover_to_profile_name: Option<String>,
+    pub handover_notified_at: Option<DateTime<Utc>>,
     pub stopped_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -160,6 +240,10 @@ fn pause_from_row(row: &SqliteRow) -> Result<BotQuotaPause> {
         limit_reached_at: time("limitReachedAt")?,
         menu_dismiss_epoch: row.try_get("menuDismissEpoch")?,
         unverified_notified_at: time("unverifiedNotifiedAt")?,
+        handover_state: row.try_get("handoverState")?,
+        handover_to_assignment_id: row.try_get("handoverToAssignmentId")?,
+        handover_to_profile_name: row.try_get("handoverToProfileName")?,
+        handover_notified_at: time("handoverNotifiedAt")?,
         stopped_at: parse_timestamp(&row.try_get::<String, _>("stoppedAt")?),
         updated_at: parse_timestamp(&row.try_get::<String, _>("updatedAt")?),
     })
@@ -175,6 +259,20 @@ fn account_state_from_row(row: &SqliteRow) -> Result<BotQuotaAccountState> {
             .try_get::<Option<String>, _>("haltedAt")?
             .map(|value| parse_timestamp(&value)),
         halted_by_assignment_id: row.try_get("haltedByAssignmentId")?,
+    })
+}
+
+fn handover_from_row(row: &SqliteRow) -> Result<BotQuotaHandover> {
+    Ok(BotQuotaHandover {
+        old_assignment_id: row.try_get("oldAssignmentId")?,
+        new_assignment_id: row.try_get("newAssignmentId")?,
+        root_assignment_id: row.try_get("rootAssignmentId")?,
+        handover_number: row.try_get("handoverNumber")?,
+        to_profile_name: row.try_get("toProfileName")?,
+        to_agent_type: row.try_get("toAgentType")?,
+        state: row.try_get("state")?,
+        created_at: parse_timestamp(&row.try_get::<String, _>("createdAt")?),
+        updated_at: parse_timestamp(&row.try_get::<String, _>("updatedAt")?),
     })
 }
 
@@ -208,6 +306,402 @@ impl RuntimeStore {
         .bind(if enabled { "true" } else { "false" })
         .execute(self.pool())
         .await?;
+        Ok(())
+    }
+
+    pub async fn bot_quota_handover_mode(&self) -> Result<QuotaHandoverMode> {
+        let saved = self.get_metadata(QUOTA_HANDOVER_KEY).await?;
+        Ok(saved
+            .as_deref()
+            .and_then(QuotaHandoverMode::from_stored)
+            .unwrap_or_default())
+    }
+
+    pub async fn set_bot_quota_handover_mode(&self, mode: QuotaHandoverMode) -> Result<()> {
+        self.set_metadata(QUOTA_HANDOVER_KEY, mode.as_str()).await
+    }
+
+    pub async fn bot_quota_handover_after_minutes(&self) -> Result<i64> {
+        let saved = self.get_metadata(QUOTA_HANDOVER_AFTER_MINUTES_KEY).await?;
+        Ok(saved
+            .as_deref()
+            .and_then(|v| v.trim().parse::<i64>().ok())
+            .filter(|m| (1..=1440).contains(m))
+            .unwrap_or(DEFAULT_QUOTA_HANDOVER_AFTER_MINUTES))
+    }
+
+    pub async fn set_bot_quota_handover_after_minutes(&self, minutes: i64) -> Result<()> {
+        let clamped = minutes.clamp(1, 1440);
+        self.set_metadata(QUOTA_HANDOVER_AFTER_MINUTES_KEY, &clamped.to_string())
+            .await
+    }
+
+    pub async fn set_bot_assignment_dispatch_meta(
+        &self,
+        assignment_id: &str,
+        user_named: bool,
+        work_type: Option<&str>,
+    ) -> Result<()> {
+        sqlx::query("UPDATE botAssignments SET userNamed=?,workType=? WHERE id=?")
+            .bind(i64::from(user_named))
+            .bind(work_type.map(|t| short(t, 64)))
+            .bind(assignment_id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn bot_assignment_dispatch_meta(
+        &self,
+        assignment_id: &str,
+    ) -> Result<(bool, Option<String>)> {
+        let row = sqlx::query("SELECT userNamed,workType FROM botAssignments WHERE id=?")
+            .bind(assignment_id)
+            .fetch_optional(self.pool())
+            .await?;
+        let Some(row) = row else {
+            return Ok((false, None));
+        };
+        let user_named = row.try_get::<Option<i64>, _>("userNamed")?.unwrap_or(0) != 0;
+        let work_type = row.try_get::<Option<String>, _>("workType")?;
+        Ok((user_named, work_type))
+    }
+
+    pub async fn mark_quota_handover_notified(
+        &self,
+        assignment_id: &str,
+        pause_epoch: i64,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let at = format_timestamp(now);
+        let changed = sqlx::query(
+            "UPDATE botQuotaPauses SET handoverNotifiedAt=?,updatedAt=? WHERE assignmentId=? AND pauseEpoch=? AND resumedAt IS NULL AND handoverNotifiedAt IS NULL",
+        )
+        .bind(&at)
+        .bind(&at)
+        .bind(assignment_id)
+        .bind(pause_epoch)
+        .execute(self.pool())
+        .await?
+        .rows_affected();
+        Ok(changed == 1)
+    }
+
+    pub async fn quota_handover_count_for(&self, assignment_id: &str) -> Result<i64> {
+        let root: Option<String> = sqlx::query_scalar(
+            "SELECT rootAssignmentId FROM botQuotaHandovers WHERE newAssignmentId=? AND state<>'rolledBack'",
+        )
+        .bind(assignment_id)
+        .fetch_optional(self.pool())
+        .await?;
+        let root_id = root.as_deref().unwrap_or(assignment_id);
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM botQuotaHandovers WHERE rootAssignmentId=? AND state<>'rolledBack'",
+        )
+        .bind(root_id)
+        .fetch_one(self.pool())
+        .await?;
+        Ok(count)
+    }
+
+    pub async fn quota_handovers_for_assignments(
+        &self,
+        ids: &[&str],
+    ) -> Result<(HashMap<String, BotQuotaHandover>, HashMap<String, String>)> {
+        let mut by_old = HashMap::new();
+        let mut from_by_new = HashMap::new();
+        for id in ids {
+            if let Some(row) = sqlx::query(
+                "SELECT * FROM botQuotaHandovers WHERE oldAssignmentId=? AND state<>'rolledBack'",
+            )
+            .bind(id)
+            .fetch_optional(self.pool())
+            .await?
+            {
+                let h = handover_from_row(&row)?;
+                by_old.insert(h.old_assignment_id.clone(), h);
+            }
+            if let Some(old_id) = sqlx::query_scalar::<_, String>(
+                "SELECT oldAssignmentId FROM botQuotaHandovers WHERE newAssignmentId=? AND state<>'rolledBack'",
+            )
+            .bind(id)
+            .fetch_optional(self.pool())
+            .await?
+            {
+                from_by_new.insert((*id).to_owned(), old_id);
+            }
+        }
+        Ok((by_old, from_by_new))
+    }
+
+    pub async fn starting_quota_handovers(&self) -> Result<Vec<BotQuotaHandover>> {
+        sqlx::query("SELECT * FROM botQuotaHandovers WHERE state='starting'")
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(handover_from_row)
+            .collect()
+    }
+
+    /// Atomically closes the old pause as handed over, creates the replacement
+    /// assignment in the same workspace, copies requirements, and relinks todos
+    /// and merge batch branches. Returns `None` if already handed over, if the
+    /// worktree has another active non-followed worker, or if 2 handovers were
+    /// already performed for this task chain.
+    pub async fn begin_quota_handover(
+        &self,
+        input: NewQuotaHandover,
+        now: DateTime<Utc>,
+    ) -> Result<Option<BotQuotaHandover>> {
+        let mut tx = self.begin_write().await?;
+        let pause_row = sqlx::query("SELECT * FROM botQuotaPauses WHERE assignmentId=?")
+            .bind(&input.old_assignment_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let Some(pause_row) = pause_row else {
+            return Ok(None);
+        };
+        let pause = pause_from_row(&pause_row)?;
+        if pause.resumed_at.is_some() || pause.handover_state.is_some() {
+            return Ok(None);
+        }
+        let old_row = sqlx::query(
+            "SELECT botId,chatId,title,projectId,workspaceId,workspaceInstanceId,workspaceName,state,originBotId,rootId,userNamed FROM botAssignments WHERE id=?",
+        )
+        .bind(&input.old_assignment_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(old_row) = old_row else {
+            return Ok(None);
+        };
+        let old_state: String = old_row.try_get("state")?;
+        if old_state != "stopped" {
+            return Ok(None);
+        }
+        let workspace_id: String = old_row.try_get("workspaceId")?;
+        let busy_other: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM botAssignments WHERE workspaceId=? AND id<>? AND state IN ('preparing','running','needsInput') AND profileId<>'followed'",
+        )
+        .bind(&workspace_id)
+        .bind(&input.old_assignment_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if busy_other > 0 {
+            return Ok(None);
+        }
+        let prev_root: Option<String> = sqlx::query_scalar(
+            "SELECT rootAssignmentId FROM botQuotaHandovers WHERE newAssignmentId=? AND state<>'rolledBack'",
+        )
+        .bind(&input.old_assignment_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let root_id = prev_root.unwrap_or_else(|| input.old_assignment_id.clone());
+        let done_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM botQuotaHandovers WHERE rootAssignmentId=? AND state<>'rolledBack'",
+        )
+        .bind(&root_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if done_count >= MAX_QUOTA_HANDOVERS {
+            return Ok(None);
+        }
+        let at = format_timestamp(now);
+        let bot_id: String = old_row.try_get("botId")?;
+        let chat_id: String = old_row.try_get("chatId")?;
+        let title: String = old_row.try_get("title")?;
+        let project_id: String = old_row.try_get("projectId")?;
+        let workspace_instance_id: String = old_row.try_get("workspaceInstanceId")?;
+        let workspace_name: String = old_row.try_get("workspaceName")?;
+        let origin_bot_id: Option<String> = old_row.try_get("originBotId")?;
+        let chain_root_id: Option<String> = old_row.try_get("rootId")?;
+        let user_named: i64 = old_row.try_get::<Option<i64>, _>("userNamed")?.unwrap_or(0);
+        let handover_number = done_count + 1;
+
+        sqlx::query(
+            "UPDATE botQuotaPauses SET resumedAt=?,handoverState='handedOver',handoverToAssignmentId=?,handoverToProfileName=?,updatedAt=? WHERE assignmentId=? AND resumedAt IS NULL AND handoverState IS NULL",
+        )
+        .bind(&at)
+        .bind(&input.new_assignment_id)
+        .bind(&input.profile_name)
+        .bind(&at)
+        .bind(&input.old_assignment_id)
+        .execute(&mut *tx)
+        .await?;
+        let reason = format!(
+            "Quota exhausted; handed over to {}.",
+            short(&input.profile_name, 80)
+        );
+        sqlx::query("UPDATE botAssignments SET lastError=?,updatedAt=? WHERE id=?")
+            .bind(&reason)
+            .bind(&at)
+            .bind(&input.old_assignment_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO botAssignments(id,botId,chatId,title,task,projectId,workspaceId,workspaceInstanceId,workspaceName,profileId,profileName,agentType,state,createdAt,updatedAt,originBotId,rootId,userNamed,workType) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'preparing',?,?,?,?,?,?)",
+        )
+        .bind(&input.new_assignment_id)
+        .bind(&bot_id)
+        .bind(&chat_id)
+        .bind(&title)
+        .bind(&input.new_task)
+        .bind(&project_id)
+        .bind(&workspace_id)
+        .bind(&workspace_instance_id)
+        .bind(&workspace_name)
+        .bind(&input.profile_id)
+        .bind(&input.profile_name)
+        .bind(&input.agent_type)
+        .bind(&at)
+        .bind(&at)
+        .bind(origin_bot_id.as_deref().unwrap_or(&bot_id))
+        .bind(chain_root_id.as_deref().unwrap_or(&input.old_assignment_id))
+        .bind(user_named)
+        .bind(input.work_type.as_deref())
+        .execute(&mut *tx)
+        .await?;
+
+        // Copy requirements and their statuses onto the new assignment.
+        let req_rows = sqlx::query(
+            "SELECT position,text,messageId,state,note FROM botRequirements WHERE assignmentId=? ORDER BY position",
+        )
+        .bind(&input.old_assignment_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        for req in req_rows {
+            let pos: i64 = req.try_get("position")?;
+            let text: String = req.try_get("text")?;
+            let message_id: Option<String> = req.try_get("messageId")?;
+            let state: String = req.try_get("state")?;
+            let note: Option<String> = req.try_get("note")?;
+            sqlx::query(
+                "INSERT INTO botRequirements(id,assignmentId,position,text,messageId,state,note,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?)",
+            )
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(&input.new_assignment_id)
+            .bind(pos)
+            .bind(text)
+            .bind(message_id)
+            .bind(state)
+            .bind(note)
+            .bind(&at)
+            .bind(&at)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        // Relink open todos and merge batch branches from old to new assignment.
+        sqlx::query("UPDATE leadTodos SET assignmentId=?,updatedAt=? WHERE assignmentId=?")
+            .bind(&input.new_assignment_id)
+            .bind(&at)
+            .bind(&input.old_assignment_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE leadTodos SET waitForAssignmentId=?,updatedAt=? WHERE waitForAssignmentId=?",
+        )
+        .bind(&input.new_assignment_id)
+        .bind(&at)
+        .bind(&input.old_assignment_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE mergeBatchBranches SET assignmentId=?,updatedAt=? WHERE assignmentId=?",
+        )
+        .bind(&input.new_assignment_id)
+        .bind(&at)
+        .bind(&input.old_assignment_id)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            "INSERT INTO botQuotaHandovers(oldAssignmentId,newAssignmentId,rootAssignmentId,handoverNumber,toProfileName,toAgentType,state,createdAt,updatedAt) VALUES(?,?,?,?,?,?,'starting',?,?)",
+        )
+        .bind(&input.old_assignment_id)
+        .bind(&input.new_assignment_id)
+        .bind(&root_id)
+        .bind(handover_number)
+        .bind(&input.profile_name)
+        .bind(&input.agent_type)
+        .bind(&at)
+        .bind(&at)
+        .execute(&mut *tx)
+        .await?;
+        let saved = sqlx::query("SELECT * FROM botQuotaHandovers WHERE oldAssignmentId=?")
+            .bind(&input.old_assignment_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let saved = handover_from_row(&saved)?;
+        tx.commit().await?;
+        Ok(Some(saved))
+    }
+
+    pub async fn complete_quota_handover(
+        &self,
+        old_assignment_id: &str,
+        new_assignment_id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE botQuotaHandovers SET state='done',updatedAt=? WHERE oldAssignmentId=? AND newAssignmentId=?",
+        )
+        .bind(format_timestamp(now))
+        .bind(old_assignment_id)
+        .bind(new_assignment_id)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Reverts a handover when launching the replacement Agent definitely failed
+    /// before any PTY started, restoring the old pause and relinking todos/batches.
+    pub async fn rollback_quota_handover(
+        &self,
+        old_assignment_id: &str,
+        new_assignment_id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let mut tx = self.begin_write().await?;
+        let at = format_timestamp(now);
+        sqlx::query(
+            "UPDATE botQuotaHandovers SET state='rolledBack',updatedAt=? WHERE oldAssignmentId=? AND newAssignmentId=?",
+        )
+        .bind(&at)
+        .bind(old_assignment_id)
+        .bind(new_assignment_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE botQuotaPauses SET resumedAt=NULL,handoverState=NULL,handoverToAssignmentId=NULL,handoverToProfileName=NULL,handoverNotifiedAt=?,updatedAt=? WHERE assignmentId=?",
+        )
+        .bind(&at)
+        .bind(&at)
+        .bind(old_assignment_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE leadTodos SET assignmentId=?,updatedAt=? WHERE assignmentId=?")
+            .bind(old_assignment_id)
+            .bind(&at)
+            .bind(new_assignment_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE leadTodos SET waitForAssignmentId=?,updatedAt=? WHERE waitForAssignmentId=?",
+        )
+        .bind(old_assignment_id)
+        .bind(&at)
+        .bind(new_assignment_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE mergeBatchBranches SET assignmentId=?,updatedAt=? WHERE assignmentId=?",
+        )
+        .bind(old_assignment_id)
+        .bind(&at)
+        .bind(new_assignment_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
         Ok(())
     }
 
