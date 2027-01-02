@@ -101,6 +101,7 @@ mod room_delivery_states_tests;
 mod room_handoff_store;
 mod room_notice_store;
 mod room_outline_store;
+mod room_question_agent_store;
 mod room_question_details_store;
 mod room_question_end_store;
 mod room_question_store;

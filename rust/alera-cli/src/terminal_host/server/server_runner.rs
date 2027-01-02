@@ -87,6 +87,9 @@ pub async fn run_terminal_host_server(
     if let Err(error) = runtime_store.normalize_verbatim_root_paths().await {
         tracing::warn!(%error, "could not normalize verbatim workspace root paths");
     }
+    if let Err(error) = runtime_store.forget_unfinished_sends().await {
+        tracing::warn!(%error, "words that were on their way to an Agent were not marked");
+    }
     crate::hosted_review_retention::reconcile(&runtime_store).await;
 
     crate::automation_autostart::reconcile_runtime_autostart(&runtime_store, &runtime_dir).await;

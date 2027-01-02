@@ -1,6 +1,7 @@
 //! Questions of the group chat that nobody has to answer any more, and those
 //! that still wait for the user.
 use super::{
+    room_question_agent_store::RoomQuestionAgent,
     room_question_details_store::strip_details,
     room_question_store::RoomQuestion,
     room_store::{message, RoomMessage},
@@ -83,6 +84,8 @@ pub struct RoomAsk {
     pub details: Option<String>,
     /// Work whose Terminal this waits for the user to type or allow in.
     pub waits_for: Option<String>,
+    /// The Agent this is about, and what a press would send it.
+    pub agent: Option<RoomQuestionAgent>,
 }
 
 impl RoomAsk {
@@ -105,6 +108,7 @@ impl RoomAsk {
             replaces: None,
             details: None,
             waits_for: None,
+            agent: None,
         }
     }
 }

@@ -6,6 +6,7 @@ use super::{
     bot_lead_work_store::works_of,
     management_bot_store::{bots_in, save_bots, ManagementBot, MAX_MANAGEMENT_BOTS},
     room_notice_store::{note, RoomNoticeKind},
+    room_question_agent_store::{check_agent_words, keep_agent, RoomQuestionAgent},
     room_question_details_store::{check_details, keep_details, with_details},
     room_question_end_store::{
         replace_earlier, replace_of_work, RoomAsk, RoomConfirm, RoomQuestionEnded,
@@ -48,7 +49,8 @@ pub(super) const ROOM_QUESTION_TABLE: &str = "CREATE TABLE IF NOT EXISTS roomQue
     toldAt TEXT,
     details TEXT,
     answeredBy TEXT,
-    waitsFor TEXT
+    waitsFor TEXT,
+    agent TEXT
 );";
 /// Columns that came later, for a database from before.
 pub(super) const ROOM_QUESTION_COLUMNS: &[&str] = &[
@@ -59,6 +61,7 @@ pub(super) const ROOM_QUESTION_COLUMNS: &[&str] = &[
     "details",
     "answeredBy",
     "waitsFor",
+    "agent",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +107,9 @@ pub struct RoomQuestions {
     pub ended: Option<RoomQuestionEnded>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answered_by: Option<RoomAnsweredBy>,
+    /// The Agent this is about, and what a press would send it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<RoomQuestionAgent>,
     pub open: bool,
 }
 
@@ -140,6 +146,13 @@ pub fn check_room_ask(ask: &RoomAsk) -> Result<()> {
             && text.chars().count() <= MAX_QUESTION_CHARS
             && text.chars().all(allowed)
     };
+    if let Some(words) = ask.agent.as_ref().and_then(|agent| agent.send.as_deref()) {
+        // A button that sends has to be a thing to agree to.
+        if ask.confirm.is_none() {
+            bail!("Words for an Agent are sent only after a confirmation");
+        }
+        check_agent_words(words)?;
+    }
     if ask.confirm.as_ref().is_some_and(|it| !fits(&it.affects)) {
         bail!("Say in 1-{MAX_QUESTION_CHARS} characters what it affects");
     }
@@ -270,13 +283,17 @@ pub(super) fn questions(row: &SqliteRow) -> Result<RoomQuestions> {
             }),
             None => None,
         },
+        agent: row
+            .try_get::<Option<String>, _>("agent")?
+            .map(|text| serde_json::from_str(&text))
+            .transpose()?,
         open: row.try_get::<Option<String>, _>("closedAt")?.is_none(),
     })
 }
 
 async fn read(connection: &mut SqliteConnection, message: &str) -> Result<Option<RoomQuestions>> {
     sqlx::query(
-        "SELECT questions,answers,own,confirm,ended,closedAt,details,answeredBy,CASE WHEN answers IS NULL THEN (SELECT substr(m.text,1,300) FROM roomMessages m WHERE m.id=roomQuestions.answeredBy) END AS answerText FROM roomQuestions WHERE messageId=?",
+        "SELECT questions,answers,own,confirm,ended,closedAt,details,answeredBy,agent,CASE WHEN answers IS NULL THEN (SELECT substr(m.text,1,300) FROM roomMessages m WHERE m.id=roomQuestions.answeredBy) END AS answerText FROM roomQuestions WHERE messageId=?",
     )
     .bind(message)
     .fetch_optional(connection)
@@ -377,6 +394,7 @@ async fn ask_of_work(
     if let Some(id) = &id {
         keep(connection, id, Some(&item.id), items, confirm).await?;
         keep_details(connection, id, details).await?;
+        keep_agent(connection, id, ask.agent.as_ref()).await?;
     }
     Ok(id)
 }
@@ -430,6 +448,7 @@ impl RuntimeStore {
         let id = post_in_turn(&mut tx, chat, bot_name, &text, now).await?;
         keep(&mut tx, &id, None, items, confirm).await?;
         keep_details(&mut tx, &id, details).await?;
+        keep_agent(&mut tx, &id, ask.agent.as_ref()).await?;
         let named = ask.replaces.as_deref();
         replace_earlier(&mut tx, &chat.bot_id, &id, named, now).await?;
         tx.commit().await?;

@@ -122,6 +122,9 @@ pub use super::room_delivery_states::{RoomDeliveryChange, RoomDeliveryEvent};
 pub use super::room_handoff_store::{HandedOver, RoomHandoff};
 pub use super::room_notice_store::{RoomNotice, RoomNotices};
 pub use super::room_outline_store::RoomOutline;
+pub use super::room_question_agent_store::{
+    check_agent_words, RoomQuestionAgent, RoomSendState, RoomSentWords, MAX_AGENT_WORDS_CHARS,
+};
 pub use super::room_question_details_store::{
     without_question_details, MAX_QUESTION_DETAILS_CHARS,
 };

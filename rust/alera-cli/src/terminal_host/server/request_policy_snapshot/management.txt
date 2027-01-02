@@ -55,6 +55,7 @@ saveBots	expectedRevision,bots	-	-	Control,Review
 saveLeadTodo	botId,id,content,status,order,assignmentId,waitForAssignmentId	-	-	Control,Review
 saveRoomLead	name,instructions,provider,asksFirst,model	-	-	Control,Review
 searchRoomMessages	text,author,projectId,from,until,beforeSequence,fuzzy,searchSnapshot,searchOffset,limit	-	-	ReadOnly,Control,Review
+sendQuestionToAgent	messageId,questionId,tabId,text	-	-	Control,Review
 sendRoomMessageNow	messageId	-	-	Control,Review
 sessionHistory	managementSessionId,beforeSequence,afterSequence,limit	session	-	ReadOnly,Control,Review
 sessionStatus	managementSessionId	session	-	ReadOnly,Control,Review

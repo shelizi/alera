@@ -299,6 +299,7 @@ impl ServerActor {
                 self.keep_lead_online().await;
             }
             ServerCommand::LeadTick => self.keep_lead_online().await,
+            ServerCommand::QuestionsChanged => self.look_at_question_tabs().await,
             ServerCommand::RoomWorkerInterrupted(id) => {
                 self.handle_room_worker_interrupted(&id).await
             }

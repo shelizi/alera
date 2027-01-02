@@ -241,6 +241,8 @@ pub enum ServerCommand {
     LeadTick,
     /// A worker had a moment after its interrupt and gets this message now.
     RoomWorkerInterrupted(String),
+    /// Which Agents an open question points to may be different now.
+    QuestionsChanged,
     TerminalModelMenuChanged {
         workspace_id: String,
         tab_id: String,

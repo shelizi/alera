@@ -64,7 +64,13 @@ impl ServerActor {
         if request_type == super::editor_assistant::METHOD {
             return self.handle_editor_assistant_request(payload).await;
         }
-        let mut answer = self.dispatch_management_agent(request_type, payload).await?;
+        // Needs to know who pressed, and nothing inside the Host may call it.
+        if request_type.strip_prefix("managementAgent.") == Some(super::question_agents::METHOD) {
+            return self.send_question_to_agent(client_id, payload).await;
+        }
+        let mut answer = self
+            .dispatch_management_agent(request_type, payload)
+            .await?;
         self.after_editor_assistant_request(request_type, payload, &mut answer)
             .await;
         Ok(answer)

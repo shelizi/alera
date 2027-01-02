@@ -370,7 +370,7 @@ fn extra_catalog() -> Vec<Value> {
             json!({"workspaceId":string(),"tabId":string()}),&["workspaceId","tabId"],false),
         schema("alera.show_changes","Show the user of the group chat the changes or the Git Graph of a worktree, with an exact workspaceId from alera.list_workspaces or alera.list_agents. Use it whenever the user asks to see a diff, the changes of a branch or its Git Graph, instead of writing the diff into the chat. A message with a button for each appears in the group chat, and the user looks without leaving the worktree that is open.",
             json!({"workspaceId":string()}),&["workspaceId"],false),
-        schema("alera.ask_user","Ask the user of the group chat to decide or allow something, with buttons. Whatever you need from the user goes here and never into the last lines of an answer, because only this appears in the list of what waits for the user. confirm asks for approval: action says as a question what you want to do, and affects what it changes and who notices it. questions offer a few options to choose one from, or several with multiple. Put the background, the consequences and what you recommend into details of the same call, and do not explain it again in a message. When you ask about the same matter again, name the earlier question in replaces. The app adds the buttons to agree and to refuse and a field for an own answer, so never offer such an option yourself. Then end your turn: when it has nothing else that is new, answer only with ALERA_OK. The answer arrives as the next message.",
+        schema("alera.ask_user","Ask the user of the group chat to decide or allow something, with buttons. Whatever you need from the user goes here and never into the last lines of an answer, because only this appears in the list of what waits for the user. confirm asks for approval: action says as a question what you want to do, and affects what it changes and who notices it. questions offer a few options to choose one from, or several with multiple. Put the background, the consequences and what you recommend into details of the same call, and do not explain it again in a message. When you ask about the same matter again, name the earlier question in replaces. The app adds the buttons to agree and to refuse and a field for an own answer, so never offer such an option yourself. Then end your turn: when it has nothing else that is new, answer only with ALERA_OK. The answer arrives as the next message. Never ask the user to go to a Terminal without naming it in agent. When what they would type there is clear, put it in agent.send: the card shows the Agent and those words, and one press by the user makes Alera type them. The answer you then get means that Alera sent them, so do not send them again or say that you passed them on.",
             json!({"questions":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object","properties":{
                 "question":{"type":"string","minLength":1,"maxLength":1000},
                 "multiple":{"type":"boolean","default":false},
@@ -382,6 +382,10 @@ fn extra_catalog() -> Vec<Value> {
                 "confirm":{"type":"object","properties":{
                     "action":{"type":"string","minLength":1,"maxLength":1000},
                     "affects":{"type":"string","minLength":1,"maxLength":1000}},"required":["action","affects"],"additionalProperties":false},
+                "agent":{"type":"object","description":"The Agent in a Terminal this card is about, whenever you ask the user to go there or to allow something for it. The card then offers to open that Terminal, and the Agent shows that it needs confirmation.","properties":{
+                    "workspaceId":string(),"tabId":string(),
+                    "send":{"type":"string","minLength":1,"maxLength":4000,"description":"Words Alera types to that Agent as the user, exactly as written here, only when the user presses Send on this card. Needs confirm. Write them in the words and language the user would use, with nothing about passing them on."}},
+                    "required":["workspaceId","tabId"],"additionalProperties":false},
                 "terminalInputOf":{"type":"string","format":"uuid","description":"assignmentId, when this card waits for the user to type or allow something in that work's Terminal. It closes by itself then, agreeing to nothing."},
                 "replaces":{"type":"string","minLength":1,"maxLength":64,"description":"The link of an earlier question of yours about the same matter."}}),&[],false),
         schema("alera.withdraw_question","Take back a question in the group chat that is out of date or settled in another way, such as in words the user wrote to you. question is its link from openQuestions of alera.list_assignments or from the message you got. The card stays with your reason, written for the user in their language, and its choices cannot be pressed any more. You can withdraw your own questions, and the lead also those of other Bots. It never answers, approves or refuses anything: an approval an Agent waits for stays with the user.",
@@ -446,6 +450,32 @@ fn ask_of(args: &Map<String, Value>) -> Result<alera_core::runtime::RoomAsk, &'s
         let earlier = earlier.as_str().ok_or("Invalid replaces")?;
         let id = earlier.strip_prefix(MESSAGE_LINK).unwrap_or(earlier);
         ask.replaces = Some(id.to_owned());
+    }
+    if let Some(agent) = args.get("agent") {
+        let (Some(workspace_id), Some(tab_id)) =
+            (text(&agent["workspaceId"]), text(&agent["tabId"]))
+        else {
+            return Err("agent needs workspaceId and tabId");
+        };
+        let send = match &agent["send"] {
+            Value::Null => None,
+            value => Some(text(value).ok_or("Invalid send")?),
+        };
+        if send.is_some() && ask.confirm.is_none() {
+            return Err("agent.send needs confirm, so the user agrees or not");
+        }
+        if send
+            .as_deref()
+            .is_some_and(|words| alera_core::runtime::check_agent_words(words).is_err())
+        {
+            return Err("agent.send has 1-4000 characters and no tabs or invisible characters");
+        }
+        ask.agent = Some(alera_core::runtime::RoomQuestionAgent {
+            workspace_id,
+            tab_id,
+            send,
+            ..Default::default()
+        });
     }
     if let Some(work) = args.get("terminalInputOf") {
         let work = work.as_str().filter(|id| uuid::Uuid::parse_str(id).is_ok());
@@ -518,6 +548,7 @@ impl ExtraRequest {
                 "confirm",
                 "replaces",
                 "details",
+                "agent",
                 "terminalInputOf",
             ],
             "alera.withdraw_question" => &["question", "reason"],

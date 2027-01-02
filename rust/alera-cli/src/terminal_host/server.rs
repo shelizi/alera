@@ -261,6 +261,7 @@ mod pty_event_forwarder;
 mod pty_events;
 mod pty_events_session_lifecycle;
 mod push_delivery;
+mod question_agents;
 mod queue_wait_histogram;
 mod quota_calibration_runs;
 mod quota_forecast_requests;
