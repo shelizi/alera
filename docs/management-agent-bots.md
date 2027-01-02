@@ -72,4 +72,4 @@ A message that Alera sends to a Bot (work update, reminder, quota alert, automat
 
 ### Disk Space Reminders
 
-On Windows, the Host can read per-drive GB thresholds from `ALERA_DISK_SPACE_THRESHOLDS_GB` (for example, `{"C:":20,"F:":80}`). Unset and zero thresholds are off. After a local Bot worker starts, a background check samples the worktree it just used. There is no timer that probes other drives. The lead receives one reminder per drive until a later sample shows recovery. This never gates work.
+On Windows, the Host stores per-drive GB thresholds in Host metadata (`dispatch.diskSpaceThresholdsGb`), editable from Lead Settings in Alera Classic and GPUI via `setBotDiskSpaceThresholds` (for example, `{"C:":20,"F:":80}`). Unset and zero thresholds are off. After a local Bot worker starts, a background check samples the worktree it just used. There is no timer that probes other drives. The lead receives one reminder per drive until a later sample shows recovery. This never gates work.
