@@ -249,7 +249,7 @@ fn session_use(
 
 /// Byte cap shared across all files read in one turn-usage scan. Exceeding it
 /// returns `TooLarge` (no data) instead of emitting partial token counts.
-pub(crate) const MAX_TAIL_SCAN_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_TAIL_SCAN_BYTES: u64 = 128 * 1024 * 1024;
 const TAIL_CHUNK_BYTES: usize = 64 * 1024;
 const MTIME_SKEW_MS: i64 = 60_000;
 
@@ -302,9 +302,9 @@ fn for_each_line_backward(
             remainder.clear();
         }
         let mut lines = chunk.rsplit(|&b| b == b'\n');
-        let last_segment = if pos > 0 { lines.next() } else { None };
-        // Keep the trailing incomplete fragment only on the very first chunk
-        // if EOF has no newline; skip unfinished writes safely.
+        // `rsplit` walks from right to left, so `next_back()` pulls the leftmost
+        // fragment that may be split across the preceding chunk boundary.
+        let first_segment = if pos > 0 { lines.next_back() } else { None };
         let mut stop = false;
         for raw in lines {
             if raw.is_empty() {
@@ -322,7 +322,7 @@ fn for_each_line_backward(
         if stop {
             return Ok(false);
         }
-        if let Some(frag) = last_segment {
+        if let Some(frag) = first_segment {
             remainder.extend_from_slice(frag);
         }
         if pos == 0 {
@@ -867,5 +867,60 @@ mod work_usage_tests {
         assert_eq!(model, "gpt-5");
         assert_eq!(delta.uncached_input_tokens, 800);
         assert_eq!(delta.output_tokens, 110);
+    }
+
+    #[test]
+    fn tail_backward_scans_across_chunks_and_respects_raised_cap() {
+        assert_eq!(MAX_TAIL_SCAN_BYTES, 128 * 1024 * 1024);
+        let dir = tempfile::tempdir().unwrap();
+        let start = now_millis() - 30_000;
+        let path = dir.path().join(format!("{OWN}.jsonl"));
+        // Pad with filler records (> 2x TAIL_CHUNK_BYTES) so the turn start sits
+        // multiple 64 KiB chunks back without creating a multi-megabyte test file.
+        let filler = json!({
+            "type": "progress",
+            "timestamp": Utc.timestamp_millis_opt(start + 2_000).unwrap().to_rfc3339(),
+            "text": "x".repeat(4096)
+        })
+        .to_string();
+        let mut rows = vec![
+            line(OWN, "before", start - 5_000, 999),
+            line(OWN, "start-msg", start + 500, 123),
+        ];
+        rows.extend(std::iter::repeat_n(filler, 40));
+        rows.push(line(OWN, "end-msg", start + 5_000, 456));
+        let content = rows.join("\n") + "\n";
+        let file_len = content.len() as u64;
+        assert!(file_len > 2 * TAIL_CHUNK_BYTES as u64);
+        std::fs::write(&path, content).unwrap();
+
+        let sources = [source(dir.path())];
+        // Tight cap below file size (simulating a turn larger than the old cap) fails closed.
+        let too_small_cap = file_len / 2;
+        assert_eq!(
+            read_turn_tokens_in_sources(
+                &sources,
+                UsageProvider::Claude,
+                OWN,
+                start,
+                start + 10_000,
+                &Default::default(),
+                too_small_cap,
+            ),
+            TurnReadResult::TooLarge
+        );
+        // Raised cap scans backward across all chunks and finds the turn start cleanly.
+        match read_turn_tokens_in_sources(
+            &sources,
+            UsageProvider::Claude,
+            OWN,
+            start,
+            start + 10_000,
+            &Default::default(),
+            file_len + TAIL_CHUNK_BYTES as u64,
+        ) {
+            TurnReadResult::Tokens(t) => assert_eq!(t.output, 579),
+            other => panic!("expected Tokens across chunks, got {other:?}"),
+        }
     }
 }
