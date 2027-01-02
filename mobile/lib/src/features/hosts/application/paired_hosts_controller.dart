@@ -38,6 +38,16 @@ class PairedHostsController extends _$PairedHostsController {
     await future;
   }
 
+  /// Takes the computer's present name from its hello. An older Host sends
+  /// none.
+  Future<void> followHostName(String hostId, Object? name) async {
+    if (name is! String || name.trim().isEmpty) return;
+    final changed = await ref
+        .read(hostRepositoryProvider)
+        .updateHostName(hostId, name.trim());
+    if (changed && ref.mounted) ref.invalidateSelf();
+  }
+
   Future<void> updateHostAlias(String hostId, String? alias) async {
     final normalized = alias?.trim();
     await ref

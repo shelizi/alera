@@ -85,6 +85,19 @@ class LocalHostRepository({
     ]);
   }
 
+  @override
+  Future<bool> updateHostName(String hostId, String name) async {
+    final hosts = await loadHosts();
+    if (!hosts.any((host) => host.id == hostId && host.displayName != name)) {
+      return false;
+    }
+    await _writeHosts(<PairedHostProfile>[
+      for (final host in hosts)
+        if (host.id == hostId) host.withDisplayName(name) else host,
+    ]);
+    return true;
+  }
+
   Future<void> _writeHosts(List<PairedHostProfile> hosts) {
     return _preferences.setString(
       _hostsKey,

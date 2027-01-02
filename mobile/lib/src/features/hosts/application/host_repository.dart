@@ -10,4 +10,8 @@ abstract interface class HostRepository {
   /// the override so the advertised host name shows again. The device token
   /// is untouched.
   Future<void> updateHostAlias(String hostId, String? alias);
+
+  /// Keeps the name a paired computer says of itself. False when nothing
+  /// changed.
+  Future<bool> updateHostName(String hostId, String name);
 }

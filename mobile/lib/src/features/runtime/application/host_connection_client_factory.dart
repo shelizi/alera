@@ -127,10 +127,15 @@ class HostConnectionClientFactory({
       unawaited(attempt.cancelled.then((_) => client.dispose()));
     }
     try {
-      await client.authenticate(
+      final hello = await client.authenticate(
         deviceId: host.deviceId,
         deviceToken: deviceToken,
         cloudDeviceId: cloudDeviceId,
+      );
+      unawaited(
+        ref
+            .read(pairedHostsControllerProvider.notifier)
+            .followHostName(host.id, hello['hostName']),
       );
     } on Object {
       await client.dispose();

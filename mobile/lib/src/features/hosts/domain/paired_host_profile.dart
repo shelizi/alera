@@ -63,6 +63,25 @@ class const PairedHostProfile({
     );
   }
 
+  PairedHostProfile withDisplayName(String displayName) {
+    return PairedHostProfile(
+      id: id,
+      displayName: displayName,
+      endpoint: endpoint,
+      runtimeId: runtimeId,
+      deviceId: deviceId,
+      pairedAt: pairedAt,
+      serverPublicKeyB64: serverPublicKeyB64,
+      endpointNetwork: endpointNetwork,
+      serverCertificateSha256: serverCertificateSha256,
+      alias: alias,
+      isRemote: isRemote,
+      accountId: accountId,
+      discoveryStale: discoveryStale,
+      discoveredAt: discoveredAt,
+    );
+  }
+
   PairedHostProfile withCloudAccount(String cloudAccountId) {
     return PairedHostProfile(
       id: id,
