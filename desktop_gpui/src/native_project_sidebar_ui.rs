@@ -885,11 +885,12 @@ impl Workbench {
                 }
                 match result {
                     Ok(Err((id, preview))) => {
-                        view.model.set_status(format!(
-                            "Project removal impact: {} workspaces, {} tabs, {} live sessions. Config override {}.",
-                            preview.workspace_count, preview.tab_count, preview.active_session_count,
-                            if preview.has_config_override { "yes" } else { "no" },
-                        ));
+                        let (workspaces, tabs, sessions) = (preview.workspace_count, preview.tab_count, preview.active_session_count);
+                        view.model.set_status(if preview.has_config_override {
+                            format!("Project removal impact: {} workspaces, {} tabs, {} live sessions. It has a config override.", workspaces, tabs, sessions)
+                        } else {
+                            format!("Project removal impact: {} workspaces, {} tabs, {} live sessions. It has no config override.", workspaces, tabs, sessions)
+                        });
                         view.sidebar_project_remove_pending = Some((id, preview));
                     }
                     Ok(Ok(())) => {
