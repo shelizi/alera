@@ -200,6 +200,7 @@ const managementStrings = <String, List<String>>{
     'アダプター終了：{outcome}',
   ],
   'Add Agent': ['新增 Agent', '新增 Agent', 'Agent を追加'],
+  'Add Drive': ['新增磁碟', '新增磁盘', 'ドライブを追加'],
   'Add to Chat': ['納入聊天室', '纳入聊天室', 'チャットに追加'],
   'Add to Chat and Send to: {name}': [
     '納入聊天室並傳給：{name}',
@@ -928,6 +929,7 @@ const managementStrings = <String, List<String>>{
     '已断开 · 仅显示缓存历史',
     '切断中 · キャッシュ履歴のみ',
   ],
+  'Disk Space Reminders': ['磁碟空間提醒', '磁盘空间提醒', 'ディスク容量の通知'],
   'Dismiss warning': ['關閉警告', '关闭警告', '警告を閉じる'],
   'Dispatch Now': ['立刻派', '立刻派', '今すぐ依頼'],
   'Dispatch Order': ['派工順序', '派工顺序', 'ディスパッチ順'],
@@ -940,6 +942,7 @@ const managementStrings = <String, List<String>>{
   'Done': ['完成', '完成', '完了'],
   'Download': ['下載', '下载', 'ダウンロード'],
   'Drawing diagram...': ['正在繪製圖表...', '正在绘制图表...', '図を描画中...'],
+  'Drive': ['磁碟', '磁盘', 'ドライブ'],
   'Drop to start in {name}': [
     '放開以在 {name} 啟動',
     '松开以在 {name} 启动',
@@ -1020,6 +1023,11 @@ const managementStrings = <String, List<String>>{
     '請輸入 1 秒到 30 天之間的倒數時間。',
     '请输入 1 秒到 30 天之间的倒计时。',
     '1 秒から 30 日の間で指定してください。',
+  ],
+  'Enter a drive letter (like C:) and a non-negative GB limit.': [
+    '請輸入磁碟代號（例如 C:）與非負的 GB 門檻。',
+    '请输入盘符（例如 C:）和非负的 GB 门槛。',
+    'ドライブ文字（例: C:）と 0 以上の GB しきい値を入力してください。',
   ],
   'Enter to send · Shift+Enter for newline': [
     'Enter 送出 · Shift+Enter 換行',
@@ -1123,6 +1131,7 @@ const managementStrings = <String, List<String>>{
     '以降に新規開始するセッションでもこの設定が使われます。',
   ],
   'Fuzzy Search': ['模糊搜尋', '模糊搜索', 'あいまい検索'],
+  'GB': ['GB', 'GB', 'GB'],
   'Get File': ['取回', '取回', '取得'],
   'Get the file from the other computer first.': [
     '請先從另一台電腦取回檔案。',
@@ -1785,15 +1794,20 @@ const managementStrings = <String, List<String>>{
   ],
   'OK': ['正常', '正常', '正常'],
   'Off': ['關', '关', 'オフ'],
-  'Offline. Sends when reconnected.': [
-    '離線，送出後會在恢復連線時自動送出',
-    '离线，发送后会在恢复连接时自动发出',
-    'オフラインです。再接続すると自動で送信します',
-  ],
   'Offline. Agent starts on reconnect.': [
     '離線，開新 Agent 要等恢復連線',
     '离线，启动新 Agent 要等恢复连接',
     'オフラインです。Agent の開始は再接続後に行えます',
+  ],
+  'Offline. Send after reconnecting.': [
+    '離線，恢復連線後可以送出',
+    '离线，恢复连接后可以发送',
+    'オフラインです。再接続すると送信できます',
+  ],
+  'Offline. Sends when reconnected.': [
+    '離線，送出後會在恢復連線時自動送出',
+    '离线，发送后会在恢复连接时自动发出',
+    'オフラインです。再接続すると自動で送信します',
   ],
   'Offline. The chat shows again once the computer is reachable.': [
     '離線中。連得上電腦後會再顯示聊天。',
@@ -1804,11 +1818,6 @@ const managementStrings = <String, List<String>>{
     '離線中。這些訊息會等到連得上電腦時送出。',
     '离线中。这些消息会等到能连上电脑时发送。',
     'オフラインです。これらのメッセージはコンピューターに接続できるまで待機します。',
-  ],
-  'Offline. Send after reconnecting.': [
-    '離線，恢復連線後可以送出',
-    '离线，恢复连接后可以发送',
-    'オフラインです。再接続すると送信できます',
   ],
   'Older': ['較早', '较早', '古い順'],
   'Older messages have not been searched yet.': [
@@ -1996,6 +2005,7 @@ const managementStrings = <String, List<String>>{
     '进行中的进度，不是汇报',
     '作業中の経過（報告ではありません）',
   ],
+  'Project dispatch instructions:': ['專案派工說明：', '项目派工说明：', 'プロジェクトの派工指示:'],
   'Project: {value}': ['專案：{value}', '项目：{value}', 'プロジェクト：{value}'],
   'Prompt exceeds the 64 KiB limit.': [
     '訊息超過 64 KiB 上限。',
@@ -2124,9 +2134,16 @@ const managementStrings = <String, List<String>>{
     '几分钟后提醒组长检查报告',
     'リーダーに報告の確認を促すまでの分数',
   ],
+  'Remind the lead when a drive drops below its GB limit while starting work.':
+      [
+        '開始工作時，若磁碟剩餘空間低於設定的 GB 門檻就提醒組長。',
+        '开始工作时，若磁盘剩余空间低于设置的 GB 门槛就提醒组长。',
+        '作業開始時にドライブの空き容量が設定した GB を下回ったらリーダーに通知します。',
+      ],
   'Remove': ['移除', '移除', '削除'],
   'Remove Attachment': ['移除附件', '移除附件', '添付を削除'],
   'Remove Chat': ['移除對話', '移除对话', 'チャットを削除'],
+  'Remove Drive': ['移除磁碟', '移除磁盘', 'ドライブを削除'],
   'Remove Project from Message': ['移除訊息的專案', '移除消息的项目', 'メッセージのプロジェクトを解除'],
   'Remove Recipient': ['移除對象', '移除对象', '宛先を削除'],
   'Remove This Rule?': ['移除這條規則？', '移除这条规则？', 'このルールを削除しますか？'],
