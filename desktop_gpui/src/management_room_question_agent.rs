@@ -80,7 +80,7 @@ mod tests {
 
     #[test]
     fn only_the_send_button_of_an_open_card_makes_a_press() {
-        let message = json!({"id":"q","author":"bot","authorName":"Lead","projectId":"p",
+        let message = json!({"sequence":1,"id":"q","author":"bot","authorName":"Lead","projectId":"p",
             "text":"Push?","question":{"open":true,"answers":null,"own":null,
             "confirm":{"affects":"main"},
             "items":[{"question":"Push?","options":[{"label":"Agree"},{"label":"Don't"}]}],
