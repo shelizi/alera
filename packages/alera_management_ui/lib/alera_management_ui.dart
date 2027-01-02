@@ -79,6 +79,7 @@ export 'src/management_place_line.dart';
 export 'src/management_room_search_shortcut_scope.dart';
 export 'src/management_review_buttons.dart'
     show ManagementReviewOpener, ManagementReviewView;
+export 'src/management_report_delay_settings.dart';
 export 'src/management_review_page.dart';
 export 'src/management_room_view.dart';
 export 'src/management_rooms_controller.dart';

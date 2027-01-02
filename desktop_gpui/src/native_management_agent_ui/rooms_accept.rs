@@ -1,6 +1,6 @@
 //! Finished work. A button that stands out asks the lead to check it while
 //! nobody does. Without a lead the user ends work of the user with it.
-use super::{rooms_peer, chat_list::at_end, *};
+use super::{chat_list::at_end, rooms_peer, *};
 use alera_gpui_desktop::{
     management_bot_work::{Assignment, MARKED_DONE},
     management_room_accepted::AcceptedOnCards,
@@ -14,7 +14,11 @@ const NOT_ACCEPTED: &str = "The work could not be marked as done. Its state may 
 const ON_BRIGHT: u32 = 0x101010;
 
 pub(super) fn evidence(words: impl IntoElement) -> gpui::Div {
-    div().min_w_0().text_xs().text_color(rgb(AGENT_DONE)).child(words)
+    div()
+        .min_w_0()
+        .text_xs()
+        .text_color(rgb(AGENT_DONE))
+        .child(words)
 }
 
 /// The one thing a card waits for, so it stands out from its other buttons.
@@ -29,7 +33,11 @@ pub(super) fn main_button(
     let ground = gpui::Hsla::from(rgb(color));
     let words = if enabled { ON_BRIGHT } else { color };
     let look = ButtonCustomVariant::new(cx)
-        .color(if enabled { ground } else { ground.opacity(0.16) })
+        .color(if enabled {
+            ground
+        } else {
+            ground.opacity(0.16)
+        })
         .foreground(rgb(words).into())
         .hover(ground.opacity(0.85))
         .active(ground.opacity(0.7));
@@ -69,7 +77,11 @@ pub(super) fn report_tint(item: &Assignment) -> u32 {
     if item.is_being_checked() {
         return AGENT_WORKING;
     }
-    if item.waits_for_user() { AGENT_DONE } else { MUTED }
+    if item.waits_for_user() {
+        AGENT_DONE
+    } else {
+        MUTED
+    }
 }
 
 impl NativeManagementPanel {
@@ -173,11 +185,7 @@ impl NativeManagementPanel {
 
     /// What the lead checked before it accepted the work.
     /// `words` is all of it, where the work only has its beginning.
-    pub(super) fn evidence_line(
-        &self,
-        item: &Assignment,
-        words: Option<&str>,
-    ) -> Option<String> {
+    pub(super) fn evidence_line(&self, item: &Assignment, words: Option<&str>) -> Option<String> {
         let words = words.unwrap_or(item.checked()?);
         Some(self.tf("What was checked: {evidence}", &[("evidence", words)]))
     }
@@ -217,16 +225,24 @@ impl NativeManagementPanel {
     fn ask_from_list(&self, item: &Assignment, cx: &mut Context<Self>) -> Option<Button> {
         item.lead_check.filter(|_| item.waits_for_user())?;
         let sent = self.rooms.accepting.contains(&item.id);
-        let label = self.t(if sent { "Asking the Lead…" } else { "Ask the Lead to Check" });
+        let label = self.t(if sent {
+            "Asking the Lead…"
+        } else {
+            "Ask the Lead to Check"
+        });
         let id = gpui::SharedString::from(format!("room-ask-{}", item.id));
         let item = item.clone();
         let button = Button::new(id).ghost().xsmall().disabled(sent);
         let words = div().text_color(rgb(AGENT_DONE)).child(label);
-        Some(button.child(words).on_click(cx.listener(move |panel, _, _, cx| {
-            // The line below leads to the card.
-            cx.stop_propagation();
-            panel.accept_in_room(&item, cx);
-        })))
+        Some(
+            button
+                .child(words)
+                .on_click(cx.listener(move |panel, _, _, cx| {
+                    // The line below leads to the card.
+                    cx.stop_propagation();
+                    panel.accept_in_room(&item, cx);
+                })),
+        )
     }
 
     pub(super) fn list_heading(&self, label: &str) -> gpui::Div {
@@ -252,8 +268,16 @@ impl NativeManagementPanel {
         }
         let narrow = self.rooms.narrow.get();
         let place = self.work_place(Some(item)).map(|place| {
-            let place = div().min_w_0().truncate().text_color(rgb(MUTED)).child(place);
-            if narrow { place } else { place.flex_1() }
+            let place = div()
+                .min_w_0()
+                .truncate()
+                .text_color(rgb(MUTED))
+                .child(place);
+            if narrow {
+                place
+            } else {
+                place.flex_1()
+            }
         });
         let (hint, message) = (self.t("Show in Chat"), message.clone());
         div()
@@ -288,10 +312,78 @@ impl NativeManagementPanel {
                     .child(div().min_w_0().truncate().child(text))
                     .children(place),
             )
+            .children(self.merge_wait(item, false, false, cx))
             .children(self.ask_from_list(item, cx))
             .child(icon(UiIcon::ChevronRight, 14., MUTED).flex_shrink_0())
             .on_click(cx.listener(move |panel, _, _, cx| {
                 panel.go_to_message(message.clone(), cx);
             }))
+    }
+
+    /// The room and the chat of the Bot read their work in different ways.
+    fn hand_report_now(&mut self, id: &str, in_chat: bool, cx: &mut Context<Self>) {
+        let request = json!({"assignmentId":id});
+        if !in_chat {
+            return self.change_checks("handLeadReportNow", request, cx);
+        }
+        // The Host tells that the work changed, which reads the card again.
+        self.request(
+            "handLeadReportNow",
+            request,
+            |panel, result, _| {
+                if result.is_err() {
+                    panel.error = Some("The report could not be handed to the lead.".into());
+                }
+            },
+            cx,
+        );
+    }
+
+    /// That a report waits for others, and the button that ends the wait.
+    /// `on_card` lets the time wrap, and `false` keeps the list to one line.
+    pub(super) fn merge_wait(
+        &self,
+        item: &Assignment,
+        on_card: bool,
+        in_chat: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        let until = chrono::DateTime::parse_from_rfc3339(item.merge_until.as_deref()?).ok()?;
+        let time = until
+            .with_timezone(&chrono::Local)
+            .format("%H:%M")
+            .to_string();
+        let note = self.tf(
+            "Waiting to be merged. The lead gets it by {time} at the latest.",
+            &[("time", &time)],
+        );
+        let id = item.id.clone();
+        let now = div()
+            .id(gpui::SharedString::from(format!("room-report-now-{id}")))
+            .px(px(6.))
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|button| button.bg(rgb(ELEVATED)))
+            .child(self.t("Handle Now"))
+            .on_click(cx.listener(move |panel, _, _, cx| {
+                cx.stop_propagation();
+                panel.hand_report_now(&id, in_chat, cx);
+            }));
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .min_w_0()
+                .when(on_card, |line| line.flex_wrap())
+                .child(
+                    div()
+                        .min_w_0()
+                        .when(!on_card, |note| note.truncate())
+                        .text_color(rgb(MUTED))
+                        .child(note),
+                )
+                .child(now.flex_shrink_0()),
+        )
     }
 }

@@ -164,6 +164,7 @@ Widget buildManagementWorkerCards({
   required VoidCallback? Function(ManagementAssignment item) onOpen,
   required ValueChanged<ManagementAssignment> onReply,
   required ValueChanged<ManagementAssignment> onStop,
+  required ValueChanged<ManagementAssignment> onHandNow,
 }) => Column(
   crossAxisAlignment: CrossAxisAlignment.stretch,
   spacing: ManagementTranscriptRow.stepGap,
@@ -173,6 +174,7 @@ Widget buildManagementWorkerCards({
         key: ValueKey('worker-${item.id}'),
         item: item,
         waitingReason: work.waitingReasons[item.id],
+        handNow: canControl ? () => onHandNow(item) : null,
         expanded: openReports.contains(item.id),
         onExpanded: (open) => toggleRow(open, () {
           open ? _remember(openReports, item.id) : openReports.remove(item.id);

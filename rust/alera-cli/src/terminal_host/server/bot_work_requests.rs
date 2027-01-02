@@ -204,6 +204,10 @@ impl ServerActor {
             "omittedCount": filtered.omitted_ended_count,
             "openQuestions": self.asked_by(&bot).await?,
         });
+        let woken = self.lead_wake_summary(&bot, 7).await.map_err(stored)?;
+        if woken.as_array().is_some_and(|days| !days.is_empty()) {
+            response["wakeLog"] = woken;
+        }
         if !filtered.omitted_by_state.is_empty() {
             response["omittedByState"] = json!(filtered.omitted_by_state);
         }
@@ -482,13 +486,18 @@ impl ServerActor {
             .collect();
         let quota_pauses = store.bot_quota_pauses(bot).await?;
         let mut listed = serde_json::to_value(&assignments)?;
+        let merging = self.waiting_reports_of_lead().await?;
         for (index, item) in assignments.iter().enumerate() {
+            if let Some(due) = merging.get(&item.id) {
+                listed[index]["mergeUntil"] = json!(due);
+            }
             if let Some(external) = self.external_work_view(item).await? {
                 listed[index]["external"] = external;
             }
         }
+        let woken = self.lead_wake_summary(bot, 7).await?;
         Ok(
-            json!({"botId":bot,"assignments":listed,"waitingNotices":waiting,
+            json!({"botId":bot,"assignments":listed,"wakeLog":woken,"waitingNotices":waiting,
             "quotaPauses":quota_pauses,
             "dispatch":store.bot_dispatch_state(bot).await?,
             "maxWorkers":store.bot_worker_limit().await?,"maxWakesADay":store.bot_wakes_a_day().await?,

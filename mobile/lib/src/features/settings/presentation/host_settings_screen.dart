@@ -1,3 +1,5 @@
+import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
@@ -197,6 +199,31 @@ class const _SettingsBody({
         HostAgentToolsSection(hostId: host.id),
         const SizedBox(height: AleraTokens.spaceXl),
         HostStatusHooksTile(hostId: host.id, hooks: settings.agentStatusHooks),
+        if (connection.value case final client?)
+          ManagementReportDelaySettings(
+            key: ObjectKey(client),
+            client: ManagementAgentClient.mobile(
+              (type, payload, timeout) =>
+                  client.request(type, payload, timeout),
+            ),
+            frame: (context, controls) => Column(
+              crossAxisAlignment: .stretch,
+              children: <Widget>[
+                const SizedBox(height: AleraTokens.spaceXl),
+                Text(
+                  managementText(context, 'Group Chat'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: AleraTokens.spaceSm),
+                Card(
+                  child: Padding(
+                    padding: AleraTokens.contentPadding,
+                    child: controls,
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }

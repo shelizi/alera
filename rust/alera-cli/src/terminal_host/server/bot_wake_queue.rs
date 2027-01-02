@@ -214,42 +214,60 @@ impl ServerActor {
         }
         // A Bot may have a Home Chat and a group conversation. When a
         // delivery is ready in one, its informational notices can go with it.
+        // The lead is one Bot: what waits for any of its chats goes in one
+        // message, to a free one if there is one.
         if let Some(lead) = &lead {
-            let ready = by_target
+            let (mut wakes, mut reminders) = (Vec::new(), Vec::new());
+            for ((bot, _), pending) in &by_target {
+                if bot == lead {
+                    wakes.extend(pending.wakes.iter().cloned());
+                    reminders.extend(pending.reminders.iter().cloned());
+                }
+            }
+            let view = self.lead_view(lead, &wakes, &reminders).await?;
+            for ((bot, _), pending) in &mut by_target {
+                if bot == lead {
+                    pending.view = view.clone();
+                }
+            }
+            let chosen = by_target
                 .iter()
-                .filter(|((bot, target), pending)| {
-                    bot == lead
-                        && pending.due(true).is_some_and(|at| at <= now)
-                        && !self.bot_schedules.uses(target)
+                .filter(|((bot, _), _)| bot == lead)
+                .min_by_key(|((_, target), pending)| {
+                    let free = !self.bot_schedules.uses(target)
                         && !self.bot_wakes.retry.get(target).is_some_and(|at| *at > now)
                         && self
                             .management_agent
                             .named_status(target)
-                            .is_some_and(|live| live["phase"] == "ready" && !waits_for_user(&live))
-                })
-                .min_by_key(|(_, pending)| {
+                            .is_some_and(|live| live["phase"] == "ready" && !waits_for_user(&live));
                     (
-                        pending.urgent_due(true).is_none_or(|at| at > now),
-                        pending.due(true),
+                        !free,
+                        pending.now_due().is_none_or(|at| at > now),
+                        pending.due(),
                     )
                 })
                 .map(|(key, _)| key.clone());
-            if let Some(target) = ready {
-                let mut quiet = PendingWakes::default();
-                for (key, pending) in &mut by_target {
-                    if &target != key && &key.0 == lead {
-                        quiet.extend(pending.take_quiet());
+            if let Some(chosen) = chosen {
+                if let Some(mut all) = by_target.remove(&chosen) {
+                    let others: Vec<_> = by_target
+                        .keys()
+                        .filter(|(bot, _)| bot == lead)
+                        .cloned()
+                        .collect();
+                    for key in others {
+                        if let Some(pending) = by_target.remove(&key) {
+                            all.extend(pending);
+                        }
                     }
+                    by_target.insert(chosen, all);
                 }
-                by_target.entry(target).or_default().extend(quiet);
             }
         }
         for ((bot_id, target), pending) in by_target {
             let Some(bot) = all.bot(&bot_id) else {
                 continue;
             };
-            let is_lead = lead.as_ref() == Some(&bot_id);
-            let Some(due) = pending.due(is_lead) else {
+            let Some(due) = pending.due() else {
                 continue;
             };
             let state = self.runtime_store.bot_dispatch_state(&bot.id).await?;
@@ -260,7 +278,7 @@ impl ServerActor {
                 continue;
             }
             if due > now {
-                self.bot_wakes.sendable = true;
+                self.bot_wakes.sendable |= pending.is_pressing();
                 sooner(&mut next, due);
                 continue;
             }
@@ -292,13 +310,14 @@ impl ServerActor {
                 }
                 pending = PendingWakes {
                     quota,
+                    view: pending.view,
                     ..Default::default()
                 };
-                let Some(due) = pending.due(is_lead) else {
+                let Some(due) = pending.due() else {
                     continue;
                 };
                 if due > now {
-                    self.bot_wakes.sendable = true;
+                    self.bot_wakes.sendable |= pending.is_pressing();
                     sooner(&mut next, due);
                     continue;
                 }
@@ -316,10 +335,7 @@ impl ServerActor {
             }
             wanted.push(target.clone());
             let chat = target.clone();
-            if let Some(at) = self
-                .wake_chat(&all, bot, target, pending, is_lead, now)
-                .await?
-            {
+            if let Some(at) = self.wake_chat(&all, bot, target, pending, now).await? {
                 self.bot_wakes.sendable |= !self.bot_wakes.retry.contains_key(&chat);
                 sooner(&mut next, at);
             } else {
@@ -366,21 +382,19 @@ impl ServerActor {
         bot: &ManagementBot,
         chat: String,
         mut pending: PendingWakes,
-        is_lead: bool,
         now: DateTime<Utc>,
     ) -> Result<Option<DateTime<Utc>>> {
         let watch = Some(now + WATCH_EVERY);
         let updates = self
-            .current_wake_updates(&mut pending, all, bot, is_lead, now)
+            .current_wake_updates(&mut pending, all, bot, now)
             .await?;
-        let Some(due) = pending.due(is_lead) else {
+        let Some(due) = pending.due() else {
             return Ok(None);
         };
         if due > now {
             return Ok(Some(due));
         }
-        let overdue = pending.quiet_due(is_lead).is_some_and(|at| at <= now);
-        let first_created = pending.first_created().unwrap_or(now);
+        let overdue = pending.overdue(now);
         let mut opening = match self.bot_wakes.opening.remove(&chat) {
             Some(opening) => opening,
             None => {
@@ -421,7 +435,7 @@ impl ServerActor {
                         super::agent_changes_note::append(&mut text, prepared);
                     }
                     let claim = self
-                        .claim_wake_batch(&pending, used_wakes, &bot.id, now)
+                        .claim_wake_batch(&pending, used_wakes, &bot.id, &about, false, now)
                         .await?;
                     let sent = self.management_agent.prompt_wake(
                         &generation,
@@ -471,7 +485,7 @@ impl ServerActor {
             }
             _ => opening.free_since = None,
         }
-        if now - first_created > SAY_BLOCKED_AFTER {
+        if now - due > SAY_BLOCKED_AFTER {
             let problem = opening.delivery.problem.clone();
             self.block_wake_batch(
                 &pending,
@@ -483,3 +497,7 @@ impl ServerActor {
         Ok(watch)
     }
 }
+
+#[cfg(test)]
+#[path = "bot_wake_delay_tests.rs"]
+mod bot_wake_delay_tests;

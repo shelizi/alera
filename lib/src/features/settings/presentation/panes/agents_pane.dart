@@ -14,6 +14,8 @@ import 'package:alera/src/features/settings/presentation/panes/agents_cli_skill_
 import 'package:alera/src/features/settings/presentation/panes/alera_orchestration_skill_control.dart';
 import 'package:alera/src/features/settings/presentation/rows/settings_rows.dart';
 import 'package:alera/src/features/settings/presentation/settings_search_expand.dart';
+import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -302,6 +304,22 @@ class const AgentsSettingsPane({
                     controller.setKeepComputerAwakeWhileAgentsWork(value),
               ),
             ],
+          ),
+        ),
+        KeyedSubtree(
+          key: groupKeys['groupChat'],
+          child: ManagementReportDelaySettings(
+            key: ObjectKey(ref.watch(runtimeHostClientProvider)),
+            client: ManagementAgentClient(
+              ref.watch(runtimeHostClientProvider).runtimeRequest,
+            ),
+            frame: (context, controls) => Padding(
+              padding: const EdgeInsets.only(top: AleraTokens.space16),
+              child: AleraSettingsGroup(
+                title: 'Group Chat',
+                children: <Widget>[controls],
+              ),
+            ),
           ),
         ),
       ],

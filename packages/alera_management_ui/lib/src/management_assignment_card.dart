@@ -52,6 +52,17 @@ String managementQuotaWaitText(
 };
 
 /// What to say about [item], which also depends on who checks its result.
+/// That a report waits for others, and until when at the latest.
+String managementMergeNote(BuildContext context, DateTime until) =>
+    managementText(
+      context,
+      'Waiting to be merged. The lead gets it by {time} at the latest.',
+      {
+        'time': MaterialLocalizations.of(context)
+            .formatTimeOfDay(TimeOfDay.fromDateTime(until.toLocal())),
+      },
+    );
+
 String managementWorkLabel(ManagementAssignment item) => switch (item.state) {
   _ when item.quotaPause != null => 'Waiting for Quota Reset',
   // A newer Alera there may know more, and here nobody checks its work.
@@ -162,7 +173,11 @@ class ManagementAssignmentCard extends StatelessWidget {
     required this.expanded,
     required this.onExpanded,
     this.waitingReason,
+    this.handNow,
   });
+
+  /// Ends the wait of a report. Null for whoever may only read.
+  final VoidCallback? handNow;
   final ManagementAssignment item;
   final ManagementAssignmentActions actions;
   final bool expanded;
@@ -246,6 +261,8 @@ class ManagementAssignmentCard extends StatelessWidget {
             ),
           ],
           for (final note in [
+            if (item.mergeUntil case final until?)
+              managementMergeNote(context, until),
             if (_currentUsageLine(context, item.currentUsage) case final usage?)
               usage,
             if (item.error case final error?) managementText(context, error),
@@ -259,6 +276,25 @@ class ManagementAssignmentCard extends StatelessWidget {
               child: Text(note, style: muted),
             ),
           if (ManagementWorkEvidence.of(item)) ManagementWorkEvidence(item),
+          if (item.mergeUntil != null)
+            if (handNow case final now?)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 12, top: 4),
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 28),
+                    ),
+                    onPressed: ManagementLinkScope.offlineOf(context)
+                        ? null
+                        : now,
+                    child: const ManagementText('Handle Now'),
+                  ),
+                ),
+              ),
           if (actions.open != null ||
               buttons.any((button) => button.$2 != null))
             Padding(

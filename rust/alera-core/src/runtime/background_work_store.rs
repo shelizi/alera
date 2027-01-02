@@ -31,7 +31,8 @@ impl RuntimeStore {
             self.ensure_column("botAssignments", column, definition)
                 .await?;
         }
-        self.ensure_column("botWakes", "messageId", "TEXT").await
+        self.ensure_column("botWakes", "messageId", "TEXT").await?;
+        self.ensure_column("botWakes", "hurriedAt", "TEXT").await
     }
 
     /// Remembers what runs, as ID and kind, and since when each was seen. What

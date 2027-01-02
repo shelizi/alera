@@ -787,7 +787,7 @@ impl ServerActor {
             return Ok(());
         }
         let quiet = if !command && message.author == RoomAuthor::User {
-            self.append_quiet_wakes(&mut text, chat, Some(reader), Utc::now())
+            self.append_pending_wakes(&mut text, chat, Some(reader), Utc::now())
                 .await
         } else {
             None

@@ -421,7 +421,11 @@ impl ServerActor {
             .quota_handovers_for_assignments(&ids)
             .await
             .map_err(stored)?;
+        let merging = self.waiting_reports_of_lead().await.map_err(stored)?;
         for (value, item) in shown.iter_mut().zip(found) {
+            if let Some(due) = merging.get(&item.id) {
+                value["mergeUntil"] = json!(due);
+            }
             if let Some(pause) = pauses.get(&item.id) {
                 value["quotaPause"] = json!({"kind":pause.kind,"reason":pause.reason,
                     "resetsAt":pause.resets_at,"menuOpen":pause.menu_open});

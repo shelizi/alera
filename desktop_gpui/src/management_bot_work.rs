@@ -151,6 +151,8 @@ pub struct Assignment {
     pub lead_check: Option<LeadCheck>,
     /// Why the Bot does not hear of it now.
     pub lead_check_problem: Option<String>,
+    /// Its report waits for others. The lead gets it by then at the latest.
+    pub merge_until: Option<String>,
     /// Work on another computer, with its last known contact state.
     pub remote: Option<RemoteWork>,
     /// The computer that sent this assignment to the current Host.
@@ -412,6 +414,7 @@ impl Assignment {
                 _ => None,
             },
             lead_check_problem: known("leadCheckProblem"),
+            merge_until: known("mergeUntil"),
             remote: RemoteWork::read(&value["remote"]),
             peer_control: PeerControl::read(&value["peerControl"]),
             external: ExternalWork::read(&value["external"]),

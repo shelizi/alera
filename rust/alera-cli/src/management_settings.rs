@@ -337,6 +337,32 @@ const SPECS: &[Spec] = &[
         "Default coding Agent profile (not the management provider)",
         "stringOrNull",
     ),
+    boolean(
+        alera_core::desktop_settings_contract::COMBINE_REPORTS_PATH,
+        "Combine finished Agent reports before waking the group chat lead",
+        true,
+    ),
+    number(
+        alera_core::desktop_settings_contract::MERGE_MINUTES_PATH,
+        "Longest wait of a report or reminder for the lead, in minutes",
+        "integer",
+        0.,
+        60.,
+        true,
+    ),
+    number(
+        alera_core::desktop_settings_contract::REPORT_COUNT_PATH,
+        "Reports that wake the lead at once when so many wait",
+        "integer",
+        1.,
+        20.,
+        true,
+    ),
+    boolean(
+        alera_core::desktop_settings_contract::TODO_REPORTS_NOW_PATH,
+        "Hand over a report at once when an open todo waits for its work",
+        true,
+    ),
     Spec {
         path: alera_core::agent_order::DISPATCH_ORDER_PATH,
         description: "Ordered fallback list of Agents for alera.propose_worker when profileId is omitted; each item is {agent, model?, effort?}",
@@ -436,6 +462,9 @@ pub(crate) fn valid_writable_value(path: &str, value: &Value) -> bool {
     // basic fields below mirror the small non-extended owner contract.
     if path == alera_core::agent_order::DISPATCH_ORDER_PATH {
         return alera_core::agent_order::validate_agent_order_json(value);
+    }
+    if alera_core::desktop_settings_contract::lead_wake_preference(path) {
+        return alera_core::desktop_settings_contract::valid_lead_wake_preference(path, value);
     }
     if terminal_runtime_preference(path) {
         return valid_terminal_runtime_preference(path, value);

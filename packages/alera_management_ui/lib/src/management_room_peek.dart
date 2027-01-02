@@ -464,6 +464,10 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
         takeOver: null,
         handBack: null,
         askLead: null,
+        mergeUntil: report ? worker?.mergeUntil : null,
+        handNow: widget.canControl && report && worker?.mergeUntil != null
+            ? () => unawaited(_rooms.handNow(worker!))
+            : null,
         answer: widget.canControl
             ? (choices, own) => _answer(message, choices, own)
             : null,

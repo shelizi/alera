@@ -34,6 +34,7 @@ const FEATURES: &[&str] = &[
     "undo",
     "recall",
     "wakesADay",
+    "reportDelay",
     "reminder",
     "workerLimit",
     "dispatchOrder",
@@ -108,6 +109,8 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.stopRoomAnswer"
             | "managementAgent.setRoomUndo"
             | "managementAgent.setBotWakesADay"
+            | "managementAgent.setLeadReportDelay"
+            | "managementAgent.handLeadReportNow"
             | "managementAgent.setRoomReminder"
             | "managementAgent.setBotWorkerLimit"
             | "managementAgent.setBotDispatchOrder"
@@ -329,6 +332,12 @@ impl ServerActor {
                 times
                     .time("settings", async {
                         room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);
+                        room["reportDelay"] =
+                            json!(store.lead_report_delay().await.map_err(stored)?);
+                        if let Some(lead) = store.room_state().await.map_err(stored)?.lead_bot_id {
+                            let woken = self.lead_wake_summary(&lead, 1).await.map_err(stored)?;
+                            room["wakeLog"] = woken;
+                        }
                         room["remindMinutes"] =
                             json!(store.remind_after_minutes().await.map_err(stored)?);
                         // Null is no limit.
@@ -548,6 +557,8 @@ impl ServerActor {
             "managementAgent.roomCommands" => self.room_commands(payload).await,
             "managementAgent.setRoomKeepWarm" => self.set_keep_warm(payload).await,
             "managementAgent.setBotWakesADay" => self.set_bot_wakes_a_day(payload).await,
+            "managementAgent.setLeadReportDelay" => self.set_lead_report_delay(payload).await,
+            "managementAgent.handLeadReportNow" => self.hand_lead_report_now(payload).await,
             "managementAgent.setRoomReminder" => self.set_report_reminder(payload).await,
             "managementAgent.setBotWorkerLimit" => self.set_bot_worker_limit(payload).await,
             "managementAgent.setBotDispatchOrder" => self.set_bot_dispatch_order(payload).await,

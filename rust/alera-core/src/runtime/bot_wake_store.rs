@@ -31,6 +31,16 @@ pub(super) const BOT_WAKE_SCHEMA: &[&str] = &[
     );",
     "CREATE INDEX IF NOT EXISTS botWakeStateIdx ON botWakes(state,createdAt);",
     "CREATE INDEX IF NOT EXISTS botWakeBotIdx ON botWakes(botId,sentAt);",
+    // Why the lead was woken, see `bot_wake_limit_store`.
+    "CREATE TABLE IF NOT EXISTS leadWakeLog (
+        batchId TEXT PRIMARY KEY,
+        botId TEXT NOT NULL,
+        sentAt TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        notices INTEGER NOT NULL,
+        causes TEXT NOT NULL
+    );",
+    "CREATE INDEX IF NOT EXISTS leadWakeLogIdx ON leadWakeLog(botId,sentAt);",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,6 +146,8 @@ pub struct BotWake {
     pub sent_at: Option<DateTime<Utc>>,
     /// The words of the worker it tells about, when these are no report.
     pub message_id: Option<String>,
+    /// The user asked to hand it to the lead now instead of waiting.
+    pub hurried: bool,
 }
 
 /// A notice written by a newer Host must not stop the whole queue.
@@ -160,6 +172,7 @@ fn wake(row: &SqliteRow) -> Result<BotWake> {
             .try_get::<Option<String>, _>("sentAt")?
             .map(|value| parse_timestamp(&value)),
         message_id: row.try_get("messageId")?,
+        hurried: row.try_get::<Option<String>, _>("hurriedAt")?.is_some(),
     })
 }
 
@@ -529,6 +542,18 @@ impl RuntimeStore {
             .execute(self.pool())
             .await?;
         Ok(())
+    }
+
+    /// A report that waits to be merged leaves at the next look. Says whether
+    /// one was waiting.
+    pub async fn hurry_bot_report(&self, assignment: &str, now: DateTime<Utc>) -> Result<bool> {
+        let changed = sqlx::query("UPDATE botWakes SET hurriedAt=? WHERE assignmentId=? AND cause='reported' AND state='queued'")
+            .bind(format_timestamp(now))
+            .bind(assignment)
+            .execute(self.pool())
+            .await?
+            .rows_affected();
+        Ok(changed > 0)
     }
 
     /// Every call is news of its own: a notice that was already delivered must

@@ -125,6 +125,23 @@ extension ManagementCacheRequests on ManagementAgentClient {
   Future<void> setBotWakesADay(int limit) =>
       request('setBotWakesADay', {'limit': limit});
 
+  /// Whether and how long finished reports wait before the lead is woken.
+  Future<void> setLeadReportDelay({
+    bool? combineReports,
+    int? mergeMinutes,
+    int? reportCount,
+    bool? todoNow,
+  }) => request('setLeadReportDelay', {
+    'combineReports': ?combineReports,
+    'mergeMinutes': ?mergeMinutes,
+    'reportCount': ?reportCount,
+    'todoNow': ?todoNow,
+  });
+
+  /// Hands a waiting report to the lead without waiting longer.
+  Future<void> handLeadReportNow(String id) =>
+      request('handLeadReportNow', {'assignmentId': id});
+
   /// How long a report waits for the lead before it is reminded.
   Future<void> setRoomReminder(int minutes) =>
       request('setRoomReminder', {'minutes': minutes});

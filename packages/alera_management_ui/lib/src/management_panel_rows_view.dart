@@ -118,6 +118,9 @@ extension _PanelRowsView on _ManagementAgentPanelState {
     onStop: (item) {
       if (_canControl) unawaited(_work!.stop(item));
     },
+    onHandNow: (item) {
+      if (_canControl) unawaited(_work!.handNow(work.botId, item));
+    },
   );
 
   Future<void> _openWorker(ManagementAssignment item) async {

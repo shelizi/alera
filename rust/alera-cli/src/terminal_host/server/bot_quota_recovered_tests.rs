@@ -1,4 +1,6 @@
-use super::super::bot_quota_thresholds_tests::{set_cache, setup_lead, wake_texts};
+use super::super::bot_quota_thresholds_tests::{
+    deliver_thresholds, set_cache, setup_lead, wake_texts,
+};
 use super::super::bot_wake_queue_tests::{report, tick};
 use super::super::bot_worker_dispatch_tests::Fixture;
 use alera_core::runtime::{BotQuotaPauseKind, NewBotQuotaPause};
@@ -30,8 +32,7 @@ async fn told(fixture: &mut Fixture, at: DateTime<Utc>, readings: Value) -> Vec<
         .test_end_turn(&fixture.generation);
     let before = wake_texts(fixture).len();
     set_cache(fixture, Instant::now(), readings);
-    tick(fixture, at).await;
-    tick(fixture, at + Duration::seconds(3)).await;
+    deliver_thresholds(fixture, at).await;
     wake_texts(fixture).split_off(before)
 }
 

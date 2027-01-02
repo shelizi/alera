@@ -295,3 +295,53 @@ _version: 2
   zh-TW: "預設指令"
   zh-CN: "默认指令"
   ja: "指示"
+"Group Chat":
+  en: "Group Chat"
+  zh-TW: "群組聊天室"
+  zh-CN: "群组聊天室"
+  ja: "グループチャット"
+"How the lead of the group chat is told about finished work.":
+  en: "How the lead of the group chat is told about finished work."
+  zh-TW: "群組聊天室組長如何得知完工的工作。"
+  zh-CN: "群组聊天室组长如何得知完工的工作。"
+  ja: "グループチャットのリーダーに完了した作業を知らせる方法です。"
+"Combine Agent Reports":
+  en: "Combine Agent Reports"
+  zh-TW: "整合 Agent 回報"
+  zh-CN: "整合 Agent 回报"
+  ja: "Agent の報告をまとめる"
+"Finished reports wait for each other, and the lead is woken once for them.":
+  en: "Finished reports wait for each other, and the lead is woken once for them."
+  zh-TW: "完工回報會互相等待，一起喚醒組長一次。"
+  zh-CN: "完工回报会互相等待，一起唤醒组长一次。"
+  ja: "完了報告はまとめて待ち、リーダーを一度だけ起こします。"
+"Longest Wait in Minutes":
+  en: "Longest Wait in Minutes"
+  zh-TW: "最長等待分鐘數"
+  zh-CN: "最长等待分钟数"
+  ja: "最長の待ち時間（分）"
+"Counted from the first waiting report. Also applies to reminders that can wait.":
+  en: "Counted from the first waiting report. Also applies to reminders that can wait."
+  zh-TW: "從第一件等待的回報起算，也套用在可以等的提醒。"
+  zh-CN: "从第一件等待的回报起算，也适用于可以等的提醒。"
+  ja: "最初に待ち始めた報告から数えます。待てるリマインダーにも適用されます。"
+"Send When This Many Reports Wait":
+  en: "Send When This Many Reports Wait"
+  zh-TW: "累積幾件就送出"
+  zh-CN: "累积几件就发送"
+  ja: "この件数たまったら送る"
+"The lead is woken as soon as this many reports wait.":
+  en: "The lead is woken as soon as this many reports wait."
+  zh-TW: "等待的回報達到這個件數就喚醒組長。"
+  zh-CN: "等待的回报达到这个件数就唤醒组长。"
+  ja: "報告がこの件数たまるとリーダーを起こします。"
+"Send at Once When a Todo Is Waiting":
+  en: "Send at Once When a Todo Is Waiting"
+  zh-TW: "有待辦在等時立即送出"
+  zh-CN: "有待办在等时立即发送"
+  ja: "Todo が待っているときはすぐ送る"
+"A report that an open todo waits for is handed over at once.":
+  en: "A report that an open todo waits for is handed over at once."
+  zh-TW: "待辦正在等的回報會立刻交給組長。"
+  zh-CN: "待办正在等的回报会立刻交给组长。"
+  ja: "Todo が待っている報告はすぐリーダーに渡します。"

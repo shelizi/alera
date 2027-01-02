@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/localization/language_choice.dart';
@@ -7,6 +9,7 @@ import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/version/presentation/version_info.dart';
+import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/host_settings.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_command.dart';
 import 'package:alera_web/src/features/workbench/presentation/agent_alert_settings.dart';
@@ -55,6 +58,15 @@ class _HostSettingsDialogState extends ConsumerState<HostSettingsDialog> {
         children: [
           _title('General'),
           ..._general(),
+          if (ref.watch(hostConnectionProvider(widget.runtimeId)).value
+              case final client?)
+            ManagementReportDelaySettings(
+              key: ObjectKey(client),
+              client: ManagementAgentClient.mobile(
+                (type, payload, timeout) =>
+                    client.request(type, payload, timeout),
+              ),
+            ),
           _title('Language'),
           const LanguageChoice(),
           _title('Notifications in This Browser'),

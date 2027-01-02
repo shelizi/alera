@@ -617,6 +617,22 @@ pub(super) const REQUESTS: &[Request] = &[
     .needs("mobileManagementRoomsV1")
     .on_desktop(),
     management(
+        "mobile.management.setLeadReportDelay",
+        MOBILE,
+        Control,
+        &["combineReports", "mergeMinutes", "reportCount", "todoNow"],
+    )
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
+    management(
+        "mobile.management.handLeadReportNow",
+        MOBILE,
+        Control,
+        &["assignmentId"],
+    )
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
+    management(
         "mobile.management.setBotWorkerLimit",
         MOBILE,
         Control,

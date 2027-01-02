@@ -1714,6 +1714,12 @@ impl ServerActor {
         };
         self.apply_shared_terminal_host_settings(&snapshot).await;
         self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
+        if changes
+            .iter()
+            .any(|change| alera_core::desktop_settings_contract::lead_wake_preference(&change.path))
+        {
+            self.lead_wake_settings_changed();
+        }
         match management_settings::readback(&snapshot,changes){
             Ok(receipt)=>Outcome::Applied(receipt),
             Err(_)=>uncertain("The settings transaction returned but readback was inconsistent; refresh settings."),

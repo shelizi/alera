@@ -432,7 +432,7 @@ impl ServerActor {
                                 .named_status(&chat)
                                 .is_some_and(|live| live["phase"] == "ready") =>
                         {
-                            self.quiet_wake_appendix(text.len(), &chat, None, chrono::Utc::now())
+                            self.pending_wake_appendix(text.len(), &chat, None, chrono::Utc::now())
                                 .await
                         }
                         _ => None,

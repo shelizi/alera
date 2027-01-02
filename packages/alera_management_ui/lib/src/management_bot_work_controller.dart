@@ -106,6 +106,19 @@ class ManagementBotWorkController extends ChangeNotifier {
     () => _client.stopAssignment(item.id),
     'The worker could not be stopped. Open its Terminal to check it.',
   );
+
+  /// Ends the wait of a finished report.
+  Future<void> handNow(String bot, ManagementAssignment item) async {
+    _error = null;
+    try {
+      await _client.handLeadReportNow(item.id);
+    } catch (_) {
+      _error = 'The report could not be handed to the lead.';
+      notifyListeners();
+    }
+    await _reload(bot);
+  }
+
   Future<void> setPaused(String bot, {required bool paused}) => _act(
     () => _client.setBotWorkPaused(bot, paused: paused),
     'The Bot could not be changed. Try again.',

@@ -105,6 +105,11 @@ const managementStrings = <String, List<String>>{
         '现在还不能换新对话：组长正在工作、等待批准，或还有未处理的回报与未送达的消息。',
         'まだ新しい会話に移れません。リーダーが作業中か承認待ち、または未処理の報告や未達のメッセージがあります。',
       ],
+  'A report that an open todo waits for is handed over at once.': [
+    '待辦正在等的回報會立刻交給組長。',
+    '待办正在等的回报会立刻交给组长。',
+    'Todo が待っている報告はすぐリーダーに渡します。',
+  ],
   'A user with room control must confirm this Bot setup.': [
     '這項 Bot 設定必須由具備聊天室控制權的使用者確認。',
     '这项 Bot 设置必须由具备聊天室控制权的用户确认。',
@@ -594,6 +599,7 @@ const managementStrings = <String, List<String>>{
   'Chat Actions': ['聊天動作', '对话操作', 'チャットの操作'],
   'Chat Name': ['對話名稱', '对话名称', 'チャット名'],
   'Check Again': ['立即重新檢查', '立即重新检查', '今すぐ再確認'],
+  'Check Requested': ['要求檢查', '要求检查', '確認の依頼'],
   'Check Silent Agents After Minutes': [
     'Agent 幾分鐘沒動靜時確認',
     'Agent 几分钟没动静时确认',
@@ -680,6 +686,8 @@ const managementStrings = <String, List<String>>{
     'Codex はユーザーによる Hooks の確認を待っています。何も送信されていません。',
   ],
   'Collapse': ['收合', '收起', '折りたたむ'],
+  'Collected Notices': ['合併通知', '合并通知', 'まとめた通知'],
+  'Combine Agent Reports': ['整合 Agent 回報', '整合 Agent 回报', 'Agent の報告をまとめる'],
   'Commands: {count}': ['指令：{count}', '指令：{count}', 'コマンド：{count}'],
   'Compact': ['縮小', '缩小', '縮小'],
   'Compact panel': ['縮小面板', '缩小面板', 'パネルを縮小'],
@@ -856,6 +864,12 @@ const managementStrings = <String, List<String>>{
     '倒计时 · {duration}',
     'カウントダウン · {duration}',
   ],
+  'Counted from the first waiting report. Also applies to reminders that can wait.':
+      [
+        '從第一份等待中的回報起算，也適用於可以等的提醒。',
+        '从第一份等待中的回报起算，也适用于可以等的提醒。',
+        '最初に待ち始めた報告から数えます。待てるリマインダーにも適用されます。',
+      ],
   'Create': ['建立', '创建', '作成'],
   'Create Bot': ['建立 Bot', '创建 Bot', 'Bot を作成'],
   'Create Bot "{name}"?': [
@@ -1115,6 +1129,12 @@ const managementStrings = <String, List<String>>{
       ],
   'Find in Chat': ['在聊天中尋找', '在聊天中查找', 'チャット内を検索'],
   'Finished': ['已結束', '已结束', '終了'],
+  'Finished reports wait for each other, and the lead is woken once for them.':
+      [
+        '完工回報會互相等待，一起喚醒組長一次。',
+        '完工回报会互相等待，一起唤醒组长一次。',
+        '完了報告はまとめて待ち、リーダーを一度だけ起こします。',
+      ],
   'Fit to Window': ['符合視窗大小', '适应窗口大小', 'ウィンドウに合わせる'],
   'Fold': ['收合', '收起', '折りたたむ'],
   'Folder: {folder}': ['資料夾：{folder}', '文件夹：{folder}', 'フォルダー：{folder}'],
@@ -1181,6 +1201,7 @@ const managementStrings = <String, List<String>>{
     '额度用完，已由 {agent} 接手',
     'クォータ切れのため {agent} に引き継ぎ済み',
   ],
+  'Handle Now': ['現在處理', '现在处理', '今すぐ処理'],
   'Handled in the Terminal': ['已在終端機處理', '已在终端处理', 'ターミナルで対応済み'],
   'Handled in the Terminal: {reason}': [
     '已在終端機處理：{reason}',
@@ -1227,6 +1248,11 @@ const managementStrings = <String, List<String>>{
         '没有你参与时，每个 Bot 每天最多被通知几次。用完后等到第二天。',
         'あなたの操作なしで各 Bot に Agent の状況を知らせる 1 日の上限です。使い切ると翌日まで待ちます。',
       ],
+  'How the lead of the group chat is told about finished work.': [
+    '群組聊天室組長如何得知完工的工作。',
+    '群组聊天室组长如何得知完工的工作。',
+    'グループチャットのリーダーに完了した作業を知らせる方法です。',
+  ],
   'Idea': ['點子', '点子', 'アイデア'],
   'Idle': ['閒置', '空闲', '待機中'],
   'Idle Agent reminder': ['閒置 Agent 提醒', '闲置 Agent 提醒', '待機中の Agent のお知らせ'],
@@ -1383,6 +1409,11 @@ const managementStrings = <String, List<String>>{
     '组长待办 {progress}',
     'リーダーのToDo {progress}',
   ],
+  'Lead woken today: {count}. {reasons}': [
+    '今天喚醒組長 {count} 次。{reasons}',
+    '今天唤醒组长 {count} 次。{reasons}',
+    '今日リーダーを起こした回数：{count}。{reasons}',
+  ],
   'Lead: {name}': ['組長：{name}', '组长：{name}', 'リーダー：{name}'],
   'Leave Out This Time': ['這次不帶', '本次不带', '今回は含めない'],
   'Leave blank for Agent-generated title.': [
@@ -1417,6 +1448,7 @@ const managementStrings = <String, List<String>>{
     '已达本地历史窗口上限，保留最新消息。',
     'ローカル履歴の上限に達しました。最新メッセージを保持します。',
   ],
+  'Longest Wait in Minutes': ['最長等待分鐘數', '最长等待分钟数', '最長待ち時間（分）'],
   'Look into the questions I ask, compare options and answer with a short recommendation and its sources.':
       [
         '研究我提出的問題、比較選項，並以簡短建議與來源回答。',
@@ -2014,6 +2046,7 @@ const managementStrings = <String, List<String>>{
     '先前消息结果未知，请确认后再重试。',
     '前回の送信結果が不明です。確認してから再試行してください。',
   ],
+  'Problem': ['問題', '问题', '問題'],
   'Progress, Not the Result': [
     '進行中的進度，不是回報',
     '进行中的进度，不是汇报',
@@ -2044,6 +2077,7 @@ const managementStrings = <String, List<String>>{
     '用途／指令：{value}',
     '目的／指示：{value}',
   ],
+  'Question or Approval': ['提問或核准', '提问或批准', '質問または承認'],
   'Question {number}': ['第 {number} 題', '第 {number} 题', '質問 {number}'],
   'Question {number} of {total}': [
     '第 {number} 題，共 {total} 題',
@@ -2185,6 +2219,7 @@ const managementStrings = <String, List<String>>{
   'Reopen': ['重新開啟', '重新打开', '再開'],
   'Repeat': ['重複', '重复', '繰り返し'],
   'Reply': ['回覆', '回复', '返信'],
+  'Report': ['回報', '回报', '報告'],
   'Reported': ['已回報', '已回报', '報告済み'],
   'Reported by the Agent.': ['由 Agent 回報。', '由 Agent 报告。', 'Agent が報告した時間です。'],
   'Reported status history': ['回報狀態歷程', '报告状态历史', '報告された状態履歴'],
@@ -2292,6 +2327,7 @@ const managementStrings = <String, List<String>>{
     '已保存回执历史（只读）',
     '保存済み操作履歴（読み取り専用）',
   ],
+  'Schedule': ['排程', '定时任务', 'スケジュール'],
   'Schedule Name': ['排程名稱', '计划名称', 'スケジュール名'],
   'Schedule On': ['啟用排程', '启用计划', 'スケジュールを有効化'],
   'Scheduled check: {count} Agents running long': [
@@ -2347,6 +2383,12 @@ const managementStrings = <String, List<String>>{
     '立即傳送並停止目前回合',
     '立即发送并停止当前回合',
     '現在のターンを停止して今すぐ送信',
+  ],
+  'Send When This Many Reports Wait': ['累積幾份就送出', '累积几份就发送', 'この件数がたまったら送る'],
+  'Send at Once When a Todo Is Waiting': [
+    '有待辦在等時立刻送出',
+    '有待办在等时立刻发送',
+    'Todo が待っているときはすぐ送る',
   ],
   'Send or clear what you are writing first.': [
     '請先送出或清除正在寫的內容。',
@@ -3129,6 +3171,11 @@ const managementStrings = <String, List<String>>{
     '组长还没有记下任何规则。',
     'リーダーはまだルールを記録していません。',
   ],
+  'The lead is woken as soon as this many reports wait.': [
+    '等待的回報達到這個件數就喚醒組長。',
+    '等待的回报达到这个件数就唤醒组长。',
+    '報告がこの件数たまるとリーダーを起こします。',
+  ],
   'The lead of the group chat always stays.': [
     '群組聊天的組長會一直保留。',
     '群组聊天的组长会一直保留。',
@@ -3566,6 +3613,11 @@ const managementStrings = <String, List<String>>{
     '無法載入相關訊息，請再試一次。',
     '无法加载相关消息，请重试。',
     '関連メッセージを読み込めませんでした。もう一度お試しください。',
+  ],
+  'The report could not be handed to the lead.': [
+    '無法把回報交給組長。',
+    '无法把回报交给组长。',
+    '報告をリーダーに渡せませんでした。',
   ],
   'The request is too long to show, so allowing is off. Reject or cancel it, then ask the Agent for a smaller step.':
       [
@@ -4337,6 +4389,7 @@ const managementStrings = <String, List<String>>{
         '请等当前的回复完成或取消后，再开始新对话。',
         '現在の応答が終わるのを待つか、キャンセルしてから新しい会話を始めてください。',
       ],
+  'Waiting Notices': ['久候通知', '久候通知', '待っていた通知'],
   'Waiting To Be Claimed': ['等待領取', '等待领取', '受け取り待ち'],
   'Waiting for Connection': ['等待連線', '等待连接', '接続待ち'],
   'Waiting for Its Turn': ['等候輪到它', '等候轮到它', '順番待ち'],
@@ -4373,6 +4426,11 @@ const managementStrings = <String, List<String>>{
   ],
   'Waiting for your approval': ['等待你的核准', '等待你的批准', '承認を待っています'],
   'Waiting for: {title}': ['等待中：{title}', '等待中：{title}', '待機中：{title}'],
+  'Waiting to be merged. The lead gets it by {time} at the latest.': [
+    '等待合併，最晚 {time} 交給組長。',
+    '等待合并，最晚 {time} 交给组长。',
+    'まとめ待ちです。遅くとも {time} にリーダーへ渡します。',
+  ],
   'Waiting: Alera cannot tell whether the Terminal input line is empty. Check the Terminal.':
       [
         '等待中：無法確認終端機輸入列是否空白，請查看終端機。',

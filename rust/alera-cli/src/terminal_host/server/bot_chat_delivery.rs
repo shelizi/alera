@@ -137,7 +137,7 @@ impl ServerActor {
                 let quiet = if prompt.trim_start().starts_with('/') {
                     None
                 } else {
-                    self.append_quiet_wakes(
+                    self.append_pending_wakes(
                         &mut prompt,
                         &delivery.session,
                         Some(&delivery.bot),

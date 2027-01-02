@@ -50,6 +50,11 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? accept,
   VoidCallback? stop,
 
+  /// When a report that waits for others reaches the lead at the latest, and
+  /// what ends that wait.
+  DateTime? mergeUntil,
+  VoidCallback? handNow,
+
   /// The files of work on another computer, where work of this one has
   /// "View Changes" below the card.
   VoidCallback? changedFiles,
@@ -912,6 +917,7 @@ class ManagementRoomEntry extends StatelessWidget {
         if (copies ||
             !inline && became.isNotEmpty ||
             actions.accept != null ||
+            actions.handNow != null ||
             open != null ||
             actions.changedFiles != null ||
             actions.dispatchNow != null ||
@@ -959,6 +965,14 @@ class ManagementRoomEntry extends StatelessWidget {
                     touch: touch,
                     busy: accepting,
                   ),
+                if (actions.handNow case final now?)
+                  TextButton(
+                    key: ValueKey(
+                      'management-hand-now-${message.assignmentId}',
+                    ),
+                    onPressed: offline ? null : now,
+                    child: const ManagementText('Handle Now'),
+                  ),
                 if (narrow) ...?review?.icons(context, height),
                 if (!inline) ...became,
                 if (actions.changedFiles case final show?)
@@ -973,6 +987,11 @@ class ManagementRoomEntry extends StatelessWidget {
                 if (copies) ...tools,
               ],
             ),
+          ),
+        if (actions.mergeUntil case final until?)
+          Padding(
+            padding: const EdgeInsets.only(left: 20, top: 4),
+            child: Text(managementMergeNote(context, until), style: muted),
           ),
         if (notAccepted case final problem?)
           Padding(

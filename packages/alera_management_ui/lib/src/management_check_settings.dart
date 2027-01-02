@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'management_localizations.dart';
+import 'management_report_delay_settings.dart';
 import 'management_rooms_controller.dart';
 
 /// How often the Host may turn to a Bot by itself, and which Agents it asks so
@@ -53,8 +54,7 @@ class ManagementCheckSettings extends StatelessWidget {
             spacing: 8,
             children: [
               if (rooms.wakesADay case final limit?)
-                _row(
-                  context,
+                ManagementSettingRow(
                   title: 'Automatic Turns a Day',
                   detail: 'How often each Bot is told about its Agents without you. It then waits until tomorrow.',
                   field: ManagementNumberField(
@@ -67,8 +67,7 @@ class ManagementCheckSettings extends StatelessWidget {
                   ),
                 ),
               if (rooms.remindMinutes case final minutes?)
-                _row(
-                  context,
+                ManagementSettingRow(
                   title: 'Remind the Lead of Reports After Minutes',
                   detail: 'When a report still waits for the lead to check, it is reminded, and again after the same time. A lead at work is left alone for 10 more minutes.',
                   field: ManagementNumberField(
@@ -80,6 +79,26 @@ class ManagementCheckSettings extends StatelessWidget {
                         _set(() => client.setRoomReminder(value!)),
                   ),
                 ),
+              if (rooms.reportDelay case final delay?) ...[
+                ManagementReportDelayControls(
+                  delay: delay,
+                  client: client,
+                  change: _set,
+                ),
+                if (rooms.wakesToday case final day?)
+                  ManagementText(
+                    'Lead woken today: {count}. {reasons}',
+                    values: {
+                      'count': day.count,
+                      'reasons': [
+                        for (final MapEntry(:key, :value)
+                            in day.reasons.entries)
+                          '${managementText(context, _wakeReason(key))} $value',
+                      ].join(', '),
+                    },
+                    style: muted,
+                  ),
+              ],
               if (keep != null) ...[
                 SwitchListTile(
                   key: const Key('management-keep-warm'),
@@ -99,8 +118,7 @@ class ManagementCheckSettings extends StatelessWidget {
                   style: muted,
                 ),
                 const Divider(),
-                _row(
-                  context,
+                ManagementSettingRow(
                   title: 'Stop After Hours Without You',
                   field: ManagementNumberField(
                     key: const Key('management-keep-idle'),
@@ -111,8 +129,7 @@ class ManagementCheckSettings extends StatelessWidget {
                         _set(() => client.setKeepWarm(idleHours: value)),
                   ),
                 ),
-                _row(
-                  context,
+                ManagementSettingRow(
                   title: 'Check Silent Agents After Minutes',
                   detail:
                       'Tells the lead when an Agent works without a sign of life. '
@@ -157,8 +174,7 @@ class ManagementCheckSettings extends StatelessWidget {
     required bool active,
   }) {
     final minutes = agent.minutes;
-    return _row(
-      context,
+    return ManagementSettingRow(
       name: agent.name,
       detail: agent.known
           ? null
@@ -194,39 +210,18 @@ class ManagementCheckSettings extends StatelessWidget {
       ),
     );
   }
-
-  Widget _row(
-    BuildContext context, {
-    String? title,
-    String? name,
-    String? detail,
-    required Widget field,
-  }) {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (title != null) ManagementText(title),
-              if (name != null) Text(name),
-              if (detail != null)
-                ManagementText(
-                  detail,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 12),
-        field,
-      ],
-    );
-  }
 }
+
+String _wakeReason(String reason) => switch (reason) {
+  'merged' => 'Collected Notices',
+  'held' => 'Waiting Notices',
+  'reported' => 'Report',
+  'needsInput' || 'quotaMenuOpen' => 'Question or Approval',
+  'failed' || 'lost' || 'uncertain' || 'stalled' || 'interrupted' => 'Problem',
+  'checkRequested' => 'Check Requested',
+  'schedule' => 'Schedule',
+  _ => 'Other',
+};
 
 /// A whole number, saved when the field is left. What does not fit goes to the
 /// nearest that does.
@@ -238,7 +233,9 @@ class ManagementNumberField extends StatefulWidget {
     required this.max,
     required this.onChanged,
     this.empties = false,
+    this.enabled = true,
   });
+  final bool enabled;
   final int? value;
   final int min;
   final int max;
@@ -295,6 +292,7 @@ class _ManagementNumberFieldState extends State<ManagementNumberField> {
   Widget build(BuildContext context) => SizedBox(
     width: 72,
     child: TextField(
+      enabled: widget.enabled,
       controller: _text,
       focusNode: _focus,
       textAlign: TextAlign.end,

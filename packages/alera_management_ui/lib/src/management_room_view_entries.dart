@@ -195,6 +195,10 @@ extension _RoomViewEntries on _ManagementRoomViewState {
               _rooms.canFinish(worker, decides: widget.canDecide)
           ? () => unawaited(_rooms.finish(worker))
           : null,
+      mergeUntil: report ? worker?.mergeUntil : null,
+      handNow: control && report && worker?.mergeUntil != null
+          ? () => unawaited(_rooms.handNow(worker!))
+          : null,
       stop:
           control &&
               newest &&

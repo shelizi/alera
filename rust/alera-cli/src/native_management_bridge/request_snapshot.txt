@@ -30,6 +30,7 @@ flushHistory	managementAgent.flushHistory	15000	managementSessionId	managementSe
 followRoomAgent	managementAgent.followRoomAgent	15000	workspaceId,tabId	-
 forkBotSession	managementAgent.forkBotSession	15000	sourceSessionId,managementSessionId,title,generation,cursor	managementSessionId
 handBackPeerWork	managementAgent.handBackPeerWork	15000	assignmentId	-
+handLeadReportNow	managementAgent.handLeadReportNow	15000	assignmentId	-
 localConfigurationBackup	desktopSettings.nativeLocalBackup	10000	-	-
 markAgentActivityRead	agentActivity.markRead	10000	items	-
 markAgentActivityUnread	agentActivity.markUnread	10000	items	-
@@ -82,6 +83,7 @@ setBotWakesADay	managementAgent.setBotWakesADay	15000	limit	-
 setBotWorkPaused	managementAgent.setBotWorkPaused	15000	botId,paused	-
 setBotWorkerLimit	managementAgent.setBotWorkerLimit	15000	limit	-
 setConfigOption	managementAgent.setConfigOption	15000	managementSessionId,generation,configId,value	managementSessionId,generation
+setLeadReportDelay	managementAgent.setLeadReportDelay	15000	combineReports,mergeMinutes,reportCount,todoNow	-
 setPreferences	managementAgent.setPreferences	15000	expectedRevision,preferences	-
 setRoomKeepWarm	managementAgent.setRoomKeepWarm	15000	enabled,idleHours,silentMinutes,agents	-
 setRoomLead	managementAgent.setRoomLead	15000	projectId,botId	-

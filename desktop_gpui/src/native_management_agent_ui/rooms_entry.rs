@@ -420,6 +420,8 @@ impl NativeManagementPanel {
             ))
         });
         entry = entry.children(checked.map(|line| line.pl(px(20.))));
+        let waits = last.and_then(|id| self.merge_wait(page.workers.get(id)?, true, false, cx));
+        entry = entry.children(waits.map(|line| line.pl(px(20.)).text_xs()));
         let actions = self.room_actions(message, peeked, cx);
         if busy.is_some() || delivery.is_some() || taken_back.is_some() || !actions.is_empty() {
             entry = entry.child(

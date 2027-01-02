@@ -5,7 +5,7 @@ use super::bot_wake_queue_tests::{sent, tick, waking};
 use super::bot_worker_dispatch_tests::Fixture;
 use super::host_service_agent_quota::{merge_quota_snapshots, AGENT_QUOTA_CACHE_TTL};
 use crate::terminal_host::client::ClientHandle;
-use alera_core::runtime::{ManagementBot, RuntimeAgentQuotaSettings};
+use alera_core::runtime::{BotReminderKind, ManagementBot, RuntimeAgentQuotaSettings};
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -34,20 +34,36 @@ pub(super) async fn setup_lead(providers: &[&str]) -> Fixture {
     fixture
 }
 
+/// A crossed threshold wakes nobody by itself, so a notice that does takes the
+/// queued alerts along.
 pub(super) async fn deliver_thresholds(fixture: &mut Fixture, at: DateTime<Utc>) {
     let before = sent(fixture).len();
-    for delay in [
-        Duration::zero(),
-        Duration::seconds(3),
-        Duration::seconds(10),
-        Duration::seconds(13),
-        Duration::minutes(30),
-    ] {
-        tick(fixture, at + delay).await;
-        if sent(fixture).len() > before {
-            break;
-        }
+    tick(fixture, at).await;
+    let store = fixture.actor.runtime_store.clone();
+    if sent(fixture).len() > before
+        || store
+            .queued_quota_threshold_alerts()
+            .await
+            .unwrap()
+            .is_empty()
+    {
+        return;
     }
+    store
+        .enqueue_bot_reminder(
+            BotReminderKind::DiskSpace,
+            "drive",
+            &uuid::Uuid::new_v4().to_string(),
+            &fixture.bot,
+            &fixture.chat,
+            "Low disk space",
+            "",
+            at,
+        )
+        .await
+        .unwrap();
+    tick(fixture, at + Duration::minutes(5)).await;
+    tick(fixture, at + Duration::minutes(5) + Duration::seconds(3)).await;
 }
 
 pub(super) fn wake_texts(fixture: &Fixture) -> Vec<String> {
@@ -67,7 +83,7 @@ pub(super) fn set_cache(fixture: &mut Fixture, fetched_at: Instant, snapshots: V
 }
 
 #[tokio::test]
-async fn exhausted_quota_wakes_now_and_carries_the_pending_threshold() {
+async fn an_exhausted_quota_does_not_wake_alone_and_the_latest_alert_rides_along() {
     let mut fixture = setup_lead(&["codex"]).await;
     let at = Utc::now();
     let reset = (at + Duration::hours(4)).timestamp_millis();
@@ -89,10 +105,13 @@ async fn exhausted_quota_wakes_now_and_carries_the_pending_threshold() {
     let exhausted_at = at + Duration::minutes(1);
     set_cache(&mut fixture, Instant::now(), snapshot(100.0, exhausted_at));
     tick(&mut fixture, exhausted_at).await;
-    tick(&mut fixture, exhausted_at + Duration::seconds(3)).await;
+    tick(&mut fixture, exhausted_at + Duration::seconds(30)).await;
+    assert!(wake_texts(&fixture).is_empty());
+    deliver_thresholds(&mut fixture, exhausted_at + Duration::minutes(1)).await;
     let wakes = wake_texts(&fixture);
     assert_eq!(wakes.len(), 1);
-    assert!(wakes[0].contains("5% (crossed 10% threshold)"));
+    // The newer alert of the same period replaces the older one.
+    assert!(!wakes[0].contains("5% (crossed 10% threshold)"));
     assert!(wakes[0].contains("0% (quota exhausted)"));
     assert!(fixture
         .actor

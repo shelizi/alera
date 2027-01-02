@@ -36,7 +36,7 @@ fn local_path(path: &str) -> bool {
             | "agents.builtinMcpEnabled"
             | "terminal.loginShell"
             | crate::whisper_models::LOCAL_MODEL_PATH
-    )
+    ) || crate::desktop_settings_contract::lead_wake_preference(path)
 }
 
 fn runtime_path(path: &str) -> Option<&'static str> {
@@ -73,6 +73,10 @@ fn default_value(path: &str) -> Result<Value> {
         crate::agent_order::DISPATCH_ORDER_PATH => json!([]),
         "explorer.showHiddenFiles" => json!(false),
         "explorer.showIgnoredFiles" => json!(false),
+        crate::desktop_settings_contract::COMBINE_REPORTS_PATH
+        | crate::desktop_settings_contract::TODO_REPORTS_NOW_PATH => json!(true),
+        crate::desktop_settings_contract::MERGE_MINUTES_PATH => json!(5),
+        crate::desktop_settings_contract::REPORT_COUNT_PATH => json!(3),
         "general.showTrayIcon" => json!(true),
         "general.showDockBadge" => json!(true),
         "general.showTrayBadge" => json!(true),
@@ -140,6 +144,9 @@ fn validate(path: &str, value: &Value) -> Result<()> {
         bail!("Unsupported or invalid extended portable setting");
     }
     let valid = match path {
+        path if crate::desktop_settings_contract::lead_wake_preference(path) => {
+            crate::desktop_settings_contract::valid_lead_wake_preference(path, value)
+        }
         path if crate::desktop_settings_contract::terminal_runtime_preference(path) => crate::desktop_settings_contract::valid_terminal_runtime_preference(path, value),
         "terminal.loginShell" => value.is_null() || value.is_boolean(),
         "general.language" => value.as_str().is_some_and(|s| {

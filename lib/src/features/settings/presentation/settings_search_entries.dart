@@ -155,6 +155,12 @@ applicationSearchEntries = buildSettingsSearchEntryCatalog(const {
 
 final List<SettingsSearchEntry>
 agentsSearchEntries = buildSettingsSearchEntryCatalog(const {
+  'groupChat': {
+    'Combine Agent Reports': SettingsSearchEntryDetails(
+      description: 'Finished reports wait for each other, and the lead is woken once for them.',
+      keywords: <String>['combine', 'report', 'lead', 'wake', 'group chat'],
+    ),
+  },
   'cliSkill': {
     'All Alera Skills': SettingsSearchEntryDetails(
       description: 'Install or update every core Alera agent skill.',

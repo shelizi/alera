@@ -9,133 +9,67 @@ use crate::management_room_mcp::message_link;
 use crate::terminal_host::protocol::event;
 use alera_core::management_acp::MAX_PROMPT_BYTES;
 use alera_core::runtime::{
-    BotReminder, BotReminderKind, BotWake, BotWakeCause, ManagementBot, ManagementBots, PeerOwner,
-    QuotaThresholdAlert,
+    BotAssignmentState, BotReminder, BotReminderKind, BotWake, BotWakeCause, LeadTodoStatus,
+    LeadWake, ManagementBot, ManagementBots, PeerOwner, QuotaThresholdAlert,
 };
 use anyhow::Result;
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Urgent notices retain the short collection window for workers ending together.
-const COLLECT_FOR: Duration = Duration::seconds(10);
-const QUIET_FOR: Duration = Duration::minutes(30);
-const WORKER_UPDATE_FOR: Duration = Duration::seconds(25);
-/// What the user did at a Terminal is often followed by the report about it,
-/// and one message for both costs one turn.
-const TYPED_FOR: Duration = Duration::minutes(2);
+#[path = "bot_wake_tiers.rs"]
+mod tiers;
 
-pub(in crate::terminal_host::server) fn quiet_wake(wake: &BotWake, is_lead: bool) -> bool {
-    is_lead
-        && matches!(
-            wake.cause,
-            BotWakeCause::Stalled
-                | BotWakeCause::LongRunning
-                | BotWakeCause::Unaccepted
-                | BotWakeCause::Answered
-                | BotWakeCause::Progress
-        )
+pub(in crate::terminal_host::server) use tiers::{can_wait, LeadView, PendingWakes, Tier};
+
+/// An answer this short that asks nothing only says a message was read.
+const ACK_CHARS: usize = 200;
+
+fn asks(text: &str) -> bool {
+    text.contains(['?', '\u{ff1f}'])
 }
 
-fn quiet_reminder(reminder: &BotReminder, is_lead: bool) -> bool {
-    is_lead && reminder.kind == BotReminderKind::Todo
+/// A later notice about the same work makes this one old news.
+fn passing(wake: &BotWake, view: &LeadView) -> bool {
+    matches!(
+        wake.cause,
+        BotWakeCause::Progress
+            | BotWakeCause::LongRunning
+            | BotWakeCause::Stalled
+            | BotWakeCause::Unaccepted
+    ) || wake.cause == BotWakeCause::Answered && view.acks.contains(&wake.id)
 }
 
-fn quiet_quota(alert: &QuotaThresholdAlert) -> bool {
-    if alert.is_recovery() {
-        return alert.is_unconfirmed_recovery();
-    }
-    alert.is_use_up()
-        || matches!(
-            alert.dedupe_key.rsplit(':').next(),
-            Some("75" | "50" | "25" | "10")
-        )
+/// Whether it says how the work stands, and not something that happened.
+fn tells_state(wake: &BotWake) -> bool {
+    !matches!(
+        wake.cause,
+        BotWakeCause::Shared
+            | BotWakeCause::Undelivered
+            | BotWakeCause::UserTyped
+            | BotWakeCause::TerminalAnswered
+            | BotWakeCause::UnconfirmedInput
+            | BotWakeCause::HandedOverResumed
+    )
 }
 
-#[derive(Default)]
-pub(super) struct PendingWakes {
-    pub(super) wakes: Vec<BotWake>,
-    pub(super) reminders: Vec<BotReminder>,
-    pub(super) quota: Vec<QuotaThresholdAlert>,
+fn superseded(at: usize, wakes: &[BotWake], view: &LeadView) -> bool {
+    let wake = &wakes[at];
+    view.is_lead
+        && passing(wake, view)
+        && wakes.iter().enumerate().any(|(other, newer)| {
+            other != at
+                && newer.assignment_id == wake.assignment_id
+                && tells_state(newer)
+                && (!passing(newer, view) || (newer.created_at, other) > (wake.created_at, at))
+        })
 }
 
-impl PendingWakes {
-    pub(super) fn extend(&mut self, other: Self) {
-        self.wakes.extend(other.wakes);
-        self.reminders.extend(other.reminders);
-        self.quota.extend(other.quota);
-    }
-
-    fn timings(&self, is_lead: bool) -> impl Iterator<Item = (DateTime<Utc>, Duration, bool)> + '_ {
-        let delay = |quiet| if quiet { QUIET_FOR } else { COLLECT_FOR };
-        self.wakes
-            .iter()
-            .map(move |wake| {
-                let quiet = quiet_wake(wake, is_lead);
-                let wait = match wake.cause {
-                    BotWakeCause::UserTyped
-                    | BotWakeCause::TerminalAnswered
-                    | BotWakeCause::UnconfirmedInput => TYPED_FOR,
-                    BotWakeCause::Answered | BotWakeCause::Progress if quiet => WORKER_UPDATE_FOR,
-                    _ => delay(quiet),
-                };
-                (wake.created_at, wait, quiet)
-            })
-            .chain(self.reminders.iter().map(move |reminder| {
-                (
-                    reminder.created_at,
-                    delay(quiet_reminder(reminder, is_lead)),
-                    quiet_reminder(reminder, is_lead),
-                )
-            }))
-            .chain(self.quota.iter().map(|alert| {
-                let wait = if quiet_quota(alert) {
-                    QUIET_FOR
-                } else {
-                    Duration::zero()
-                };
-                (alert.created_at, wait, quiet_quota(alert))
-            }))
-    }
-
-    pub(super) fn first_created(&self) -> Option<DateTime<Utc>> {
-        self.timings(false).map(|(created, _, _)| created).min()
-    }
-
-    pub(super) fn due(&self, is_lead: bool) -> Option<DateTime<Utc>> {
-        self.timings(is_lead)
-            .map(|(created, wait, _)| created + wait)
-            .min()
-    }
-
-    pub(super) fn quiet_due(&self, is_lead: bool) -> Option<DateTime<Utc>> {
-        self.timings(is_lead)
-            .filter_map(|(created, wait, quiet)| quiet.then_some(created + wait))
-            .min()
-    }
-
-    pub(super) fn urgent_due(&self, is_lead: bool) -> Option<DateTime<Utc>> {
-        self.timings(is_lead)
-            .filter_map(|(created, wait, quiet)| (!quiet).then_some(created + wait))
-            .min()
-    }
-
-    pub(super) fn take_quiet(&mut self) -> Self {
-        Self {
-            wakes: self
-                .wakes
-                .extract_if(.., |wake| quiet_wake(wake, true))
-                .collect(),
-            reminders: self
-                .reminders
-                .extract_if(.., |reminder| quiet_reminder(reminder, true))
-                .collect(),
-            quota: self
-                .quota
-                .extract_if(.., |alert| quiet_quota(alert))
-                .collect(),
-        }
-    }
+/// The reset a threshold alert was about has passed.
+fn reset_passed(key: &str, now: DateTime<Utc>) -> bool {
+    key.rsplit_once(":reset:")
+        .and_then(|(_, minute)| minute.parse::<i64>().ok())
+        .is_some_and(|minute| (minute + 1) * 60_000 <= now.timestamp_millis())
 }
 
 pub(in crate::terminal_host::server) struct WakeClaim {
@@ -143,11 +77,12 @@ pub(in crate::terminal_host::server) struct WakeClaim {
     quota_ids: Vec<String>,
     has_wakes: bool,
     has_reminders: bool,
+    logged: bool,
     bot_id: String,
 }
 
 impl ServerActor {
-    pub(super) async fn pending_bot_wakes(
+    pub(in crate::terminal_host::server) async fn pending_bot_wakes(
         &self,
     ) -> Result<BTreeMap<(String, String), PendingWakes>> {
         let store = &self.runtime_store;
@@ -174,6 +109,85 @@ impl ServerActor {
                 .push(alert);
         }
         Ok(chats)
+    }
+
+    /// What the tiers of the lead's notices depend on, as things stand now.
+    pub(in crate::terminal_host::server) async fn lead_view(
+        &self,
+        bot: &str,
+        wakes: &[BotWake],
+        reminders: &[BotReminder],
+    ) -> Result<LeadView> {
+        let store = &self.runtime_store;
+        let mut view = LeadView {
+            is_lead: true,
+            delay: store.lead_report_delay().await?,
+            ..Default::default()
+        };
+        view.others_running = store.open_bot_assignments().await?.iter().any(|item| {
+            item.bot_id == bot
+                && matches!(
+                    item.state,
+                    BotAssignmentState::Preparing | BotAssignmentState::Running
+                )
+        });
+        view.todo_waits = store
+            .lead_todos(bot)
+            .await?
+            .into_iter()
+            .filter(|todo| todo.status != LeadTodoStatus::Completed)
+            .filter_map(|todo| todo.wait_for_assignment_id)
+            .collect();
+        let mut reports = 0;
+        for wake in wakes {
+            if wake.cause == BotWakeCause::Reported {
+                let work = store.bot_assignment(&wake.assignment_id).await?;
+                reports += i64::from(work.is_some_and(|work| wake.is_current(&work)));
+            } else if wake.cause == BotWakeCause::Answered {
+                if self.only_acknowledges(wake).await? {
+                    view.acks.insert(wake.id.clone());
+                }
+            }
+        }
+        let mut remote = Vec::new();
+        for reminder in reminders {
+            if reminder.kind != BotReminderKind::RemoteWork {
+                continue;
+            }
+            if let Some(work) = store.remote_room_work(&reminder.ref_id).await? {
+                reports += i64::from(work.state == "reported");
+                remote.push((reminder.ref_id.clone(), work.state));
+            }
+        }
+        view.reports_full = reports >= view.delay.report_count;
+        for (command, state) in remote {
+            let tier = match state.as_str() {
+                "needsInput" | "failed" | "lost" | "uncertain" => Tier::Now,
+                "reported" => view.report_tier(&command),
+                _ => Tier::Merge,
+            };
+            view.remote.insert(command, tier);
+        }
+        Ok(view)
+    }
+
+    /// When it cannot be told, the answer counts as one the lead wants.
+    async fn only_acknowledges(&self, wake: &BotWake) -> Result<bool> {
+        let store = &self.runtime_store;
+        let Some(answer) = &wake.message_id else {
+            return Ok(false);
+        };
+        let Some(answer) = store.room_message(answer).await? else {
+            return Ok(false);
+        };
+        if answer.text.chars().count() > ACK_CHARS || asks(&answer.text) {
+            return Ok(false);
+        }
+        let Some(asked) = &answer.reply_to else {
+            return Ok(false);
+        };
+        let asked = store.room_message(asked).await?;
+        Ok(asked.is_some_and(|asked| !asks(&asked.text)))
     }
 
     pub(super) async fn block_wake_batch(
@@ -222,22 +236,27 @@ impl ServerActor {
         pending: &mut PendingWakes,
         all: &ManagementBots,
         bot: &ManagementBot,
-        is_lead: bool,
         now: DateTime<Utc>,
     ) -> Result<Vec<Update>> {
         let store = &self.runtime_store;
         let mut updates = Vec::new();
         let mut current = Vec::new();
+        let view = pending.view.clone();
         // Urgent notices get the available space before informational updates.
-        pending
-            .wakes
-            .sort_by_key(|wake| (quiet_wake(wake, is_lead), wake.created_at));
+        pending.wakes.sort_by_key(|wake| {
+            let tier = view.is_lead.then(|| view.wake_tier(wake));
+            (tier, wake.created_at)
+        });
         for wake in std::mem::take(&mut pending.wakes) {
             let work = store.bot_assignment(&wake.assignment_id).await?;
             let Some(assignment) = work.filter(|work| wake.is_current(work)) else {
                 store.consume_bot_wake(&wake.id).await?;
                 continue;
             };
+            if view.acks.contains(&wake.id) && assignment.state != BotAssignmentState::Running {
+                store.consume_bot_wake(&wake.id).await?;
+                continue;
+            }
             let Some(detail) = self.wake_detail(&wake, &assignment, now).await? else {
                 continue;
             };
@@ -278,6 +297,19 @@ impl ServerActor {
             });
             current.push(wake);
         }
+        // One work is told with its newest state.
+        let old: Vec<bool> = (0..current.len())
+            .map(|at| superseded(at, &current, &view))
+            .collect();
+        for (wake, old) in current.iter().zip(&old) {
+            if *old {
+                store.consume_bot_wake(&wake.id).await?;
+            }
+        }
+        let mut kept = old.iter().map(|old| !old);
+        current.retain(|_| kept.next().unwrap_or(true));
+        let mut kept = old.iter().map(|old| !old);
+        updates.retain(|_| kept.next().unwrap_or(true));
         pending.wakes = current;
         // Two notices about the same work must not both quote the user.
         let mut quoted = BTreeSet::new();
@@ -321,13 +353,55 @@ impl ServerActor {
                 store.consume_bot_reminder(&reminder.id).await?;
             }
         }
-        pending
-            .reminders
-            .sort_by_key(|reminder| (quiet_reminder(reminder, is_lead), reminder.created_at));
-        pending
-            .quota
-            .sort_by_key(|alert| (quiet_quota(alert), alert.created_at));
+        pending.reminders.sort_by_key(|reminder| {
+            let tier = view.is_lead.then(|| view.reminder_tier(reminder));
+            (tier, reminder.created_at)
+        });
+        self.retire_old_quota_alerts(&mut pending.quota, now)
+            .await?;
         Ok(updates)
+    }
+
+    /// An alert that a newer one of its period replaced, or whose reset has
+    /// passed, is not sent.
+    async fn retire_old_quota_alerts(
+        &self,
+        alerts: &mut Vec<QuotaThresholdAlert>,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        alerts.sort_by_key(|alert| alert.created_at);
+        let period = |alert: &QuotaThresholdAlert| {
+            let key = alert.dedupe_key.rsplit_once(':');
+            key.map_or_else(String::new, |(period, _)| period.to_owned())
+        };
+        let old: Vec<bool> = alerts
+            .iter()
+            .enumerate()
+            .map(|(at, alert)| {
+                if alert.is_recovery() || alert.is_use_up() {
+                    return false;
+                }
+                let period_of = period(alert);
+                reset_passed(&period_of, now)
+                    || alerts[at + 1..].iter().any(|newer| {
+                        !newer.is_recovery() && !newer.is_use_up() && period(newer) == period_of
+                    })
+            })
+            .collect();
+        let ids: Vec<String> = alerts
+            .iter()
+            .zip(&old)
+            .filter_map(|(alert, old)| old.then(|| alert.id.clone()))
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let store = &self.runtime_store;
+        store.claim_quota_threshold_alerts(&ids, now).await?;
+        store.finish_quota_threshold_alerts(&ids, true).await?;
+        let mut kept = old.iter().map(|old| !old);
+        alerts.retain(|_| kept.next().unwrap_or(true));
+        Ok(())
     }
 
     pub(super) async fn compose_wake(
@@ -394,6 +468,8 @@ impl ServerActor {
         pending: &PendingWakes,
         used_wakes: usize,
         bot_id: &str,
+        about: &[Value],
+        user_turn: bool,
         now: DateTime<Utc>,
     ) -> Result<WakeClaim> {
         let store = &self.runtime_store;
@@ -425,7 +501,30 @@ impl ServerActor {
                 return Err(error);
             }
         }
+        let mut logged = false;
+        if pending.view.is_lead {
+            let mut causes = BTreeMap::new();
+            for kind in about.iter().filter_map(|item| item["kind"].as_str()) {
+                *causes.entry(kind.to_owned()).or_insert(0) += 1;
+            }
+            let wake = LeadWake {
+                sent_at: now,
+                reason: if user_turn {
+                    "userTurn".to_owned()
+                } else {
+                    pending.reason(now).to_owned()
+                },
+                notices: (wake_ids.len() + reminder_ids.len() + quota_ids.len()) as i64,
+                causes,
+            };
+            // The record is for reading only, and must not hold a notice back.
+            match store.record_lead_wake(&batch_id, bot_id, &wake).await {
+                Ok(()) => logged = true,
+                Err(error) => tracing::warn!("the wake of the lead was not recorded: {error}"),
+            }
+        }
         Ok(WakeClaim {
+            logged,
             batch_id,
             quota_ids,
             has_wakes: !wake_ids.is_empty(),
@@ -440,6 +539,11 @@ impl ServerActor {
         delivered: bool,
     ) -> Result<()> {
         let store = &self.runtime_store;
+        if claim.logged && !delivered {
+            if let Err(error) = store.drop_lead_wake(&claim.batch_id).await {
+                tracing::warn!("a refused wake stayed recorded: {error}");
+            }
+        }
         // Attempt each write even if a different notice type could not be saved.
         let wakes = if claim.has_wakes {
             store.finish_bot_wakes(&claim.batch_id, delivered).await
@@ -459,12 +563,16 @@ impl ServerActor {
                 .await
         };
         self.broadcast_authenticated_local(event("botWorkChanged", json!({"botId":claim.bot_id})));
+        if claim.has_wakes {
+            // Cards no longer say that their report waits.
+            self.notice_room(None);
+        }
         wakes.and(reminders).and(quota)
     }
 
-    /// A user turn can carry already queued quiet notices to the lead.
+    /// A turn of the user carries all that waits for the lead.
     /// The caller finishes the claim after the prompt is accepted or refused.
-    pub(in crate::terminal_host::server) async fn append_quiet_wakes(
+    pub(in crate::terminal_host::server) async fn append_pending_wakes(
         &self,
         text: &mut String,
         chat: &str,
@@ -472,13 +580,13 @@ impl ServerActor {
         now: DateTime<Utc>,
     ) -> Option<WakeClaim> {
         let (appendix, claim) = self
-            .quiet_wake_appendix(text.len(), chat, reader, now)
+            .pending_wake_appendix(text.len(), chat, reader, now)
             .await?;
         text.push_str(&appendix);
         Some(claim)
     }
 
-    pub(in crate::terminal_host::server) async fn quiet_wake_appendix(
+    pub(in crate::terminal_host::server) async fn pending_wake_appendix(
         &self,
         text_len: usize,
         chat: &str,
@@ -486,18 +594,18 @@ impl ServerActor {
         now: DateTime<Utc>,
     ) -> Option<(String, WakeClaim)> {
         match self
-            .prepare_quiet_wake_appendix(text_len, chat, reader, now)
+            .prepare_pending_wake_appendix(text_len, chat, reader, now)
             .await
         {
             Ok(result) => result,
             Err(error) => {
-                tracing::warn!("Quiet notices were not added to the lead's message: {error}");
+                tracing::warn!("Waiting notices were not added to the lead's message: {error}");
                 None
             }
         }
     }
 
-    async fn prepare_quiet_wake_appendix(
+    async fn prepare_pending_wake_appendix(
         &self,
         text_len: usize,
         chat: &str,
@@ -528,15 +636,22 @@ impl ServerActor {
             if bot_id != lead_id {
                 continue;
             }
-            batch.extend(pending.take_quiet());
+            // A timer goes on its own, so that its run is noted.
+            pending
+                .reminders
+                .retain(|reminder| reminder.kind != BotReminderKind::Schedule);
+            batch.extend(pending);
         }
+        batch.view = self
+            .lead_view(&lead_id, &batch.wakes, &batch.reminders)
+            .await?;
         let updates = self
-            .current_wake_updates(&mut batch, &all, bot, true, now)
+            .current_wake_updates(&mut batch, &all, bot, now)
             .await?;
         if batch.first_created().is_none() {
             return Ok(None);
         }
-        let (notes, _, used) = self
+        let (notes, about, used) = self
             .compose_wake(&batch, &updates, &lead_id, now, true)
             .await?;
         let appendix = format!(
@@ -545,7 +660,9 @@ impl ServerActor {
         if text_len + appendix.len() > MAX_PROMPT_BYTES {
             return Ok(None);
         }
-        let claim = self.claim_wake_batch(&batch, used, &lead_id, now).await?;
+        let claim = self
+            .claim_wake_batch(&batch, used, &lead_id, &about, true, now)
+            .await?;
         Ok(Some((appendix, claim)))
     }
 }
@@ -554,11 +671,12 @@ impl ServerActor {
 mod tests {
     use super::*;
     use alera_core::runtime::BotWakeState;
+    use chrono::Duration;
 
     fn wake(cause: BotWakeCause, now: DateTime<Utc>) -> BotWake {
         BotWake {
-            id: String::new(),
-            assignment_id: String::new(),
+            id: format!("{cause:?}"),
+            assignment_id: "a".into(),
             bot_id: String::new(),
             chat_id: String::new(),
             cause,
@@ -569,30 +687,39 @@ mod tests {
             message_id: None,
             created_at: now,
             sent_at: None,
+            hurried: false,
         }
     }
 
     #[test]
-    fn quiet_worker_updates_share_a_batch_and_urgent_reports_keep_their_due_time() {
+    fn a_newer_state_of_one_work_replaces_progress_and_not_events() {
         let now = Utc::now();
-        let mut pending = PendingWakes {
-            wakes: vec![
-                wake(BotWakeCause::Answered, now),
-                wake(BotWakeCause::Progress, now + Duration::seconds(2)),
-            ],
+        let view = LeadView {
+            is_lead: true,
             ..Default::default()
         };
-        assert_eq!(pending.due(true), Some(now + WORKER_UPDATE_FOR));
-        assert_eq!(pending.urgent_due(true), None);
-        pending
-            .wakes
-            .push(wake(BotWakeCause::Reported, now + Duration::seconds(2)));
-        assert_eq!(
-            pending.due(true),
-            Some(now + Duration::seconds(2) + COLLECT_FOR)
-        );
-        let quiet = pending.take_quiet();
-        assert_eq!(quiet.wakes.len(), 2);
-        assert_eq!(pending.wakes[0].cause, BotWakeCause::Reported);
+        let wakes = [
+            wake(BotWakeCause::Progress, now),
+            wake(BotWakeCause::Reported, now + Duration::seconds(1)),
+            wake(BotWakeCause::UserTyped, now),
+        ];
+        assert!(superseded(0, &wakes, &view));
+        assert!(!superseded(1, &wakes, &view));
+        assert!(!superseded(2, &wakes, &view));
+    }
+
+    #[test]
+    fn a_passed_reset_is_old_news() {
+        let now = Utc::now();
+        let minute = now.timestamp_millis() / 60_000;
+        assert!(reset_passed(
+            &format!("codex:a:w:reset:{}", minute - 2),
+            now
+        ));
+        assert!(!reset_passed(
+            &format!("codex:a:w:reset:{}", minute + 2),
+            now
+        ));
+        assert!(!reset_passed("codex:a:w:none", now));
     }
 }
