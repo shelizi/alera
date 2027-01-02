@@ -165,6 +165,32 @@ pub struct Assignment {
     pub handed_over_to: Option<QuotaHandover>,
     /// The earlier assignment ID if this work took over after a quota pause.
     pub handed_over_from: Option<String>,
+    /// Cumulative measured usage so far for an active assignment.
+    pub current_usage: Option<CurrentUsage>,
+}
+
+/// Cumulative measured usage so far for an active assignment.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CurrentUsage {
+    pub status: String,
+    pub week_percent: Option<f64>,
+    pub tokens: Option<i64>,
+}
+
+impl CurrentUsage {
+    pub fn read(value: &Value) -> Option<Self> {
+        let obj = value.as_object()?;
+        let status = obj
+            .get("status")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())?
+            .to_owned();
+        Some(Self {
+            status,
+            week_percent: obj.get("weekPercent").and_then(Value::as_f64),
+            tokens: obj.get("tokens").and_then(Value::as_i64),
+        })
+    }
 }
 
 /// Handover link from a quota-paused assignment to its replacement worker.
@@ -392,6 +418,7 @@ impl Assignment {
             quota_pause: QuotaPause::read(&value["quotaPause"]),
             handed_over_to: QuotaHandover::read(&value["handedOverTo"]),
             handed_over_from: known("handedOverFrom"),
+            current_usage: CurrentUsage::read(&value["currentUsage"]),
             from: known("from"),
             activity: match value["activity"]["state"].as_str() {
                 Some("working") => WorkerActivity::Working,

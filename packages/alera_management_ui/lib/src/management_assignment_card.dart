@@ -127,6 +127,33 @@ class ManagementWorkEvidence extends StatelessWidget {
 }
 
 /// One worker, updated in place while it runs.
+String? _currentUsageLine(BuildContext context, ManagementCurrentUsage? usage) {
+  if (usage == null) return null;
+  if (usage.status == 'noData') {
+    return managementText(context, 'Usage so far: no data');
+  }
+  if (usage.status == 'estimated') {
+    final pct = usage.weekPercent;
+    if (pct != null) {
+      final text = pct == pct.roundToDouble()
+          ? '${pct.round()}'
+          : (pct - double.parse(pct.toStringAsFixed(1))).abs() < 0.005
+          ? pct.toStringAsFixed(1)
+          : pct.toStringAsFixed(2);
+      return managementText(context, 'Usage so far: about {percent}% of week', {
+        'percent': text,
+      });
+    }
+    final tokens = usage.tokens;
+    if (tokens != null) {
+      return managementText(context, 'Usage so far: {tokens} tokens', {
+        'tokens': '$tokens',
+      });
+    }
+  }
+  return null;
+}
+
 class ManagementAssignmentCard extends StatelessWidget {
   const ManagementAssignmentCard({
     super.key,
@@ -219,6 +246,8 @@ class ManagementAssignmentCard extends StatelessWidget {
             ),
           ],
           for (final note in [
+            if (_currentUsageLine(context, item.currentUsage) case final usage?)
+              usage,
             if (item.error case final error?) managementText(context, error),
             if (waitingReason case final reason?)
               managementText(context, 'The Bot was not told yet: {reason}', {

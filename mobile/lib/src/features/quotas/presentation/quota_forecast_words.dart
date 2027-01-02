@@ -119,8 +119,21 @@ List<String> quotaForecastDetails(
         <String, Object?>{'percent': '${share.round()}'},
       ),
     for (final work in forecast.usualWork) ..._workLines(translate, work),
-    if (forecast.workSamplesNeeded)
+    if (forecast.workUsageStatus == 'noData')
+      translate('No token usage data for this Agent')
+    else if (forecast.workSamplesNeeded)
       translate('Not enough finished work to tell what one piece takes'),
+    if (forecast.workEstimateAccuracy case final workAccuracy?
+        when workAccuracy.meanAbsErrorPercent != null &&
+            workAccuracy.withinP80Percent != null)
+      translate(
+        'Recent {count} work estimates were off by {percent}% on average ({within}% within p80)',
+        <String, Object?>{
+          'count': '${workAccuracy.samples}',
+          'percent': _plainWork(workAccuracy.meanAbsErrorPercent!),
+          'within': '${workAccuracy.withinP80Percent!.round()}',
+        },
+      ),
     if (forecast.accuracy case final accuracy?)
       ..._accuracyLines(translate, accuracy),
   ];
@@ -158,24 +171,37 @@ List<String> _workLines(QuotaTranslate translate, QuotaWork work) {
   if (work.effort != 'unknown' && work.effort.isNotEmpty) {
     name = '$name (${work.effort})';
   }
-  final week = work.weekPercent;
+  final p50 = work.p50WeekPercent ?? work.weekPercent;
+  final p80 = work.p80WeekPercent;
   final now = work.moreNow;
   final untilReset = work.moreUntilReset;
   return <String>[
-    if (week != null)
+    if (p50 != null && p80 != null && (p80 - p50).abs() > 0.005)
+      translate(
+        '{name}: median {p50}% of the week (p80 {p80}%)',
+        <String, Object?>{
+          'name': name,
+          'p50': _plainWork(p50),
+          'p80': _plainWork(p80),
+        },
+      )
+    else if (p50 != null)
       translate(
         '{name}: one piece of work takes about {percent}% of the week',
-        <String, Object?>{'name': name, 'percent': _plain(week)},
+        <String, Object?>{'name': name, 'percent': _plainWork(p50)},
       ),
     if (now != null)
       translate('{name}: about {count} more fit now', <String, Object?>{
         'name': name,
-        'count': '$now',
+        'count': work.moreNowCapped ? '$now+' : '$now',
       }),
     if (untilReset != null)
       translate(
         '{name}: about {count} more fit until the reset',
-        <String, Object?>{'name': name, 'count': '$untilReset'},
+        <String, Object?>{
+          'name': name,
+          'count': work.moreUntilResetCapped ? '$untilReset+' : '$untilReset',
+        },
       ),
   ];
 }
@@ -201,3 +227,10 @@ String _plain(double value) => value == value.roundToDouble()
 
 String _percentOrDash(double? value) =>
     value == null ? '-' : '${_plain(value)}%';
+
+String _plainWork(double value) {
+  if (value == value.roundToDouble()) return '${value.round()}';
+  final one = double.parse(value.toStringAsFixed(1));
+  if ((value - one).abs() < 0.005) return value.toStringAsFixed(1);
+  return value.toStringAsFixed(2);
+}

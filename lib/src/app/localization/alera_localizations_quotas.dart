@@ -35,8 +35,13 @@ const Map<String, String> _traditionalChineseQuotas = <String, String>{
   'Unknown model': '未知模型',
   '{name}: one piece of work takes about {percent}% of the week':
       '{name}：一般工作一件約用本週的 {percent}%',
+  '{name}: median {p50}% of the week (p80 {p80}%)':
+      '{name}：中位數約用本週 {p50}%（p80 約 {p80}%）',
   '{name}: about {count} more fit now': '{name}：現在約還能做 {count} 件',
   '{name}: about {count} more fit until the reset': '{name}：到重置前約還能做 {count} 件',
+  'No token usage data for this Agent': '這個 Agent 讀不到 token 用量資料',
+  'Recent {count} work estimates were off by {percent}% on average ({within}% within p80)':
+      '最近 {count} 件工作預估平均差 {percent}%（{within}% 落在 p80 內）',
   'Not enough finished work to tell what one piece takes': '完成的工作還不夠，無法推估一件用多少',
   'Resets {date}': '{date} 重置',
   'Remaining': '剩餘',
@@ -106,8 +111,13 @@ const Map<String, String> _simplifiedChineseQuotas = <String, String>{
   'Unknown model': '未知模型',
   '{name}: one piece of work takes about {percent}% of the week':
       '{name}：一般工作一件约用本周的 {percent}%',
+  '{name}: median {p50}% of the week (p80 {p80}%)':
+      '{name}：中位数约用本周 {p50}%（p80 约 {p80}%）',
   '{name}: about {count} more fit now': '{name}：现在约还能做 {count} 件',
   '{name}: about {count} more fit until the reset': '{name}：到重置前约还能做 {count} 件',
+  'No token usage data for this Agent': '这个 Agent 读不到 token 用量数据',
+  'Recent {count} work estimates were off by {percent}% on average ({within}% within p80)':
+      '最近 {count} 件工作预估平均差 {percent}%（{within}% 落在 p80 内）',
   'Not enough finished work to tell what one piece takes': '完成的工作还不够，无法推估一件用多少',
   'Resets {date}': '{date} 重置',
   'Remaining': '剩余',
@@ -178,9 +188,14 @@ const Map<String, String> _japaneseQuotas = <String, String>{
   'Unknown model': '不明なモデル',
   '{name}: one piece of work takes about {percent}% of the week':
       '{name}：通常の作業 1 件で週の約 {percent}% を使います',
+  '{name}: median {p50}% of the week (p80 {p80}%)':
+      '{name}：中央値は週の約 {p50}%（p80 約 {p80}%）',
   '{name}: about {count} more fit now': '{name}：今はあと約 {count} 件できます',
   '{name}: about {count} more fit until the reset':
       '{name}：リセットまであと約 {count} 件できます',
+  'No token usage data for this Agent': 'このエージェントのトークン使用量データはありません',
+  'Recent {count} work estimates were off by {percent}% on average ({within}% within p80)':
+      '直近 {count} 件の作業推定は平均 {percent}% ずれ（{within}% が p80 以内）',
   'Not enough finished work to tell what one piece takes':
       '完了した作業が足りず、1 件あたりの使用量はまだ分かりません',
   'Resets {date}': '{date} にリセット',

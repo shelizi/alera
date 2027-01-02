@@ -1174,6 +1174,21 @@
     "请更新电脑上的 Alera，才能在此使用 Bot。",
     "ここで Bot を使うには、PC の Alera を更新してください。"
   ],
+  "Usage so far: about {percent}% of week": [
+    "目前累計：約週額度 {percent}%",
+    "目前累计：约周额度 {percent}%",
+    "これまでの使用量：週の約 {percent}%"
+  ],
+  "Usage so far: no data": [
+    "目前累計：沒有資料",
+    "目前累计：没有数据",
+    "これまでの使用量：データなし"
+  ],
+  "Usage so far: {tokens} tokens": [
+    "目前累計：{tokens} tokens",
+    "目前累计：{tokens} tokens",
+    "これまでの使用量：{tokens} トークン"
+  ],
   "Uses the time zone of the computer that runs Alera.": [
     "使用執行 Alera 的電腦的時區。",
     "使用运行 Alera 的电脑的时区。",

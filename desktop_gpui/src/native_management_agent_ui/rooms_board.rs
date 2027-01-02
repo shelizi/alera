@@ -377,6 +377,33 @@ impl NativeManagementPanel {
                     .as_ref()
                     .map(|name| muted().child(self.tf("From {name}", &[("name", name)]))),
             )
+            .children(item.current_usage.as_ref().and_then(|usage| {
+                let text = match usage.status.as_str() {
+                    "noData" => Some(self.t("Usage so far: no data")),
+                    "estimated" => match (usage.week_percent, usage.tokens) {
+                        (Some(pct), _) => {
+                            let formatted = if (pct - pct.round()).abs() < f64::EPSILON {
+                                format!("{}", pct.round() as i64)
+                            } else if (pct - (pct * 10.0).round() / 10.0).abs() < 0.005 {
+                                format!("{pct:.1}")
+                            } else {
+                                format!("{pct:.2}")
+                            };
+                            Some(self.tf(
+                                "Usage so far: about {percent}% of week",
+                                &[("percent", &formatted)],
+                            ))
+                        }
+                        (None, Some(tokens)) => Some(self.tf(
+                            "Usage so far: {tokens} tokens",
+                            &[("tokens", &tokens.to_string())],
+                        )),
+                        _ => None,
+                    },
+                    _ => None,
+                }?;
+                Some(muted().child(text))
+            }))
             .children(
                 self.remote_place_label(item)
                     .map(|label| muted().child(label)),

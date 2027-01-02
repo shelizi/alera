@@ -27,6 +27,9 @@ pub struct QuotaForecast {
     pub five_hour_periods_left: Option<f64>,
     pub use_per_period_percent: Option<f64>,
     pub work_samples_needed: Option<u32>,
+    pub work_usage_status: Option<String>,
+    pub work_estimate_accuracy: Option<QuotaWorkEstimateAccuracy>,
+    pub worker_share_percent: Option<f64>,
     pub usual_work: Vec<QuotaWork>,
 }
 
@@ -79,13 +82,25 @@ pub struct QuotaUsageBreakdown {
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
+pub struct QuotaWorkEstimateAccuracy {
+    pub samples: u32,
+    pub mean_abs_error_percent: Option<f64>,
+    pub within_p80_percent: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct QuotaWork {
     pub model: String,
     pub effort: String,
     pub week_percent: Option<f64>,
+    pub p50_week_percent: Option<f64>,
+    pub p80_week_percent: Option<f64>,
     pub five_hour_percent: Option<f64>,
     pub more_until_reset: Option<i64>,
+    pub more_until_reset_capped: bool,
     pub more_now: Option<i64>,
+    pub more_now_capped: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -174,6 +189,16 @@ fn plain(value: f64) -> String {
         format!("{}", value.round() as i64)
     } else {
         format!("{value:.1}")
+    }
+}
+
+fn plain_work(value: f64) -> String {
+    if (value - value.round()).abs() < f64::EPSILON {
+        format!("{}", value.round() as i64)
+    } else if (value - (value * 10.0).round() / 10.0).abs() < 0.005 {
+        format!("{value:.1}")
+    } else {
+        format!("{value:.2}")
     }
 }
 
@@ -322,33 +347,78 @@ impl QuotaForecast {
             if work.effort != "unknown" && !work.effort.is_empty() {
                 name = format!("{name} ({})", work.effort);
             }
-            if let Some(share) = work.week_percent {
+            let p50 = work.p50_week_percent.or(work.week_percent);
+            if let (Some(p50), Some(p80)) = (p50, work.p80_week_percent) {
+                if (p80 - p50).abs() > 0.005 {
+                    lines.push(filled(
+                        locale,
+                        "{name}: median {p50}% of the week (p80 {p80}%)",
+                        &[
+                            ("name", name.clone()),
+                            ("p50", plain_work(p50)),
+                            ("p80", plain_work(p80)),
+                        ],
+                    ));
+                } else {
+                    lines.push(filled(
+                        locale,
+                        "{name}: one piece of work takes about {percent}% of the week",
+                        &[("name", name.clone()), ("percent", plain_work(p50))],
+                    ));
+                }
+            } else if let Some(share) = p50 {
                 lines.push(filled(
                     locale,
                     "{name}: one piece of work takes about {percent}% of the week",
-                    &[("name", name.clone()), ("percent", share.to_string())],
+                    &[("name", name.clone()), ("percent", plain_work(share))],
                 ));
             }
             if let Some(count) = work.more_now {
+                let text = if work.more_now_capped {
+                    format!("{count}+")
+                } else {
+                    count.to_string()
+                };
                 lines.push(filled(
                     locale,
                     "{name}: about {count} more fit now",
-                    &[("name", name.clone()), ("count", count.to_string())],
+                    &[("name", name.clone()), ("count", text)],
                 ));
             }
             if let Some(count) = work.more_until_reset {
+                let text = if work.more_until_reset_capped {
+                    format!("{count}+")
+                } else {
+                    count.to_string()
+                };
                 lines.push(filled(
                     locale,
                     "{name}: about {count} more fit until the reset",
-                    &[("name", name), ("count", count.to_string())],
+                    &[("name", name), ("count", text)],
                 ));
             }
         }
-        if self.work_samples_needed.is_some() {
+        if self.work_usage_status.as_deref() == Some("noData") {
+            lines.push(tr(locale, "No token usage data for this Agent"));
+        } else if self.work_samples_needed.is_some() {
             lines.push(tr(
                 locale,
                 "Not enough finished work to tell what one piece takes",
             ));
+        }
+        if let Some(acc) = &self.work_estimate_accuracy {
+            if let (Some(err), Some(within)) = (acc.mean_abs_error_percent, acc.within_p80_percent)
+            {
+                lines.push(filled(
+                    locale,
+                    "Recent {count} work estimates were off by {percent}% on average ({within}% within p80)",
+                    &[
+                        ("count", acc.samples.to_string()),
+                        ("percent", plain_work(err)),
+                        ("within", percent(within)),
+                    ],
+                ));
+            }
         }
         if let Some(accuracy) = &self.accuracy {
             lines.extend(accuracy.lines(locale));
@@ -474,6 +544,25 @@ mod tests {
             vec![
                 "Daily target: about 15%",
                 "Usage (estimate): Lead -, Workers 6%, Other 9%",
+            ]
+        );
+        let no_data = forecast(serde_json::json!({
+            "workUsageStatus": "noData",
+            "usualWork": [{
+                "model": "opus",
+                "effort": "high",
+                "p50WeekPercent": 0.15,
+                "p80WeekPercent": 0.79,
+                "moreUntilReset": 99,
+                "moreUntilResetCapped": true,
+            }],
+        }));
+        assert_eq!(
+            no_data.detail_lines(UiLocale::English),
+            vec![
+                "opus (high): median 0.15% of the week (p80 0.79%)",
+                "opus (high): about 99+ more fit until the reset",
+                "No token usage data for this Agent",
             ]
         );
     }

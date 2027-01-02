@@ -90,6 +90,32 @@ class ManagementQuotaPause {
 }
 
 /// Handover link from a quota-paused assignment to its replacement worker.
+class ManagementCurrentUsage {
+  const ManagementCurrentUsage({
+    required this.status,
+    this.weekPercent,
+    this.tokens,
+  });
+
+  static ManagementCurrentUsage? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final map = Map<String, Object?>.from(raw);
+    final status = map['status'];
+    if (status is! String || status.isEmpty) return null;
+    final week = map['weekPercent'];
+    final tokens = map['tokens'];
+    return ManagementCurrentUsage(
+      status: status,
+      weekPercent: week is num ? week.toDouble() : null,
+      tokens: tokens is int ? tokens : null,
+    );
+  }
+
+  final String status;
+  final double? weekPercent;
+  final int? tokens;
+}
+
 class ManagementQuotaHandover {
   const ManagementQuotaHandover({
     required this.assignmentId,
@@ -161,6 +187,7 @@ class ManagementAssignment {
     this.quotaPause,
     this.handedOverTo,
     this.handedOverFrom,
+    this.currentUsage,
     this.stateName = '',
   });
 
@@ -240,6 +267,7 @@ class ManagementAssignment {
       quotaPause: ManagementQuotaPause.fromJson(json['quotaPause']),
       handedOverTo: ManagementQuotaHandover.fromJson(json['handedOverTo']),
       handedOverFrom: json['handedOverFrom'] as String?,
+      currentUsage: ManagementCurrentUsage.fromJson(json['currentUsage']),
       stateName: text('state'),
     );
   }
@@ -293,6 +321,9 @@ class ManagementAssignment {
 
   /// The earlier assignment ID if this work took over after a quota pause.
   final String? handedOverFrom;
+
+  /// Cumulative measured usage so far for an active assignment.
+  final ManagementCurrentUsage? currentUsage;
 
   final String id;
   final String title;

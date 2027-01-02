@@ -4285,6 +4285,17 @@ const managementStrings = <String, List<String>>{
     '请更新桌面 Host 以使用管理代理。',
     '管理エージェントを使用するにはデスクトップ Host を更新してください。',
   ],
+  'Usage so far: about {percent}% of week': [
+    '目前累計：約週額度 {percent}%',
+    '目前累计：约周额度 {percent}%',
+    'これまでの使用量：週の約 {percent}%',
+  ],
+  'Usage so far: no data': ['目前累計：沒有資料', '目前累计：没有数据', 'これまでの使用量：データなし'],
+  'Usage so far: {tokens} tokens': [
+    '目前累計：{tokens} tokens',
+    '目前累计：{tokens} tokens',
+    'これまでの使用量：{tokens} トークン',
+  ],
   'Use Alera MCP directly': [
     '直接使用 Alera MCP',
     '直接使用 Alera MCP',

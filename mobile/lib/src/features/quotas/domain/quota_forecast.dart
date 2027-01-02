@@ -26,6 +26,9 @@ class const QuotaForecast({
   final double? fiveHourPeriodsLeft,
   final double? usePerPeriodPercent,
   final bool workSamplesNeeded = false,
+  final String? workUsageStatus,
+  final QuotaWorkEstimateAccuracy? workEstimateAccuracy,
+  final double? workerSharePercent,
   final List<QuotaWork> usualWork = const <QuotaWork>[],
 }) {
   factory fromJson(Map<String, Object?> json) {
@@ -63,6 +66,14 @@ class const QuotaForecast({
       fiveHourPeriodsLeft: _number(json['fiveHourPeriodsLeft']),
       usePerPeriodPercent: _number(json['usePerPeriodPercent']),
       workSamplesNeeded: json['workSamplesNeeded'] != null,
+      workUsageStatus: json['workUsageStatus'] as String?,
+      workEstimateAccuracy: switch (json['workEstimateAccuracy']) {
+        final Map value => QuotaWorkEstimateAccuracy.fromJson(
+          Map<String, Object?>.from(value),
+        ),
+        _ => null,
+      },
+      workerSharePercent: _number(json['workerSharePercent']),
       usualWork: <QuotaWork>[
         if (json['usualWork'] case final List<Object?> items)
           for (final item in items)
@@ -121,20 +132,42 @@ class const QuotaUsageBreakdown({
   }
 }
 
+class const QuotaWorkEstimateAccuracy({
+  final int samples = 0,
+  final double? meanAbsErrorPercent,
+  final double? withinP80Percent,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    return QuotaWorkEstimateAccuracy(
+      samples: json['samples'] as int? ?? 0,
+      meanAbsErrorPercent: _number(json['meanAbsErrorPercent']),
+      withinP80Percent: _number(json['withinP80Percent']),
+    );
+  }
+}
+
 class const QuotaWork({
   required final String model,
   required final String effort,
   final double? weekPercent,
+  final double? p50WeekPercent,
+  final double? p80WeekPercent,
   final int? moreNow,
+  final bool moreNowCapped = false,
   final int? moreUntilReset,
+  final bool moreUntilResetCapped = false,
 }) {
   factory fromJson(Map<String, Object?> json) {
     return QuotaWork(
       model: json['model'] as String? ?? 'unknown',
       effort: json['effort'] as String? ?? 'unknown',
       weekPercent: _number(json['weekPercent']),
+      p50WeekPercent: _number(json['p50WeekPercent']),
+      p80WeekPercent: _number(json['p80WeekPercent']),
       moreNow: json['moreNow'] as int?,
+      moreNowCapped: json['moreNowCapped'] == true,
       moreUntilReset: json['moreUntilReset'] as int?,
+      moreUntilResetCapped: json['moreUntilResetCapped'] == true,
     );
   }
 }

@@ -5003,6 +5003,11 @@ const mobileStrings = <String, List<String>>{
     '未存储令牌，支持无令牌 API。',
     'トークンは保存されていません。トークン不要の API に対応しています。',
   ],
+  'No token usage data for this Agent': [
+    '這個 Agent 讀不到 token 用量資料',
+    '这个 Agent 读不到 token 用量数据',
+    'このエージェントのトークン使用量データはありません',
+  ],
   'No tracked changes from HEAD.': [
     '沒有相對 HEAD 的已追蹤異動。',
     '没有相对于 HEAD 的已跟踪变更。',
@@ -5770,6 +5775,12 @@ const mobileStrings = <String, List<String>>{
     '最近 {count} 次推估平均差 {percent}%',
     '直近 {count} 回の推定は平均 {percent}% ずれていました',
   ],
+  'Recent {count} work estimates were off by {percent}% on average ({within}% within p80)':
+      [
+        '最近 {count} 件工作預估平均差 {percent}%（{within}% 落在 p80 內）',
+        '最近 {count} 件工作预估平均差 {percent}%（{within}% 落在 p80 内）',
+        '直近 {count} 件の作業推定は平均 {percent}% ずれ（{within}% が p80 以内）',
+      ],
   'Reconnect': ['重新連線', '重新连接', '再接続'],
   'Reconnecting terminal': ['正在重新連線終端機', '正在重新连接终端', 'ターミナルに再接続中'],
   'Record and review here, then transcribe with Whisper on the paired device.':
@@ -9452,6 +9463,11 @@ const mobileStrings = <String, List<String>>{
     '{name}：到重置前約還能做 {count} 件',
     '{name}：到重置前约还能做 {count} 件',
     '{name}：リセットまであと約 {count} 件できます',
+  ],
+  '{name}: median {p50}% of the week (p80 {p80}%)': [
+    '{name}：中位數約用本週 {p50}%（p80 約 {p80}%）',
+    '{name}：中位数约用本周 {p50}%（p80 约 {p80}%）',
+    '{name}：中央値は週の約 {p50}%（p80 約 {p80}%）',
   ],
   '{name}: one piece of work takes about {percent}% of the week': [
     '{name}：一般工作一件約用本週的 {percent}%',
