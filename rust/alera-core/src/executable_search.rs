@@ -6,8 +6,7 @@
 //! to skip the current directory too, for the names that scripts use.
 
 #[cfg(any(windows, test))]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// `cmd.exe` and `CreateProcess` skip the current directory while this is set.
 /// Only the background commands of Alera get it: a batch file of a project that
@@ -221,6 +220,8 @@ mod tests {
         assert!(Path::new(&resolve_windows_executable("cmd.exe", None)).is_absolute());
     }
 
+    // The extensions of `PATHEXT` are upper case and the file is not.
+    #[cfg(windows)]
     #[test]
     fn a_dotted_name_is_also_completed() {
         let folder = tempfile::tempdir().unwrap();
@@ -233,6 +234,19 @@ mod tests {
             .to_lowercase()
             .ends_with("python3.11.exe"));
         assert_eq!(extensions_for("claude", ".CMD"), [".CMD"]);
+    }
+
+    #[test]
+    fn a_dotted_name_takes_an_extension_of_the_list() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("python3.11.exe"), "").unwrap();
+        let extensions = extensions_for("python3.11", ".exe;;.cmd");
+        assert_eq!(extensions, ["", ".exe", ".cmd"]);
+        assert_eq!(
+            found_in([folder.path().to_path_buf()], "python3.11", &extensions),
+            Some(folder.path().join("python3.11.exe"))
+        );
+        assert_eq!(extensions_for("claude", ".cmd"), [".cmd"]);
     }
 
     #[cfg(windows)]
