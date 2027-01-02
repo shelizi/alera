@@ -1,6 +1,6 @@
 # Background Notices On Android
 
-The Android app can stay connected to the paired computers while nobody looks at it and tell its user what happened in the group chat. It uses the same connection as the app itself: directly, or through the relay of the account when the computer cannot be reached. Nothing passes through Google or Firebase. iOS does not offer it, because iOS ends such a connection. The user turns it on in **Settings > Background Notifications**. Turned off, there is no service, no connection and no timer.
+The Android app can stay connected to the paired computers while nobody looks at it and tell its user what happened in the group chat. It uses the same connection as the app itself: directly, or through the relay of the account when the computer cannot be reached. Nothing passes through Google or Firebase. iOS does not offer it, because iOS ends such a connection. An iPhone only tells what arrives while the app is open and, when it returns, what was missed (**Settings > Notifications**, `ForegroundNoticeConnection`). The user turns it on in **Settings > Background Notifications**. Turned off, there is no service, no connection and no timer.
 
 ## What Is Told
 

@@ -252,7 +252,7 @@ class BackgroundNotices extends _$BackgroundNotices {
       final link = _link(host);
       _links[host.id] = (host: host, link: link);
       _connections.add(host.id, link.yieldToPages);
-      link.start(background: _inBackground);
+      link.start(background: _service.staysConnected && _inBackground);
     }
     _publish();
   }
@@ -277,6 +277,16 @@ class BackgroundNotices extends _$BackgroundNotices {
 
   void _lifecycleChanged(AppLifecycleState now) {
     _leaving?.cancel();
+    // An iPhone cannot have a connection of its own in the background. What
+    // came while the app was away is read when it returns, also when the
+    // connection of the pages survived.
+    if (!_service.staysConnected) {
+      if (_isBackground(now)) return;
+      for (final (host: _, :link) in _links.values) {
+        unawaited(link.feed.read());
+      }
+      return;
+    }
     if (_isBackground(now)) {
       _leaving = Timer(_delay, _toBackground);
       return;
@@ -294,7 +304,7 @@ class BackgroundNotices extends _$BackgroundNotices {
 
   /// The phone woke up or has another network.
   Future<void> _look() async {
-    if (!_inBackground) return;
+    if (!_service.staysConnected || !_inBackground) return;
     // A page may have taken the connection in the meantime.
     if (!(_leaving?.isActive ?? false)) _toBackground();
     await Future.wait([

@@ -4,9 +4,36 @@ import XCTest
 
 class RunnerTests: XCTestCase {
 
-  func testExample() {
-    // If you add code to the Runner application, consider adding tests here.
-    // See https://developer.apple.com/documentation/xctest for more information about using XCTest.
+  private let permissionKeys = [
+    "NSCameraUsageDescription",
+    "NSLocalNetworkUsageDescription",
+    "NSMicrophoneUsageDescription",
+    "NSPhotoLibraryAddUsageDescription",
+    "NSPhotoLibraryUsageDescription",
+    "NSSpeechRecognitionUsageDescription",
+  ]
+
+  /// iOS ends an app that reaches for something without saying why.
+  func testEveryPermissionIsExplained() {
+    for key in permissionKeys {
+      let text = Bundle.main.infoDictionary?[key] as? String
+      XCTAssertFalse(text?.isEmpty ?? true, key)
+    }
   }
 
+  func testEveryPermissionIsExplainedInEveryLanguage() throws {
+    for language in ["zh-Hant", "zh-Hans", "ja"] {
+      let path = try XCTUnwrap(
+        Bundle.main.path(
+          forResource: "InfoPlist", ofType: "strings", inDirectory: nil,
+          forLocalization: language
+        ),
+        language
+      )
+      let texts = try XCTUnwrap(NSDictionary(contentsOfFile: path), language)
+      for key in permissionKeys {
+        XCTAssertNotNil(texts[key], "\(language) \(key)")
+      }
+    }
+  }
 }

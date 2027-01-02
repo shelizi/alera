@@ -55,7 +55,7 @@ final class NoticeConnectionServiceProvider
 }
 
 String _$noticeConnectionServiceHash() =>
-    r'd08f3b383d54883e997918e1a3846118701aca1e';
+    r'20b8ed31de5a35313541a73ead23e486ff7a6d0d';
 
 @ProviderFor(backgroundNoticeStore)
 final backgroundNoticeStoreProvider = BackgroundNoticeStoreProvider._();

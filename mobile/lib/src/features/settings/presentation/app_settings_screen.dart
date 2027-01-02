@@ -60,14 +60,21 @@ class const AppSettingsScreen({super.key}) extends StatelessWidget {
                 ),
               ),
             ),
-            if (defaultTargetPlatform == TargetPlatform.android) ...[
+            if (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS) ...[
               const SizedBox(height: AleraTokens.spaceSm),
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.notifications_none),
-                  title: const MobileText('Background Notifications'),
-                  subtitle: const MobileText(
-                    'Stay connected and hear from the group chat',
+                  title: MobileText(
+                    defaultTargetPlatform == TargetPlatform.iOS
+                        ? 'Notifications'
+                        : 'Background Notifications',
+                  ),
+                  subtitle: MobileText(
+                    defaultTargetPlatform == TargetPlatform.iOS
+                        ? 'Hear from the group chat while Alera is open'
+                        : 'Stay connected and hear from the group chat',
                   ),
                   trailing: const Icon(
                     AleraIcons.chevronRight,

@@ -283,6 +283,30 @@ void main() {
     await until(() => asked.length == 4, seconds: 20);
   });
 
+  test('an iPhone keeps the connection of the pages when it is left and reads '
+      'what it missed on its return', () async {
+    phone
+      ..staysConnected = false
+      ..saved = const BackgroundNoticeSettings(enabled: true)
+      ..cursors['runtime-1'] = 0;
+    final (_, lifecycle) = await app(AppLifecycleState.resumed);
+    await until(() => desk.asked.length == 1);
+    expect(desk.asked.single['only'], isFalse);
+
+    lifecycle.setLifecycleState(AppLifecycleState.paused);
+    // Longer than an Android phone waits before it opens its own connection.
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(desk.gateway.sockets, hasLength(1));
+    expect(desk.asked, hasLength(1));
+
+    // Nothing told the app about it.
+    desk.add('done', tell: false);
+    lifecycle.setLifecycleState(AppLifecycleState.resumed);
+    await until(() => phone.posted.length == 1);
+    expect(phone.posted.single.title, 'Claude finished');
+    expect(desk.asked.every((payload) => payload['only'] == false), isTrue);
+  });
+
   test('keeps no connection to a Host without the list', () async {
     phone.saved = const BackgroundNoticeSettings(enabled: true);
     desk.capabilities = [];

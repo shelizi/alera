@@ -112,8 +112,15 @@ class _BackgroundNoticesScreenState
     );
     final state = ref.watch(backgroundNoticesProvider);
     final notices = state.value;
+    final staysConnected = ref
+        .watch(noticeConnectionServiceProvider)
+        .staysConnected;
     return Scaffold(
-      appBar: AppBar(title: const MobileText('Background Notifications')),
+      appBar: AppBar(
+        title: MobileText(
+          staysConnected ? 'Background Notifications' : 'Notifications',
+        ),
+      ),
       body: SafeArea(
         child: notices == null
             ? Center(
@@ -126,14 +133,25 @@ class _BackgroundNoticesScreenState
                 children: [
                   Card(
                     child: SwitchListTile(
-                      title: const MobileText('Stay Connected'),
-                      subtitle: const MobileText(
-                        'Alera keeps a connection to your computers and tells you what happened in the group chat, also after a restart of the phone.',
+                      title: MobileText(
+                        staysConnected ? 'Stay Connected' : 'Notify Me',
+                      ),
+                      subtitle: MobileText(
+                        staysConnected
+                            ? 'Alera keeps a connection to your computers and tells you what happened in the group chat, also after a restart of the phone.'
+                            : 'Alera tells you what happened in the group chat while it is open, and what you missed when you come back.',
                       ),
                       value: notices.settings.enabled,
                       onChanged: _busy ? null : _turn,
                     ),
                   ),
+                  if (!staysConnected) ...[
+                    const SizedBox(height: AleraTokens.spaceSm),
+                    MobileText(
+                      'iOS suspends Alera shortly after you leave it, so nothing arrives while it stays closed. Push notifications need a paid Apple developer account, which this build does not have.',
+                      style: muted,
+                    ),
+                  ],
                   if (notices.settings.enabled) ...[
                     const SizedBox(height: AleraTokens.spaceXl),
                     MobileText('Computers', style: theme.textTheme.titleMedium),
@@ -207,8 +225,12 @@ class _BackgroundNoticesScreenState
                   const SizedBox(height: AleraTokens.spaceXl),
                   Card(
                     child: _choice(
-                      'Show Message Text On Lock Screen',
-                      'When off, a locked phone shows only who has news.',
+                      staysConnected
+                          ? 'Show Message Text On Lock Screen'
+                          : 'Keep Message Text After Leaving',
+                      staysConnected
+                          ? 'When off, a locked phone shows only who has news.'
+                          : 'When off, notifications show only who has news once you leave Alera or lock the phone.',
                       value: notices.settings.textWhenLocked,
                       change: (value) =>
                           notices.settings.copyWith(textWhenLocked: value),

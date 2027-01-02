@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/app/share_sheet_anchor.dart';
 import 'package:alera_mobile/src/features/automations/application/mobile_automation_providers.dart';
 import 'package:alera_mobile/src/features/automations/domain/mobile_automation.dart';
 import 'package:alera_mobile/src/features/automations/infra/mobile_runtime_automation_repository.dart';
@@ -276,7 +277,12 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
     try {
       final bundle = await _repository()?.exportCatalog();
       if (bundle == null) return;
-      await SharePlus.instance.share(ShareParams(text: jsonEncode(bundle)));
+      await SharePlus.instance.share(
+        ShareParams(
+          text: jsonEncode(bundle),
+          sharePositionOrigin: shareSheetAnchor(),
+        ),
+      );
     } on Object catch (error) {
       _failure('Could not export automations: {details}', error);
     }

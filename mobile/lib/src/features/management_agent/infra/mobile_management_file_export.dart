@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:alera_mobile/src/app/share_sheet_anchor.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -33,8 +33,7 @@ Future<void> shareManagementFile(
     await (share ?? SharePlus.instance.share)(
       ShareParams(
         files: [XFile(file.path)],
-        // An iPad refuses to share without a place to point at.
-        sharePositionOrigin: _middle(),
+        sharePositionOrigin: shareSheetAnchor(),
       ),
     );
   } finally {
@@ -44,13 +43,6 @@ Future<void> shareManagementFile(
       // The phone clears this folder itself.
     }
   }
-}
-
-Rect? _middle() {
-  final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
-  if (view == null) return null;
-  final size = view.physicalSize / view.devicePixelRatio;
-  return Rect.fromCenter(center: size.center(Offset.zero), width: 1, height: 1);
 }
 
 /// The [name] an Agent or another computer gave, as one plain file name.

@@ -13,7 +13,7 @@ enum HostNoticeStatus {
 typedef HostNotices = ({String name, HostNoticeStatus status});
 
 class const BackgroundNoticeState({
-  /// Only Android can stay connected in the background.
+  /// Whether this phone offers notices at all.
   final bool supported = false,
   final BackgroundNoticeSettings settings = const BackgroundNoticeSettings(),
 

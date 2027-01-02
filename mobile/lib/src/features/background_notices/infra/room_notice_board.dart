@@ -41,13 +41,20 @@ class LocalRoomNoticeBoard implements RoomNoticeBoard {
   AndroidFlutterLocalNotificationsPlugin? get _android =>
       _plugin.resolvePlatformSpecificImplementation();
 
+  IOSFlutterLocalNotificationsPlugin? get _ios =>
+      _plugin.resolvePlatformSpecificImplementation();
+
   @override
   Future<bool> requestPermission() async =>
-      await _android?.requestNotificationsPermission() ?? false;
+      await _android?.requestNotificationsPermission() ??
+      await _ios?.requestPermissions(alert: true, sound: true) ??
+      false;
 
   @override
   Future<bool> isPermitted() async =>
-      await _android?.areNotificationsEnabled() ?? false;
+      await _android?.areNotificationsEnabled() ??
+      (await _ios?.checkPermissions())?.isEnabled ??
+      false;
 
   @override
   Future<void> name({
@@ -82,6 +89,14 @@ class LocalRoomNoticeBoard implements RoomNoticeBoard {
         when: notification.at?.millisecondsSinceEpoch,
         onlyAlertOnce: notification.quiet,
         styleInformation: BigTextStyleInformation(notification.body),
+      ),
+      iOS: DarwinNotificationDetails(
+        threadIdentifier: _channelId,
+        presentBanner: !notification.quiet,
+        presentList: true,
+        presentSound: !notification.quiet,
+        presentBadge: false,
+        interruptionLevel: notification.quiet ? .passive : .active,
       ),
     ),
     payload: jsonEncode(notification.intent.toJson()),
