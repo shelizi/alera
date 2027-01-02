@@ -23,11 +23,12 @@ void main() {
     tester,
   ) async {
     var presses = 0;
-    Widget card(String current) => MaterialApp(
+    Widget card(String current, [int advances = 0]) => MaterialApp(
       home: Scaffold(
         body: ManagementRoomChainCard(
           ids: const ['a', 'b'],
           current: current,
+          advances: advances,
           onShow: (_) {},
           child: TextButton(
             onPressed: () => presses++,
@@ -37,11 +38,15 @@ void main() {
       ),
     );
     await tester.pumpWidget(card('a'));
-    await tester.pumpWidget(card('b'));
+    await tester.pumpWidget(card('b', 1));
     await tester.tap(find.text('Send'), warnIfMissed: false);
     expect(presses, 0);
     await tester.pump(ManagementRoomChainCard.hold);
     await tester.tap(find.text('Send'));
     expect(presses, 1);
+    // One the user picked can be pressed at once.
+    await tester.pumpWidget(card('a', 1));
+    await tester.tap(find.text('Send'));
+    expect(presses, 2);
   });
 }

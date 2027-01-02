@@ -79,7 +79,7 @@ class _SettingsContentState extends State<SettingsContent> {
         destructive: true,
       ),
     );
-    if (confirmed == true) {
+    if (confirmed == true && mounted) {
       await section.onReset!();
     }
   }

@@ -1763,15 +1763,20 @@ const managementStrings = <String, List<String>>{
     'このプロジェクトに関するメッセージはまだありません。',
   ],
   'OK': ['正常', '正常', '正常'],
-  'Offline. Sends when reconnected.': [
-    '離線，送出後會在恢復連線時自動送出',
-    '离线，发送后会在恢复连接时自动发出',
-    'オフラインです。再接続すると自動で送信します',
-  ],
   'Offline. Agent starts on reconnect.': [
     '離線，開新 Agent 要等恢復連線',
     '离线，启动新 Agent 要等恢复连接',
     'オフラインです。Agent の開始は再接続後に行えます',
+  ],
+  'Offline. Send after reconnecting.': [
+    '離線，恢復連線後可以送出',
+    '离线，恢复连接后可以发送',
+    'オフラインです。再接続すると送信できます',
+  ],
+  'Offline. Sends when reconnected.': [
+    '離線，送出後會在恢復連線時自動送出',
+    '离线，发送后会在恢复连接时自动发出',
+    'オフラインです。再接続すると自動で送信します',
   ],
   'Offline. The chat shows again once the computer is reachable.': [
     '離線中。連得上電腦後會再顯示聊天。',
@@ -1782,11 +1787,6 @@ const managementStrings = <String, List<String>>{
     '離線中。這些訊息會等到連得上電腦時送出。',
     '离线中。这些消息会等到能连上电脑时发送。',
     'オフラインです。これらのメッセージはコンピューターに接続できるまで待機します。',
-  ],
-  'Offline. Send after reconnecting.': [
-    '離線，恢復連線後可以送出',
-    '离线，恢复连接后可以发送',
-    'オフラインです。再接続すると送信できます',
   ],
   'Older': ['較早', '较早', '古い順'],
   'Older messages have not been searched yet.': [
@@ -2293,6 +2293,7 @@ const managementStrings = <String, List<String>>{
     '请在电脑上重新发送。',
     'コンピューターで再送信してください。',
   ],
+  'Send to Agent': ['傳給 Agent', '发给 Agent', 'Agent に送る'],
   'Send to Group Chat': ['送到群組對話', '发送到群组对话', 'グループチャットに送信'],
   'Sending attachment {index}/{total} ({percent}%)': [
     '正在傳送附件 {index}/{total}（{percent}%）',

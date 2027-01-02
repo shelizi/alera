@@ -591,6 +591,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                         child: ManagementRoomChainCard(
                           ids: chain,
                           current: current,
+                          advances: _chain.advances,
                           touch: widget.touch,
                           onShow: (id) =>
                               setState(() => _chain.show(id, _waitingIds)),

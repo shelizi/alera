@@ -436,6 +436,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     super.didChangeDependencies();
     // Another page or tab may be shown over it.
     _uncovered = Visibility.of(context) && TickerMode.valuesOf(context).enabled;
+    if (!_uncovered) _rooms?.sendDeletedTodos();
     _attendPlace();
   }
 

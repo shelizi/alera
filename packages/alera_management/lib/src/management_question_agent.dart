@@ -51,7 +51,11 @@ final class ManagementQuestionAgent {
         tabId: tabId,
         title: json['title'] as String? ?? '',
         agentType: json['agentType'] as String?,
-        send: json['send'] as String?,
+        // No words means a card that sends nothing.
+        send: switch (json['send']) {
+          final String words when words.isNotEmpty => words,
+          _ => null,
+        },
         sent: switch (json['sent']) {
           final Map<Object?, Object?> sent => (
             at: DateTime.tryParse(sent['at']?.toString() ?? ''),
