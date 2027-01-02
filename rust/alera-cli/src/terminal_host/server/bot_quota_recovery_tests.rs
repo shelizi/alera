@@ -1347,3 +1347,149 @@ async fn overview_board_and_room_agents_expose_open_quota_pause() {
     assert_eq!(agent["quotaPause"]["kind"], "quotaExhausted");
     assert!(agent["quotaPause"]["resetsAt"].is_string());
 }
+
+#[tokio::test]
+async fn readable_provider_with_unreadable_quota_resumes_at_reset_and_waits_without_reset() {
+    // Case 1: agy supports quota lookup, lookup failed (cache missing/error),
+    // haltedAt is set from a previous wave, resetsAt is known and has passed -> sends once.
+    let (mut fixture, mut typed) = setup_waking_worker("agy").await;
+    let now = Utc::now();
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .record_quota_account_resume("agy", "default", "earlier", now - Duration::minutes(5))
+        .await
+        .unwrap();
+    hook(&mut fixture, "agy", NATIVE, "PreInvocation", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 2 minutes");
+    hook(&mut fixture, "agy", NATIVE, "Stop", "").await;
+    let reset_at = store
+        .bot_quota_pause("assignment")
+        .await
+        .unwrap()
+        .unwrap()
+        .resets_at
+        .unwrap();
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        json!({
+            "snapshots": [{
+                "provider": "agy",
+                "accountId": "default",
+                "status": "error",
+                "error": "login expired",
+                "updatedAt": (reset_at + Duration::seconds(5)).timestamp_millis()
+            }]
+        }),
+    ));
+    fixture
+        .actor
+        .process_quota_pauses(reset_at + Duration::seconds(10))
+        .await;
+    fixture
+        .actor
+        .handle_room_tick(reset_at + Duration::seconds(10))
+        .await;
+    let (written, _) = typed().expect("must clear halt and resume once resetsAt passes");
+    assert!(String::from_utf8_lossy(&written).contains(RESUME_PROMPT));
+    let _ = typed();
+    assert!(store
+        .bot_quota_account_state("agy", "default")
+        .await
+        .unwrap()
+        .unwrap()
+        .halted_at
+        .is_none());
+
+    // Case 2: same unreadable quota on a readable provider, but NO resetsAt -> stays halted.
+    let (mut fixture2, mut typed2) = setup_waking_worker("agy").await;
+    let store2 = fixture2.actor.runtime_store.clone();
+    store2
+        .record_quota_account_resume("agy", "default", "earlier", now - Duration::minutes(5))
+        .await
+        .unwrap();
+    hook(&mut fixture2, "agy", NATIVE, "PreInvocation", "").await;
+    fixture2
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit.");
+    hook(&mut fixture2, "agy", NATIVE, "Stop", "").await;
+    fixture2.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        json!({
+            "snapshots": [{
+                "provider": "agy",
+                "accountId": "default",
+                "status": "error",
+                "error": "login expired",
+                "updatedAt": (now + Duration::hours(1)).timestamp_millis()
+            }]
+        }),
+    ));
+    fixture2
+        .actor
+        .process_quota_pauses(now + Duration::hours(2))
+        .await;
+    fixture2
+        .actor
+        .handle_room_tick(now + Duration::hours(2))
+        .await;
+    assert!(
+        typed2().is_none(),
+        "must not resume when quota is unreadable and resetsAt is unknown"
+    );
+    assert!(store2
+        .bot_quota_account_state("agy", "default")
+        .await
+        .unwrap()
+        .unwrap()
+        .halted_at
+        .is_some());
+}
+
+#[tokio::test]
+async fn pre_reset_exhausted_reading_does_not_block_forever_after_reset_time() {
+    let (mut fixture, mut typed) = setup_waking_worker("codex").await;
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 2 minutes");
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+    let reset_at = fixture
+        .actor
+        .runtime_store
+        .bot_quota_pause("assignment")
+        .await
+        .unwrap()
+        .unwrap()
+        .resets_at
+        .unwrap();
+
+    // Cached snapshot is still 100% used, but fetched BEFORE resetsAt.
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        cache_snapshot("codex", 100.0, reset_at - Duration::seconds(30)),
+    ));
+    fixture
+        .actor
+        .process_quota_pauses(reset_at + Duration::seconds(10))
+        .await;
+    fixture
+        .actor
+        .handle_room_tick(reset_at + Duration::seconds(10))
+        .await;
+    let (written, _) = typed().expect("pre-reset exhausted reading must expire after resetsAt");
+    assert!(String::from_utf8_lossy(&written).contains(RESUME_PROMPT));
+}

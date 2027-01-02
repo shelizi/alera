@@ -546,6 +546,7 @@ impl ServerActor {
         };
         let mut resumed_accounts: HashSet<(String, String)> = HashSet::new();
         let mut busy_accounts: HashSet<(String, String)> = HashSet::new();
+        let mut active_accounts: Vec<(String, String)> = Vec::new();
 
         for pause in store.open_bot_quota_pauses().await? {
             let Some(item) = store.bot_assignment(&pause.assignment_id).await? else {
@@ -574,6 +575,11 @@ impl ServerActor {
                 store.clear_bot_quota_pause(&pause.assignment_id).await?;
                 continue;
             }
+            let canonical = canonical_agent_id(&item.agent_type);
+            let agent_key = canonical.unwrap_or(&item.agent_type).to_owned();
+            let account_key = pause.account_key.as_deref().unwrap_or("default").to_owned();
+            let acct_pair = (agent_key.clone(), account_key.clone());
+            active_accounts.push(acct_pair.clone());
             if let Some(session_id) = item.session_id.as_deref() {
                 let matches_live = self.sessions.get(session_id).is_some_and(|live| {
                     live.running() && Some(live.instance_id()) == pause.session_instance
@@ -591,7 +597,7 @@ impl ServerActor {
                 continue;
             }
             if pause.limit_reached_at.is_some()
-                || pause.consecutive_auto_resumes >= MAX_AUTO_RESUMES
+                || pause.consecutive_auto_resumes >= MAX_CONSECUTIVE_AUTO_RESUMES
             {
                 continue;
             }
@@ -603,10 +609,6 @@ impl ServerActor {
             {
                 continue;
             }
-            let canonical = canonical_agent_id(&item.agent_type);
-            let agent_key = canonical.unwrap_or(&item.agent_type).to_owned();
-            let account_key = pause.account_key.as_deref().unwrap_or("default").to_owned();
-            let acct_pair = (agent_key.clone(), account_key.clone());
             if resumed_accounts.contains(&acct_pair) || busy_accounts.contains(&acct_pair) {
                 sooner(now + STAGGER_INTERVAL);
                 continue;
@@ -626,6 +628,8 @@ impl ServerActor {
                     agent,
                     pause.account_key.as_deref(),
                     since,
+                    pause.resets_at,
+                    now,
                     quota_read_at,
                 ),
                 _ => AccountQuotaState::Unreadable,
@@ -636,10 +640,15 @@ impl ServerActor {
                         (pause.kind, pause.resets_at),
                         (BotQuotaPauseKind::RateLimited, Some(at)) if now < at
                     ),
-                    _ if !readable_provider => pause
+                    // Clear on Unreadable once resetsAt has passed even when the
+                    // provider normally supports quota lookups (e.g. failed fetch,
+                    // expired login, or missing account in cache).
+                    AccountQuotaState::Unreadable => pause
                         .resets_at
                         .is_some_and(|at| now >= at && at > halted_at),
-                    _ => false,
+                    AccountQuotaState::StillExhausted | AccountQuotaState::Recovered { .. } => {
+                        false
+                    }
                 };
                 if !cleared {
                     sooner(now + RECHECK_AFTER);
@@ -872,6 +881,9 @@ impl ServerActor {
             self.notice_room(message.project_id.as_deref());
             self.look_at_rooms();
         }
+        store
+            .clear_quota_account_halts_not_in(&active_accounts)
+            .await?;
         Ok(next)
     }
 

@@ -611,6 +611,26 @@ impl RuntimeStore {
         Ok(())
     }
 
+    /// Clears `haltedAt` for any `(agent, accountKey)` that no longer has an
+    /// open quota pause so a resolved wave cannot affect later pauses.
+    pub async fn clear_quota_account_halts_not_in(
+        &self,
+        active: &[(String, String)],
+    ) -> Result<()> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT agent,accountKey FROM botQuotaAccountResumes WHERE haltedAt IS NOT NULL",
+        )
+        .fetch_all(self.pool())
+        .await?;
+        for (agent, account_key) in rows {
+            let still_open = active.iter().any(|(a, k)| a == &agent && k == &account_key);
+            if !still_open {
+                self.clear_quota_account_halt(&agent, &account_key).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// True if another room message is currently queued or sending to this
     /// assignment (excluding an optional claimed resume message id).
     pub async fn has_queued_room_messages_for_assignment(
@@ -798,5 +818,21 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(cleared.halted_at.is_none());
+
+        // Halt again, then clear orphaned halts when no open pauses remain for codex/default.
+        store
+            .halt_quota_account_resumes("codex", "default", "a", t1 + Duration::seconds(10))
+            .await
+            .unwrap();
+        store
+            .clear_quota_account_halts_not_in(&[("claude".into(), "default".into())])
+            .await
+            .unwrap();
+        let cleared_orphan = store
+            .bot_quota_account_state("codex", "default")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(cleared_orphan.halted_at.is_none());
     }
 }

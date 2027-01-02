@@ -90,11 +90,15 @@ pub(super) fn resolve_worker_account_key(
 
 /// Evaluates whether the worker's account quota has recovered strictly after `since`,
 /// reusing `is_readable`, `account_of`, `deciding_periods`, and `ROLLING_USABLE`.
+/// An exhausted reading taken before `resets_at` (or without a timestamp) is treated
+/// as `Unreadable` once `resets_at` has passed so stale data cannot block forever.
 pub(super) fn account_quota_state(
     view: &Value,
     agent: &str,
     account_key: Option<&str>,
     since: DateTime<Utc>,
+    resets_at: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
     fallback_read_at: Option<DateTime<Utc>>,
 ) -> AccountQuotaState {
     let rows: Vec<&Value> = view["agents"]
@@ -115,13 +119,19 @@ pub(super) fn account_quota_state(
     let rolling_ok = periods
         .iter()
         .all(|(period, left)| period["rolling"] != true || *left >= ROLLING_USABLE);
-    if !can_work || !rolling_ok {
-        return AccountQuotaState::StillExhausted;
-    }
     let read_at = row["fetchedAt"]
         .as_i64()
         .and_then(DateTime::from_timestamp_millis)
         .or(fallback_read_at);
+    if !can_work || !rolling_ok {
+        let expired_for_reset = resets_at.is_some_and(|reset| now >= reset)
+            && read_at.is_none_or(|at| at < resets_at.unwrap_or(now));
+        return if expired_for_reset {
+            AccountQuotaState::Unreadable
+        } else {
+            AccountQuotaState::StillExhausted
+        };
+    }
     match read_at {
         Some(at) if at > since => AccountQuotaState::Recovered { read_at: at },
         _ => AccountQuotaState::Unreadable,
@@ -755,7 +765,15 @@ mod tests {
             }]
         });
         assert_eq!(
-            account_quota_state(&recovered_view, "codex", Some("default"), stop, None),
+            account_quota_state(
+                &recovered_view,
+                "codex",
+                Some("default"),
+                stop,
+                Some(at(60)),
+                at(20),
+                None,
+            ),
             AccountQuotaState::Recovered { read_at: at(15) }
         );
         // Pre-stop reading does not count as recovery.
@@ -769,10 +787,18 @@ mod tests {
             }]
         });
         assert_eq!(
-            account_quota_state(&pre_stop_view, "codex", Some("default"), stop, None),
+            account_quota_state(
+                &pre_stop_view,
+                "codex",
+                Some("default"),
+                stop,
+                Some(at(60)),
+                at(20),
+                None,
+            ),
             AccountQuotaState::Unreadable
         );
-        // Still exhausted even after reset time.
+        // Still exhausted with a post-reset reading even after reset time.
         let exhausted_view = json!({
             "agents": [{
                 "agent": "codex",
@@ -783,7 +809,50 @@ mod tests {
             }]
         });
         assert_eq!(
-            account_quota_state(&exhausted_view, "codex", Some("default"), stop, None),
+            account_quota_state(
+                &exhausted_view,
+                "codex",
+                Some("default"),
+                stop,
+                Some(at(60)),
+                at(75),
+                None,
+            ),
+            AccountQuotaState::StillExhausted
+        );
+        // Exhausted reading taken BEFORE resetsAt becomes Unreadable once resetsAt has passed.
+        let pre_reset_exhausted = json!({
+            "agents": [{
+                "agent": "codex",
+                "status": "ok",
+                "verdict": "exhausted",
+                "fetchedAt": ms(50),
+                "periods": [{"label": "5h", "scope": "blocking", "remainingPercent": 0.0, "exhausted": true}]
+            }]
+        });
+        assert_eq!(
+            account_quota_state(
+                &pre_reset_exhausted,
+                "codex",
+                Some("default"),
+                stop,
+                Some(at(60)),
+                at(65),
+                None,
+            ),
+            AccountQuotaState::Unreadable
+        );
+        // Before resetsAt passes, the pre-reset exhausted reading still reports StillExhausted.
+        assert_eq!(
+            account_quota_state(
+                &pre_reset_exhausted,
+                "codex",
+                Some("default"),
+                stop,
+                Some(at(60)),
+                at(55),
+                None,
+            ),
             AccountQuotaState::StillExhausted
         );
         // Multiple accounts with unknown key must stay Unreadable.
@@ -796,15 +865,15 @@ mod tests {
             ]
         });
         assert_eq!(
-            account_quota_state(&multi, "codex", None, stop, None),
+            account_quota_state(&multi, "codex", None, stop, None, at(20), None),
             AccountQuotaState::Unreadable
         );
         assert_eq!(
-            account_quota_state(&multi, "codex", Some("a"), stop, None),
+            account_quota_state(&multi, "codex", Some("a"), stop, None, at(20), None),
             AccountQuotaState::Recovered { read_at: at(15) }
         );
         assert_eq!(
-            account_quota_state(&multi, "codex", Some("b"), stop, None),
+            account_quota_state(&multi, "codex", Some("b"), stop, None, at(20), None),
             AccountQuotaState::StillExhausted
         );
     }
