@@ -516,6 +516,7 @@ impl ServerActor {
             "managementAgent.setBotQuotaAutoResume" => {
                 self.set_bot_quota_auto_resume(payload).await
             }
+            "managementAgent.setBotQuotaHandover" => self.set_bot_quota_handover(payload).await,
             "managementAgent.setBotReportFormat" => self.set_bot_report_format(payload).await,
             "managementAgent.setRoomUndo" => self.set_room_undo(payload).await,
             "managementAgent.takeBackRemoteWork" => {

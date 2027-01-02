@@ -359,6 +359,19 @@ impl ServerActor {
         {
             return failed(&refusal(&error));
         }
+        let user_named = exception.is_some()
+            || target
+                .dispatch
+                .as_ref()
+                .is_some_and(|d| d.user_message_id.is_some());
+        let work_type = target
+            .dispatch
+            .as_ref()
+            .and_then(|d| d.work_type.as_deref());
+        let _ = self
+            .runtime_store
+            .set_bot_assignment_dispatch_meta(id, user_named, work_type)
+            .await;
         let about = self.message_behind(chat, None).await.unwrap_or_default();
         let mut outcome = self
             .launch_recorded_worker(Some(client_id), &bot, id, origin, target, &request)

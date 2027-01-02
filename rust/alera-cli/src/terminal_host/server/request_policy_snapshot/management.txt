@@ -62,6 +62,7 @@ sessionStatus	managementSessionId	session	-	ReadOnly,Control,Review
 sessions	includeArchived	-	-	ReadOnly,Control,Review
 setBotDispatchOrder	order,leadOrder	-	-	Control,Review
 setBotQuotaAutoResume	enabled	-	-	Control,Review
+setBotQuotaHandover	mode,afterMinutes	-	-	Control,Review
 setBotReportFormat	format	-	-	Control,Review
 setBotWakesADay	limit	-	-	Control,Review
 setBotWorkerLimit	limit	-	-	Control,Review

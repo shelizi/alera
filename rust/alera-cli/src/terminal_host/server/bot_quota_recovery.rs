@@ -8,6 +8,8 @@ use super::background_agent_opening::is_temporary_bring_back_error;
 use super::bot_quota_recovered::{
     account_quota_state, resolve_worker_account_key, AccountQuotaState,
 };
+use super::bot_worker_dispatch::worker_prompt_with;
+use super::management_action_requests::Outcome;
 use super::quota_screen::{
     classify_quota_text, inspect_terminal_quota, menu_has_explicit_esc_dismiss,
     parse_osc_7501_latest, raw_has_quota_menu, screen_is_safe_to_resume, Osc7501Status,
@@ -16,15 +18,18 @@ use super::quota_screen::{
 use super::room_requests::parse;
 use super::terminal_model_picker::open_picker;
 use super::terminal_startup_commands::provider_resume_id;
+use super::work_titles::TitleOrigin;
 use super::ServerActor;
 use crate::agent_quota::{agent_quota_verdict, quota_can_be_read, QuotaVerdict};
+use crate::management_actions::{DispatchRequest, WorkerChoice, WorkerTarget};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_presence::{AgentPresence, AgentPresenceState};
 use crate::terminal_host::session::Session;
 use alera_core::agent_descriptor::canonical_agent_id;
 use alera_core::runtime::{
     BotAssignment, BotAssignmentEvent, BotAssignmentState, BotQuotaPause, BotQuotaPauseKind,
-    BotWakeCause, NewBotQuotaPause, MAX_CONSECUTIVE_AUTO_RESUMES,
+    BotWakeCause, NewBotQuotaPause, NewQuotaHandover, QuotaHandoverMode,
+    MAX_CONSECUTIVE_AUTO_RESUMES, MAX_QUOTA_HANDOVERS, UNKNOWN_RESET_HANDOVER_AFTER_MINUTES,
 };
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
@@ -36,6 +41,96 @@ use std::collections::HashSet;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct QuotaAutoResumeRequest {
     enabled: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct QuotaHandoverRequest {
+    mode: Option<QuotaHandoverMode>,
+    after_minutes: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HandoverOutcome {
+    HandedOver,
+    Deferred,
+    WaitForOriginal,
+}
+
+pub(super) fn quota_handover_should_trigger(
+    pause: &BotQuotaPause,
+    mode: QuotaHandoverMode,
+    after_minutes: i64,
+    now: DateTime<Utc>,
+) -> bool {
+    if mode == QuotaHandoverMode::Off {
+        return false;
+    }
+    if pause.limit_reached_at.is_some()
+        || pause.consecutive_auto_resumes >= MAX_CONSECUTIVE_AUTO_RESUMES
+    {
+        return true;
+    }
+    if pause.kind == BotQuotaPauseKind::RateLimited {
+        return false;
+    }
+    match pause.resets_at {
+        Some(resets_at) => resets_at - now > Duration::minutes(after_minutes),
+        None => now - pause.stopped_at >= Duration::minutes(UNKNOWN_RESET_HANDOVER_AFTER_MINUTES),
+    }
+}
+
+pub(super) fn build_handover_prompt(
+    item: &BotAssignment,
+    followups: &[String],
+    last_words: Option<&str>,
+    git_summary: &str,
+) -> String {
+    let mut prompt = format!(
+        "Handover notice: the previous Agent ({}) paused because its quota ran out. Continue the existing work in this same worktree without redoing completed steps and without reverting, committing, or discarding any uncommitted changes.\n\n## Original Task\n{}\n",
+        item.profile_name, item.task
+    );
+    if !followups.is_empty() {
+        prompt.push_str("\n## Follow-Up Messages\n");
+        for msg in followups {
+            prompt.push_str(&format!("- {}\n", msg.trim()));
+        }
+    }
+    if let Some(words) = last_words.map(str::trim).filter(|s| !s.is_empty()) {
+        prompt.push_str("\n## Previous Agent's Last Words (UNVERIFIED)\n");
+        prompt.push_str(words);
+        prompt.push('\n');
+    }
+    if !git_summary.trim().is_empty() {
+        prompt.push_str("\n## Current Git State\n");
+        prompt.push_str(git_summary.trim());
+        prompt.push('\n');
+    }
+    prompt.push_str("\nFirst inspect the current files and git state above, verify what is already done, and then continue from where it stopped.\n");
+    prompt
+}
+
+fn format_git_handover_summary(workspace_path: &str) -> String {
+    match alera_core::git::recent_work(workspace_path, 0) {
+        Ok(work) => {
+            let mut out = format!("Branch: {}\n", work.branch);
+            if let Some(last) = work.commits.first() {
+                out.push_str(&format!("Last commit: {} {}\n", last.id, last.subject));
+            } else {
+                out.push_str("Last commit: (none)\n");
+            }
+            if work.uncommitted_files.is_empty() {
+                out.push_str("Uncommitted files: (none)\n");
+            } else {
+                out.push_str("Uncommitted files:\n");
+                for file in &work.uncommitted_files {
+                    out.push_str(&format!("- [{}] {}\n", file.change, file.path));
+                }
+            }
+            out
+        }
+        Err(_) => "Git state could not be read automatically. Run git status first.".to_owned(),
+    }
 }
 
 pub(super) const QUOTA_MENU_WORKER: &str = "Not sent yet: the Agent is stopped at a quota menu. Close the menu in its Terminal; Alera never chooses upgrade or model options.";
@@ -93,24 +188,36 @@ pub(super) fn quota_wake_detail(
             pause.reason
         );
     }
-    let next = if pause.limit_reached_at.is_some()
+    let next = if pause.handover_state.as_deref() == Some("handedOver") {
+        format!(
+            "Quota wait exceeded the handover threshold; this work was handed over to {}. Do not resume the original Agent.",
+            pause
+                .handover_to_profile_name
+                .as_deref()
+                .unwrap_or("another Agent")
+        )
+    } else if pause.handover_notified_at.is_some() {
+        "Quota wait exceeded the handover threshold, but Alera did not auto-hand over (ask-lead mode, user-named/followed Agent, no available replacement in dispatchOrder, handover cap of 2 reached, or launch failed). Please decide whether to wait or reassign."
+            .to_owned()
+    } else if pause.limit_reached_at.is_some()
         || pause.consecutive_auto_resumes >= MAX_CONSECUTIVE_AUTO_RESUMES
     {
-        "Alera already auto-resumed this work 3 times in a row and it hit quota again. Auto-resume is stopped; please inspect quota or decide how to proceed."
+        "Alera already auto-resumed this work 3 times in a row and it hit quota again. Auto-resume is stopped; please inspect quota or decide how to proceed.".to_owned()
     } else if pause.unverified_notified_at.is_some() {
-        "Alera could not verify the same tab, Agent, and conversation (or reopen its closed tab), so nothing was sent. Please inspect or continue it manually."
+        "Alera could not verify the same tab, Agent, and conversation (or reopen its closed tab), so nothing was sent. Please inspect or continue it manually.".to_owned()
     } else if !auto_resume_enabled {
         "Auto-resume after quota reset is turned off in settings, so Alera will NOT auto-retry."
+            .to_owned()
     } else {
         match (pause.resets_at, pause.menu_open) {
             (Some(_), true) => {
-                "A quota menu is open. Alera will not send text or Enter or choose upgrade/model options. When quota recovers, Alera will only send Esc if the menu explicitly allows dismissing with Esc; otherwise it will ask you to have the user close it."
+                "A quota menu is open. Alera will not send text or Enter or choose upgrade/model options. When quota recovers, Alera will only send Esc if the menu explicitly allows dismissing with Esc; otherwise it will ask you to have the user close it.".to_owned()
             }
             (Some(_), false) => {
-                "Alera will send one automatic resume prompt when this account's quota recovers or reset time arrives and the Terminal is ready."
+                "Alera will send one automatic resume prompt when this account's quota recovers or reset time arrives and the Terminal is ready.".to_owned()
             }
             (None, _) => {
-                "Reset time is unknown. Alera will auto-resume only if a newer quota reading shows this account has recovered; otherwise it will NOT auto-retry."
+                "Reset time is unknown. Alera will auto-resume only if a newer quota reading shows this account has recovered; otherwise it will NOT auto-retry.".to_owned()
             }
         }
     };
@@ -130,6 +237,279 @@ impl ServerActor {
             .map_err(|error| HostError::state(error.to_string()))?;
         self.notice_room(None);
         Ok(json!({"saved": true}))
+    }
+
+    pub(super) async fn set_bot_quota_handover(&self, payload: &Value) -> HostResult<Value> {
+        let request: QuotaHandoverRequest = parse(payload)?;
+        if request.mode.is_none() && request.after_minutes.is_none() {
+            return Err(HostError::format("Missing handover setting."));
+        }
+        if let Some(minutes) = request.after_minutes {
+            if !(1..=1440).contains(&minutes) {
+                return Err(HostError::format(
+                    "afterMinutes must be between 1 and 1440.",
+                ));
+            }
+            self.runtime_store
+                .set_bot_quota_handover_after_minutes(minutes)
+                .await
+                .map_err(|error| HostError::state(error.to_string()))?;
+        }
+        if let Some(mode) = request.mode {
+            self.runtime_store
+                .set_bot_quota_handover_mode(mode)
+                .await
+                .map_err(|error| HostError::state(error.to_string()))?;
+        }
+        self.notice_room(None);
+        Ok(json!({"saved": true}))
+    }
+
+    async fn notify_handover_once(
+        &self,
+        item: &BotAssignment,
+        pause: &BotQuotaPause,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        if pause.handover_notified_at.is_none()
+            && self
+                .runtime_store
+                .mark_quota_handover_notified(&pause.assignment_id, pause.pause_epoch, now)
+                .await?
+        {
+            self.runtime_store
+                .enqueue_quota_pause_wake(item, BotWakeCause::QuotaPaused, pause.pause_epoch, now)
+                .await?;
+            self.notice_bot_work(&item.bot_id);
+        }
+        Ok(())
+    }
+
+    /// Attempts to hand off `item` to another available Agent from
+    /// `agents.dispatchOrder` when quota reset takes too long.
+    async fn try_quota_handover(
+        &mut self,
+        item: &BotAssignment,
+        pause: &BotQuotaPause,
+        mode: QuotaHandoverMode,
+        now: DateTime<Utc>,
+    ) -> Result<HandoverOutcome> {
+        let store = self.runtime_store.clone();
+        if pause.handover_notified_at.is_some() {
+            return Ok(HandoverOutcome::WaitForOriginal);
+        }
+        if item.state != BotAssignmentState::Stopped {
+            return Ok(HandoverOutcome::WaitForOriginal);
+        }
+        let (user_named, work_type) = store.bot_assignment_dispatch_meta(&item.id).await?;
+        if mode == QuotaHandoverMode::AskLead || item.is_followed() || user_named {
+            self.notify_handover_once(item, pause, now).await?;
+            return Ok(HandoverOutcome::WaitForOriginal);
+        }
+        if store.quota_handover_count_for(&item.id).await? >= MAX_QUOTA_HANDOVERS {
+            self.notify_handover_once(item, pause, now).await?;
+            return Ok(HandoverOutcome::WaitForOriginal);
+        }
+        // Confirm the original Agent is truly stopped before touching the worktree.
+        if item.background_until.is_some() || !item.background.is_empty() {
+            return Ok(HandoverOutcome::Deferred);
+        }
+        if let Some(session_id) = item.session_id.as_deref() {
+            if self.sessions.get(session_id).is_some_and(Session::running) {
+                let busy = self
+                    .agent_presence
+                    .get(session_id)
+                    .is_some_and(|p| p.state != AgentPresenceState::Done);
+                if busy || self.phone_is_writing(session_id) || self.is_being_typed_into(session_id)
+                {
+                    return Ok(HandoverOutcome::Deferred);
+                }
+            }
+        }
+        if !self
+            .mutation_queue
+            .permits_workspace_execution(&store, &item.workspace_id, None)
+            .await
+        {
+            return Ok(HandoverOutcome::Deferred);
+        }
+        let dispatch_req = DispatchRequest {
+            work_type: work_type.clone(),
+            user_message_id: None,
+        };
+        let excluded = canonical_agent_id(&item.agent_type);
+        let Ok((profile, effective_choice, _, _)) = self
+            .select_dispatch_target_excluding(
+                &item.workspace_id,
+                &WorkerChoice::default(),
+                &dispatch_req,
+                excluded,
+            )
+            .await
+        else {
+            self.notify_handover_once(item, pause, now).await?;
+            return Ok(HandoverOutcome::WaitForOriginal);
+        };
+        let Ok(workspace) = self.management_workspace_target(&item.workspace_id).await else {
+            self.notify_handover_once(item, pause, now).await?;
+            return Ok(HandoverOutcome::WaitForOriginal);
+        };
+        let mut followups: Vec<String> = Vec::new();
+        if let Ok(bot_msgs) = store
+            .bot_sent_messages(&item.bot_id, Some(&item.id), 20)
+            .await
+        {
+            for msg in bot_msgs {
+                if msg.text.trim() != RESUME_PROMPT && !msg.text.trim().is_empty() {
+                    followups.push(msg.text);
+                }
+            }
+        }
+        if let Ok(user_msgs) = store.user_messages_since_told(&item.id).await {
+            for msg in user_msgs {
+                if !msg.text.trim().is_empty() {
+                    followups.push(format!("[User] {}", msg.text));
+                }
+            }
+        }
+        let last_words = item.report.clone().or_else(|| {
+            item.session_id
+                .as_deref()
+                .and_then(|sid| self.agent_presence.get(sid))
+                .and_then(|p| p.last_assistant_message.clone())
+        });
+        let git_summary = format_git_handover_summary(&workspace.path);
+        let new_task = build_handover_prompt(item, &followups, last_words.as_deref(), &git_summary);
+        let new_id = uuid::Uuid::new_v4().to_string();
+        let Some(handover) = store
+            .begin_quota_handover(
+                NewQuotaHandover {
+                    old_assignment_id: item.id.clone(),
+                    new_assignment_id: new_id.clone(),
+                    new_task: new_task.clone(),
+                    profile_id: profile.id.clone(),
+                    profile_name: profile.name.clone(),
+                    agent_type: profile.agent_type.clone(),
+                    work_type,
+                },
+                now,
+            )
+            .await?
+        else {
+            self.notify_handover_once(item, pause, now).await?;
+            return Ok(HandoverOutcome::WaitForOriginal);
+        };
+        let report_format = store.bot_report_format().await.unwrap_or_default();
+        let report_language = self.current_report_language().await;
+        let mut request = json!({
+            "workspaceId": workspace.workspace_id,
+            "profileId": profile.id,
+            "prompt": worker_prompt_with(&new_task, report_format, &report_language),
+            "clientMutationId": new_id,
+        });
+        effective_choice.add_to(&mut request);
+        let target = WorkerTarget {
+            workspace,
+            provider: profile.agent_type,
+            profile_id: profile.id,
+            profile_revision: profile.revision,
+            profile_name: profile.name,
+            dispatch: None,
+            choice: effective_choice,
+        };
+        let outcome = self
+            .launch_recorded_worker(
+                None,
+                &item.bot_id,
+                &new_id,
+                TitleOrigin::Given,
+                &target,
+                &request,
+            )
+            .await;
+        match outcome {
+            Outcome::Applied(_) => {
+                store
+                    .complete_quota_handover(
+                        &handover.old_assignment_id,
+                        &handover.new_assignment_id,
+                        now,
+                    )
+                    .await?;
+                let _ = store
+                    .record_bot_report_format_sent(&handover.new_assignment_id, report_format)
+                    .await;
+                self.notice_bot_work(&item.bot_id);
+                self.notice_room(Some(&item.project_id));
+                Ok(HandoverOutcome::HandedOver)
+            }
+            Outcome::Failed(_) => {
+                store
+                    .rollback_quota_handover(
+                        &handover.old_assignment_id,
+                        &handover.new_assignment_id,
+                        now,
+                    )
+                    .await?;
+                store
+                    .enqueue_quota_pause_wake(
+                        item,
+                        BotWakeCause::QuotaPaused,
+                        pause.pause_epoch,
+                        now,
+                    )
+                    .await?;
+                self.notice_bot_work(&item.bot_id);
+                self.notice_room(Some(&item.project_id));
+                Ok(HandoverOutcome::WaitForOriginal)
+            }
+            // Launch result is uncertain: do NOT roll back or spawn a duplicate.
+            _ => {
+                let _ = store
+                    .enqueue_quota_pause_wake(
+                        item,
+                        BotWakeCause::QuotaPaused,
+                        pause.pause_epoch,
+                        now,
+                    )
+                    .await;
+                self.notice_bot_work(&item.bot_id);
+                self.notice_room(Some(&item.project_id));
+                Ok(HandoverOutcome::HandedOver)
+            }
+        }
+    }
+
+    /// Runs on Host restart to ensure interrupted handovers never spawn a
+    /// duplicate Agent and notify the lead once to inspect.
+    pub(super) async fn settle_interrupted_quota_handovers(
+        &self,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        for handover in self.runtime_store.starting_quota_handovers().await? {
+            if let Some(old_item) = self
+                .runtime_store
+                .bot_assignment(&handover.old_assignment_id)
+                .await?
+            {
+                let pause_epoch = self
+                    .runtime_store
+                    .bot_quota_pause(&handover.old_assignment_id)
+                    .await?
+                    .map_or(1, |p| p.pause_epoch);
+                let _ = self
+                    .runtime_store
+                    .enqueue_quota_pause_wake(
+                        &old_item,
+                        BotWakeCause::QuotaPaused,
+                        pause_epoch,
+                        now,
+                    )
+                    .await;
+                self.notice_bot_work(&old_item.bot_id);
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn session_has_quota_menu(&self, session_id: &str) -> bool {
@@ -537,6 +917,8 @@ impl ServerActor {
     async fn drive_quota_pauses(&mut self, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
         let store = self.runtime_store.clone();
         let auto_resume_enabled = store.bot_quota_auto_resume().await?;
+        let handover_mode = store.bot_quota_handover_mode().await?;
+        let handover_after_minutes = store.bot_quota_handover_after_minutes().await?;
         let quota_settings = store.agent_quota_settings().await.unwrap_or_default();
         let cached_view = self.cached_quota_view().await.ok();
         let quota_read_at = self.quotas_read_at(now);
@@ -591,6 +973,19 @@ impl ServerActor {
                             .set_quota_pause_menu_open(&pause.assignment_id, menu_open, now)
                             .await?;
                     }
+                }
+            }
+            if quota_handover_should_trigger(&pause, handover_mode, handover_after_minutes, now) {
+                match self
+                    .try_quota_handover(&item, &pause, handover_mode, now)
+                    .await?
+                {
+                    HandoverOutcome::HandedOver => continue,
+                    HandoverOutcome::Deferred => {
+                        sooner(now + RECHECK_AFTER);
+                        continue;
+                    }
+                    HandoverOutcome::WaitForOriginal => {}
                 }
             }
             if !auto_resume_enabled {

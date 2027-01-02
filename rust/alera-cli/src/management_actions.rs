@@ -85,6 +85,8 @@ pub(crate) struct WorkerTarget {
     pub profile_id: String,
     pub profile_revision: i64,
     pub profile_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch: Option<DispatchRequest>,
     #[serde(flatten)]
     pub choice: WorkerChoice,
 }
@@ -400,7 +402,10 @@ impl ActionBook {
         Ok(result)
     }
     pub(crate) fn decide(
-        &mut self, id: &str, turn: &str, approved: bool,
+        &mut self,
+        id: &str,
+        turn: &str,
+        approved: bool,
     ) -> Result<Decision, &'static str> {
         self.decide_with_source(id, turn, approved, "userReview")
     }
@@ -439,7 +444,11 @@ impl ActionBook {
         let valid = match &outcome {
             Outcome::Queued(_) => {
                 e.phase == Phase::Applying
-                    && matches!(&e.action, ManagementAction::AgentMessage { .. } | ManagementAction::TerminalInput { .. })
+                    && matches!(
+                        &e.action,
+                        ManagementAction::AgentMessage { .. }
+                            | ManagementAction::TerminalInput { .. }
+                    )
             }
             Outcome::Delivered(_) => e.phase == Phase::Queued,
             Outcome::Uncertain(_) => matches!(e.phase, Phase::Applying | Phase::Queued),

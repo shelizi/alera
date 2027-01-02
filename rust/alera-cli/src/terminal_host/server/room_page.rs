@@ -416,10 +416,26 @@ impl ServerActor {
         let controls = controls.map_err(stored)?;
         let pauses = self.runtime_store.open_bot_quota_pauses_map().await;
         let pauses = pauses.map_err(stored)?;
+        let (handovers_out, handovers_in) = self
+            .runtime_store
+            .quota_handovers_for_assignments(&ids)
+            .await
+            .map_err(stored)?;
         for (value, item) in shown.iter_mut().zip(found) {
             if let Some(pause) = pauses.get(&item.id) {
                 value["quotaPause"] = json!({"kind":pause.kind,"reason":pause.reason,
                     "resetsAt":pause.resets_at,"menuOpen":pause.menu_open});
+            }
+            if let Some(h) = handovers_out.get(&item.id) {
+                value["handedOverTo"] = json!({
+                    "assignmentId": h.new_assignment_id,
+                    "profileName": h.to_profile_name,
+                    "agentType": h.to_agent_type,
+                    "state": h.state,
+                });
+            }
+            if let Some(old_id) = handovers_in.get(&item.id) {
+                value["handedOverFrom"] = json!(old_id);
             }
             if let Some(title) = titles.remove(&item.id) {
                 value["title"] = json!(title);

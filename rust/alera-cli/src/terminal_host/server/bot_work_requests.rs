@@ -69,22 +69,18 @@ fn not_to_accept(state: BotAssignmentState, by: BotAssignmentAccepter) -> Option
     use BotAssignmentState as State;
     match state {
         State::Reported | State::Accepted => None,
-        State::Preparing | State::Running | State::NeedsInput => {
-            Some(match user {
-                true => "The Agent works on this again. Mark it as done after its next report.",
-                false => "The Agent works on this again. Accept it after its next report.",
-            })
-        }
+        State::Preparing | State::Running | State::NeedsInput => Some(match user {
+            true => "The Agent works on this again. Mark it as done after its next report.",
+            false => "The Agent works on this again. Accept it after its next report.",
+        }),
         State::Stopped => Some(match user {
             true => "This work was stopped, so there is nothing to mark as done.",
             false => "This work was stopped, so there is nothing to accept.",
         }),
-        State::Failed | State::Lost | State::Uncertain => {
-            Some(match user {
-                true => "This work ended without a result that can be marked as done.",
-                false => "This work ended without a result that can be accepted.",
-            })
-        }
+        State::Failed | State::Lost | State::Uncertain => Some(match user {
+            true => "This work ended without a result that can be marked as done.",
+            false => "This work ended without a result that can be accepted.",
+        }),
     }
 }
 
@@ -161,7 +157,11 @@ impl ServerActor {
             .bot_quota_pauses(&bot)
             .await
             .map_err(stored)?;
-        let reasons = self.runtime_store.open_reasons(&bot).await.map_err(stored)?;
+        let reasons = self
+            .runtime_store
+            .open_reasons(&bot)
+            .await
+            .map_err(stored)?;
         let filtered = filter_assignments_by_completion(&all, include_completed, limit);
         let ids: Vec<&str> = filtered.items.iter().map(|item| &*item.id).collect();
         let links = self.links_of_work(&ids).await?;
@@ -278,7 +278,11 @@ impl ServerActor {
                 "storageTruncated": page.storage_truncated,
             });
         }
-        if let Some(title) = self.shown_titles(std::slice::from_ref(&item)).await?.remove(id) {
+        if let Some(title) = self
+            .shown_titles(std::slice::from_ref(&item))
+            .await?
+            .remove(id)
+        {
             value["title"] = json!(title);
         }
         let reasons = self.runtime_store.open_reasons(&item.bot_id).await;
@@ -579,6 +583,7 @@ impl ServerActor {
         store.settle_interrupted_quota_threshold_alerts().await?;
         store.settle_interrupted_bot_reminders().await?;
         self.rebind_recovered_quota_pauses(Utc::now()).await?;
+        self.settle_interrupted_quota_handovers(Utc::now()).await?;
         for (id, live) in &self.sessions {
             if live.running() && (live.recovered || live.agent_identity.resumed.is_some()) {
                 store.keep_accepted_terminal(id, live.instance_id()).await?;

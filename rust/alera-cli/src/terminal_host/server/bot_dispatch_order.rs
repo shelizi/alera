@@ -281,6 +281,17 @@ impl ServerActor {
         explicit_choice: &WorkerChoice,
         request: &DispatchRequest,
     ) -> HostResult<(AgentProfile, WorkerChoice, Option<String>, Value)> {
+        self.select_dispatch_target_excluding(workspace_id, explicit_choice, request, None)
+            .await
+    }
+
+    pub(super) async fn select_dispatch_target_excluding(
+        &self,
+        workspace_id: &str,
+        explicit_choice: &WorkerChoice,
+        request: &DispatchRequest,
+        exclude_canonical_agent: Option<&str>,
+    ) -> HostResult<(AgentProfile, WorkerChoice, Option<String>, Value)> {
         let order = self
             .runtime_store
             .bot_dispatch_order()
@@ -319,6 +330,12 @@ impl ServerActor {
                 summary.push(format!("{}: {reason}", entry_label(entry)));
                 continue;
             };
+            if exclude_canonical_agent.is_some_and(|excluded| excluded == canonical) {
+                let reason = "excluded (paused for quota)";
+                skipped.push(skipped_json(entry, reason));
+                summary.push(format!("{}: {reason}", entry_label(entry)));
+                continue;
+            }
             if restricted
                 && (!allows_work_type(entry, request)
                     || explicit_choice

@@ -306,7 +306,9 @@ impl ServerActor {
                     store.consume_bot_wake(&wake.id).await?;
                     return Ok(None);
                 };
-                if pause.resumed_at.is_some() {
+                if pause.resumed_at.is_some()
+                    && pause.handover_state.as_deref() != Some("handedOver")
+                {
                     store.consume_bot_wake(&wake.id).await?;
                     return Ok(None);
                 }
