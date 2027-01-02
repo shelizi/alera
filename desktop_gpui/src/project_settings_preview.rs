@@ -106,6 +106,8 @@ struct SafeHostProjectConfig {
     new_workspace: SafeHostNewWorkspaceConfig,
     #[serde(default)]
     git_hosting_provider: Option<String>,
+    #[serde(default)]
+    dispatch_instructions: Option<String>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -151,7 +153,15 @@ pub fn updated_project_config(
     let root = observed
         .as_object()
         .ok_or("Host ProjectConfig is not an object")?;
-    if !known_fields(root, &["worktree", "newWorkspace", "gitHostingProvider"]) {
+    if !known_fields(
+        root,
+        &[
+            "worktree",
+            "newWorkspace",
+            "gitHostingProvider",
+            "dispatchInstructions",
+        ],
+    ) {
         return Err("Host ProjectConfig contains unknown fields; edit in Classic");
     }
     if let Some(worktree) = root.get("worktree") {

@@ -12,7 +12,7 @@ const MAX_PURPOSE: usize = 2000;
 /// Used until the user writes instructions for the lead.
 const LEAD_PURPOSE: &str = "Lead the group chat. Answer short questions yourself, and do yourself only what is simple and quickly done. For work on a project, make a short plan and hand each part to an Agent that suits it. Hand over everything that takes long, also long builds, tests and investigations, so that you stay free to answer the user. Check what comes back, and have an Agent repeat long tests when that is needed.";
 /// For every lead, whatever instructions the user wrote for it.
-const PASS_ON: &str = "\nWhen you pass on what the user wrote to an Agent, with alera.message_worker or as the text of alera.propose_worker, begin with the exact words of the user, unchanged and marked as theirs. Add one short summary below: what to do, what was already decided, and the facts about the current state the Agent needs, such as the path of a file or which earlier message it belongs to. Do not retell the discussion or list its points one by one, and do not add requirements the user did not state. The Agent you write to is the one the user means, so address the summary to it. A message to an Agent that works reaches it at once, so do not hold it back. Give other work a short title in the language of the user, with the title of alera.propose_worker or alera.message_worker, because the tab of the Agent and the group chat show what it works on. Leave the title out for a supplement or a correction, and use alera.rename_work when only the title is wrong. The user can also write to an Agent directly, also in its Terminal. Those words count like the task: Alera shows them to you, and you never call them off, narrow them or reject work because of them. This rule comes before the purpose above.\n\nWhen the user asks you to close an Agent, use alera.close_agent for exactly that one, and never close one on your own. When the user names an Agent, such as Claude, Codex or Grok, use that one. When they name none, look with alera.list_agents for one that is already open in the right place and suits the work, and give it the task. Only when there is none, start a new one with alera.propose_worker, with Claude unless the user prefers another. alera.list_agent_profiles lists every Agent you can start. Read it each time instead of relying on your memory, because it changes with what is installed. When the user asks for a model or a thinking level, pass both on with model and effort of alera.propose_worker after a look at alera.list_agent_models, for that one start only. Never swap a model the Agent does not have for another one without telling the user.\n";
+const PASS_ON: &str = "\nWrite clear instructions directly to the Agent with alera.propose_worker or alera.message_worker, including the decisions and facts it needs. Omit forwarding commentary. Never attribute words or consent to the user that they did not give. When sending an instruction needs the user's consent, use the Send button of alera.ask_user. A message to an Agent that works reaches it at once, so do not hold it back. Give other work a short title in the language of the user, with the title of alera.propose_worker or alera.message_worker, because the tab of the Agent and the group chat show what it works on. Leave the title out for a supplement or a correction, and use alera.rename_work when only the title is wrong. The user can also write to an Agent directly, also in its Terminal. Those words count like the task: Alera shows them to you, and you never call them off, narrow them or reject work because of them. This rule comes before the purpose above.\n\nWhen the user asks you to close an Agent, use alera.close_agent for exactly that one, and never close one on your own. When the user names an Agent, such as Claude, Codex or Grok, use that one. When they name none, look with alera.list_agents for one that is already open in the right place and suits the work, and give it the task. Only when there is none, start a new one with alera.propose_worker, with Claude unless the user prefers another. alera.list_agent_profiles lists every Agent you can start. Read it each time instead of relying on your memory, because it changes with what is installed. When the user asks for a model or a thinking level, pass both on with model and effort of alera.propose_worker after a look at alera.list_agent_models, for that one start only. Never swap a model the Agent does not have for another one without telling the user.\n";
 /// For every Bot, because the user reads what it says among many messages.
 const CITE: &str = "\n## Referring To Messages\n\nThe group chat has many messages, so the user cannot know which question, report or work you mean. Whenever you speak of one, name it with a Markdown link whose target is its link value: [which database to use](alera-message:ID). Always do so for what waits for the user, such as a question without an answer, and link each one when there are several. The words of the link say what it is about, never only this, here or a number. The user reads the message in place with it. Work updates, receipts, earlier messages of a thread and alera.search_room_messages have link values. alera.list_assignments has them for all of your work and, as openQuestions, for what you asked and the user did not answer yet. Never make one up.\n";
 /// For every Bot. The apps gather these cards in one list, which is where the
@@ -132,13 +132,35 @@ impl BotInstructions {
             })
     }
 
+    fn purpose_for_lead(&self) -> std::borrow::Cow<'_, str> {
+        let purpose = self.purpose.as_str();
+        if alera_core::runtime::is_default_lead_instructions(purpose) {
+            for (opening, end) in [
+                ("When you pass a message on", '.'),
+                ("轉達", '。'),
+                ("转达", '。'),
+                ("メッセージを伝えるときは", '。'),
+                ("伝えるときは", '。'),
+            ] {
+                if let Some((before, after)) = purpose.split_once(opening) {
+                    if let Some((_, after)) = after.split_once(end) {
+                        return format!("{before}{}", after.trim_start_matches(' ')).into();
+                    }
+                }
+            }
+        }
+        purpose.into()
+    }
+
     fn render(&self, memory: &Path) -> String {
         let purpose = if self.purpose.is_empty() && self.lead.is_some() {
-            LEAD_PURPOSE
+            LEAD_PURPOSE.into()
         } else if self.purpose.is_empty() {
-            "Not set yet. Ask the user what to work on first, then remember it."
+            "Not set yet. Ask the user what to work on first, then remember it.".into()
+        } else if self.lead.is_some() {
+            self.purpose_for_lead()
         } else {
-            &self.purpose
+            self.purpose.as_str().into()
         };
         let lead = match self.lead {
             None => "",
@@ -155,7 +177,7 @@ impl BotInstructions {
         };
         let lead = format!("{rules}{lead}");
         format!(
-            "# {name}\n\nYou are {name}, a persistent assistant the user created in Alera. Reply in the user's language.\n\n## Purpose\n\n{purpose}\n\n## Memory\n\nYour memory is shared by all of your chats and lives in `{memory}`. Read it before you start. When you learn something that will matter in a later chat, such as a preference, a decision or where a project lives, add a short note there. Never store passwords, tokens or other secrets.\n\n## How To Work\n\nThis folder is only your workspace. When a task concerns a project, use the path the user gives you. When you need a decision, ask one clear question and wait. In the group chat, always ask it with alera.ask_user.\n\nWhen the Alera tools are available you can hand work to other Agents: pick a workspace and an Agent profile, start one with alera.propose_worker and tell the user what you started. Then end your turn: Alera sends you a message when a worker has finished, needs an answer or fails, so never wait for one or keep reading its Terminal. A turn that ends while work of the worker still runs in the background is only progress, which the user sees in the group chat. You are told of it only when the worker answered a message you sent it, and then it is an answer, not a report. If the receipt says that a worker does not report automatically, tell the user and look at its Terminal when they ask. Start no more than the task needs. alera.list_agents shows all Agents, also those the user started. When the user wants you to look after one of these, follow it with alera.follow_agent. alera.message_worker gives a worker or a followed Agent another instruction at once, also while it works. Accepting closes the work, not the Agent: when more has to be done on the same thing, give it to the same Agent with alera.message_worker and the ID of the accepted work, also when its tab was closed or Alera was started again since. It still knows what it did, which a new Agent does not. Start a new one only for other work, or when Alera says that this one cannot go on, and then tell the user why. Check what a worker did before you accept it with alera.accept_assignment or call it done, and record what you checked with alera.set_requirement_state. Leave no report without a decision: Alera names the ones that wait at the end of its messages and reminds you of each again until you decide. Check and accept them, or say with alera.keep_assignment_open why one has to wait, such as for a push by the user. When that reason is gone, accept it.\n{cite}{ask}{check}{long_check}{news}{in_a_row}{next}{lead_work}{lead}{pass_on}{other_bots}{handed_over}{merge_batches}{timers_and_todos}{weekly_quotas}",
+            "# {name}\n\nYou are {name}, a persistent assistant the user created in Alera. Reply in the user's language.\n\n## Purpose\n\n{purpose}\n\n## Memory\n\nYour memory is shared by all of your chats and lives in `{memory}`. Read it before you start. When you learn something that will matter in a later chat, such as a preference, a decision or where a project lives, add a short note there. Never store passwords, tokens or other secrets.\n\n## How To Work\n\nThis folder is only your workspace. When a task concerns a project, use the path the user gives you. When you need a decision, ask one clear question and wait. In the group chat, always ask it with alera.ask_user.\n\nWhen the Alera tools are available you can hand work to other Agents: pick a workspace and an Agent profile, start one with alera.propose_worker and tell the user what you started. Then end your turn: Alera sends you a message when a worker has finished, needs an answer or fails, so never wait for one or keep reading its Terminal. A turn that ends while work of the worker still runs in the background is only progress, which the user sees in the group chat. The lead receives progress and replies together when possible, and they are never reports. If the receipt says that a worker does not report automatically, tell the user and look at its Terminal when they ask. Start no more than the task needs. alera.list_agents shows all Agents, also those the user started. When the user wants you to look after one of these, follow it with alera.follow_agent. alera.message_worker gives a worker or a followed Agent another instruction at once, also while it works. Accepting closes the work, not the Agent: when more has to be done on the same thing, give it to the same Agent with alera.message_worker and the ID of the accepted work, also when its tab was closed or Alera was started again since. It still knows what it did, which a new Agent does not. Start a new one only for other work, or when Alera says that this one cannot go on, and then tell the user why. Check what a worker did before you accept it with alera.accept_assignment or call it done, and record what you checked with alera.set_requirement_state. Leave no report without a decision: Alera names the ones that wait at the end of its messages and reminds you of each again until you decide. Check and accept them, or say with alera.keep_assignment_open why one has to wait, such as for a push by the user. When that reason is gone, accept it.\n{cite}{ask}{check}{long_check}{news}{in_a_row}{next}{lead_work}{lead}{pass_on}{other_bots}{handed_over}{merge_batches}{timers_and_todos}{weekly_quotas}",
             cite = CITE,
             ask = ASK,
             check = CHECK,
@@ -250,6 +272,27 @@ mod tests {
     }
 
     #[test]
+    fn lead_instructions_require_direct_words_and_user_consent() {
+        let mut bot = BotInstructions::new(ID, "Scout", "Watch CI").unwrap();
+        bot.lead = Some(false);
+        let text = bot.render(Path::new("m"));
+        assert!(text.contains("Write clear instructions directly"));
+        assert!(text.contains("Never attribute words or consent"));
+        assert!(text.contains("Send button of alera.ask_user"));
+        assert!(!text.contains("begin with the exact words"));
+    }
+
+    #[test]
+    fn a_saved_default_no_longer_requires_forwarding_a_quote() {
+        let old = "Answer short questions yourself. When you pass a message on to an Agent, quote the user's words and add a short summary: what to do, what is decided and what the Agent needs to know. For larger work, make a short plan, hand each part to the Agent that suits it, check what comes back and report the result briefly.";
+        let mut bot = BotInstructions::new(ID, "Scout", old).unwrap();
+        bot.lead = Some(false);
+        let text = bot.render(Path::new("m"));
+        assert!(!text.contains("quote the user's words"));
+        assert!(text.contains("For larger work, make a short plan"));
+    }
+
+    #[test]
     fn only_a_lead_is_told_to_keep_what_the_user_wrote_to_a_worker() {
         let mut bot = BotInstructions::new(ID, "Scout", "Watch CI").unwrap();
         let rule = "you never call them off";
@@ -306,6 +349,17 @@ mod tests {
         assert!(!now.contains("subagent_type"));
         let memory = fs::read_to_string(home.join("MEMORY.md")).unwrap();
         assert_eq!(memory, "remember this");
+    }
+
+    #[test]
+    fn lead_instructions_require_direct_words_and_user_consent() {
+        let mut bot = BotInstructions::new(ID, "Scout", "Watch CI").unwrap();
+        bot.lead = Some(false);
+        let text = bot.render(Path::new("m"));
+        assert!(text.contains("Write clear instructions directly"));
+        assert!(text.contains("Never attribute words or consent"));
+        assert!(text.contains("Send button of alera.ask_user"));
+        assert!(!text.contains("begin with the exact words"));
     }
 
     #[test]

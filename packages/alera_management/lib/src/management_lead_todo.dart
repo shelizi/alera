@@ -31,6 +31,7 @@ final class ManagementLeadTodo {
     this.assignmentId,
     this.assignmentTitle,
     this.assignmentState,
+    this.keepOpenOnAcceptance,
     this.waitForAssignmentId,
     this.waitTitle,
     this.waitState,
@@ -67,6 +68,9 @@ final class ManagementLeadTodo {
       assignmentId: input['assignmentId'] as String?,
       assignmentTitle: input['assignmentTitle'] as String?,
       assignmentState: input['assignmentState'] as String?,
+      keepOpenOnAcceptance: input['keepOpenOnAcceptance'] is bool
+          ? input['keepOpenOnAcceptance'] as bool
+          : null,
       waitForAssignmentId: input['waitForAssignmentId'] as String?,
       waitTitle: input['waitTitle'] as String?,
       waitState: input['waitState'] as String?,
@@ -89,6 +93,7 @@ final class ManagementLeadTodo {
   final String? assignmentId;
   final String? assignmentTitle;
   final String? assignmentState;
+  final bool? keepOpenOnAcceptance;
   final String? waitForAssignmentId;
   final String? waitTitle;
   final String? waitState;

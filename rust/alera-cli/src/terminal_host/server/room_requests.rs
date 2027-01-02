@@ -315,6 +315,7 @@ impl ServerActor {
                             json!(store.bot_worker_limit().await.map_err(stored)?);
                         room["dispatchOrder"] =
                             json!(store.bot_dispatch_order().await.map_err(stored)?);
+                        room["restrictDispatch"] = json!(self.restricts_dispatch().await?);
                         room["leadOrder"] =
                             json!(self.lead_rotation().await.map_err(stored)?.order);
                         room["reportFormat"] =

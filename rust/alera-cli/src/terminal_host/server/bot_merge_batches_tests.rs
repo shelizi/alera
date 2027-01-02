@@ -748,3 +748,63 @@ async fn a_closing_host_stores_the_merge_that_began() {
     let moved = branch_tip_id(&repo, "integration") == tip;
     assert_eq!(entry.merged_commit_id.is_some(), moved);
 }
+
+#[tokio::test]
+async fn hands_on_batch_refuses_a_branch_until_its_own_evidence_exists() {
+    let repo_dir = tempfile::tempdir().unwrap();
+    let (repo, base) = init_repo(repo_dir.path());
+    for branch in ["feat/alpha", "feat/beta"] {
+        create_branch_with_commit(&repo, branch, &base, "file.txt", "ready", branch);
+    }
+    let (mut fixture, _) = setup_lead(repo_dir.path()).await;
+    let created = tool(
+        &mut fixture,
+        "alera.create_merge_batch",
+        json!({"title":"Hands-on","requireHandsOn":true}),
+    )
+    .await
+    .unwrap();
+    let batch = created["batch"]["batchId"].as_str().unwrap();
+    assert_eq!(created["batch"]["requireHandsOn"], true);
+    for branch in ["feat/alpha", "feat/beta"] {
+        tool(&mut fixture, "alera.add_merge_batch_branch",
+            json!({"batchId":batch,"branch":branch,"workspaceId":"workspace","requiredChecks":["test"]}))
+            .await.unwrap();
+        tool(
+            &mut fixture,
+            "alera.record_merge_check",
+            json!({"batchId":batch,"branch":branch,"check":"test","passed":true}),
+        )
+        .await
+        .unwrap();
+    }
+    let check = json!({"batchId":batch,"branch":"feat/alpha","check":"handsOn","passed":true});
+    assert!(
+        tool(&mut fixture, "alera.record_merge_check", check.clone())
+            .await
+            .is_err()
+    );
+    let mut check = check;
+    check["note"] = json!("Opened the app and verified the file appeared.");
+    tool(&mut fixture, "alera.record_merge_check", check)
+        .await
+        .unwrap();
+    let state = tool(
+        &mut fixture,
+        "alera.get_merge_batch",
+        json!({"batchId":batch}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(state["branches"][0]["mergeable"], true);
+    assert_eq!(state["branches"][1]["missing"], json!(["handsOn"]));
+    let refused = tool(
+        &mut fixture,
+        "alera.merge_batch_branch",
+        merge_of(batch, "feat/beta"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(refused["merged"], false);
+    assert_eq!(refused["missing"], json!(["handsOn"]));
+}

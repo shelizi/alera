@@ -87,6 +87,7 @@ fn todo(
         status,
         assignment_id: assignment.map(str::to_owned),
         wait_for_assignment_id: wait.map(str::to_owned),
+        keep_open_on_acceptance: false,
         version: 1,
         reminded_key: None,
         last_reminded_at: None,

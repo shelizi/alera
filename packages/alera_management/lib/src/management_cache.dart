@@ -147,8 +147,11 @@ extension ManagementCacheRequests on ManagementAgentClient {
       });
 
   /// Ordered fallback list for workers proposed without profileId.
-  Future<void> setBotDispatchOrder(List<ManagementDispatchOrderEntry> order) =>
-      request('setBotDispatchOrder', {
-        'order': [for (final entry in order) entry.toJson()],
-      });
+  Future<void> setBotDispatchOrder(
+    List<ManagementDispatchOrderEntry>? order, {
+    bool? restrictDispatch,
+  }) => request('setBotDispatchOrder', {
+    if (order != null) 'order': [for (final entry in order) entry.toJson()],
+    if (restrictDispatch != null) 'restrictDispatch': restrictDispatch,
+  });
 }

@@ -135,6 +135,7 @@ pub(crate) enum WorkRequest {
     AssignBot(WorkForBot),
     ProposeBotCreation(BotCreationDraft),
     CreateMergeBatch {
+        require_hands_on: bool,
         title: String,
         project_id: Option<String>,
     },
@@ -233,21 +234,21 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"assignmentId":id(),"title":{"type":"string","minLength":1,"maxLength":80}}),&["assignmentId","title"],false),
         tool(LIST_BOTS,"List the Bots the user made: their names, what each one is for as far as the user shares it, and what each does for the lead right now. isLead is the one that leads the group chat.",
             json!({}),&[],true),
-        tool(ASSIGN_BOT,"Give work to another Bot, one work at a time to each. It cannot hand the work on through Alera, so give it only what it can do itself, with everything it needs in text, beginning with the exact words of the user. Choose a Bot over a new Agent when the user names it or when its purpose or memory fits. It works in its own chat, and its last answer comes back to you as the report: check it, then use alera.accept_assignment. Write to it meanwhile with alera.message_worker. projectId or workspaceId say what the work is about and may be left out.",
+        tool(ASSIGN_BOT,"Give work to another Bot, one work at a time to each. It cannot hand the work on through Alera, so give it only what it can do itself, with everything it needs in text. Write the instruction directly and attribute words or consent to the user only when they gave them. Choose a Bot over a new Agent when the user names it or when its purpose or memory fits. It works in its own chat, and its last answer comes back to you as the report: check it, then use alera.accept_assignment. Write to it meanwhile with alera.message_worker. projectId or workspaceId say what the work is about and may be left out.",
             json!({"botId":id(),"title":{"type":"string","maxLength":80},"projectId":name(),"workspaceId":name(),"text":{"type":"string","minLength":1,"maxLength":4096}}),&["botId","text"],false),
         tool(PROPOSE_BOT_CREATION,"Ask the user of the group chat to review a frozen Bot setup in the existing room confirmation card. This always needs an explicit click in a supported app, in direct and manual mode alike. It does not create anything until the user confirms. Only the current group-chat lead can use it. purpose becomes the Bot's instructions; omitted Agent, model, thinking level, and avatar use the Host's selected/default values, which the card shows.",
             json!({"name":{"type":"string","minLength":1,"maxLength":80},"purpose":{"type":"string","maxLength":500},"avatar":{"type":"string","enum":["bot","rocket","review","bug","test","docs","search","shield","chart","idea","owl","pet"]},"provider":{"type":"string","enum":["claude","codex","agy","devin","grok","pi","vibe"]},"model":{"type":"string","minLength":1,"maxLength":256},"effort":{"type":"string","minLength":1,"maxLength":256}}),&["name"],false),
         room::definition(),
         room::reading(),
-        tool(CREATE_MERGE_BATCH,"Create a persistent merge batch for the lead to track branches and required checks (verification, review, test). Stored on the Host across restarts and upgrades. Only the lead of the group chat can use it.",
-            json!({"title":{"type":"string","minLength":1,"maxLength":80},"projectId":name()}),&["title"],false),
+        tool(CREATE_MERGE_BATCH,"Create a persistent merge batch for the lead to track branches and required checks (verification, review, test). With requireHandsOn, every branch also needs a passing handsOn check at its current tip. Stored on the Host across restarts and upgrades. Only the lead of the group chat can use it.",
+            json!({"title":{"type":"string","minLength":1,"maxLength":80},"projectId":name(),"requireHandsOn":{"type":"boolean","default":false}}),&["title"],false),
         tool(LIST_MERGE_BATCHES,"List persistent merge batches with branch counts. Only the lead of the group chat can use it.",
             json!({}),&[],true),
         tool(ADD_MERGE_BRANCH,"Add or update a local branch in a merge batch, optionally linked to an assignmentId, and declare requiredChecks (verification, review, test). Pass the workspaceId of the integration worktree where the branch is not checked out. Earlier check evidence stays tied to its commit.",
             json!({"batchId":id(),"branch":name(),"workspaceId":name(),"assignmentId":id(),"requiredChecks":{"type":"array","minItems":1,"maxItems":3,"uniqueItems":true,"items":{"type":"string","enum":["verification","review","test"]}}}),
             &["batchId","branch","workspaceId","requiredChecks"],false),
-        tool(RECORD_MERGE_CHECK,"Record verification, review, or test evidence for a branch commit in a merge batch. Defaults commitId to the current branch tip; new commits invalidate older check evidence automatically. actor names who performed the check.",
-            json!({"batchId":id(),"branch":name(),"check":{"type":"string","enum":["verification","review","test"]},"passed":{"type":"boolean"},"actor":{"type":"string","minLength":1,"maxLength":120},"commitId":{"type":"string","minLength":40,"maxLength":40,"pattern":"^[0-9a-fA-F]{40}$"},"note":{"type":"string","minLength":1,"maxLength":500}}),
+        tool(RECORD_MERGE_CHECK,"Record verification, review, test, or handsOn evidence for a branch commit in a merge batch. Defaults commitId to the current branch tip; new commits invalidate older check evidence automatically. actor names who performed the check. For handsOn, note must describe the actual steps and observed result.",
+            json!({"batchId":id(),"branch":name(),"check":{"type":"string","enum":["verification","review","test","handsOn"]},"passed":{"type":"boolean"},"actor":{"type":"string","minLength":1,"maxLength":120},"commitId":{"type":"string","minLength":40,"maxLength":40,"pattern":"^[0-9a-fA-F]{40}$"},"note":{"type":"string","minLength":1,"maxLength":500}}),
             &["batchId","branch","check","passed"],false),
         tool(GET_MERGE_BATCH,"Show a compact status summary of a merge batch: which branches are mergeable and which checks are missing, stale, or failed. Set details=true to include the latest check records.",
             json!({"batchId":id(),"details":{"type":"boolean","default":false}}),&["batchId"],true),
@@ -288,7 +289,7 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         handoff::HAND => handoff::HAND_NAMES,
         handoff::READ => handoff::READ_NAMES,
         favorites::TOOL => favorites::NAMES,
-        CREATE_MERGE_BATCH => &["title", "projectId"],
+        CREATE_MERGE_BATCH => &["title", "projectId", "requireHandsOn"],
         LIST_MERGE_BATCHES => &[],
         ADD_MERGE_BRANCH => &[
             "batchId",
@@ -477,6 +478,10 @@ impl WorkRequest {
             },
             LIST_BOTS => Self::ListBots,
             CREATE_MERGE_BATCH => Self::CreateMergeBatch {
+                require_hands_on: match args.get("requireHandsOn") {
+                    Some(value) => value.as_bool().ok_or("requireHandsOn must be boolean")?,
+                    None => false,
+                },
                 title: exact("title")
                     .ok()
                     .map(|title| title.trim().to_owned())
@@ -500,6 +505,9 @@ impl WorkRequest {
                         .as_str()
                         .and_then(MergeCheckKind::parse)
                         .ok_or("Expected verification, review or test")?;
+                    if kind == MergeCheckKind::HandsOn {
+                        return Err("Set requireHandsOn on the batch to require hands-on checks");
+                    }
                     if required_checks.contains(&kind) {
                         return Err("Duplicate required check");
                     }
@@ -521,7 +529,7 @@ impl WorkRequest {
                     .get("check")
                     .and_then(Value::as_str)
                     .and_then(MergeCheckKind::parse)
-                    .ok_or("Expected verification, review or test")?;
+                    .ok_or("Expected verification, review, test or handsOn")?;
                 let passed = args
                     .get("passed")
                     .and_then(Value::as_bool)

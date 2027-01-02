@@ -16,7 +16,7 @@ async fn batches_and_the_latest_check_evidence_survive_restarts() {
     let (directory, store) = store().await;
     let now = Utc::now();
     let batch = store
-        .create_merge_batch("lead", "December fixes", Some("project"), now)
+        .create_merge_batch("lead", "December fixes", Some("project"), false, now)
         .await
         .unwrap();
     let branch = store
@@ -103,7 +103,7 @@ async fn invalid_requirements_and_commits_are_rejected() {
     let (_directory, store) = store().await;
     let now = Utc::now();
     let batch = store
-        .create_merge_batch("lead", "Batch", Some("project"), now)
+        .create_merge_batch("lead", "Batch", Some("project"), true, now)
         .await
         .unwrap();
     assert!(store

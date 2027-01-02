@@ -72,6 +72,7 @@ pub enum MergeCheckKind {
     Verification,
     Review,
     Test,
+    HandsOn,
 }
 
 impl MergeCheckKind {
@@ -80,6 +81,7 @@ impl MergeCheckKind {
             Self::Verification => "verification",
             Self::Review => "review",
             Self::Test => "test",
+            Self::HandsOn => "handsOn",
         }
     }
 
@@ -88,6 +90,7 @@ impl MergeCheckKind {
             "verification" => Some(Self::Verification),
             "review" => Some(Self::Review),
             "test" => Some(Self::Test),
+            "handsOn" => Some(Self::HandsOn),
             _ => None,
         }
     }
@@ -103,6 +106,7 @@ pub struct MergeBatch {
     pub id: String,
     pub title: String,
     pub project_id: Option<String>,
+    pub require_hands_on: bool,
     pub created_by_bot_id: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -146,6 +150,7 @@ fn batch(row: &sqlx::sqlite::SqliteRow) -> Result<MergeBatch> {
         id: row.try_get("id")?,
         title: row.try_get("title")?,
         project_id: row.try_get("projectId")?,
+        require_hands_on: row.try_get::<i64, _>("requireHandsOn")? != 0,
         created_by_bot_id: row.try_get("createdByBotId")?,
         created_at: parse_timestamp(&row.try_get::<String, _>("createdAt")?),
         updated_at: parse_timestamp(&row.try_get::<String, _>("updatedAt")?),
@@ -153,17 +158,21 @@ fn batch(row: &sqlx::sqlite::SqliteRow) -> Result<MergeBatch> {
 }
 
 fn branch(row: &sqlx::sqlite::SqliteRow) -> Result<MergeBatchBranch> {
-    let required_checks = MergeCheckKind::all()
+    let mut required_checks: Vec<_> = MergeCheckKind::all()
         .into_iter()
         .filter(|kind| {
             let column = match kind {
                 MergeCheckKind::Verification => "requireVerification",
                 MergeCheckKind::Review => "requireReview",
                 MergeCheckKind::Test => "requireTest",
+                MergeCheckKind::HandsOn => return false,
             };
             row.try_get::<i64, _>(column).unwrap_or(0) != 0
         })
         .collect();
+    if row.try_get::<i64, _>("requireHandsOn")? != 0 {
+        required_checks.push(MergeCheckKind::HandsOn);
+    }
     let time = |name: &str| -> Result<Option<DateTime<Utc>>> {
         Ok(row
             .try_get::<Option<String>, _>(name)?
@@ -206,7 +215,9 @@ fn clean(text: &str, max: usize) -> bool {
 
 fn checks(valid: &[MergeCheckKind]) -> bool {
     !valid.is_empty()
-        && valid.len() <= MergeCheckKind::all().len()
+        && valid
+            .iter()
+            .all(|kind| MergeCheckKind::all().contains(kind))
         && !valid
             .iter()
             .enumerate()
@@ -237,6 +248,7 @@ impl RuntimeStore {
         bot: &str,
         title: &str,
         project: Option<&str>,
+        require_hands_on: bool,
         now: DateTime<Utc>,
     ) -> Result<MergeBatch> {
         let title = title.trim();
@@ -245,13 +257,14 @@ impl RuntimeStore {
         }
         let id = uuid::Uuid::new_v4().to_string();
         let at = format_timestamp(now);
-        sqlx::query("INSERT INTO mergeBatches(id,title,projectId,createdByBotId,createdAt,updatedAt) VALUES(?,?,?,?,?,?)")
-            .bind(&id).bind(title).bind(project).bind(bot).bind(&at).bind(&at)
+        sqlx::query("INSERT INTO mergeBatches(id,title,projectId,createdByBotId,createdAt,updatedAt,requireHandsOn) VALUES(?,?,?,?,?,?,?)")
+            .bind(&id).bind(title).bind(project).bind(bot).bind(&at).bind(&at).bind(require_hands_on as i64)
             .execute(self.pool()).await?;
         Ok(MergeBatch {
             id,
             title: title.to_owned(),
             project_id: project.map(str::to_owned),
+            require_hands_on,
             created_by_bot_id: bot.to_owned(),
             created_at: now,
             updated_at: now,
@@ -329,7 +342,7 @@ impl RuntimeStore {
         batch_id: &str,
         branch_name: &str,
     ) -> Result<Option<MergeBatchBranch>> {
-        sqlx::query("SELECT * FROM mergeBatchBranches WHERE batchId=? AND branch=?")
+        sqlx::query("SELECT b.*, m.requireHandsOn FROM mergeBatchBranches b JOIN mergeBatches m ON m.id=b.batchId WHERE b.batchId=? AND b.branch=?")
             .bind(batch_id)
             .bind(branch_name)
             .fetch_optional(self.pool())
@@ -340,7 +353,7 @@ impl RuntimeStore {
     }
 
     pub async fn merge_batch_branches(&self, batch_id: &str) -> Result<Vec<MergeBatchBranch>> {
-        sqlx::query("SELECT * FROM mergeBatchBranches WHERE batchId=? ORDER BY branch")
+        sqlx::query("SELECT b.*, m.requireHandsOn FROM mergeBatchBranches b JOIN mergeBatches m ON m.id=b.batchId WHERE b.batchId=? ORDER BY b.branch")
             .bind(batch_id)
             .fetch_all(self.pool())
             .await?
@@ -365,6 +378,9 @@ impl RuntimeStore {
         let actor = actor.trim();
         let note = note.map(str::trim).filter(|note| !note.is_empty());
         let commit = commit.trim().to_ascii_lowercase();
+        if kind == MergeCheckKind::HandsOn && note.is_none() {
+            bail!("Describe the hands-on steps and observed result in note");
+        }
         if !clean(actor, MAX_ACTOR_CHARS)
             || !clean(recorded_by_name, MAX_ACTOR_CHARS)
             || !commit_id(&commit)

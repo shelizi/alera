@@ -104,3 +104,7 @@ Setup commands run as they would in your own `cmd` window: a batch file can call
 Alera's own background commands (`git`, `gh`, quota lookups, AI Assist, detection, language servers) never run a program of the project folder that they asked for by name. For that they set `NoDefaultCurrentDirectoryInExePath`, which terminals, Agents, setup and precheck commands, editors and your own commands do not get. A value you set yourself is kept. Git hooks and language server builds start from a background command, so a script in them has to write `.\` before a program of its folder.
 
 An Agent command that Alera types into `cmd` uses the full path of the program, so a `claude.cmd` of the project does not answer to `claude`.
+
+## Project Dispatch Instructions
+
+Set `dispatch_instructions` at the top level of the project-root `alera.toml`, or set `dispatchInstructions` in the project configuration sent to the Host. The Host appends the text when it starts a new local or external worker and stores it in the assignment shown on the card. A new assignment that continues a local conversation can receive the instructions the first time that conversation needs them. Its queued instruction shows the text, and later assignments in that conversation reuse it. Missing or blank text adds nothing.

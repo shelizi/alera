@@ -11,7 +11,7 @@ import 'management_rooms_controller.dart';
 import 'management_sub_page.dart';
 
 const managementLeadInstructions =
-    "Answer short questions yourself. Do only quick work yourself and give long work, including tests, to an Agent. For a project, plan briefly, hand each part to a suitable Agent and check the result. Use an open Agent when it fits, otherwise start one, Claude if none is named. When you pass a message on, quote the user and add what to do, what is decided, and what the Agent needs. Check alera.list_agent_quotas before large tasks: skip Agents nearly out and use up weekly quotas before they reset.";
+    "Answer short questions yourself. Do only quick work yourself and give long work, including tests, to an Agent. For a project, plan briefly, hand each part to a suitable Agent and check the result. Use an open Agent when it fits, otherwise start one, Claude if none is named. Check alera.list_agent_quotas before large tasks: skip Agents nearly out and use up weekly quotas before they reset.";
 
 /// The Host counts UTF-16 units and refuses more.
 const _maxInstructions = 500;
@@ -58,6 +58,8 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
     text: _original?.instructions,
   );
   late bool _asksFirst = _original?.asksFirst ?? false;
+  late final bool? _knownRestriction = widget.rooms.restrictDispatch;
+  late bool? _restrictDispatch = _knownRestriction;
   late final int? _knownLimit = widget.rooms.workerLimit;
   late int? _limit = _knownLimit;
   late final String? _knownReportFormat = widget.rooms.reportFormat;
@@ -72,6 +74,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
         agent: entry.agent,
         model: entry.model,
         effort: entry.effort,
+        excludedWorkTypes: entry.excludedWorkTypes,
       ),
   ];
 
@@ -148,6 +151,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
         _limit != _knownLimit ||
         _reportFormat != _knownReportFormat ||
         _quotaAutoResume != _knownQuotaAutoResume ||
+        _restrictDispatch != _knownRestriction ||
         reordered(_knownOrder, _orderRows) ||
         reordered(_knownLeadOrder, _leadRows);
   }
@@ -265,6 +269,9 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
           ? null
           : _quotaAutoResume,
       dispatchOrder: orderUpdate,
+      restrictDispatch: _restrictDispatch == _knownRestriction
+          ? null
+          : _restrictDispatch,
       leadOrder: leadUpdate,
     );
     if (!mounted) return;
@@ -393,6 +400,15 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                 : (value) => setState(() => _quotaAutoResume = value),
           ),
         if (_knownLeadOrder != null) _orderSummary(lead: true),
+        if (_restrictDispatch case final enabled?)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const ManagementText('Only Dispatch Listed Agents'),
+            value: enabled,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() => _restrictDispatch = value),
+          ),
         if (_knownOrder != null) _orderSummary(lead: false),
         ManagementFreshChatSettings(
           rooms: widget.rooms,

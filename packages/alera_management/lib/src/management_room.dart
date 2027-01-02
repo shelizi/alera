@@ -1145,6 +1145,7 @@ class ManagementDispatchOrderEntry {
     required this.agent,
     this.model,
     this.effort,
+    this.excludedWorkTypes = const [],
   });
 
   static ManagementDispatchOrderEntry? fromJson(ManagementJson json) {
@@ -1156,6 +1157,9 @@ class ManagementDispatchOrderEntry {
       agent: agent,
       model: model is String && model.isNotEmpty ? model : null,
       effort: effort is String && effort.isNotEmpty ? effort : null,
+      excludedWorkTypes:
+          (json['excludedWorkTypes'] as List?)?.whereType<String>().toList() ??
+          const [],
     );
   }
 
@@ -1163,8 +1167,11 @@ class ManagementDispatchOrderEntry {
   final String? model;
   final String? effort;
 
+  final List<String> excludedWorkTypes;
+
   ManagementJson toJson() => {
     'agent': agent,
+    if (excludedWorkTypes.isNotEmpty) 'excludedWorkTypes': excludedWorkTypes,
     if (model case final value? when value.isNotEmpty) 'model': value,
     if (effort case final value? when value.isNotEmpty) 'effort': value,
   };
@@ -1174,10 +1181,12 @@ class ManagementDispatchOrderEntry {
       other is ManagementDispatchOrderEntry &&
       other.agent == agent &&
       other.model == model &&
-      other.effort == effort;
+      other.effort == effort &&
+      other.excludedWorkTypes.join(",") == excludedWorkTypes.join(",");
 
   @override
-  int get hashCode => Object.hash(agent, model, effort);
+  int get hashCode =>
+      Object.hash(agent, model, effort, Object.hashAll(excludedWorkTypes));
 }
 
 /// The words of a Bot since its last tool, or the tool it uses.
@@ -1207,6 +1216,7 @@ class ManagementRoomState {
     this.quotaAutoResume,
     this.leadOrder,
     this.dispatchOrder,
+    this.restrictDispatch,
     this.keepWarm,
     this.live = const [],
     this.features = const {},
@@ -1255,6 +1265,9 @@ class ManagementRoomState {
       ],
       _ => null,
     },
+    restrictDispatch: json['restrictDispatch'] is bool
+        ? json['restrictDispatch'] as bool
+        : null,
     dispatchOrder: switch (json['dispatchOrder']) {
       final List<Object?> items => [
         for (final item in managementItems(items))
@@ -1391,6 +1404,7 @@ class ManagementRoomState {
   /// Ordered fallback list used when a worker is proposed without profileId.
   /// Null for an older Host.
   final List<ManagementDispatchOrderEntry>? dispatchOrder;
+  final bool? restrictDispatch;
   final ManagementKeepWarm? keepWarm;
 
   /// The computer that uploaded lead settings which were not reviewed here.

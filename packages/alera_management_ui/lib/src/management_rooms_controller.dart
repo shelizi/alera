@@ -346,6 +346,7 @@ class ManagementRoomsController extends ChangeNotifier {
     String? reportFormat,
     bool? quotaAutoResume,
     List<ManagementDispatchOrderEntry>? dispatchOrder,
+    bool? restrictDispatch,
     List<ManagementDispatchOrderEntry>? leadOrder,
   }) => _leadSetup.save(
     instructions: instructions,
@@ -354,6 +355,7 @@ class ManagementRoomsController extends ChangeNotifier {
     reportFormat: reportFormat,
     quotaAutoResume: quotaAutoResume,
     dispatchOrder: dispatchOrder,
+    restrictDispatch: restrictDispatch,
     leadOrder: leadOrder,
   );
 
@@ -925,6 +927,8 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Null for an older Host.
   List<ManagementDispatchOrderEntry>? get leadOrder =>
       offers('leadOrder') ? (_state?.leadOrder ?? const []) : null;
+
+  bool? get restrictDispatch => _state?.restrictDispatch;
 
   List<ManagementDispatchOrderEntry>? get dispatchOrder =>
       offers('dispatchOrder') ? (_state?.dispatchOrder ?? const []) : null;
@@ -1574,6 +1578,9 @@ class ManagementRoomsController extends ChangeNotifier {
     changed: _notify,
   );
   Future<bool> moveTodo(String id, int order) => _todoActions.move(id, order);
+  Future<bool> keepTodoOpen(ManagementLeadTodo todo, bool enabled) =>
+      _todoActions.keepOpen(todo, enabled);
+
   Future<bool> toggleTodoStatus(ManagementLeadTodo todo) =>
       _todoActions.toggle(todo);
   bool deletingTodo(String id) => _todoActions.deleting(id);

@@ -226,6 +226,7 @@ pub(crate) enum ExtraRequest {
         max_bytes: usize,
     },
     StartWorker {
+        dispatch: crate::management_actions::DispatchRequest,
         workspace_id: String,
         profile_id: Option<String>,
         choice: WorkerChoice,
@@ -266,6 +267,7 @@ pub(crate) enum ExtraRequest {
         assignment_id: String,
     },
     MessageWorker {
+        dispatch: crate::management_actions::DispatchRequest,
         assignment_id: String,
         title: Option<String>,
         text: String,
@@ -336,8 +338,8 @@ fn extra_catalog() -> Vec<Value> {
                 "required":["path","value"],"additionalProperties":false}}}),&["changes"],false),
         schema("alera.propose_open_terminal","Open a real Terminal in the exact active registered workspace using Host shell defaults. No command execution. Direct mode applies automatically; manual mode returns a pending proposal.",
             json!({"workspaceId":string()}),&["workspaceId"],false),
-        schema("alera.propose_worker","Hand one task to a new Agent. For more work on something an Agent did before, use alera.message_worker instead, also when it was accepted. text has to include everything the Agent needs. With profileId (from alera.list_agent_profiles) exactly that Agent starts. Without it Alera picks the first available one of agents.dispatchOrder, and the receipt says who was skipped and why. Give model and effort (from alera.list_agent_models) only when the user asked for them or the task clearly needs others: they count for this start only, and modelNote says when Alera could not check the model. When this computer is short of memory the start is refused once: tell the user, and set despiteLowMemory only after they said yes. title names the task for the user in a few words. Manual mode returns a pending proposal. The receipt never means that the task is complete. Only the lead may give hostId, for another computer.",
-            json!({"attachmentsFromMessageId":{"type":"string","description":"Only with hostId: an alera-message link of the group chat whose files are sent along. No other files can be sent."},"hostId":{"type":"string","description":"From alera.list_projects, to have an Agent of another computer do it. workspaceId, profileId, model and effort then come from that hostId, profileId is required, title does not apply, and that Agent cannot see this computer. Alera tells you when it reports."},"background":{"type":"string","maxLength":4096,"description":"Only with hostId: what that Agent should know beside the task."},"workspaceId":string(),"profileId":string(),"model":{"type":"string","minLength":1,"maxLength":256},"effort":{"type":"string","minLength":1,"maxLength":32},"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096},"despiteLowMemory":{"type":"boolean"}}),
+        schema("alera.propose_worker","Hand one task to a new Agent. For more work on something an Agent did before, use alera.message_worker instead, also when it was accepted. Write a direct instruction in text with everything the Agent needs. Never claim the user said or approved something they did not. With profileId (from alera.list_agent_profiles) exactly that Agent starts. Without it Alera picks the first available one of agents.dispatchOrder, and the receipt says who was skipped and why. Give model and effort (from alera.list_agent_models) only when the user asked for them or the task clearly needs others: they count for this start only, and modelNote says when Alera could not check the model. When this computer is short of memory the start is refused once: tell the user, and set despiteLowMemory only after they said yes. title names the task for the user in a few words. Manual mode returns a pending proposal. The receipt never means that the task is complete. Only the lead may give hostId, for another computer.",
+            json!({"attachmentsFromMessageId":{"type":"string","description":"Only with hostId: an alera-message link of the group chat whose files are sent along. No other files can be sent."},"hostId":{"type":"string","description":"From alera.list_projects, to have an Agent of another computer do it. workspaceId, profileId, model and effort then come from that hostId, profileId is required, title does not apply, and that Agent cannot see this computer. Alera tells you when it reports."},"background":{"type":"string","maxLength":4096,"description":"Only with hostId: what that Agent should know beside the task."},"workType":{"type":"string","description":"Work type required for new dispatch when the allowlist has exclusions."},"userNamedAgentMessageId":{"type":"string","description":"ID of the current user message explicitly naming this Agent."},"workspaceId":string(),"profileId":string(),"model":{"type":"string","minLength":1,"maxLength":256},"effort":{"type":"string","minLength":1,"maxLength":32},"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096},"despiteLowMemory":{"type":"boolean"}}),
             &["workspaceId","text"],false),
         schema("alera.propose_agent_message","Send an exact text instruction to a verified Agent conversation in a running Terminal, also while the Agent works. No raw shell input, no automatic retries and no answers to approval prompts. In direct mode the message of a Bot is queued in order when the Agent cannot take it now (see alera.list_sent_messages and alera.cancel_sent_message); it is never typed into a confirmation, trust or login screen. Manual mode returns a pending proposal. A delivered receipt only means that the text was written to the Terminal, not that the Agent completed the task. title names other work in a few words; leave it out for a supplement or a correction of the same work.",
             json!({"workspaceId":string(),"tabId":string(),"handle":string(),"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
@@ -363,8 +365,8 @@ fn extra_catalog() -> Vec<Value> {
             &["workspaceId","tabId","handle"],false),
         schema("alera.unfollow_agent","Stop following an Agent that alera.follow_agent added. The Agent goes on.",
             json!({"assignmentId":{"type":"string","format":"uuid"}}),&["assignmentId"],false),
-        schema("alera.message_worker","Give a worker or a followed Agent of this Bot another instruction, also when its work was accepted, its tab was closed or Alera was started again: the same conversation then goes on. Pass the words of the user on unchanged, followed by a short summary if the Agent needs one. It is typed at once, also while the Agent works. When the Agent cannot take it now, it is queued in order and the receipt says what it waits for; it is never typed into an approval, trust or login screen. alera.list_sent_messages shows whether it arrived, alera.cancel_sent_message takes a queued one back, and Alera tells this Bot when one was not delivered. Accepted work stays accepted: what follows is new work with an ID of its own. Each message, also one the user writes to the worker, becomes a requirement of the work. Alera sends you the answer at once; the report comes later. title names other work in a few words; leave it out for a supplement or a correction.",
-            json!({"attachmentsFromMessageId":{"type":"string","description":"Only for work on another computer: an alera-message link of the group chat whose files are sent along."},"assignmentId":{"type":"string","format":"uuid"},"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
+        schema("alera.message_worker","Give a worker or a followed Agent of this Bot another instruction, also when its work was accepted, its tab was closed or Alera was started again: the same conversation then goes on. Write a direct instruction with the context the Agent needs. Never claim the user said or approved something they did not. If sending needs the user's consent, use the Send button of alera.ask_user. It is typed at once, also while the Agent works. When the Agent cannot take it now, it is queued in order and the receipt says what it waits for; it is never typed into an approval, trust or login screen. alera.list_sent_messages shows whether it arrived, alera.cancel_sent_message takes a queued one back, and Alera tells this Bot when one was not delivered. Accepted work stays accepted: what follows is new work with an ID of its own. Each message, also one the user writes to the worker, becomes a requirement of the work. Alera sends you the answer at once; the report comes later. title names other work in a few words; leave it out for a supplement or a correction.",
+            json!({"attachmentsFromMessageId":{"type":"string","description":"Only for work on another computer: an alera-message link of the group chat whose files are sent along."},"workType":{"type":"string","description":"Work type required for new dispatch when the allowlist has exclusions."},"userNamedAgentMessageId":{"type":"string","description":"ID of the current user message explicitly naming this Agent."},"assignmentId":{"type":"string","format":"uuid"},"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
             &["assignmentId","text"],false),
         schema("alera.show_terminal","Open a Terminal for the user of the group chat, with exact values from alera.list_agents, alera.list_tabs or alera.list_terminals. Use it whenever the user asks to open or see a Terminal or an Agent. It opens on the device where the user asked, also on a phone, and a message with a button to open it appears in the group chat. alera.select_tab only moves a desktop window.",
             json!({"workspaceId":string(),"tabId":string()}),&["workspaceId","tabId"],false),
@@ -512,6 +514,8 @@ impl ExtraRequest {
                 "title",
                 "text",
                 "despiteLowMemory",
+                "workType",
+                "userNamedAgentMessageId",
                 "hostId",
                 "background",
                 "attachmentsFromMessageId",
@@ -538,9 +542,14 @@ impl ExtraRequest {
             "alera.list_agent_quotas" => &[],
             "alera.follow_agent" => &["workspaceId", "tabId", "handle", "title"],
             "alera.unfollow_agent" => &["assignmentId"],
-            "alera.message_worker" => {
-                &["assignmentId", "title", "text", "attachmentsFromMessageId"]
-            }
+            "alera.message_worker" => &[
+                "assignmentId",
+                "title",
+                "text",
+                "attachmentsFromMessageId",
+                "workType",
+                "userNamedAgentMessageId",
+            ],
             "alera.show_terminal" => &["workspaceId", "tabId"],
             "alera.show_changes" => &["workspaceId"],
             "alera.ask_user" => &[
@@ -716,6 +725,16 @@ impl ExtraRequest {
                 workspace_id: required("workspaceId")?,
             },
             "alera.propose_worker" => Self::StartWorker {
+                dispatch: crate::management_actions::DispatchRequest {
+                    work_type: chosen("workType")?
+                        .map(|kind| {
+                            alera_core::agent_order::valid_work_type(&kind)
+                                .then_some(kind)
+                                .ok_or("Invalid workType")
+                        })
+                        .transpose()?,
+                    user_message_id: message_of(args, "userNamedAgentMessageId")?,
+                },
                 workspace_id: required("workspaceId")?,
                 profile_id: match args.get("profileId") {
                     None | Some(Value::Null) => None,
@@ -859,6 +878,16 @@ impl ExtraRequest {
                 assignment_id: uuid("assignmentId")?,
             },
             "alera.message_worker" => Self::MessageWorker {
+                dispatch: crate::management_actions::DispatchRequest {
+                    work_type: chosen("workType")?
+                        .map(|kind| {
+                            alera_core::agent_order::valid_work_type(&kind)
+                                .then_some(kind)
+                                .ok_or("Invalid workType")
+                        })
+                        .transpose()?,
+                    user_message_id: message_of(args, "userNamedAgentMessageId")?,
+                },
                 assignment_id: uuid("assignmentId")?,
                 title: title()?,
                 text: instruction()?,
@@ -1181,7 +1210,7 @@ pub(crate) async fn dispatch(
             match call_host(runtime, auth, client, "managementMcp.catalog", None, None).await {
                 Ok(mut result) => {
                     if program.loads_first {
-                        management_mcp_guide::mark_loaded_first(&mut result);
+                        management_mcp_guide::mark_loaded_first(&mut result, program.caller);
                     }
                     client_catalog(result, compat)
                 }

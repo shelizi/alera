@@ -141,7 +141,11 @@ impl ServerActor {
                     item["assignedElsewhere"] = json!(true);
                 }
             }
-            found.push((rank(state), presence.map(|p| p.state_started_at).unwrap_or_default(), item));
+            found.push((
+                rank(state),
+                presence.map(|p| p.state_started_at).unwrap_or_default(),
+                item,
+            ));
         }
         for turn in store.agent_activity().await.map_err(stored)? {
             let Some(mut item) = place(&turn.workspace_id).filter(|_| !live.contains(&turn.tab_id))
@@ -349,6 +353,7 @@ impl ServerActor {
         id: &str,
         title: Option<&str>,
         text: &str,
+        dispatch: &crate::management_actions::DispatchRequest,
     ) -> HostResult<Value> {
         let store = self.runtime_store.clone();
         self.own_assignment(generation, id).await?;
@@ -356,6 +361,26 @@ impl ServerActor {
         let id = &store.newest_continuation(id).await.map_err(stored)?;
         let item = self.own_assignment(generation, id).await?;
         let accepted = item.state == BotAssignmentState::Accepted;
+        let idle_followed = item.profile_id == FOLLOWED_AGENT
+            && item.session_id.as_deref().and_then(|handle| self.agent_presence.get(handle))
+                .is_none_or(|presence| presence.state == AgentPresenceState::Done);
+        let new_work = accepted || idle_followed
+            || (item.state == BotAssignmentState::Reported && title.is_some());
+        let exception = if new_work && !item.is_of_a_bot() {
+            let chat = self
+                .management_agent
+                .mcp_session_owner(generation)
+                .map_err(action_error)?;
+            self.enforce_dispatch(
+                chat.as_deref(),
+                &item.agent_type,
+                &mut Default::default(),
+                dispatch,
+            )
+            .await?
+        } else {
+            None
+        };
         let preferences = store.management_preferences().await.map_err(stored)?;
         if !preferences.preferences.mcp_auto_approve {
             return Err(HostError::state(
@@ -396,8 +421,22 @@ impl ServerActor {
         let name = bots
             .bot(&item.bot_id)
             .map_or_else(String::new, |bot| bot.name.clone());
+        let instructions = if !item.is_of_a_bot()
+            && (accepted || (item.profile_id == FOLLOWED_AGENT && title.is_some()))
+        {
+            self.dispatch_instructions(&item.project_id).await
+        } else {
+            None
+        };
         let message = store
-            .post_bot_instruction(&name, &item, text, about.as_deref(), Utc::now())
+            .post_bot_instruction_with_dispatch_note(
+                &name,
+                &item,
+                text,
+                about.as_deref(),
+                instructions.as_deref(),
+                Utc::now(),
+            )
             .await
             .map_err(stored)?;
         self.notice_room(message.project_id.as_deref());
@@ -481,6 +520,9 @@ impl ServerActor {
         };
         let mut receipt = json!({"kind":kind,"assignmentId":id,"messageId":message.id,"link":message_link(&message.id),
             "deliveryStatus":delivery,"note":format!("{note}{next} Alera sends you a message when the Agent has answered, also while its own work still runs in the background, and when it has finished. So end your turn.")});
+        if let Some(id) = exception {
+            receipt["userNamedAgentMessageId"] = json!(id);
+        }
         if let Some(reason) = reason {
             receipt["reason"] = json!(reason);
         } else if delivery == Some(RoomDelivery::Queued) && !item.is_of_a_bot() {
@@ -496,8 +538,7 @@ impl ServerActor {
 
     pub(super) fn runs_in_its_terminal(&self, item: &BotAssignment) -> bool {
         let live = item.session_id.as_deref();
-        live.and_then(|id| self.sessions.get(id)).is_some_and(|live| {
-            live.running() && Some(live.instance_id()) == item.session_instance
-        })
+        live.and_then(|id| self.sessions.get(id))
+            .is_some_and(|live| live.running() && Some(live.instance_id()) == item.session_instance)
     }
 }

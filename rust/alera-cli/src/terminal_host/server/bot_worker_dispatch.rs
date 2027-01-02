@@ -5,7 +5,9 @@ use super::dispatch_profiles::dispatch_profile;
 use super::management_action_requests::{action_error, failed, uncertain};
 use super::work_titles::TitleOrigin;
 use super::ServerActor;
-use crate::management_actions::{ManagementAction, Outcome, WorkerChoice, WorkerTarget};
+use crate::management_actions::{
+    DispatchRequest, ManagementAction, Outcome, WorkerChoice, WorkerTarget,
+};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::agent_descriptor::{agent_descriptor, AgentHookStrategy};
 use alera_core::runtime::{
@@ -98,6 +100,61 @@ impl ServerActor {
             .map(|bot| bot.id))
     }
 
+    #[cfg(windows)]
+    fn observe_active_dispatch_disk(&self, workspace: &str) {
+        let Ok(setting) = std::env::var("ALERA_DISK_SPACE_THRESHOLDS_GB") else {
+            return;
+        };
+        let Ok(thresholds) =
+            serde_json::from_str::<std::collections::HashMap<String, u32>>(&setting)
+        else {
+            return;
+        };
+        if thresholds.values().all(|limit| *limit == 0) {
+            return;
+        }
+        let store = self.runtime_store.clone();
+        let workspace = workspace.to_owned();
+        let tick = self.bot_wakes.tick.clone();
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            let Ok(Some((drive, available, threshold))) =
+                tokio::task::spawn_blocking(move || sample_active_disk(&workspace, &thresholds))
+                    .await
+            else {
+                return;
+            };
+            let Ok(state) = store.room_state().await else {
+                return;
+            };
+            let Some(bot) = state.lead_bot_id else { return };
+            let Ok(chats) = store.room_chats().await else {
+                return;
+            };
+            let Some(chat) = chats
+                .into_iter()
+                .find(|chat| chat.project_id.is_none() && chat.bot_id == bot)
+            else {
+                return;
+            };
+            match store
+                .observe_dispatch_disk_space(
+                    &drive,
+                    available,
+                    threshold,
+                    &bot,
+                    &chat.chat_id,
+                    Utc::now(),
+                )
+                .await
+            {
+                Ok(true) => tick.ask(&inbox),
+                Ok(false) => {}
+                Err(error) => tracing::warn!(%error, "could not record a disk space reminder"),
+            }
+        });
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn propose_worker(
         &mut self,
@@ -108,11 +165,18 @@ impl ServerActor {
         title: Option<String>,
         text: String,
         despite_low_memory: bool,
+        dispatch: DispatchRequest,
     ) -> HostResult<Value> {
+        let chat = self
+            .management_agent
+            .mcp_session_owner(generation)
+            .map_err(action_error)?;
         if let Some(agent) = profile_id
             .as_deref()
             .and_then(|id| id.strip_prefix(EXTERNAL_PROFILE_PREFIX))
         {
+            self.enforce_dispatch(chat.as_deref(), "external", &mut choice.clone(), &dispatch)
+                .await?;
             return self
                 .propose_external_worker(generation, workspace_id, agent, choice, title, text)
                 .await;
@@ -123,19 +187,25 @@ impl ServerActor {
                 let profile = dispatch_profile(&self.runtime_store, &id)
                     .await?
                     .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
+                let mut choice = choice;
+                let exception = self
+                    .enforce_dispatch(chat.as_deref(), &profile.agent_type, &mut choice, &dispatch)
+                    .await?;
                 let model_note = self.check_worker_choice(&profile, &choice)?;
-                (profile, choice, model_note, None)
+                (
+                    profile,
+                    choice,
+                    model_note,
+                    exception.map(|id| json!({"userNamedAgentMessageId":id})),
+                )
             }
             None => {
-                let (profile, effective_choice, model_note, selection) =
-                    self.select_dispatch_target(workspace_id, &choice).await?;
+                let (profile, effective_choice, model_note, selection) = self
+                    .select_dispatch_target(workspace_id, &choice, &dispatch)
+                    .await?;
                 (profile, effective_choice, model_note, Some(selection))
             }
         };
-        let chat = self
-            .management_agent
-            .mcp_session_owner(generation)
-            .map_err(action_error)?;
         if let Some(bot) = self.bot_of_chat(chat.as_deref()).await? {
             self.runtime_store
                 .check_bot_dispatch(&bot, workspace_id)
@@ -151,6 +221,7 @@ impl ServerActor {
             profile_id: profile.id,
             profile_revision: profile.revision,
             profile_name: profile.name,
+            dispatch: Some(dispatch),
             choice,
         };
         let mut proposal = self
@@ -174,6 +245,22 @@ impl ServerActor {
         Ok(proposal)
     }
 
+    pub(super) async fn dispatch_instructions(&self, project_id: &str) -> Option<String> {
+        match crate::project_management::effective_project_config(&self.runtime_store, project_id)
+            .await
+        {
+            Ok(config) => config
+                .config
+                .dispatch_instructions
+                .map(|text| text.trim().to_owned())
+                .filter(|text| !text.is_empty()),
+            Err(error) => {
+                tracing::warn!(%error, "could not load project dispatch instructions");
+                None
+            }
+        }
+    }
+
     pub(super) async fn start_management_worker(
         &mut self,
         client_id: u64,
@@ -191,6 +278,24 @@ impl ServerActor {
                 .await
         {
             return failed("Workspace changed or is currently being mutated.");
+        }
+        let mut exception = None;
+        if let Some(dispatch) = &target.dispatch {
+            let mut choice = target.choice.clone();
+            match self
+                .enforce_dispatch(chat, &target.provider, &mut choice, dispatch)
+                .await
+            {
+                Ok(id) if choice == target.choice => exception = id,
+                Ok(_) => return failed("The dispatch order changed. Request a new proposal."),
+                Err(error) => return failed(&error.to_string()),
+            }
+        }
+        let mut text = text;
+        let instructions = self.dispatch_instructions(&workspace.project_id).await;
+        if let Some(instructions) = &instructions {
+            text.push_str("\n\nProject dispatch instructions:\n");
+            text.push_str(instructions);
         }
         if target.profile_id.starts_with(EXTERNAL_PROFILE_PREFIX) {
             return self
@@ -249,7 +354,7 @@ impl ServerActor {
         };
         if let Err(error) = self
             .runtime_store
-            .create_bot_assignment(new, Utc::now())
+            .create_bot_assignment_with_dispatch_note(new, instructions.is_some(), Utc::now())
             .await
         {
             return failed(&refusal(&error));
@@ -258,6 +363,10 @@ impl ServerActor {
         let mut outcome = self
             .launch_recorded_worker(Some(client_id), &bot, id, origin, target, &request)
             .await;
+        #[cfg(windows)]
+        if matches!(outcome, Outcome::Applied(_)) {
+            self.observe_active_dispatch_disk(&workspace.path);
+        }
         if matches!(outcome, Outcome::Applied(_) | Outcome::Uncertain(_)) {
             if let Err(error) = self
                 .runtime_store
@@ -270,6 +379,9 @@ impl ServerActor {
         if let Outcome::Applied(receipt) | Outcome::Failed(receipt) | Outcome::Uncertain(receipt) =
             &mut outcome
         {
+            if let Some(user_message) = &exception {
+                receipt["userNamedAgentMessageId"] = json!(user_message);
+            }
             match self.link_of_work(id).await {
                 Ok(link) => receipt["link"] = json!(link),
                 Err(error) => tracing::warn!("a worker start has no link: {error}"),
@@ -451,4 +563,35 @@ impl ServerActor {
                 .await
                 .is_ok_and(|settings| settings.is_enabled(agent))
     }
+}
+
+#[cfg(windows)]
+fn sample_active_disk(
+    workspace: &str,
+    thresholds: &std::collections::HashMap<String, u32>,
+) -> Option<(String, u64, u32)> {
+    use std::path::{Component, Prefix};
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+    // The launch already accessed this path. Never enumerate or query other drives.
+    let path = dunce::canonicalize(workspace).ok()?;
+    let Component::Prefix(prefix) = path.components().next()? else {
+        return None;
+    };
+    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
+        return None;
+    };
+    let drive = format!("{}:", char::from(letter.to_ascii_uppercase()));
+    let threshold = *thresholds.get(&drive)?;
+    if threshold == 0 {
+        return None;
+    }
+    use std::os::windows::ffi::OsStrExt;
+    let directory: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut available = 0;
+    // SAFETY: the directory is NUL-terminated and the output is valid for this call.
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(directory.as_ptr()), Some(&mut available), None, None) }
+        .ok()?;
+    Some((drive, available, threshold))
 }

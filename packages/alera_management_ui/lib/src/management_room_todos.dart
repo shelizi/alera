@@ -56,6 +56,11 @@ class ManagementRoomTodos {
     refresh();
   }, _failed);
 
+  Future<bool> keepOpen(ManagementLeadTodo todo, bool enabled) => act(() async {
+    await client().saveLeadTodo(id: todo.id, keepOpenOnAcceptance: enabled);
+    refresh();
+  }, _failed);
+
   void delete(String id) {
     if (_waiting.containsKey(id) || _gone.contains(id)) return;
     _waiting[id] = (client(), Timer(managementTodoUndoTime, () => _send(id)));

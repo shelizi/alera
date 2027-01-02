@@ -59,12 +59,23 @@ const LOADED_FIRST: [&str; 7] = [
     "alera.propose_edit",
 ];
 
+const LEAD_LOADED_FIRST: [&str; 5] = [
+    "alera.upsert_todo",
+    "alera.check_assignment",
+    "alera.keep_assignment_open",
+    "alera.set_schedule",
+    "alera.read_terminal_screen",
+];
+
 /// Marks what Claude Code loads without a search. The list has only what the
 /// conversation can use, so nothing else is marked.
-pub(crate) fn mark_loaded_first(catalog: &mut Value) {
+pub(crate) fn mark_loaded_first(catalog: &mut Value, caller: Option<Caller>) {
     let tools = catalog["tools"].as_array_mut().into_iter().flatten();
+    let lead = caller.is_some_and(Caller::leads);
     for tool in tools {
-        if LOADED_FIRST.iter().any(|name| tool["name"] == *name) {
+        let eager = LOADED_FIRST.iter().any(|name| tool["name"] == *name)
+            || (lead && LEAD_LOADED_FIRST.iter().any(|name| tool["name"] == *name));
+        if eager {
             tool["_meta"] = json!({"anthropic/alwaysLoad": true});
         }
     }
@@ -102,7 +113,7 @@ mod tests {
         for caller in Caller::ALL {
             let plain = catalog_for(caller);
             let mut marked = plain.clone();
-            mark_loaded_first(&mut marked);
+            mark_loaded_first(&mut marked, Some(caller));
             let mut count = 0;
             for tool in marked["tools"].as_array_mut().unwrap() {
                 if let Some(meta) = tool.as_object_mut().unwrap().remove("_meta") {
@@ -110,10 +121,22 @@ mod tests {
                     count += 1;
                 }
             }
-            let allowed = LOADED_FIRST.iter();
+            let allowed = LOADED_FIRST
+                .iter()
+                .chain(LEAD_LOADED_FIRST.iter().filter(|_| caller.leads()));
             let allowed = allowed.filter(|tool| check(caller, tool).is_ok());
             assert_eq!(count, allowed.count());
             assert_eq!(marked, plain, "nothing else changed");
+            if caller.leads() {
+                let bytes: usize = plain["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|tool| LEAD_LOADED_FIRST.iter().any(|name| tool["name"] == *name))
+                    .map(|tool| tool.to_string().len())
+                    .sum();
+                println!("Additional eager lead tool definitions: {bytes} serialized bytes");
+            }
         }
     }
 }

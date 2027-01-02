@@ -49,12 +49,15 @@ class ManagementDispatchOrderRowDraft {
     required this.agent,
     String? model,
     String? effort,
+    List<String> excludedWorkTypes = const [],
   }) : model = TextEditingController(text: model ?? ''),
-       effort = TextEditingController(text: effort ?? '');
+       effort = TextEditingController(text: effort ?? ''),
+       excluded = TextEditingController(text: excludedWorkTypes.join(', '));
 
   String agent;
   final TextEditingController model;
   final TextEditingController effort;
+  final TextEditingController excluded;
 
   ManagementDispatchOrderEntry toEntry() {
     final trimmedModel = model.text.trim();
@@ -63,12 +66,18 @@ class ManagementDispatchOrderRowDraft {
       agent: agent,
       model: trimmedModel.isEmpty ? null : trimmedModel,
       effort: trimmedEffort.isEmpty ? null : trimmedEffort,
+      excludedWorkTypes: excluded.text
+          .split(',')
+          .map((kind) => kind.trim())
+          .where((kind) => kind.isNotEmpty)
+          .toList(),
     );
   }
 
   void dispose() {
     model.dispose();
     effort.dispose();
+    excluded.dispose();
   }
 }
 
@@ -469,6 +478,14 @@ class _ManagementDispatchOrderRowState
               ),
             ],
           ),
+          if (!widget.lead)
+            TextField(
+              controller: draft.excluded,
+              enabled: widget.enabled,
+              decoration: const InputDecoration(
+                label: ManagementText('Excluded Work Types'),
+              ),
+            ),
           if (!_loading && !needsCustom && (_modelCustom || _effortCustom))
             Align(
               alignment: AlignmentDirectional.centerStart,
