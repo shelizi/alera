@@ -4,7 +4,7 @@ An Agent that worked for a long time, or whose cache expired on a long conversat
 
 ## When
 
-Only a message of the lead, and only when all work of that tab is accepted, failed or lost. Work that runs, waits for a check, was sent back, waits for the user, was stopped (also by a quota) or is held keeps its conversation, whatever its length or cache. Words of the user always go where the user sent them.
+Only a message of the lead, and only when all work of that tab is accepted, stopped, failed or lost. Work that runs, waits for a check, was sent back, waits for the user or was stopped by a quota keeps its conversation, whatever its length or cache. Words of the user always go where the user sent them.
 
 Then one of these has to be true:
 

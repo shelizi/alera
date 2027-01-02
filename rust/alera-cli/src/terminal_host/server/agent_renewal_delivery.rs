@@ -239,11 +239,12 @@ impl ServerActor {
         if settings.mode != Mode::Auto {
             return Ok(false);
         }
+        let paused = store.open_bot_quota_pauses_map().await?;
         if store
             .assignments_of_tab(&tab_id)
             .await?
             .iter()
-            .any(unfinished)
+            .any(|work| unfinished(work, paused.contains_key(&work.id)))
         {
             return Ok(false);
         }

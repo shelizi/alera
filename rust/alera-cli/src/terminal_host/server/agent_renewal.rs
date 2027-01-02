@@ -261,6 +261,7 @@ impl ServerActor {
             let record = self.runtime_store.find_workspace_tab(tab).await?;
             since = record.map(|record| record.created_at);
         }
+        let paused = self.runtime_store.open_bot_quota_pauses_map().await?;
         Ok(Facts {
             compactions: kept.map_or(0, |kept| kept.compactions),
             jobs: work
@@ -268,7 +269,9 @@ impl ServerActor {
                 .filter(|item| since.is_none_or(|since| item.created_at >= since))
                 .count() as u32,
             hours: since.map_or(0, |since| (now - since).num_hours()),
-            unfinished: work.iter().any(unfinished),
+            unfinished: work
+                .iter()
+                .any(|item| unfinished(item, paused.contains_key(&item.id))),
             ..facts_of_cache(cache, now)
         })
     }
@@ -324,10 +327,15 @@ pub(super) fn word(view: &Value) -> Value {
     }
 }
 
-/// Accepted, failed and lost work is over. All else keeps its conversation.
-pub(super) fn unfinished(item: &BotAssignment) -> bool {
+/// Accepted, failed, lost and stopped work is over. Work that a quota stopped
+/// goes on later, and all else keeps its conversation too.
+pub(super) fn unfinished(item: &BotAssignment, waits_for_quota: bool) -> bool {
     use alera_core::runtime::BotAssignmentState as State;
-    !matches!(item.state, State::Accepted | State::Failed | State::Lost)
+    match item.state {
+        State::Accepted | State::Failed | State::Lost => false,
+        State::Stopped => waits_for_quota,
+        _ => true,
+    }
 }
 
 #[cfg(test)]

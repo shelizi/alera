@@ -113,7 +113,7 @@ fn an_older_store_takes_the_defaults() {
 }
 
 #[tokio::test]
-async fn only_accepted_failed_and_lost_work_is_over() {
+async fn only_work_that_ended_for_good_is_over() {
     use crate::terminal_host::server::bot_worker_tracking_tests::working;
     use alera_core::runtime::BotAssignmentState as State;
     let fixture = working("claude").await;
@@ -124,13 +124,15 @@ async fn only_accepted_failed_and_lost_work_is_over() {
         (State::Running, true),
         (State::NeedsInput, true),
         (State::Reported, true),
-        (State::Stopped, true),
+        (State::Stopped, false),
         (State::Uncertain, true),
         (State::Accepted, false),
         (State::Failed, false),
         (State::Lost, false),
     ] {
         item.state = state;
-        assert_eq!(unfinished(&item), open, "{state:?}");
+        assert_eq!(unfinished(&item, false), open, "{state:?}");
     }
+    item.state = State::Stopped;
+    assert!(unfinished(&item, true));
 }
