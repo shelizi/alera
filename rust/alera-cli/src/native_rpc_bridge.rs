@@ -440,6 +440,7 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "agentQuota.snapshot" => &["forceRefresh", "provider", "accountId"],
         "agentQuota.history" => &["provider", "accountId", "periodLabel"],
         "agentQuota.restoreForecast" => &["provider", "periodLabel"],
+        "agentQuota.consumeCodexResetCredit" => &["offerRevision", "clientMutationId"],
         "gitFavorites.forWorkspace" => &["rootPath"],
         "gitFavorites.forDirectory" => &["rootPath", "directory"],
         "tab.pin.list" => &["workspaceId", "includeTitles", "includeTitleGeneration"],
@@ -501,6 +502,13 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 || !valid_display_name(&payload["periodLabel"], 128)
             {
                 return Err(anyhow!("Invalid quota forecast"));
+            }
+        }
+        "agentQuota.consumeCodexResetCredit" => {
+            if !valid_id(&payload["offerRevision"], 128)
+                || !valid_id(&payload["clientMutationId"], 128)
+            {
+                return Err(anyhow!("Invalid Codex reset request"));
             }
         }
         "agentQuota.snapshot" => {
@@ -838,6 +846,7 @@ fn translate_method(method: &str) -> &'static str {
         "agentQuota.snapshot" => "agentQuota.snapshot",
         "agentQuota.history" => "agentQuota.history",
         "agentQuota.restoreForecast" => "agentQuota.restoreForecast",
+        "agentQuota.consumeCodexResetCredit" => "agentQuota.consumeCodexResetCredit",
         "gitFavorites.forWorkspace" => "gitFavorites.forWorkspace",
         "gitFavorites.forDirectory" => "gitFavorites.forDirectory",
         "tab.pin.list" => "tab.pin.list",
@@ -920,6 +929,8 @@ async fn host_data(
 fn request_timeout(method: &str) -> Duration {
     match method {
         "agentQuota.snapshot" => Duration::from_millis(QUOTA_DEADLINE_MS),
+        // The Host reads the account again before it uses the credit.
+        "agentQuota.consumeCodexResetCredit" => Duration::from_secs(45),
         // These cross the relay to another computer.
         "peerHosts.list" | "peerHosts.connect" | "peerHosts.refresh" => PEER_TIMEOUT,
         _ => external_agent_methods::request_timeout(method).unwrap_or(REQUEST_TIMEOUT),

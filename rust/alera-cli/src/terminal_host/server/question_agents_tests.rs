@@ -1,7 +1,7 @@
 use super::super::bot_work_requests_tests::tool;
 use super::super::bot_worker_dispatch_tests::Fixture;
 use super::super::bot_worker_tracking_tests::{hook, working};
-use super::super::room_delivery_tests::{call, page, post, room};
+use super::super::room_delivery_tests::{call, make_group_chat, page, post, room};
 use super::{write_outcome, CHANGED};
 use crate::terminal_host::session::PtyWriteCompletion;
 use crate::terminal_host::session::{PtyEvent, Session, NOT_SUBMITTED, NOT_TYPED};
@@ -111,6 +111,7 @@ async fn the_bot_hears_what_an_agent_without_open_work_says_after_the_press() {
     session.agent_identity.detected = Some("claude");
     let instance = session.instance_id();
     let mut writes = session.capture_test_write_receipts();
+    make_group_chat(&mut fixture).await;
     hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
     hook(&mut fixture, "claude", &native, "Stop", "I may not push.").await;
     fixture.actor.rooms.typed.desktops.insert(1);
@@ -180,6 +181,7 @@ async fn card_for_running_agent(
     session.agent_identity.declared = Some("claude".into());
     session.agent_identity.detected = Some("claude");
     let writes = session.capture_test_write_receipts();
+    make_group_chat(&mut fixture).await;
     hook(&mut fixture, "claude", native, "UserPromptSubmit", "").await;
     hook(&mut fixture, "claude", native, "Stop", "I may not push.").await;
     fixture.actor.rooms.typed.desktops.insert(1);
