@@ -71,7 +71,8 @@ impl PrivatePreferenceState {
 
 enum CloudAction {
     Refresh,
-    SetOrigin(String),
+    /// The second says to enable the new server at once.
+    SetOrigin(String, bool),
     SetEnabled {
         origin: String,
         enabled: bool,
@@ -162,7 +163,7 @@ impl Workbench {
         };
         self.private_cloud_preferences = PrivatePreferenceState::default();
         self.forget_lead_settings();
-        let replace_draft = matches!(&action, CloudAction::SetOrigin(_))
+        let replace_draft = matches!(&action, CloudAction::SetOrigin(..))
             || self.private_cloud_input.read(cx).query().is_empty()
             || self
                 .private_cloud_snapshot
@@ -178,7 +179,18 @@ impl Workbench {
                 let result: std::io::Result<(Option<serde_json::Value>,Option<String>)> = (|| {
                     let status = match action {
                         CloudAction::Refresh => bridge.private_cloud_status()?,
-                        CloudAction::SetOrigin(origin) => bridge.private_cloud_set_origin(&origin)?,
+                        CloudAction::SetOrigin(origin, connect) => {
+                            let status = bridge.private_cloud_set_origin(&origin)?;
+                            // Only when the user asked for it: consent is never
+                            // carried over to another server.
+                            let active = status["activeOrigin"].as_str().map(str::to_owned);
+                            match active {
+                                Some(active) if connect && status["restartRequired"] != true => {
+                                    bridge.private_cloud_set_enabled(&active, true)?
+                                }
+                                _ => status,
+                            }
+                        }
                         CloudAction::SetEnabled{origin,enabled} => bridge.private_cloud_set_enabled(&origin,enabled)?,
                         CloudAction::SignIn(provider) => {
                             let reply = bridge.private_cloud_sign_in(provider)?;
@@ -596,12 +608,23 @@ impl Workbench {
                     .on_click(cx.listener(|view,_,_,cx|{
                         let origin=view.private_cloud_input.read(cx).query().trim().to_owned();
                         if !origin.is_empty() && origin.len() <= 2048 {
-                            view.run_private_cloud(CloudAction::SetOrigin(origin),cx);
+                            view.run_private_cloud(CloudAction::SetOrigin(origin, false),cx);
                         }
                     })))
+                .when(enabled, |row| row.child(native_components::compact_action("private-cloud-save-connect",tr(locale, "Save And Connect"),idle && !pending)
+                    .on_click(cx.listener(|view,_,_,cx|{
+                        let origin=view.private_cloud_input.read(cx).query().trim().to_owned();
+                        if !origin.is_empty() && origin.len() <= 2048 {
+                            view.run_private_cloud(CloudAction::SetOrigin(origin, true),cx);
+                        }
+                    }))))
                 .child(native_components::compact_action("private-cloud-refresh",tr(locale,"Refresh"),idle)
                     .on_click(cx.listener(|view,_,_,cx|view.refresh_private_cloud(cx)))))
             .child(div().text_sm().child(format!("{}: {relay}", tr(locale, "Relay"))))
+            .children(snapshot
+                .and_then(|v| v["relayStatus"]["lastError"].as_str())
+                .filter(|_| relay != "connected")
+                .map(|error| div().text_xs().text_color(rgb(MUTED)).child(error.to_owned())))
             .child(div().text_sm().child(format!("{}: {email}", tr(locale, "Account"))));
         if snapshot.is_some_and(|v| v["environmentOverride"] == true) {
             panel = panel.child(

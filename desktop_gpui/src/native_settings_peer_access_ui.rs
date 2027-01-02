@@ -6,7 +6,7 @@ use crate::native_settings_row::{
     divided_rows, setting_button_row, setting_note, setting_row, setting_switch_row, setting_text,
     CONTROL_WIDTH,
 };
-use alera_gpui_desktop::peer_access_model::risk_description_key;
+use alera_gpui_desktop::peer_access_model::{missing_setup, profile_risks, risk_description_key};
 use alera_gpui_desktop::settings_menu_catalog::{
     first_matching_group_index_localized, section as catalog_section,
 };
@@ -64,6 +64,38 @@ fn fold_toggle(
         false,
         false,
     )
+}
+
+/// All of them, also those added later, or only the chosen ones.
+fn scope_choice(
+    locale: UiLocale,
+    projects: bool,
+    all: bool,
+    ready: bool,
+    cx: &mut Context<Workbench>,
+) -> gpui::AnyElement {
+    let (id, every, some) = if projects {
+        ("peer-projects", "All Projects", "Selected Projects Only")
+    } else {
+        ("peer-agents", "All Agents", "Selected Agents Only")
+    };
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_2()
+        .child(
+            native_components::action_button(format!("{id}-all"), tr(locale, every), all, false)
+                .disabled(!ready)
+                .on_click(cx.listener(move |view, _, _, cx| view.set_peer_all(projects, true, cx))),
+        )
+        .child(
+            native_components::action_button(format!("{id}-some"), tr(locale, some), !all, false)
+                .disabled(!ready)
+                .on_click(
+                    cx.listener(move |view, _, _, cx| view.set_peer_all(projects, false, cx)),
+                ),
+        )
+        .into_any_element()
 }
 
 fn checkbox_row(
@@ -270,7 +302,8 @@ impl Workbench {
         let is_open = snapshot["open"] == true;
         let server_enabled = snapshot["settings"]["enabled"] == true;
         let relay_state = snapshot["relay"]["state"].as_str().unwrap_or("disabled");
-        let relay_detail = if server_enabled && !is_open {
+        let nothing = missing_setup(snapshot).contains(&"No project is open to other computers.");
+        let relay_detail = if server_enabled && nothing {
             "Enabled, but no project is selected so nothing is offered."
         } else {
             match relay_state {
@@ -300,6 +333,57 @@ impl Workbench {
                             .text_xs()
                             .text_color(rgb(AGENT_WAITING))
                             .child(state.error_message.clone()),
+                    )
+                    .into_any_element(),
+            );
+        }
+        // A paired computer can be given nothing until these are done.
+        if snapshot["sources"]
+            .as_array()
+            .is_some_and(|sources| !sources.is_empty())
+        {
+            for line in missing_setup(snapshot) {
+                rows.push(
+                    div()
+                        .p_4()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(AGENT_WAITING))
+                                .child(tr(locale, line)),
+                        )
+                        .into_any_element(),
+                );
+            }
+        }
+        // A Host that cannot rename this computer says no name.
+        if let Some(system) = snapshot["systemName"].as_str() {
+            rows.push(
+                div()
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(setting_text(
+                        format!(
+                            "{}: {}",
+                            tr(locale, "Computer Name"),
+                            snapshot["computerName"].as_str().unwrap_or(system)
+                        ),
+                        tr(locale, "Leave it empty to use the name of the system."),
+                    ))
+                    .child(field(&state.name_input))
+                    .child(
+                        div().flex().child(
+                            native_components::action_button(
+                                "peer-computer-name-save",
+                                tr(locale, "Save Name"),
+                                false,
+                                false,
+                            )
+                            .disabled(!ready)
+                            .on_click(cx.listener(|view, _, _, cx| view.save_computer_name(cx))),
+                        ),
                     )
                     .into_any_element(),
             );
@@ -359,18 +443,17 @@ impl Workbench {
                 cx.listener(|view, on: &bool, window, cx| {
                     let locale = view.settings_menu_locale;
                     if *on {
+                        let (message, risky) = view.peer_enable_words(locale);
                         confirm_settings_action(
                             tr(locale, "Enable Access From Other Computers?"),
-                            tr(
-                                locale,
-                                "Allowing other computers to dispatch work carries real risk. Agents run as the current user on this computer, and project limits are not a sandbox.",
-                            ),
+                            message,
                             tr(locale, "Enable Access"),
                             tr(locale, "Cancel"),
                             true,
-                            |view, _, cx| {
+                            move |view, _, cx| {
                                 if let Some(draft) = view.peer_access_ui.draft.as_mut() {
                                     draft.enabled = true;
+                                    draft.profiles.extend(risky.clone());
                                     view.peer_access_ui.error_message.clear();
                                     cx.notify();
                                 }
@@ -435,7 +518,7 @@ impl Workbench {
         rows.push(
             setting_row(
                 tr(locale, "Daily Task Limit"),
-                tr(locale, "Maximum remote tasks accepted per day (1 to 200)."),
+                tr(locale, "Maximum remote tasks accepted per day (1 to 1000)."),
                 CONTROL_WIDTH,
                 field(&state.daily_limit_input),
             )
@@ -451,11 +534,11 @@ impl Workbench {
                 .filter_map(|project| {
                     let id = project["id"].as_str()?.to_owned();
                     let name = project["name"].as_str().unwrap_or(&id).to_owned();
-                    let checked = draft.project_ids.contains(&id);
+                    let checked = draft.all_projects || draft.project_ids.contains(&id);
                     Some(checkbox_row(
                         format!("peer-project-{id}"),
                         checked,
-                        ready,
+                        ready && !draft.all_projects,
                         name,
                         cx.listener(move |view, next: &bool, _, cx| {
                             if let Some(draft) = view.peer_access_ui.draft.as_mut() {
@@ -477,7 +560,7 @@ impl Workbench {
             let chosen = all
                 .iter()
                 .filter_map(|project| project["id"].as_str())
-                .filter(|id| draft.project_ids.contains(*id));
+                .filter(|id| draft.all_projects || draft.project_ids.contains(*id));
             chosen.count()
         });
         let toggle = (!project_children.is_empty() && project_count > 0).then(|| {
@@ -502,6 +585,13 @@ impl Workbench {
                         "Choose which projects other computers can dispatch work into. Project limits are not a sandbox.",
                     ),
                 ))
+                .child(scope_choice(locale, true, draft.all_projects, ready, cx))
+                .when(draft.all_projects, |rows| {
+                    rows.child(setting_note(tr(
+                        locale,
+                        "All projects are currently open, including those you add later.",
+                    )))
+                })
                 .child(
                     div()
                         .flex()
@@ -510,7 +600,7 @@ impl Workbench {
                         .child(div().flex_1().text_sm().text_color(rgb(TEXT)).child(count))
                         .children(toggle),
                 )
-                .when(projects_open || project_count == 0, |rows| {
+                .when((projects_open && !draft.all_projects) || project_count == 0, |rows| {
                     rows.children(project_children)
                 })
                 .into_any_element(),
@@ -533,6 +623,60 @@ impl Workbench {
                 .into_any_element(),
         );
         divided_rows(rows).into_any_element()
+    }
+
+    /// What turning access on agrees to, and the consents it stands for.
+    fn peer_enable_words(
+        &self,
+        locale: UiLocale,
+    ) -> (String, std::collections::BTreeMap<String, BTreeSet<String>>) {
+        let mut words = vec![tr(
+            locale,
+            "Allowing other computers to dispatch work carries real risk. Agents run as the current user on this computer, and project limits are not a sandbox.",
+        )];
+        let mut risky = std::collections::BTreeMap::new();
+        let state = &self.peer_access_ui;
+        let (Some(snapshot), Some(draft)) = (state.snapshot.as_ref(), state.draft.as_ref()) else {
+            return (words.remove(0), risky);
+        };
+        if draft.all_projects {
+            words.push(tr(
+                locale,
+                "All projects are currently open. You can limit them on this page.",
+            ));
+        }
+        if draft.all_agents {
+            words.push(tr(
+                locale,
+                "All Agents are currently allowed. You can limit them on this page.",
+            ));
+        }
+        let mut listed = Vec::new();
+        for profile in snapshot["profiles"].as_array().into_iter().flatten() {
+            let Some(id) = profile["id"].as_str() else {
+                continue;
+            };
+            let risks = profile_risks(profile);
+            let chosen = draft.all_agents || draft.profiles.contains_key(id);
+            if risks.is_empty() || !chosen {
+                continue;
+            }
+            let name = profile["name"].as_str().unwrap_or(id);
+            let lines: Vec<String> = risks
+                .iter()
+                .map(|marker| format!("- {}", risk_label(locale, marker)))
+                .collect();
+            listed.push(format!("{name}\n{}", lines.join("\n")));
+            risky.insert(id.to_owned(), risks.into_iter().collect());
+        }
+        if !listed.is_empty() {
+            words.push(tr(
+                locale,
+                "These Agents act without asking for permission. Approved computers can run them on this computer without these safeguards:",
+            ));
+            words.extend(listed);
+        }
+        (words.join("\n\n"), risky)
     }
 
     fn render_peer_agents_group(
@@ -566,10 +710,12 @@ impl Workbench {
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect();
-                let selected = state
-                    .draft
-                    .as_ref()
-                    .is_some_and(|draft| draft.profiles.contains_key(&id));
+                let every = state.draft.as_ref().is_some_and(|draft| draft.all_agents);
+                let selected = every
+                    || state
+                        .draft
+                        .as_ref()
+                        .is_some_and(|draft| draft.profiles.contains_key(&id));
                 let consent_complete = selected && self.peer_profile_is_consented(&id, &risks);
                 if selected {
                     chosen += 1;
@@ -618,7 +764,7 @@ impl Workbench {
                                 .child(div().flex_1().min_w_0().child(checkbox_row(
                                     format!("peer-profile-{id}"),
                                     selected,
-                                    ready,
+                                    ready && !every,
                                     format!("{name} ({agent_type})"),
                                     cx.listener(move |view, _, window, cx| {
                                         view.toggle_peer_profile_consent(
@@ -703,6 +849,14 @@ impl Workbench {
                     )),
                 )
                 .into_any_element()];
+        let every = state.draft.as_ref().is_some_and(|draft| draft.all_agents);
+        all.insert(
+            0,
+            div()
+                .p_4()
+                .child(scope_choice(locale, false, every, ready, cx))
+                .into_any_element(),
+        );
         if open {
             all.extend(rows);
         }
@@ -1002,17 +1156,24 @@ impl Workbench {
     ) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
         let ready = !self.peer_access_ui.busy;
-        let global_projects: BTreeSet<String> = snapshot["settings"]["projectIds"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
+        let saved = PeerAccessDraft::from_value(&snapshot["settings"]);
+        let listed = |key: &str| snapshot[key].as_array().into_iter().flatten();
+        let global_projects: BTreeSet<String> = listed("projects")
+            .filter_map(|project| project["id"].as_str())
+            .filter(|id| saved.all_projects || saved.project_ids.contains(*id))
             .map(str::to_owned)
             .collect();
-        let global_profiles: BTreeSet<String> = snapshot["settings"]["profiles"]
-            .as_object()
-            .map(|obj| obj.keys().cloned().collect())
-            .unwrap_or_default();
+        let global_profiles: BTreeSet<String> = listed("profiles")
+            .filter_map(|profile| Some((profile["id"].as_str()?, profile_risks(profile))))
+            .filter(|(id, risks)| {
+                alera_gpui_desktop::peer_access_model::allows_profile(
+                    saved.all_agents,
+                    risks,
+                    saved.profiles.get(*id),
+                )
+            })
+            .map(|(id, _)| id.to_owned())
+            .collect();
         let mut children: Vec<gpui::AnyElement> = vec![
             setting_note(tr(
                 locale,
@@ -1311,9 +1472,8 @@ mod tests {
 
     #[test]
     fn only_a_search_for_the_group_points_into_it() {
-        let points = |query| {
-            search_points_at(query, UiLocale::English, "mobileDevices", "Link A Device")
-        };
+        let points =
+            |query| search_points_at(query, UiLocale::English, "mobileDevices", "Link A Device");
         assert!(points("Link A Device"));
         assert!(!points(""));
         assert!(!points("no such setting"));
