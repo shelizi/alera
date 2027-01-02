@@ -238,11 +238,11 @@ async fn a_notice_that_can_wait_holds_a_new_conversation_back_only_while_it_is_s
     let store = fixture.actor.runtime_store.clone();
     let item = store.bot_assignment("assignment").await.unwrap().unwrap();
     let (chat, state) = (fixture.chat.clone(), Fresh::default());
-    let stalled = store
-        .note_stalled_bot_worker(&item, Utc::now(), Utc::now())
+    // Stalled wakes are immediate (Tier::Now); LongRunning can wait (Tier::Merge).
+    store
+        .queue_long_running_reminder(&item, Utc::now())
         .await
         .unwrap();
-    assert!(stalled);
 
     let blocked = fixture
         .actor

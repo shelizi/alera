@@ -9,7 +9,7 @@ use super::bot_quota_recovered::{
     account_quota_state, resolve_worker_account_key, AccountQuotaState,
 };
 use super::bot_worker_dispatch::worker_prompt_with;
-use super::management_action_requests::Outcome;
+use crate::management_actions::{DispatchRequest, Outcome, WorkerChoice, WorkerTarget};
 use super::quota_screen::{
     classify_quota_text, inspect_terminal_quota, menu_has_explicit_esc_dismiss,
     parse_osc_7501_latest, raw_has_quota_menu, screen_is_safe_to_resume, Osc7501Status,
@@ -21,7 +21,6 @@ use super::terminal_startup_commands::provider_resume_id;
 use super::work_titles::TitleOrigin;
 use super::ServerActor;
 use crate::agent_quota::{agent_quota_verdict, quota_can_be_read, QuotaVerdict};
-use crate::management_actions::{DispatchRequest, WorkerChoice, WorkerTarget};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_presence::{AgentPresence, AgentPresenceState};
 use crate::terminal_host::protocol::event;
@@ -204,13 +203,17 @@ pub(super) fn quota_wake_detail(
             "Quota wait exceeded the handover threshold; this work was handed over to {} as assignment {}. The original Agent was ended.",
             handover.to_profile_name, handover.new_assignment_id
         )
-    } else if pause.handover_notified_at.is_some() {
-        "Quota wait exceeded the handover threshold, but Alera did not auto-hand over (ask-lead mode, user-named/followed Agent, no available replacement in dispatchOrder, a dispatch check refused it, handover cap of 2 reached, the original Agent could not be ended, or the launch failed). Please decide whether to wait or reassign."
-            .to_owned()
     } else if pause.limit_reached_at.is_some()
         || pause.consecutive_auto_resumes >= MAX_CONSECUTIVE_AUTO_RESUMES
     {
-        "Alera already auto-resumed this work 3 times in a row and it hit quota again. Auto-resume is stopped; please inspect quota or decide how to proceed.".to_owned()
+        if pause.handover_notified_at.is_some() {
+            "Alera already auto-resumed this work 3 times in a row and it hit quota again. Auto-resume is stopped, and Alera did not auto-hand over; please inspect quota or decide how to proceed.".to_owned()
+        } else {
+            "Alera already auto-resumed this work 3 times in a row and it hit quota again. Auto-resume is stopped; please inspect quota or decide how to proceed.".to_owned()
+        }
+    } else if pause.handover_notified_at.is_some() {
+        "Quota wait exceeded the handover threshold, but Alera did not auto-hand over (ask-lead mode, user-named/followed Agent, no available replacement in dispatchOrder, a dispatch check refused it, handover cap of 2 reached, the original Agent could not be ended, or the launch failed). Please decide whether to wait or reassign."
+            .to_owned()
     } else if pause.unverified_notified_at.is_some() {
         "Alera could not safely send the resume prompt (the tab, Agent, or conversation could not be verified, or the Terminal stayed busy), so nothing was sent. Please inspect or continue it manually.".to_owned()
     } else if !auto_resume_enabled {

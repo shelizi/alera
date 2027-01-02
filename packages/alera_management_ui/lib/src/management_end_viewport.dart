@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import 'management_held_list.dart';
 import 'management_transcript_pivot.dart';
 
 /// A scroll view that may hang at its lower edge with [anchor], where the
@@ -151,8 +152,7 @@ class _RenderEndViewport extends RenderViewport {
     while (part is RenderSliverPadding) {
       part = part.child;
     }
-    final row = part is RenderSliverMultiBoxAdaptor ? part.firstChild : null;
-    final height = row == null ? 0.0 : row.size.height;
+    final height = managementFirstRowExtent(part);
     final wanted = place.within * (height + place.lead) - place.lead;
     // Never further than where the last row stands at the lower edge.
     final end = center!.geometry!.scrollExtent - size.height;

@@ -158,7 +158,7 @@ fn quota_pace_scope(
     let account = account.filter(|text| !text.trim().is_empty())?;
     let plan = plan.filter(|text| !text.trim().is_empty())?;
     let key = serde_json::to_vec(&(account, plan, qualifier)).ok()?;
-    Some(format!("{:x}", Sha256::digest(key)))
+    Some(hex::encode(Sha256::digest(key)))
 }
 
 #[derive(Clone, Debug, Default)]

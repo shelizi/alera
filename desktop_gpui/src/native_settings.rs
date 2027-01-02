@@ -462,6 +462,9 @@ impl NativeSettings {
             "terminal.fontSize" => value
                 .as_f64()
                 .is_some_and(|v| v.is_finite() && (8.0..=48.0).contains(&v)),
+            _ if alera_core::desktop_settings_contract::lead_wake_preference(path) => {
+                alera_core::desktop_settings_contract::valid_lead_wake_preference(path, value)
+            }
             _ => false,
         }
     }
@@ -1239,7 +1242,11 @@ mod tests {
             "aiDictation.transcriptionEngine":"localWhisper",
             "aiDictation.language":null,
             "aiDictation.rewriteMode":"off",
-            "aiDictation.timeoutSeconds":60
+            "aiDictation.timeoutSeconds":60,
+            "agents.combineWorkerReports":true,
+            "agents.leadWakeMergeMinutes":5,
+            "agents.reportMergeCount":3,
+            "agents.sendReportsForWaitingTodos":true
         });
         snapshot["values"].as_object_mut().unwrap().extend(additional.as_object().unwrap().clone());
         snapshot["values"][alera_core::whisper_models::LOCAL_MODEL_PATH] = json!(alera_core::whisper_models::DEFAULT_MODEL);

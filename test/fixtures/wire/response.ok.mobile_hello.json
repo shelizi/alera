@@ -4,6 +4,7 @@
   "payload": {
     "protocolVersion": 1,
     "runtime": "alera",
+    "hostName": "<hostName:1>",
     "runtimeCapabilities": [
       "mobileManagementAgentV1",
       "mobileManagementAttentionV1",

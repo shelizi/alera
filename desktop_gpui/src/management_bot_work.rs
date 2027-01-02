@@ -181,6 +181,18 @@ pub struct CurrentUsage {
     pub tokens: Option<i64>,
 }
 
+impl Eq for CurrentUsage {}
+
+impl std::hash::Hash for CurrentUsage {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.status.hash(state);
+        self.week_percent
+            .map(|v| if v == 0.0 { 0.0_f64.to_bits() } else { v.to_bits() })
+            .hash(state);
+        self.tokens.hash(state);
+    }
+}
+
 impl CurrentUsage {
     pub fn read(value: &Value) -> Option<Self> {
         let obj = value.as_object()?;
@@ -191,7 +203,10 @@ impl CurrentUsage {
             .to_owned();
         Some(Self {
             status,
-            week_percent: obj.get("weekPercent").and_then(Value::as_f64),
+            week_percent: obj
+                .get("weekPercent")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite()),
             tokens: obj.get("tokens").and_then(Value::as_i64),
         })
     }

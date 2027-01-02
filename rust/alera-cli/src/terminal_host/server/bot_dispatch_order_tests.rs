@@ -662,11 +662,25 @@ async fn quota_pacing_reorders_dispatch_honors_toggle_and_never_blocks_sole_over
             }
         ]})
     };
-    fixture
-        .actor
-        .note_quota_pace(&snapshot(now - 25 * hour, 10.0, 60.0));
+    let day_start = {
+        use chrono::TimeZone;
+        let date = chrono::DateTime::from_timestamp_millis(now)
+            .unwrap()
+            .with_timezone(&chrono::Local)
+            .date_naive();
+        chrono::Local
+            .from_local_datetime(&date.and_hms_opt(0, 0, 0).unwrap())
+            .earliest()
+            .unwrap()
+            .timestamp_millis()
+    };
+    let baseline = day_start - 10 * 60_000;
+    // Codex starts at 10% and reaches 40% today (30% used today > ~22% daily
+    // target) while staying just behind weekly pace so reason reports today's
+    // target rather than weekly ahead percentage.
+    fixture.actor.note_quota_pace(&snapshot(baseline, 10.0, 60.0));
     fixture.actor.agent_quota_cache =
-        Some((std::time::Instant::now(), 0, snapshot(now, 50.0, 62.0)));
+        Some((std::time::Instant::now(), 0, snapshot(now, 40.0, 62.0)));
 
     // Default Auto mode: behind-pace, soon-resetting Claude beats over-target Codex.
     let paced = propose_raw(

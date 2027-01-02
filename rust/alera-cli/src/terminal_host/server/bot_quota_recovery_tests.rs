@@ -782,6 +782,7 @@ async fn add_extra_worker(
     now: chrono::DateTime<Utc>,
 ) -> Box<dyn FnMut() -> Option<(Vec<u8>, Vec<u8>)>> {
     let mut session = Session::driver_test_stub(session_id, 80, 24);
+    session.workspace_id = format!("ws-{id}");
     session.append_output(b"> ");
     let typed = session.capture_test_input();
     let instance = session.instance_id();
@@ -804,6 +805,31 @@ async fn add_extra_worker(
         },
     );
     let store = fixture.actor.runtime_store.clone();
+    let base_ws = store.find_workspace("workspace").await.unwrap().unwrap();
+    store
+        .upsert_workspace(Workspace {
+            id: format!("ws-{id}"),
+            instance_id: format!("wsi-{id}"),
+            name: id.into(),
+            path: base_ws.path,
+            created_at: now,
+            updated_at: now,
+            ..base_ws
+        })
+        .await
+        .unwrap();
+    store
+        .upsert_workspace_tab(WorkspaceTabRecord {
+            id: tab_id.clone(),
+            workspace_id: format!("ws-{id}"),
+            kind: "terminal".into(),
+            title: id.into(),
+            created_at: now,
+            updated_at: now,
+            payload: json!({"terminalSessionId": session_id, "agentType": agent}),
+        })
+        .await
+        .unwrap();
     store
         .create_bot_assignment(
             NewBotAssignment {
@@ -1146,6 +1172,20 @@ async fn three_consecutive_auto_resumes_then_repause_notifies_instead_of_retryin
         fixture.actor.handle_room_tick(t).await;
         assert!(typed().is_some(), "attempt {attempt} should resume");
         let _ = typed();
+        // Stub PTY does not emit async write-completion; settle the delivery
+        // permit and message row before simulating the next pause.
+        fixture
+            .actor
+            .agent_presence
+            .revoke_management_input("recipient");
+        fixture
+            .actor
+            .orchestration_delivery_in_flight
+            .remove("recipient");
+        sqlx::query("UPDATE roomMessages SET delivery='sent' WHERE delivery='sending'")
+            .execute(store.pool())
+            .await
+            .unwrap();
         let item = store.bot_assignment("assignment").await.unwrap().unwrap();
         fixture
             .actor
@@ -1173,7 +1213,10 @@ async fn three_consecutive_auto_resumes_then_repause_notifies_instead_of_retryin
     assert!(typed().is_none(), "must not auto-resume a fourth time");
     wake_ticks(&mut fixture, t4).await;
     let notices = told_messages(&fixture);
-    assert!(notices.iter().any(|text| text.contains("3 times in a row")));
+    assert!(
+        notices.iter().any(|text| text.contains("3 times in a row")),
+        "notices={notices:?}"
+    );
 }
 
 #[tokio::test]
@@ -1577,12 +1620,17 @@ async fn stopped_for(wait: &str) -> (Fixture, Box<dyn FnMut() -> Option<(Vec<u8>
 #[tokio::test]
 async fn the_paused_process_needs_no_conversation_proof() {
     let (mut fixture, mut typed) = stopped_for("1 minute").await;
+    let mut presence = fixture
+        .actor
+        .agent_presence
+        .get("recipient")
+        .unwrap()
+        .clone();
+    presence.conversation_id = None;
     fixture
         .actor
         .agent_presence
-        .get_mut("recipient")
-        .unwrap()
-        .conversation_id = None;
+        .update_full("recipient", presence);
     let later = Utc::now() + Duration::minutes(5);
     fixture.actor.process_quota_pauses(later).await;
     fixture.actor.handle_room_tick(later).await;
@@ -1592,12 +1640,17 @@ async fn the_paused_process_needs_no_conversation_proof() {
 #[tokio::test]
 async fn a_terminal_that_never_takes_the_resume_is_told_to_the_lead() {
     let (mut fixture, mut typed) = stopped_for("1 minute").await;
+    let mut presence = fixture
+        .actor
+        .agent_presence
+        .get("recipient")
+        .unwrap()
+        .clone();
+    presence.state = AgentPresenceState::Waiting;
     fixture
         .actor
         .agent_presence
-        .get_mut("recipient")
-        .unwrap()
-        .state = AgentPresenceState::Waiting;
+        .update_full("recipient", presence);
     fixture
         .actor
         .process_quota_pauses(Utc::now() + Duration::hours(2))

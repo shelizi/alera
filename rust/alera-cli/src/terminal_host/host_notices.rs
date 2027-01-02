@@ -68,6 +68,9 @@ mod tests {
             include_str!(
                 "../../../../packages/alera_management_ui/l10n/management_strings/fresh_chat.json"
             ),
+            include_str!(
+                "../../../../packages/alera_management_ui/l10n/management_strings/work.json"
+            ),
         ];
         let mut words = BTreeMap::<String, [String; 3]>::new();
         for file in files {

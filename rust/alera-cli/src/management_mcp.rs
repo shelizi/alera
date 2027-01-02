@@ -265,7 +265,9 @@ pub(crate) enum ExtraRequest {
         project_id: Option<String>,
         limit: usize,
     },
-    ListAgentQuotas,
+    ListAgentQuotas {
+        details: bool,
+    },
     FollowAgent {
         workspace_id: String,
         tab_id: String,
@@ -374,7 +376,7 @@ fn extra_catalog() -> Vec<Value> {
             &["workspaceId","tabId","handle"],false),
         schema("alera.unfollow_agent","Stop following an Agent that alera.follow_agent added. The Agent goes on.",
             json!({"assignmentId":{"type":"string","format":"uuid"}}),&["assignmentId"],false),
-        schema("alera.message_worker","Give a worker or a followed Agent of this Bot another instruction, also when its work was accepted, its tab was closed or Alera was started again: the same conversation then goes on. Write a direct instruction with the context the Agent needs. Never claim the user said or approved something they did not. If sending needs the user's consent, use the Send button of alera.ask_user. It is typed at once, also while the Agent works. When the Agent cannot take it now, it is queued in order and the receipt says what it waits for; it is never typed into an approval, trust or login screen. alera.list_sent_messages shows whether it arrived, alera.cancel_sent_message takes a queued one back, and Alera tells this Bot when one was not delivered. Accepted work stays accepted: what follows is new work with an ID of its own. Each message, also one the user writes to the worker, becomes a requirement of the work. Alera sends you the answer within about half a minute, together with other updates; the report comes later. title names other work in a few words; leave it out for a supplement or a correction.",
+        schema("alera.message_worker","Give a worker or a followed Agent of this Bot another instruction, even after acceptance, tab close or restart; the same conversation continues. Write a direct instruction with needed context; never claim the user said or approved something they did not. If sending needs user consent, use the Send button of alera.ask_user. Typed at once even while the Agent works, or queued in order if busy; never typed into an approval, trust or login screen. Use alera.list_sent_messages to check delivery and alera.cancel_sent_message to withdraw; Alera reports if not delivered. Accepted work stays accepted: follow-up work gets its own ID. Each message, including user messages, becomes a requirement. Alera batches answers within ~30s; the report comes later. Set title for other work; omit it for supplements or corrections.",
             json!({"attachmentsFromMessageId":{"type":"string","description":"Only for work on another computer: an alera-message link of the group chat whose files are sent along."},"workType":{"type":"string","description":"Work type required for new dispatch when the allowlist has exclusions."},"userNamedAgentMessageId":{"type":"string","description":"ID of the current user message explicitly naming this Agent."},"assignmentId":{"type":"string","format":"uuid"},"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
             &["assignmentId","text"],false),
         schema("alera.show_terminal","Open a Terminal for the user of the group chat, with exact values from alera.list_agents, alera.list_tabs or alera.list_terminals. Use it whenever the user asks to open or see a Terminal or an Agent. It opens on the device where the user asked, also on a phone, and a message with a button to open it appears in the group chat. alera.select_tab only moves a desktop window.",
@@ -866,7 +868,12 @@ impl ExtraRequest {
                     Some(v) => v.as_bool().ok_or("includeText must be boolean")?,
                 },
             },
-            "alera.list_agent_quotas" => Self::ListAgentQuotas,
+            "alera.list_agent_quotas" => Self::ListAgentQuotas {
+                details: match args.get("details") {
+                    None => false,
+                    Some(v) => v.as_bool().ok_or("details must be boolean")?,
+                },
+            },
             "alera.list_agents" => Self::ListAgents {
                 project_id: optional_string(args, "projectId", 256)?.filter(|id| !id.is_empty()),
                 limit: match args.get("limit") {

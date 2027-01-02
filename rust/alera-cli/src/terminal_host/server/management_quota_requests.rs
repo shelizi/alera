@@ -329,6 +329,7 @@ mod tests {
             HashMap::new(),
         )
         .await;
+        let now_ms = chrono::Utc::now().timestamp_millis();
         actor.agent_quota_cache = Some((
             Instant::now(),
             0,
@@ -339,8 +340,8 @@ mod tests {
                     "accountId": "default",
                     "displayName": "ada@example.com",
                     "status": "ok",
-                    "updatedAt": 10,
-                    "windows": [{"label": "Week", "usedPercent": 20.0, "resetsAt": 90}]
+                    "updatedAt": now_ms,
+                    "windows": [{"label": "Week", "usedPercent": 20.0, "resetsAt": now_ms + 7_200_000}]
                 }]
             }),
         ));

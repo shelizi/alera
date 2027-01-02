@@ -442,19 +442,6 @@ pub fn lead_todo_changed_since_told(
         != Some(lead_todo_reminder_key(todo, wait).as_str())
 }
 
-/// Whether the Bot has not been told about this todo as it stands now.
-pub fn lead_todo_changed_since_told(
-    todo: &LeadTodo,
-    assignments: &HashMap<String, BotAssignment>,
-) -> bool {
-    let wait = todo
-        .wait_for_assignment_id
-        .as_deref()
-        .and_then(|id| assignments.get(id));
-    item_key_from_batch_marker(todo.reminded_key.as_deref())
-        != Some(lead_todo_reminder_key(todo, wait).as_str())
-}
-
 pub fn lead_todo_batch_has_actionable_todo(
     todos: &[LeadTodo],
     assignments: &HashMap<String, BotAssignment>,

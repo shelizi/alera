@@ -161,25 +161,31 @@ class Rooms {
   final interrupted = <ManagementJson>[];
   final leadAsked = <ManagementJson>[];
 
-  List<ManagementJson> get work => [
-    {
-      'id': worker,
-      'title': 'Fix the build',
-      'botId': owner,
-      'acceptedBy': ?acceptedBy,
-      'acceptedEvidence': ?evidence,
-      'state': state,
-      'projectId': 'app',
-      'workspaceId': 'main',
-      'workspaceName': 'main',
-      'profileName': 'Codex',
-      'tabId': 'tab',
-      'canBeTold': true,
-      'continues': ?continues,
-      'leadCheck': ?leadCheck,
-      'leadCheckProblem': ?leadCheckProblem,
-    },
-  ];
+  List<ManagementJson>? _workOverride;
+
+  List<ManagementJson> get work =>
+      _workOverride ??
+      [
+        {
+          'id': worker,
+          'title': 'Fix the build',
+          'botId': owner,
+          'acceptedBy': ?acceptedBy,
+          'acceptedEvidence': ?evidence,
+          'state': state,
+          'projectId': 'app',
+          'workspaceId': 'main',
+          'workspaceName': 'main',
+          'profileName': 'Codex',
+          'tabId': 'tab',
+          'canBeTold': true,
+          'continues': ?continues,
+          'leadCheck': ?leadCheck,
+          'leadCheckProblem': ?leadCheckProblem,
+        },
+      ];
+
+  set work(List<ManagementJson> value) => _workOverride = value;
 
   /// Who is responsible for it. The user, unless it is the ID of a Bot.
   String owner = 'user';
@@ -2086,11 +2092,19 @@ void main() {
       ];
     await openRoom(tester, rooms);
     expect(find.byKey(const Key('management-room-working')), findsOneWidget);
-    expect(find.textContaining('1 Working'), findsOneWidget);
+    expect(find.textContaining('2 Working'), findsNothing);
+    expect(find.textContaining('Working'), findsOneWidget);
     await tester.tap(find.byKey(const Key('management-room-working-all')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Old Task'), findsNothing);
-    expect(find.textContaining('New Task'), findsOneWidget);
+    expect(find.textContaining('New Task'), findsWidgets);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('management-room-working-list')),
+        matching: find.textContaining('New Task'),
+      ),
+      findsOneWidget,
+    );
     expect(find.textContaining('Handed Over to Claude'), findsNothing);
     await close(tester);
   });

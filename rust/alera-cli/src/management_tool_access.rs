@@ -309,7 +309,7 @@ mod tests {
                 "alera.message_worker",
                 &[
                     "never typed into an approval",
-                    "words of the user on unchanged",
+                    "never claim the user said or approved",
                     "Accepted work stays accepted",
                     "not delivered",
                 ][..],
@@ -380,11 +380,9 @@ mod tests {
             (
                 "alera.list_agent_quotas",
                 &[
-                    "do not give that task to an Agent that is nearly out",
-                    "Never make up work",
-                    "never suggest paying",
-                    "not a guessed number",
-                    "is an estimate",
+                    "compact one-line summary",
+                    "Unavailable or not-installed",
+                    "details=true",
                 ],
             ),
             (

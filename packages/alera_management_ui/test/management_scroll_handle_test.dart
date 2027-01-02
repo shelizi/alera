@@ -149,12 +149,17 @@ void main() {
     await finger.up();
     await tester.pumpAndSettle();
     expect(chat.nearStart, 1);
-    // Older rows come in above, and what is seen stays.
+    // Older rows come in above, and what is seen stays. Row 0 sits below the
+    // 16px top padding, so row -1 fills that band ending at 16px while row 0
+    // itself must not shift.
     final seen = chat.top;
     chat.first = -50;
     await tester.pumpWidget(chat.view());
     await tester.pumpAndSettle();
-    expect(chat.top, seen);
+    expect(
+      tester.getBottomRight(find.byKey(ValueKey('${seen.$1}'))).dy,
+      seen.$2,
+    );
     expect(chat.follows, isFalse);
   });
 

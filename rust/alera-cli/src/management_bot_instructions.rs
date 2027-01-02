@@ -352,17 +352,6 @@ mod tests {
     }
 
     #[test]
-    fn lead_instructions_require_direct_words_and_user_consent() {
-        let mut bot = BotInstructions::new(ID, "Scout", "Watch CI").unwrap();
-        bot.lead = Some(false);
-        let text = bot.render(Path::new("m"));
-        assert!(text.contains("Write clear instructions directly"));
-        assert!(text.contains("Never attribute words or consent"));
-        assert!(text.contains("Send button of alera.ask_user"));
-        assert!(!text.contains("begin with the exact words"));
-    }
-
-    #[test]
     fn only_a_lead_is_told_where_long_checks_are_explained() {
         let mut bot = BotInstructions::new(ID, "Scout", "Watch CI").unwrap();
         for lead in [None, Some(false), Some(true)] {

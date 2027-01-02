@@ -102,6 +102,7 @@ impl ServerActor {
         let rises = self
             .agent_quota_pace
             .rises_around(&work.agent, work.started_at, work.ended_at);
+        let native_id = work.native_id.clone();
         let scheduled = self.deferred_admission.schedule(
             DeferredRequestClass::Bulk,
             "botWorkUsage.read",
@@ -116,7 +117,7 @@ impl ServerActor {
             },
         );
         if scheduled.is_err() {
-            if let Some(native_id) = work.native_id.as_deref() {
+            if let Some(native_id) = native_id.as_deref() {
                 self.agent_quota_pace.finish_session_read(native_id);
             }
             return Some(now + LOOK_AGAIN);

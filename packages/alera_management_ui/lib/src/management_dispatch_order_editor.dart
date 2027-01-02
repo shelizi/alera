@@ -42,27 +42,27 @@ String managementDispatchReasonText(
     'behindSoonReset' when percent != null && hours != null => managementText(
       context,
       '{percent}% behind, resets in {hours}h',
-      values: {'percent': percent, 'hours': hours},
+      {'percent': percent, 'hours': hours},
     ),
     'behindSoonReset' when hours != null => managementText(
       context,
       'Behind daily target, resets in {hours}h',
-      values: {'hours': hours},
+      {'hours': hours},
     ),
     'overDailyTarget' when percent != null => managementText(
       context,
       '{percent}% over today target',
-      values: {'percent': percent},
+      {'percent': percent},
     ),
     'ahead' when percent != null => managementText(
       context,
       '{percent}% ahead',
-      values: {'percent': percent},
+      {'percent': percent},
     ),
     'behind' when percent != null => managementText(
       context,
       '{percent}% behind',
-      values: {'percent': percent},
+      {'percent': percent},
     ),
     'exhausted' => managementText(context, 'Quota exhausted'),
     'onPace' => managementText(context, 'On pace'),

@@ -83,7 +83,7 @@ pub fn project_settings_summary(value: &Value) -> Result<Vec<(String, String)>, 
                     if prompt { "Configured" } else { "Default" }.into(),
                 ),
                 (
-                    "Dispatch instructions".into(),
+                    "Dispatch Instructions".into(),
                     if dispatch { "Configured" } else { "Default" }.into(),
                 ),
             ]);
@@ -99,7 +99,7 @@ pub fn project_settings_summary(value: &Value) -> Result<Vec<(String, String)>, 
             if prompt { "Configured" } else { "Default" }.into(),
         ),
         (
-            "Dispatch instructions".into(),
+            "Dispatch Instructions".into(),
             if dispatch { "Configured" } else { "Default" }.into(),
         ),
     ])
@@ -832,7 +832,7 @@ mod tests {
         .is_err());
         let rows = project_settings_summary(&updated).unwrap();
         let rendered = format!("{rows:?}");
-        assert!(rendered.contains("Dispatch instructions"));
+        assert!(rendered.contains("Dispatch Instructions"));
         assert!(!rendered.contains("Keep the activity log."));
     }
 }

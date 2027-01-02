@@ -642,6 +642,20 @@ mod newer_host_tests {
         let dir = tempfile::tempdir().unwrap();
         let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
         let now = Utc::now();
+        let bots = crate::runtime::ManagementBots {
+            revision: 1,
+            bots: vec![crate::runtime::ManagementBot {
+                id: "bot".into(),
+                name: "Bot".into(),
+                session_ids: vec!["chat".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        store
+            .set_metadata("management.bots.v1", &serde_json::to_string(&bots).unwrap())
+            .await
+            .unwrap();
         let item = store
             .create_bot_assignment(
                 crate::runtime::NewBotAssignment {

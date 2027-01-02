@@ -25,7 +25,7 @@ impl Render for DispatchOrderDragPreview {
             .rounded_md()
             .border_1()
             .border_color(rgb(BORDER))
-            .bg(rgb(SURFACE))
+            .bg(rgb(ELEVATED))
             .text_xs()
             .text_color(rgb(TEXT))
             .child(self.label.clone())

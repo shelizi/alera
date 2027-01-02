@@ -508,33 +508,32 @@ fn read_turn_tokens_in_sources(
                 if !might_carry_usage(line, provider) {
                     return true;
                 }
-                let record = match provider {
-                    UsageProvider::Claude => parse_claude_line(line),
+                let records = match provider {
+                    UsageProvider::Claude => parse_claude_line(line).into_iter().collect(),
                     UsageProvider::Grok => parse_grok_line(line),
-                    UsageProvider::Codex => None,
+                    UsageProvider::Codex => Vec::new(),
                 };
-                let Some(record) = record else {
-                    return true;
-                };
-                if record.timestamp_ms < from_ms {
-                    return false;
-                }
-                if record.timestamp_ms > until_ms {
-                    return true;
-                }
-                if record
-                    .dedupe_key
-                    .as_ref()
-                    .is_some_and(|key| !seen.insert(key.clone()))
-                {
-                    return true;
-                }
-                let w = pricing::quota_weight(rates, &record)
-                    .unwrap_or_else(|| fallback_weight(&record.totals));
-                totals.add(&record.totals);
-                weight += w;
-                if !record.model.is_empty() {
-                    *models.entry(record.model).or_default() += w.max(1.0);
+                for record in records {
+                    if record.timestamp_ms < from_ms {
+                        return false;
+                    }
+                    if record.timestamp_ms > until_ms {
+                        continue;
+                    }
+                    if record
+                        .dedupe_key
+                        .as_ref()
+                        .is_some_and(|key| !seen.insert(key.clone()))
+                    {
+                        continue;
+                    }
+                    let w = pricing::quota_weight(rates, &record)
+                        .unwrap_or_else(|| fallback_weight(&record.totals));
+                    totals.add(&record.totals);
+                    weight += w;
+                    if !record.model.is_empty() {
+                        *models.entry(record.model).or_default() += w.max(1.0);
+                    }
                 }
                 true
             });

@@ -406,7 +406,7 @@ async fn cleanup_keeps_open_work_and_unsent_wakes() {
     assert_eq!(left, [id(1001), id(1003), id(1004)]);
     // The number is limited as well, oldest first.
     for n in 0..500 {
-        sqlx::query("INSERT INTO botAssignments SELECT ?,botId,chatId,title,task,projectId,?,workspaceInstanceId,workspaceName,profileId,profileName,agentType,tabId,sessionId,sessionInstance,conversationId,state,waitingSince,turnSequence,report,reportTruncated,reportedAt,acceptedBy,acceptedEvidence,lastError,createdAt,?,endedAt,background,backgroundUntil,untold,workerBotId,originBotId,rootId,parentId,depth,originHostId,hostId FROM botAssignments WHERE id=?")
+        sqlx::query("INSERT INTO botAssignments(id,botId,chatId,title,task,projectId,workspaceId,workspaceInstanceId,workspaceName,profileId,profileName,agentType,tabId,sessionId,sessionInstance,conversationId,state,waitingSince,turnSequence,report,reportTruncated,reportedAt,acceptedBy,acceptedEvidence,lastError,createdAt,updatedAt,endedAt,background,backgroundUntil,untold,workerBotId,originBotId,rootId,parentId,depth,originHostId,hostId,userNamed,workType) SELECT ?,botId,chatId,title,task,projectId,?,workspaceInstanceId,workspaceName,profileId,profileName,agentType,tabId,sessionId,sessionInstance,conversationId,state,waitingSince,turnSequence,report,reportTruncated,reportedAt,acceptedBy,acceptedEvidence,lastError,createdAt,?,endedAt,background,backgroundUntil,untold,workerBotId,originBotId,rootId,parentId,depth,originHostId,hostId,userNamed,workType FROM botAssignments WHERE id=?")
             .bind(id(5000 + n)).bind(format!("copy-{n}"))
             .bind(format_timestamp(start() + Duration::seconds(i64::from(n) + 1)))
             .bind(id(1004))

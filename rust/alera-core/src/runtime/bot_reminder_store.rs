@@ -155,7 +155,7 @@ pub(super) async fn insert_reminder(
 
 impl RuntimeStore {
     pub async fn disk_space_thresholds_gb(&self) -> Result<BTreeMap<String, u32>> {
-        let Some(raw) = self.metadata(DISK_SPACE_THRESHOLDS_KEY).await? else {
+        let Some(raw) = self.get_metadata(DISK_SPACE_THRESHOLDS_KEY).await? else {
             return Ok(BTreeMap::new());
         };
         let Ok(parsed) = serde_json::from_str::<BTreeMap<String, u32>>(&raw) else {

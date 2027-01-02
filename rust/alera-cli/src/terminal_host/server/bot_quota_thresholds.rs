@@ -159,7 +159,7 @@ fn format_alert_body(
     }
     if corroborated_runout(period) {
         return format!(
-            "{owner} {label}: {remaining} (crossed {threshold}% threshold) | runs out before reset (~{pace}) | resets {reset} | prefer another Agent"
+            "{owner} {label}: {remaining} (crossed {threshold}% threshold) | runs out before reset ({pace}) | resets {reset} | prefer another Agent"
         );
     }
     format!("{owner} {label}: {remaining} (crossed {threshold}% threshold) | resets {reset}")
@@ -288,7 +288,11 @@ impl ServerActor {
                     ));
                     continue;
                 }
-                if !should_notify_threshold(period, remaining) {
+                // Still let >75% blocking readings through so no-reset cycles
+                // re-arm after recovery without emitting an alert.
+                if !should_notify_threshold(period, remaining)
+                    && !(scope == "blocking" && remaining > 75.0)
+                {
                     continue;
                 }
                 checks.push(QuotaThresholdCheck {
@@ -350,7 +354,7 @@ impl ServerActor {
                             _ => check.agent.clone(),
                         };
                         format!(
-                            "{owner} {}: {} | runs out before reset (~{}) | resets {} | prefer another Agent",
+                            "{owner} {}: {} | runs out before reset ({}) | resets {} | prefer another Agent",
                             line(&check.period_label),
                             format_remaining_percent(check.remaining_percent),
                             format_pace(period),

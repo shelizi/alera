@@ -446,8 +446,11 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
     let queued = store.queued_bot_reminders().await.unwrap();
     assert_eq!(queued.len(), 1);
     assert!(queued[0].body.contains("1. [Ready to start] Draft summary"));
-    // Unchanged and not ready to start, so only counted.
-    assert!(queued[0].body.contains("Other open todos: 1."));
+    assert!(
+        queued[0].body.contains("2. [Ready to start] Delegated check"),
+        "{}",
+        queued[0].body
+    );
 
     // Reorder and delete via RPC.
     let reordered = call(

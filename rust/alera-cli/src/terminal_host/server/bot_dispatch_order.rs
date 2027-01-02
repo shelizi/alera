@@ -514,7 +514,7 @@ impl ServerActor {
             if let Some(note) = mode_note {
                 receipt["modeNote"] = json!(note);
             }
-            if let Some(line) = pace.status_line {
+            if let Some(ref line) = pace.status_line {
                 receipt["quotaStatus"] = json!(line);
             }
             if let Some(note) = pace.over_note_for(eligible_count) {

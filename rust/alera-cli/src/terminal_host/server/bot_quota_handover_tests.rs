@@ -249,12 +249,17 @@ async fn original_agent_busy_defers_handover() {
     let item = store.bot_assignment("assignment").await.unwrap().unwrap();
     let pause = store.bot_quota_pause("assignment").await.unwrap().unwrap();
     // Simulate original Agent still working in its live session.
+    let mut presence = fixture
+        .actor
+        .agent_presence
+        .get("recipient")
+        .unwrap()
+        .clone();
+    presence.state = AgentPresenceState::Working;
     fixture
         .actor
         .agent_presence
-        .get_mut("recipient")
-        .unwrap()
-        .state = AgentPresenceState::Working;
+        .update_full("recipient", presence);
 
     let moved = fixture
         .actor

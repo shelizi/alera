@@ -95,11 +95,31 @@ impl ServerActor {
         };
         let mut omit_text_in_receipt = false;
         let mut result = match request {
-            ExtraRequest::ListAgentQuotas => {
+            ExtraRequest::ListAgentQuotas { details } => {
                 if !self.management_agent.authorize_mcp(generation, token, true) {
                     return Err(denied());
                 }
-                super::management_quota_requests::with_quota_rule(self.cached_quota_view().await?)
+                let view = self.cached_quota_view().await?;
+                if details {
+                    super::management_quota_requests::with_quota_rule(view)
+                } else {
+                    let mode = self
+                        .runtime_store
+                        .bot_dispatch_order_mode()
+                        .await
+                        .unwrap_or_default();
+                    let order = self
+                        .runtime_store
+                        .bot_dispatch_order()
+                        .await
+                        .unwrap_or_default();
+                    super::bot_quota_pacing::compact_quota_view(
+                        &view,
+                        mode,
+                        &order,
+                        chrono::Utc::now().timestamp_millis(),
+                    )
+                }
             }
             ExtraRequest::ListAgents { project_id, limit } => {
                 self.note_agent_identity_request();

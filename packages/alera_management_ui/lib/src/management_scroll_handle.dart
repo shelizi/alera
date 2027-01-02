@@ -248,19 +248,21 @@ class _ManagementScrollHandleState extends State<ManagementScrollHandle> {
                     }
                     final thumb = Align(
                       alignment: Alignment.centerRight,
-                      child: AnimatedContainer(
-                        key: const Key('management-scroll-thumb'),
-                        duration: const Duration(milliseconds: 120),
-                        margin: const EdgeInsets.only(right: 2),
-                        width: large ? 8 : 3,
-                        height: ManagementScrollHandle.height,
-                        decoration: BoxDecoration(
-                          color: _pressed
-                              ? colors.primary
-                              : colors.onSurfaceVariant.withValues(
-                                  alpha: large ? 0.7 : 0.35,
-                                ),
-                          borderRadius: BorderRadius.circular(4),
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 2),
+                        child: AnimatedContainer(
+                          key: const Key('management-scroll-thumb'),
+                          duration: const Duration(milliseconds: 120),
+                          width: large ? 8 : 3,
+                          height: ManagementScrollHandle.height,
+                          decoration: BoxDecoration(
+                            color: _pressed
+                                ? colors.primary
+                                : colors.onSurfaceVariant.withValues(
+                                    alpha: large ? 0.7 : 0.35,
+                                  ),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
                         ),
                       ),
                     );

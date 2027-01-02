@@ -63,6 +63,10 @@ async fn lead_with_a_file() -> (
         .unwrap();
     let (inbox, commands) = tokio::sync::mpsc::unbounded_channel();
     fixture.actor.inbox = inbox;
+    fixture
+        .actor
+        .management_agent
+        .test_begin_action_turn(&fixture.generation);
     let payload = json!({"generation":fixture.generation,"capability":fixture.token,
         "tool":"alera.propose_worker","arguments":{"hostId":STUDIO,"workspaceId":"w1",
         "profileId":"codex","text":"Fix the page",

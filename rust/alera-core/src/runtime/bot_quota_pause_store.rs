@@ -849,6 +849,35 @@ mod tests {
     use chrono::Duration;
 
     async fn make_assignment(store: &RuntimeStore, id: &str, now: DateTime<Utc>) {
+        if store.find_project("project").await.unwrap().is_none() {
+            store
+                .upsert_project(crate::runtime::Project {
+                    id: "project".into(),
+                    name: "Project".into(),
+                    repo_path: "project".into(),
+                    created_at: now,
+                    updated_at: now,
+                    kind: crate::runtime::ProjectKind::GitRepository,
+                })
+                .await
+                .unwrap();
+        }
+        if store.management_bots().await.unwrap().bot("bot").is_none() {
+            let bots = crate::runtime::ManagementBots {
+                revision: 1,
+                bots: vec![crate::runtime::ManagementBot {
+                    id: "bot".into(),
+                    name: "Bot".into(),
+                    session_ids: vec!["chat".into()],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            store
+                .set_metadata("management.bots.v1", &serde_json::to_string(&bots).unwrap())
+                .await
+                .unwrap();
+        }
         store
             .create_bot_assignment(
                 NewBotAssignment {
@@ -1080,7 +1109,7 @@ mod tests {
             .unwrap();
 
         sqlx::query(
-            "INSERT INTO botRequirements(id,assignmentId,position,text,messageId,state,note,createdAt,updatedAt) VALUES('req-1','old',0,'Keep uncommitted files',NULL,'pending',NULL,?,?)",
+            "INSERT INTO botRequirements(id,assignmentId,position,text,messageId,state,note,createdAt,updatedAt) VALUES('req-1','old',1,'Keep uncommitted files',NULL,'pending',NULL,?,?)",
         )
         .bind(&at)
         .bind(&at)
@@ -1158,12 +1187,20 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(batch_assign, "new");
+        // `new` keeps its own task requirement plus both copied requirements from `old`.
         let copied_reqs: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM botRequirements WHERE assignmentId='new'")
                 .fetch_one(store.pool())
                 .await
                 .unwrap();
-        assert_eq!(copied_reqs, 1);
+        assert_eq!(copied_reqs, 3);
+        let kept: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM botRequirements WHERE assignmentId='new' AND text='Keep uncommitted files'",
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(kept, 1);
 
         let (outgoing, incoming) = store
             .quota_handovers_for_assignments(&["old".into(), "new".into()])
@@ -1227,7 +1264,7 @@ mod tests {
         let t0 = Utc::now();
         make_assignment(&store, "a0", t0).await;
 
-        let pause_it = |store: &RuntimeStore, id: &str, at: DateTime<Utc>| async move {
+        async fn pause_it(store: &RuntimeStore, id: &str, at: DateTime<Utc>) {
             sqlx::query("UPDATE botAssignments SET state='stopped' WHERE id=?")
                 .bind(id)
                 .execute(store.pool())
@@ -1254,7 +1291,7 @@ mod tests {
                 )
                 .await
                 .unwrap();
-        };
+        }
 
         pause_it(&store, "a0", t0).await;
         let h1 = store

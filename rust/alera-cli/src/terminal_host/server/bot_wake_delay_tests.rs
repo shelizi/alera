@@ -202,7 +202,9 @@ async fn handing_a_report_over_now_sends_it() {
     let (mut fixture, start) = busy_lead().await;
     report(&fixture, 1, "Done", start).await;
     let until = fixture.actor.waiting_reports_of_lead().await.unwrap();
-    assert_eq!(until.get("work-1"), Some(&(start + Duration::minutes(5))));
+    let expected =
+        DateTime::from_timestamp_millis((start + Duration::minutes(5)).timestamp_millis()).unwrap();
+    assert_eq!(until.get("work-1"), Some(&expected));
     let listed = fixture.actor.bot_work(&fixture.bot).await.unwrap();
     assert!(listed.to_string().contains("mergeUntil"));
     let store = fixture.actor.runtime_store.clone();
@@ -333,6 +335,7 @@ async fn waiting_reports_of_lead_omits_stale_report_after_acceptance() {
 async fn hurried_report_bypasses_the_daily_wake_limit() {
     let (mut fixture, start) = busy_lead().await;
     let store = fixture.actor.runtime_store.clone();
+    store.set_bot_worker_limit(None).await.unwrap();
     store.set_bot_wakes_a_day(10).await.unwrap();
     let sent_at = start.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     for n in 10..20 {

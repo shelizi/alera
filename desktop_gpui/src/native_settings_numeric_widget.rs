@@ -342,7 +342,7 @@ fn setting_unit(path: &str) -> &'static str {
 
 impl Workbench {
     /// The settings of combined reports that mean nothing while it is off.
-    pub(super) fn report_setting_is_off(&self, path: &str) -> bool {
+    pub(crate) fn report_setting_is_off(&self, path: &str) -> bool {
         use alera_core::desktop_settings_contract as contract;
         path != contract::COMBINE_REPORTS_PATH
             && contract::lead_wake_preference(path)

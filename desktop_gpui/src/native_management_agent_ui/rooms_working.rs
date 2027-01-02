@@ -473,12 +473,15 @@ impl NativeManagementPanel {
             let height = self.list_height(if cards { MOST_LIST } else { 200. });
             let asks = shows(WorkPart::Waiting).then(|| self.waiting_section(cx));
             let rows = busy.iter().enumerate().filter(|_| shows(WorkPart::Working));
-            let rows = rows.map(|(index, one)| self.working_row(waiting + index, one, cx));
-            let quota_rows = quota_paused
+            let rows: Vec<_> = rows
+                .map(|(index, one)| self.working_row(waiting + index, one, cx))
+                .collect();
+            let quota_rows: Vec<_> = quota_paused
                 .iter()
                 .enumerate()
                 .filter(|_| shows(WorkPart::QuotaPaused))
-                .map(|(index, one)| self.working_row(waiting + busy.len() + index, one, cx));
+                .map(|(index, one)| self.working_row(waiting + busy.len() + index, one, cx))
+                .collect();
             let mixed = shows(WorkPart::Working)
                 && !busy.is_empty()
                 && (waiting > 0 || !quota_paused.is_empty() || !reports.is_empty());
@@ -494,12 +497,12 @@ impl NativeManagementPanel {
                     .track_scroll(&self.rooms.waiting_scroll)
                     .children(asks.into_iter().flatten())
                     .children(mixed.then(|| self.list_heading(&self.t("Working"))))
-                    .children(rows.collect::<Vec<_>>())
+                    .children(rows)
                     .children(
                         show_quota_heading
                             .then(|| self.list_heading(&self.t("Waiting for Quota Reset"))),
                     )
-                    .children(quota_rows.collect::<Vec<_>>())
+                    .children(quota_rows)
                     .children(
                         finished
                             .iter()

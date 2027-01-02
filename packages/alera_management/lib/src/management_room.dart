@@ -1326,9 +1326,8 @@ class ManagementRoomState {
       _ => null,
     },
     dispatchOrderPreview: [
-      for (final item in managementList(json['dispatchOrderPreview']))
-        if (item is Map)
-          ManagementDispatchOrderPreview.fromJson(managementJson(item)),
+      for (final item in managementItems(json['dispatchOrderPreview']))
+        ManagementDispatchOrderPreview.fromJson(item),
     ],
     diskSpaceThresholds: switch (json['diskSpaceThresholds']) {
       final Map<Object?, Object?> items => {

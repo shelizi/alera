@@ -734,10 +734,8 @@ async fn a_list_that_refuses_ends_a_task_with_files_without_an_assignment() {
         .set_metadata("agents.restrictDispatch", "1")
         .await
         .unwrap();
-    let kept = send_part(actor, chunk(&first, &file, b"hello"))
-        .await
-        .unwrap();
-    assert_eq!(kept["started"], false);
+    let kept = send_part(actor, chunk(&first, &file, b"hello")).await;
+    assert_eq!(kept, Err("profile_denied"));
     let read = json!({"commandId":first,"after":0});
     let ended = actor
         .authorized_peer_work(peer("key"), "peer.events", read)

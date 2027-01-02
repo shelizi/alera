@@ -244,21 +244,26 @@ pub(super) async fn look(
         let mut peer = PeerConnection::open(service, id, Some(key)).await?;
         let state = peer.hello(&host_name()).await?;
         let features = peer.features.clone();
-        if let Some(name) = peer.told_name.as_deref() {
-            if name != target.name {
-                let renamed = store.rename_peer_target(account, id, key, name).await;
-                renamed.map_err(stored)?;
-            }
-        }
+        let renamed_to = peer
+            .told_name
+            .as_deref()
+            .filter(|name| *name != target.name)
+            .map(str::to_owned);
         let catalog = match state.as_str() {
             "allowed" => Some(json!(peer.catalog().await?)),
             _ => None,
         };
         peer.close().await;
-        Ok((state, catalog, features))
+        Ok((state, catalog, features, renamed_to))
     };
     let (state, catalog, at) = match looked.await {
-        Ok((_, Some(catalog), features)) => {
+        Ok((_, Some(catalog), features, renamed_to)) => {
+            if let Some(name) = renamed_to {
+                store
+                    .rename_peer_target(account, id, key, &name)
+                    .await
+                    .map_err(stored)?;
+            }
             let saved = store.save_peer_catalog(account, id, key, Some(&catalog));
             saved.await.map_err(stored)?;
             let _ = store
@@ -267,7 +272,13 @@ pub(super) async fn look(
             ("allowed".into(), Some(catalog), Some(Utc::now()))
         }
         // The user over there did not agree yet, or not any more.
-        Ok((state, None, _)) => {
+        Ok((state, None, _, renamed_to)) => {
+            if let Some(name) = renamed_to {
+                store
+                    .rename_peer_target(account, id, key, &name)
+                    .await
+                    .map_err(stored)?;
+            }
             let saved = store.save_peer_catalog(account, id, key, None);
             saved.await.map_err(stored)?;
             let _ = store.save_peer_target_features(account, id, key, &[]).await;
@@ -1331,6 +1342,30 @@ mod confirm_audit_tests {
         assert_eq!(status["activeWorkAction"], "asked");
         assert_eq!(status["activeWork"].as_array().unwrap().len(), 1);
         assert_eq!(status["activeWork"][0]["assignmentId"], task_a);
+    }
+
+    #[tokio::test]
+    async fn stale_generation_pairing_reply_does_not_restore_card() {
+        let (_dir, mut actor, mut output) = actor().await;
+        let generation = crate::terminal_host::alera_account::RelayGeneration::default();
+        let mut stale = question(Utc::now() + chrono::Duration::minutes(5));
+        stale.lease = Some(generation.lease());
+        generation.retire();
+        assert!(!stale.relay_current());
+
+        actor.peer_host_asked(1, 7, Ok(stale));
+        assert!(actor.account_push.peer_question.is_none());
+
+        let frame = output.try_recv().expect("expected error reply frame");
+        let value = frame
+            .as_json()
+            .unwrap_or_else(|| panic!("expected json frame, got {frame:?}"));
+        assert_eq!(value["id"], 7);
+        assert_eq!(value["ok"], false);
+        assert_eq!(
+            value["error"],
+            peer_failure(&PeerError::RelayChanged).wire_message()
+        );
     }
 }
 

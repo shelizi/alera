@@ -25,9 +25,15 @@ class ManagementHeldList extends SliverList {
       (renderObject as _RenderHeldList).holding = holding;
 }
 
+/// Returns the main-axis extent captured during the last layout pass of a
+/// [ManagementHeldList] render sliver, avoiding cross-boundary `size` reads.
+double managementFirstRowExtent(RenderObject? sliver) =>
+    sliver is _RenderHeldList ? sliver.firstChildExtent : 0.0;
+
 class _RenderHeldList extends RenderSliverList {
   _RenderHeldList({required super.childManager, required this.holding});
   bool Function() holding;
+  double firstChildExtent = 0;
 
   /// The row that is held, and where its upper edge was.
   RenderBox? _row;
@@ -80,6 +86,7 @@ class _RenderHeldList extends RenderSliverList {
     ) {
       super.performLayout();
     }
+    firstChildExtent = firstChild == null ? 0 : paintExtentOf(firstChild!);
     if (geometry!.scrollOffsetCorrection case final own?) {
       // The list moves all of its rows by this much in the next pass.
       _edge += own;
