@@ -544,19 +544,10 @@ fn worktree_folder_name(branch: &str) -> String {
     format!("{folder}%~{}", digest.get(..12).unwrap_or_default())
 }
 
+/// The shared rule, asked in capitals as this one always was: a few letters
+/// outside ASCII become ASCII ones that way.
 fn is_windows_device_name(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or(name).to_uppercase();
-    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
-        return true;
-    }
-    stem.strip_prefix("COM")
-        .or_else(|| stem.strip_prefix("LPT"))
-        .is_some_and(|port| {
-            matches!(
-                port,
-                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-            )
-        })
+    alera_core::sensitive_names::is_windows_reserved_name(&name.to_uppercase())
 }
 
 pub(crate) fn validate_branch(name: &str) -> io::Result<()> {
@@ -960,6 +951,39 @@ mod tests {
             assert!(is_windows_device_name(name), "{name}");
         }
         assert!(!is_windows_device_name("console"));
+    }
+
+    /// The rule as it was before it was shared: nothing it refused may pass now.
+    fn device_name_before(name: &str) -> bool {
+        let stem = name.split('.').next().unwrap_or(name).to_uppercase();
+        matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+            || stem
+                .strip_prefix("COM")
+                .or_else(|| stem.strip_prefix("LPT"))
+                .is_some_and(|port| {
+                    matches!(port, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
+                })
+    }
+
+    #[test]
+    fn no_device_name_refused_before_is_accepted_now() {
+        let mut stems: Vec<String> = ["CON", "prn", "Aux", "nul", "conin$", "conout$", "con\u{131}n$", "console"]
+            .map(str::to_owned)
+            .to_vec();
+        for port in ["0", "1", "9", "10", "\u{b9}", "\u{b2}", "\u{b3}"] {
+            stems.extend([format!("com{port}"), format!("LPT{port}")]);
+        }
+        for stem in stems {
+            for name in [stem.clone(), format!("{stem}.txt"), format!("{stem} .txt")] {
+                if device_name_before(&name) {
+                    assert!(is_windows_device_name(&name), "{name:?}");
+                }
+            }
+        }
+        // Refused only by the shared rule.
+        for name in ["clock$", "con .txt"] {
+            assert!(!device_name_before(name) && is_windows_device_name(name), "{name:?}");
+        }
     }
 
     #[test]
