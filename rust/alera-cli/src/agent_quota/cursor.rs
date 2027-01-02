@@ -9,7 +9,8 @@ async fn fetch_cursor() -> QuotaSnapshot {
             "default",
             "Cursor",
             "Not signed in to Cursor",
-        );
+        )
+        .without_setup();
     };
     let client = reqwest::Client::new();
     let response = client

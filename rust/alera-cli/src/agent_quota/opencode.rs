@@ -48,7 +48,8 @@ async fn fetch_opencode_snapshot(account: &str) -> QuotaSnapshot {
             account,
             display_name,
             "OpenCode Zen API key was not found",
-        );
+        )
+        .without_setup();
     };
     let Some(database) = opencode_database_path().await else {
         return QuotaSnapshot::unavailable(
@@ -100,7 +101,8 @@ async fn fetch_opencode_go_snapshot(display_name: &str) -> QuotaSnapshot {
             "go",
             display_name,
             "OpenCode Go API key was not found",
-        );
+        )
+        .without_setup();
     };
     let response = match reqwest::Client::new()
         .get(OPENCODE_GO_USAGE_URL)

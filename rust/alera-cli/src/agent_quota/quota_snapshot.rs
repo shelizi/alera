@@ -17,6 +17,9 @@ struct QuotaSnapshot {
     scope: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     rate_limit_reset_credits: Option<Box<CodexResetCredits>>,
+    /// This computer holds no login or key for it, so apps may fold it away.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    not_set_up: bool,
 }
 
 impl QuotaSnapshot {
@@ -40,6 +43,7 @@ impl QuotaSnapshot {
             data_quality: None,
             scope: None,
             rate_limit_reset_credits: None,
+            not_set_up: false,
         }
     }
 
@@ -63,6 +67,7 @@ impl QuotaSnapshot {
             data_quality: Some("estimated".to_string()),
             scope: Some("host".to_string()),
             rate_limit_reset_credits: None,
+            not_set_up: false,
         }
     }
 
@@ -85,7 +90,13 @@ impl QuotaSnapshot {
             data_quality: None,
             scope: None,
             rate_limit_reset_credits: None,
+            not_set_up: false,
         }
+    }
+
+    fn without_setup(mut self) -> Self {
+        self.not_set_up = true;
+        self
     }
 
     fn error(
@@ -107,6 +118,7 @@ impl QuotaSnapshot {
             data_quality: None,
             scope: None,
             rate_limit_reset_credits: None,
+            not_set_up: false,
         }
     }
 

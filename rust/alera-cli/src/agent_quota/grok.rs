@@ -66,6 +66,7 @@ async fn fetch_grok(configured_executable: Option<&std::path::Path>) -> QuotaSna
                 "Grok Build",
                 "Not signed in to Grok",
             )
+            .without_setup()
         }
         Err(_) => {
             return QuotaSnapshot::error(

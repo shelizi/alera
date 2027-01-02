@@ -26,7 +26,8 @@ async fn fetch_devin() -> QuotaSnapshot {
                 "default",
                 "Devin",
                 "Sign in with Devin to show daily and weekly quota.",
-            );
+            )
+            .without_setup();
         }
         Err(error) => {
             return QuotaSnapshot::error(

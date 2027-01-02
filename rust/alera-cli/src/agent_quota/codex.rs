@@ -22,6 +22,12 @@ async fn fetch_codex_in_home(home: Option<&std::path::Path>) -> QuotaSnapshot {
         return snapshot;
     }
     let mut snapshot = fetch_codex_via_rpc(home).await;
+    if home.is_none()
+        && snapshot.status != "ok"
+        && matches!(read_codex_auth_in_home(None).await, Ok(None))
+    {
+        snapshot = snapshot.without_setup();
+    }
     if snapshot.status == "ok" && snapshot.rate_limit_reset_credits.is_none() {
         if let Ok(Some(auth)) = read_codex_auth_in_home(home).await {
             if let Ok(Some(credits)) = fetch_codex_reset_credits(&auth).await {

@@ -13,7 +13,14 @@ async fn fetch_claude(profile: Option<&ClaudeProfileRequest>) -> QuotaSnapshot {
     match oauth {
         ClaudeOAuthFetch::Snapshot(snapshot) => snapshot,
         ClaudeOAuthFetch::CredentialsMissing(gap) if !api_environment_present => {
-            QuotaSnapshot::unavailable("claude", &account_id, &display_name, gap.message())
+            let snapshot =
+                QuotaSnapshot::unavailable("claude", &account_id, &display_name, gap.message());
+            // A profile was added by the user, so it is never folded away.
+            if profile.is_none() && gap == ClaudeCredentialGap::Absent {
+                snapshot.without_setup()
+            } else {
+                snapshot
+            }
         }
         ClaudeOAuthFetch::CredentialsMissing(_) | ClaudeOAuthFetch::FallbackRequired => {
             QuotaSnapshot::unavailable(
@@ -81,12 +88,17 @@ async fn fetch_claude_tui_snapshot(account_id: &str, display_name: &str) -> Quot
         };
     let api_environment_present = anthropic_api_environment_present().await;
     if !api_environment_present && claude_auth_status(&env).await == Some(false) {
-        return QuotaSnapshot::unavailable(
+        let snapshot = QuotaSnapshot::unavailable(
             "claude",
             &account_id,
             &display_name,
             "Not signed in to Claude",
         );
+        return if profile.is_none() {
+            snapshot.without_setup()
+        } else {
+            snapshot
+        };
     }
     match run_tui_command(
         "claude",

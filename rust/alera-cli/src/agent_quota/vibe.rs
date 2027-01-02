@@ -17,13 +17,13 @@ async fn fetch_vibe() -> QuotaSnapshot {
     let executable =
         crate::management_agent::find_installed_program("vibe-acp", std::ffi::OsStr::new(&path));
     let Some(executable) = executable else {
-        return unavailable("Mistral Vibe is not installed");
+        return unavailable("Mistral Vibe is not installed").without_setup();
     };
     match tokio::time::timeout(VIBE_ACCOUNT_TIMEOUT, read_vibe_account(&executable)).await {
         Ok(Ok(account)) => vibe_quota_snapshot(&account),
         // Vibe refuses to open a session while nobody is signed in.
         Ok(Err(crate::management_acp_transport::AcpError::Remote(-32000))) => {
-            unavailable("Not signed in to Mistral Vibe")
+            unavailable("Not signed in to Mistral Vibe").without_setup()
         }
         Ok(Err(_)) => QuotaSnapshot::error(
             "vibe",
@@ -76,7 +76,7 @@ fn vibe_quota_snapshot(account: &Value) -> QuotaSnapshot {
     let unavailable =
         |message: &str| QuotaSnapshot::unavailable("vibe", "default", VIBE_DISPLAY_NAME, message);
     if matches!(account["status"].as_str(), Some("missing_key" | "unauthorized")) {
-        return unavailable("Not signed in to Mistral Vibe");
+        return unavailable("Not signed in to Mistral Vibe").without_setup();
     }
     let budget = &account["budget"];
     let mut windows = Vec::new();

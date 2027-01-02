@@ -179,6 +179,7 @@ pub(crate) fn attach_quota_forecasts(reply: &mut Value, history: &QuotaPaceHisto
         }
     }
     let attach = |snapshot: &mut Value| {
+        keep_once_read_accounts_in_sight(snapshot, history);
         let several = snapshot["provider"]
             .as_str()
             .and_then(quota_agent)
@@ -202,6 +203,21 @@ pub(crate) fn attach_quota_forecasts(reply: &mut Value, history: &QuotaPaceHisto
     }
     if let Some(snapshots) = reply.get_mut("snapshots").and_then(Value::as_array_mut) {
         snapshots.iter_mut().for_each(attach);
+    }
+}
+
+/// A login that is gone now but worked before still needs the user's attention.
+fn keep_once_read_accounts_in_sight(snapshot: &mut Value, history: &QuotaPaceHistory) {
+    let was_read = snapshot["notSetUp"] == true
+        && snapshot["provider"]
+            .as_str()
+            .and_then(quota_agent)
+            .zip(snapshot["accountId"].as_str())
+            .is_some_and(|(agent, account)| history.was_read(agent, account));
+    if was_read {
+        if let Some(object) = snapshot.as_object_mut() {
+            object.remove("notSetUp");
+        }
     }
 }
 
@@ -344,6 +360,19 @@ mod quota_forecast_tests {
         let open = forecast(payload(40.0, None));
         assert_eq!(open["conclusion"], "unknown");
         assert!(open.get("resetsAt").is_none());
+    }
+
+    #[test]
+    fn only_a_never_read_account_stays_not_set_up() {
+        let mut history = QuotaPaceHistory::default();
+        history.record_payload(&payload(40.0, Some(NOW + DAY_MS)));
+        let mut reply = json!({"snapshots": [
+            {"provider": "codex", "accountId": "default", "notSetUp": true},
+            {"provider": "devin", "accountId": "default", "notSetUp": true},
+        ]});
+        attach_quota_forecasts(&mut reply, &history, NOW);
+        assert!(reply["snapshots"][0].get("notSetUp").is_none());
+        assert_eq!(reply["snapshots"][1]["notSetUp"], true);
     }
 
     #[test]

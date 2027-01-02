@@ -3,7 +3,7 @@ async fn fetch_minimax(
     environment: &QuotaEnvironment,
 ) -> QuotaSnapshot {
     let Some(api_key) = environment.value(&names.minimax_api_key).await else {
-        return QuotaSnapshot::unavailable(
+        let snapshot = QuotaSnapshot::unavailable(
             "minimax",
             "default",
             "MiniMax",
@@ -12,6 +12,11 @@ async fn fetch_minimax(
                 names.minimax_api_key
             ),
         );
+        return if names.minimax_api_key == "MINIMAX_API_KEY" {
+            snapshot.without_setup()
+        } else {
+            snapshot
+        };
     };
     let configured_host = environment
         .value(&names.minimax_api_host)
@@ -139,7 +144,7 @@ fn minimax_bucket(model: &Value, name: &str, weekly: bool) -> Option<QuotaBucket
 
 async fn fetch_zai(names: &EnvironmentNames, environment: &QuotaEnvironment) -> QuotaSnapshot {
     let Some(api_key) = environment.value(&names.zai_api_key).await else {
-        return QuotaSnapshot::unavailable(
+        let snapshot = QuotaSnapshot::unavailable(
             "zai",
             "default",
             "Z.ai",
@@ -148,6 +153,11 @@ async fn fetch_zai(names: &EnvironmentNames, environment: &QuotaEnvironment) -> 
                 names.zai_api_key
             ),
         );
+        return if names.zai_api_key == "ZAI_API_KEY" {
+            snapshot.without_setup()
+        } else {
+            snapshot
+        };
     };
     let configured = environment
         .value(&names.zai_base_url)

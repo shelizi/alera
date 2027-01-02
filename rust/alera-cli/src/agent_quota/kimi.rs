@@ -2,12 +2,18 @@ const KIMI_API_KEY_ENV: &str = "KIMI_API_KEY";
 
 async fn fetch_kimi(names: &EnvironmentNames, environment: &QuotaEnvironment) -> QuotaSnapshot {
     let Some(api_key) = environment.value(&names.kimi_api_key).await else {
-        return QuotaSnapshot::unavailable(
+        let snapshot = QuotaSnapshot::unavailable(
             "kimi",
             "default",
             "Kimi",
             format!("{} is not configured", names.kimi_api_key),
         );
+        // A variable name of the user's own says that they meant to set it up.
+        return if names.kimi_api_key == KIMI_API_KEY_ENV {
+            snapshot.without_setup()
+        } else {
+            snapshot
+        };
     };
     let base = shell_environment_value("KIMI_CODE_BASE_URL")
         .await

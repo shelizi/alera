@@ -81,6 +81,9 @@ fn agy_auth_unavailable(message: &str) -> QuotaSnapshot {
     ) {
         let mut snapshot = QuotaSnapshot::unavailable("agy", "default", "Antigravity", message);
         snapshot.data_quality = Some("identity-unverified".into());
+        if message == "AGY is not signed in locally" {
+            return snapshot.without_setup();
+        }
         return snapshot;
     }
     // An expired token or a busy credential store passes, so the earlier

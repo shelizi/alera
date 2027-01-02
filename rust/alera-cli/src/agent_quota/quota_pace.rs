@@ -177,6 +177,14 @@ impl QuotaPaceHistory {
         }
     }
 
+    /// Whether this account was ever read, which means it was set up once.
+    pub(crate) fn was_read(&self, agent: &str, account_id: &str) -> bool {
+        let account = history_account(account_id);
+        self.series
+            .keys()
+            .any(|key| key.agent == agent && key.account == account)
+    }
+
     /// What has to be stored since the last call.
     pub(crate) fn take_unsaved(&mut self) -> Vec<QuotaReadingChange> {
         std::mem::take(&mut self.unsaved)
