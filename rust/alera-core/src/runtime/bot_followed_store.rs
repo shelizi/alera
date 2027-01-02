@@ -16,6 +16,7 @@ use super::{
 };
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
+use sqlx::SqliteConnection;
 
 /// The profile of an Agent that no profile of the Bot started.
 pub const FOLLOWED_AGENT: &str = "followed";
@@ -191,47 +192,62 @@ impl RuntimeStore {
         dispatch_note: Option<&str>,
         now: DateTime<Utc>,
     ) -> Result<RoomMessage> {
-        let id = uuid::Uuid::new_v4().to_string();
         let mut tx = self.begin_write().await?;
-        let mut text = std::borrow::Cow::Borrowed(text);
-        if let Some(note) = dispatch_note {
-            // Continuations keep the same conversation. A queued or uncertain
-            // delivery owns the note until it is known to have failed.
-            let root: String = sqlx::query_scalar(
-                "WITH RECURSIVE chain(id,depth) AS (
-                    SELECT ?,0 UNION ALL SELECT c.previousId,depth+1
-                    FROM assignmentContinuations c JOIN chain ON c.assignmentId=chain.id
-                 ) SELECT id FROM chain ORDER BY depth DESC LIMIT 1",
-            )
-            .bind(&item.id)
-            .fetch_one(&mut *tx)
-            .await?;
-            let claimed = sqlx::query(
-                "INSERT INTO assignmentDispatchNotes(assignmentId,messageId) VALUES (?,?)
-                 ON CONFLICT(assignmentId) DO UPDATE SET messageId=excluded.messageId
-                 WHERE EXISTS (SELECT 1 FROM roomMessages WHERE id=assignmentDispatchNotes.messageId
-                               AND delivery IN ('failed','cancelled'))",
-            )
-            .bind(root)
-            .bind(&id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected()
-                > 0;
-            if claimed {
-                text = format!("{text}\n\nProject dispatch instructions:\n{note}").into();
-            }
-        }
-        sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,targetKind,targetId,targetName,delivery,createdAt) VALUES(?,NULLIF(?,''),NULLIF(?,''),'bot',?,?,?,?,'assignment',?,?,?,?)")
-            .bind(&id).bind(&item.project_id).bind(&item.workspace_id).bind(&item.bot_id)
-            .bind(bot_name).bind(text.as_ref()).bind(about).bind(&item.id).bind(&item.profile_name)
-            .bind(to_column(RoomDelivery::Queued)?).bind(format_timestamp(now))
-            .execute(&mut *tx).await?;
-        add_requirement(&mut tx, &item.id, text.as_ref(), Some(&id), now).await?;
-        let stored = find_message(&mut tx, &id)
-            .await?
-            .context("Room message was not stored")?;
+        let stored =
+            insert_instruction(&mut tx, bot_name, item, text, about, dispatch_note, now).await?;
         tx.commit().await?;
         Ok(stored)
     }
+}
+
+/// One instruction of a Bot to its worker, inside the caller's transaction.
+pub(super) async fn insert_instruction(
+    connection: &mut SqliteConnection,
+    bot_name: &str,
+    item: &BotAssignment,
+    text: &str,
+    about: Option<&str>,
+    dispatch_note: Option<&str>,
+    now: DateTime<Utc>,
+) -> Result<RoomMessage> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut text = std::borrow::Cow::Borrowed(text);
+    if let Some(note) = dispatch_note {
+        // Continuations keep the same conversation. A queued or uncertain
+        // delivery owns the note until it is known to have failed.
+        let root: String = sqlx::query_scalar(
+            "WITH RECURSIVE chain(id,depth) AS (
+                SELECT ?,0 UNION ALL SELECT c.previousId,depth+1
+                FROM assignmentContinuations c JOIN chain ON c.assignmentId=chain.id
+             ) SELECT id FROM chain ORDER BY depth DESC LIMIT 1",
+        )
+        .bind(&item.id)
+        .fetch_one(&mut *connection)
+        .await?;
+        let claimed = sqlx::query(
+            "INSERT INTO assignmentDispatchNotes(assignmentId,messageId) VALUES (?,?)
+             ON CONFLICT(assignmentId) DO UPDATE SET messageId=excluded.messageId
+             WHERE EXISTS (SELECT 1 FROM roomMessages WHERE id=assignmentDispatchNotes.messageId
+                           AND delivery IN ('failed','cancelled'))",
+        )
+        .bind(root)
+        .bind(&id)
+        .execute(&mut *connection)
+        .await?
+        .rows_affected()
+            > 0;
+        if claimed {
+            text = format!("{text}\n\nProject dispatch instructions:\n{note}").into();
+        }
+    }
+    sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,targetKind,targetId,targetName,delivery,createdAt) VALUES(?,NULLIF(?,''),NULLIF(?,''),'bot',?,?,?,?,'assignment',?,?,?,?)")
+        .bind(&id).bind(&item.project_id).bind(&item.workspace_id).bind(&item.bot_id)
+        .bind(bot_name).bind(text.as_ref()).bind(about).bind(&item.id).bind(&item.profile_name)
+        .bind(to_column(RoomDelivery::Queued)?).bind(format_timestamp(now))
+        .execute(&mut *connection).await?;
+    add_requirement(&mut *connection, &item.id, text.as_ref(), Some(&id), now).await?;
+    let stored = find_message(&mut *connection, &id)
+        .await?
+        .context("Room message was not stored")?;
+    Ok(stored)
 }

@@ -68,6 +68,8 @@ pub enum BotWakeCause {
     QuotaPaused,
     /// Reset time arrived, but a quota/upgrade menu is still open on screen.
     QuotaMenuOpen,
+    /// The conversation of work that was handed over began to work again.
+    HandedOverResumed,
     /// The user typed to its Agent in its Terminal.
     UserTyped,
     /// The user answered, in its Terminal, what its screen asked.
@@ -134,6 +136,12 @@ pub struct BotWake {
     pub sent_at: Option<DateTime<Utc>>,
     /// The words of the worker it tells about, when these are no report.
     pub message_id: Option<String>,
+}
+
+/// A notice written by a newer Host must not stop the whole queue.
+fn known_cause(row: &SqliteRow) -> bool {
+    row.try_get::<String, _>("cause")
+        .is_ok_and(|name| from_column::<BotWakeCause>(name).is_ok())
 }
 
 fn wake(row: &SqliteRow) -> Result<BotWake> {
@@ -306,6 +314,7 @@ impl BotWake {
         if matches!(
             self.cause,
             BotWakeCause::Answered
+                | BotWakeCause::HandedOverResumed
                 | BotWakeCause::Undelivered
                 | BotWakeCause::UserTyped
                 | BotWakeCause::TerminalAnswered
@@ -416,6 +425,7 @@ impl RuntimeStore {
             .fetch_all(self.pool())
             .await?
             .iter()
+            .filter(|row| known_cause(row))
             .map(wake)
             .collect()
     }
@@ -521,19 +531,32 @@ impl RuntimeStore {
         Ok(())
     }
 
+    /// Every call is news of its own: a notice that was already delivered must
+    /// not swallow a later one. The callers make sure each thing is told once.
     pub async fn enqueue_quota_pause_wake(
         &self,
         assignment: &BotAssignment,
         cause: BotWakeCause,
-        pause_epoch: i64,
         now: DateTime<Utc>,
     ) -> Result<()> {
-        let numbered = BotAssignment {
-            turn_sequence: pause_epoch.max(1),
+        let mut tx = self.begin_write().await?;
+        enqueue_once(&mut tx, assignment, cause, now).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Told once for each handed over assignment.
+    pub async fn note_handed_over_resumed(
+        &self,
+        assignment: &BotAssignment,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let once = BotAssignment {
+            turn_sequence: 1,
             ..assignment.clone()
         };
         let mut tx = self.begin_write().await?;
-        enqueue(&mut tx, &numbered, cause, now).await?;
+        enqueue(&mut tx, &once, BotWakeCause::HandedOverResumed, now).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -567,6 +590,7 @@ impl RuntimeStore {
             .fetch_all(self.pool())
             .await?
             .iter()
+            .filter(|row| known_cause(row))
             .map(wake)
             .collect()
     }
@@ -581,5 +605,47 @@ impl RuntimeStore {
         .bind(format_timestamp(since))
         .fetch_one(self.pool())
         .await?)
+    }
+}
+
+#[cfg(test)]
+mod newer_host_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_cause_of_a_newer_host_does_not_stop_the_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        let now = Utc::now();
+        let item = store
+            .create_bot_assignment(
+                crate::runtime::NewBotAssignment {
+                    id: "a".into(),
+                    bot_id: "bot".into(),
+                    chat_id: "chat".into(),
+                    title: Some("a".into()),
+                    task: "Work".into(),
+                    project_id: "project".into(),
+                    workspace_id: "w".into(),
+                    workspace_instance_id: "i".into(),
+                    workspace_name: "Main".into(),
+                    profile_id: "codex".into(),
+                    profile_name: "Codex".into(),
+                    agent_type: "codex".into(),
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        drop(item);
+        let item = store.bot_assignment("a").await.unwrap().unwrap();
+        store.note_handed_over_resumed(&item, now).await.unwrap();
+        store.note_handed_over_resumed(&item, now).await.unwrap();
+        assert_eq!(store.queued_bot_wakes().await.unwrap().len(), 1);
+        sqlx::query("UPDATE botWakes SET cause='somethingNewer'")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        assert!(store.queued_bot_wakes().await.unwrap().is_empty());
     }
 }

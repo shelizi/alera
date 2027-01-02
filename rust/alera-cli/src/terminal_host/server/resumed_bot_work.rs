@@ -78,7 +78,8 @@ impl ServerActor {
             .move_bot_assignment(&item.id, &tab, session, instance, conversation, now)
             .await?;
         if moved {
-            if mid_turn && item.state != State::Accepted {
+            let handed_over = store.quota_handover_of(&item.id).await?.is_some();
+            if mid_turn && item.state != State::Accepted && !handed_over {
                 let event = BotAssignmentEvent::Resumed;
                 store.advance_bot_assignment(&item.id, event, now).await?;
             }

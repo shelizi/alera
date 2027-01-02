@@ -1282,7 +1282,7 @@ async fn auto_resume_setting_off_only_notifies_and_never_sends() {
 }
 
 #[tokio::test]
-async fn queued_room_message_prevents_auto_resume() {
+async fn a_queued_room_message_does_not_block_auto_resume() {
     let (mut fixture, mut typed) = setup_waking_worker("codex").await;
     let now = Utc::now();
     hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
@@ -1309,10 +1309,9 @@ async fn queued_room_message_prevents_auto_resume() {
         .actor
         .process_quota_pauses(now + Duration::minutes(5))
         .await;
-    assert!(
-        typed().is_none(),
-        "must not send auto-resume when another message is queued"
-    );
+    let pause = store.bot_quota_pause("assignment").await.unwrap().unwrap();
+    assert!(pause.resumed_at.is_some());
+    assert!(pause.resume_message_id.is_some());
 }
 
 #[tokio::test]
@@ -1492,4 +1491,70 @@ async fn pre_reset_exhausted_reading_does_not_block_forever_after_reset_time() {
         .await;
     let (written, _) = typed().expect("pre-reset exhausted reading must expire after resetsAt");
     assert!(String::from_utf8_lossy(&written).contains(RESUME_PROMPT));
+}
+
+#[tokio::test]
+async fn a_halt_left_by_a_closed_pause_does_not_hold_the_others() {
+    let (mut fixture, mut typed) = setup_waking_worker("codex").await;
+    let now = Utc::now();
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 1 minute");
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .halt_quota_account_resumes("codex", "default", "gone", now + Duration::hours(1))
+        .await
+        .unwrap();
+
+    fixture
+        .actor
+        .process_quota_pauses(now + Duration::hours(2))
+        .await;
+    fixture
+        .actor
+        .handle_room_tick(now + Duration::hours(2))
+        .await;
+    let (written, _) = typed().expect("must resume once the halting pause is gone");
+    assert!(String::from_utf8_lossy(&written).contains(RESUME_PROMPT));
+}
+
+#[tokio::test]
+async fn recovered_quota_resumes_the_original_agent_instead_of_handing_over() {
+    let (mut fixture, mut typed) = setup_waking_worker("codex").await;
+    let now = Utc::now();
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 5 hours");
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        cache_snapshot("codex", 5.0, now + Duration::minutes(5)),
+    ));
+    fixture
+        .actor
+        .process_quota_pauses(now + Duration::minutes(6))
+        .await;
+    fixture
+        .actor
+        .handle_room_tick(now + Duration::minutes(6))
+        .await;
+    let (written, _) = typed().expect("must resume the original Agent");
+    assert!(String::from_utf8_lossy(&written).contains(RESUME_PROMPT));
+    assert!(fixture
+        .actor
+        .runtime_store
+        .quota_handover_of("assignment")
+        .await
+        .unwrap()
+        .is_none());
 }

@@ -1,9 +1,7 @@
 use super::super::bot_wake_queue_tests::{sent, tick};
 use super::super::bot_worker_dispatch_tests::Fixture;
 use super::super::bot_worker_tracking_tests::{hook, working};
-use super::{
-    build_handover_prompt, quota_handover_should_trigger, quota_wake_detail, HandoverOutcome,
-};
+use super::{build_handover_prompt, quota_handover_should_trigger, quota_wake_detail};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::runtime::{
     BotQuotaPause, BotQuotaPauseKind, BotWakeCause, NewQuotaHandover, QuotaHandoverMode,
@@ -75,9 +73,6 @@ fn pause_fixture(
         limit_reached_at: None,
         menu_dismiss_epoch: None,
         unverified_notified_at: None,
-        handover_state: None,
-        handover_to_assignment_id: None,
-        handover_to_profile_name: None,
         handover_notified_at: None,
         stopped_at,
         updated_at: stopped_at,
@@ -215,11 +210,15 @@ async fn no_candidate_notifies_once_and_waits_for_original() {
     fixture.actor.process_quota_pauses(now).await;
     let pause = store.bot_quota_pause("assignment").await.unwrap().unwrap();
     assert!(pause.resumed_at.is_none());
-    assert!(pause.handover_state.is_none());
+    assert!(store
+        .quota_handover_of("assignment")
+        .await
+        .unwrap()
+        .is_none());
     assert!(pause.handover_notified_at.is_some());
     assert!(typed().is_none());
 
-    let detail = quota_wake_detail(&pause, false, true);
+    let detail = quota_wake_detail(&pause, false, true, None);
     assert!(detail.contains("did not auto-hand over"), "{detail}");
 
     // Second tick must not re-notify or spawn a replacement.
@@ -257,15 +256,29 @@ async fn original_agent_busy_defers_handover() {
         .unwrap()
         .state = AgentPresenceState::Working;
 
-    let outcome = fixture
+    let moved = fixture
         .actor
         .try_quota_handover(&item, &pause, QuotaHandoverMode::Auto, now)
         .await
         .unwrap();
-    assert_eq!(outcome, HandoverOutcome::Deferred);
+    assert!(!moved);
     let after = store.bot_quota_pause("assignment").await.unwrap().unwrap();
-    assert!(after.handover_state.is_none());
     assert!(after.handover_notified_at.is_none());
+
+    // Busy for too long is the lead's to look at.
+    let moved = fixture
+        .actor
+        .try_quota_handover(
+            &item,
+            &after,
+            QuotaHandoverMode::Auto,
+            now + Duration::minutes(31),
+        )
+        .await
+        .unwrap();
+    assert!(!moved);
+    let after = store.bot_quota_pause("assignment").await.unwrap().unwrap();
+    assert!(after.handover_notified_at.is_some());
 }
 
 #[tokio::test]
@@ -292,14 +305,13 @@ async fn user_named_and_ask_lead_notify_once_without_auto_handover() {
 
         let item = store.bot_assignment("assignment").await.unwrap().unwrap();
         let pause = store.bot_quota_pause("assignment").await.unwrap().unwrap();
-        let outcome = fixture
+        let moved = fixture
             .actor
             .try_quota_handover(&item, &pause, mode, now)
             .await
             .unwrap();
-        assert_eq!(outcome, HandoverOutcome::WaitForOriginal);
+        assert!(!moved);
         let after = store.bot_quota_pause("assignment").await.unwrap().unwrap();
-        assert!(after.handover_state.is_none());
         assert!(after.handover_notified_at.is_some());
         assert!(typed().is_none());
     }
@@ -381,8 +393,12 @@ async fn interrupted_handover_on_restart_notifies_once_and_never_resumes_old_age
         1,
         "{notices:?}"
     );
-    let wake_pause = store.bot_quota_pause("assignment").await.unwrap().unwrap();
-    assert_eq!(wake_pause.handover_state.as_deref(), Some("handedOver"));
+    let handover = store
+        .quota_handover_of("assignment")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(handover.state, "done");
     let _ = BotWakeCause::QuotaPaused;
 }
 
@@ -487,4 +503,66 @@ async fn old_agent_quota_recovery_after_handover_never_auto_resumes() {
         .await;
     assert!(typed().is_none());
     assert!(store.open_bot_quota_pauses().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_reopened_handed_over_conversation_is_told_once_and_stays_ended() {
+    let (mut fixture, _typed) = setup_worker("agy").await;
+    let now = Utc::now();
+    hook(&mut fixture, "agy", NATIVE, "PreInvocation", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 3 hours");
+    hook(&mut fixture, "agy", NATIVE, "Stop", "").await;
+
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .begin_quota_handover(
+            NewQuotaHandover {
+                old_assignment_id: "assignment".into(),
+                new_assignment_id: "replacement".into(),
+                new_task: "Continue".into(),
+                profile_id: "claude".into(),
+                profile_name: "Claude".into(),
+                agent_type: "claude".into(),
+                work_type: None,
+            },
+            now,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        store.latest_successor("assignment").await.unwrap(),
+        "replacement"
+    );
+
+    for _ in 0..2 {
+        hook(&mut fixture, "agy", NATIVE, "PreInvocation", "").await;
+        hook(&mut fixture, "agy", NATIVE, "Stop", "").await;
+    }
+    let item = store.bot_assignment("assignment").await.unwrap().unwrap();
+    assert_eq!(item.state, alera_core::runtime::BotAssignmentState::Stopped);
+    let told = store
+        .queued_bot_wakes()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|wake| wake.cause == BotWakeCause::HandedOverResumed)
+        .count();
+    assert_eq!(told, 1);
+}
+
+#[tokio::test]
+async fn a_long_handover_prompt_keeps_the_task_limit_and_its_ending() {
+    let (fixture, _typed) = setup_worker("agy").await;
+    let store = fixture.actor.runtime_store.clone();
+    let mut item = store.bot_assignment("assignment").await.unwrap().unwrap();
+    item.task = "x".repeat(alera_core::runtime::MAX_TASK_BYTES);
+    let prompt = build_handover_prompt(&item, &[], None, "");
+    assert!(prompt.len() <= alera_core::runtime::MAX_TASK_BYTES);
+    assert!(prompt.ends_with("continue from where it stopped.\n"));
 }

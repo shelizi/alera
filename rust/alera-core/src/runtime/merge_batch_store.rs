@@ -192,6 +192,12 @@ fn branch(row: &sqlx::sqlite::SqliteRow) -> Result<MergeBatchBranch> {
     })
 }
 
+/// A check written by a newer Host counts as not recorded.
+fn known_check(row: &sqlx::sqlite::SqliteRow) -> bool {
+    row.try_get("checkKind")
+        .is_ok_and(|name| MergeCheckKind::parse(name).is_some())
+}
+
 fn check(row: &sqlx::sqlite::SqliteRow) -> Result<MergeCheck> {
     Ok(MergeCheck {
         id: row.try_get("id")?,
@@ -425,6 +431,7 @@ impl RuntimeStore {
             .fetch_all(self.pool())
             .await?
             .iter()
+            .filter(|row| known_check(row))
             .map(check)
             .collect()
     }

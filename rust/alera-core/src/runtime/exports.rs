@@ -16,6 +16,7 @@ pub use super::automation_templates::*;
 pub use super::background_work_store::HeldTurn;
 pub use super::bot_assignment_models::*;
 pub use super::bot_assignment_report_store::StoredAssignmentReport;
+pub use super::bot_assignment_store::MAX_TASK_BYTES;
 pub use super::bot_assignment_store::{
     BOT_ASSIGNMENT_LIMIT, BOT_PAUSED_BY_USER, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED,
     MAX_BOT_FAILURES_IN_A_ROW,

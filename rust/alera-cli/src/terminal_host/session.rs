@@ -845,6 +845,11 @@ impl Session {
         json!({ "sessionId": self.id, "error": message })
     }
 
+    /// The sealed shell, to see afterwards that it is gone.
+    pub(super) fn shell_process(&self) -> Option<ShellProcess> {
+        self.shell
+    }
+
     pub(super) fn exact_tail_bytes(&self, max_bytes: usize) -> Vec<u8> {
         self.buffer.exact_tail(max_bytes)
     }

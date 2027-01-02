@@ -15,7 +15,9 @@ pub(super) fn worker_item(update: &Update) -> Value {
         BotWakeCause::Reported => "report",
         BotWakeCause::Answered => "reply",
         BotWakeCause::Progress => "progress",
-        BotWakeCause::NeedsInput | BotWakeCause::QuotaMenuOpen => "needsYou",
+        BotWakeCause::NeedsInput
+        | BotWakeCause::QuotaMenuOpen
+        | BotWakeCause::HandedOverResumed => "needsYou",
         BotWakeCause::CheckRequested => "check",
         BotWakeCause::Unaccepted => "unaccepted",
         BotWakeCause::LongRunning => "longRunning",
