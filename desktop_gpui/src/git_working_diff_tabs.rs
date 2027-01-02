@@ -4,9 +4,10 @@
 //! second click keeps it. The store owns identity and replacement only; the
 //! view state `V` belongs to the native renderer and starts empty again when
 //! a preview is replaced.
+use crate::plain_relative_path::is_plain_relative_path;
 use crate::git_inspect::GitChangeArea;
 use crate::native_i18n::{tr, UiLocale};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const MAX_WORKING_DIFF_TABS: usize = 32;
@@ -158,11 +159,6 @@ pub fn working_diff_area_key(area: GitChangeArea) -> Option<&'static str> {
 pub fn working_diff_area_from_key(key: &str) -> Option<GitChangeArea> {
     [GitChangeArea::Staged, GitChangeArea::Changes, GitChangeArea::Untracked]
         .into_iter().find(|area| working_diff_area_key(*area) == Some(key))
-}
-
-/// Saved paths come from a file on disk: only plain relative names are used.
-pub fn is_plain_relative_path(path: &Path) -> bool {
-    !path.as_os_str().is_empty() && path.components().all(|part| matches!(part, Component::Normal(_)))
 }
 
 #[cfg(test)]

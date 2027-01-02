@@ -153,6 +153,7 @@ pub mod native_toast_activation;
 pub mod native_updates;
 pub mod peer_access_model;
 pub mod peer_host_model;
+pub mod plain_relative_path;
 pub mod project_search;
 pub mod project_settings_preview;
 pub mod project_tree;
