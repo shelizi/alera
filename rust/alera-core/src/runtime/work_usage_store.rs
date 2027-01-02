@@ -28,7 +28,10 @@ pub(super) const WORK_USAGE_SCHEMA: &[&str] = &[
         weekPercent REAL,
         sessionPercent REAL,
         shared INTEGER NOT NULL DEFAULT 0,
-        algorithmVersion INTEGER NOT NULL DEFAULT 0
+        algorithmVersion INTEGER NOT NULL DEFAULT 0,
+        workType TEXT,
+        estimatedWeekPercent REAL,
+        estimatedP80WeekPercent REAL
     );",
     "CREATE INDEX IF NOT EXISTS workUsageAssignmentIdx ON workUsage(assignmentId);",
     "CREATE INDEX IF NOT EXISTS workUsagePendingIdx ON workUsage(endedAt) WHERE measuredAt IS NULL;",
@@ -47,6 +50,9 @@ pub struct EndedWork {
     /// The ID the Agent gave its conversation.
     pub native_id: Option<String>,
     pub dispatched_effort: Option<String>,
+    pub work_type: Option<String>,
+    pub estimated_week_percent: Option<f64>,
+    pub estimated_p80_week_percent: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -86,6 +92,9 @@ pub struct MeasuredWork {
     pub agent: String,
     pub started_at: i64,
     pub ended_at: i64,
+    pub work_type: Option<String>,
+    pub estimated_week_percent: Option<f64>,
+    pub estimated_p80_week_percent: Option<f64>,
     pub used: WorkUse,
 }
 
@@ -103,7 +112,7 @@ pub(super) async fn begin_turn(
     at: DateTime<Utc>,
 ) -> Result<()> {
     if is_measured(item) {
-        sqlx::query("INSERT INTO workUsage(assignmentId,agent,startedAt,effort) SELECT ?1,?2,?3,(SELECT json_extract(payloadJson,'$.dispatchEffort') FROM workspaceTabs WHERE id=?4 AND json_valid(payloadJson)) WHERE NOT EXISTS(SELECT 1 FROM workUsage WHERE assignmentId=?1 AND endedAt IS NULL)")
+        sqlx::query("INSERT INTO workUsage(assignmentId,agent,startedAt,effort,workType) SELECT ?1,?2,?3,(SELECT json_extract(payloadJson,'$.dispatchEffort') FROM workspaceTabs WHERE id=?4 AND json_valid(payloadJson)),(SELECT workType FROM botAssignments WHERE id=?1) WHERE NOT EXISTS(SELECT 1 FROM workUsage WHERE assignmentId=?1 AND endedAt IS NULL)")
             .bind(&item.id)
             .bind(&item.agent_type)
             .bind(at.timestamp_millis())
@@ -161,6 +170,9 @@ fn measured(row: &SqliteRow) -> Result<MeasuredWork> {
         agent: row.try_get("agent")?,
         started_at: row.try_get("startedAt")?,
         ended_at: row.try_get("endedAt")?,
+        work_type: row.try_get("workType")?,
+        estimated_week_percent: row.try_get("estimatedWeekPercent")?,
+        estimated_p80_week_percent: row.try_get("estimatedP80WeekPercent")?,
         used: WorkUse {
             algorithm_version: row.try_get("algorithmVersion")?,
             account_key: row.try_get("accountKey")?,
@@ -185,7 +197,7 @@ fn measured(row: &SqliteRow) -> Result<MeasuredWork> {
 impl RuntimeStore {
     /// Oldest first.
     pub async fn ended_work_to_measure(&self) -> Result<Vec<EndedWork>> {
-        let rows = sqlx::query("SELECT u.id,u.assignmentId,u.agent,u.startedAt,u.endedAt,a.workspaceId,c.nativeId,u.effort FROM workUsage u LEFT JOIN botAssignments a ON a.id=u.assignmentId LEFT JOIN assignmentConversations c ON c.assignmentId=u.assignmentId WHERE u.endedAt IS NOT NULL AND u.measuredAt IS NULL ORDER BY u.endedAt,u.id")
+        let rows = sqlx::query("SELECT u.id,u.assignmentId,u.agent,u.startedAt,u.endedAt,a.workspaceId,c.nativeId,u.effort,COALESCE(u.workType,a.workType) AS workType,u.estimatedWeekPercent,u.estimatedP80WeekPercent FROM workUsage u LEFT JOIN botAssignments a ON a.id=u.assignmentId LEFT JOIN assignmentConversations c ON c.assignmentId=u.assignmentId WHERE u.endedAt IS NOT NULL AND u.measuredAt IS NULL ORDER BY u.endedAt,u.id")
             .fetch_all(self.pool())
             .await?;
         rows.iter()
@@ -199,9 +211,31 @@ impl RuntimeStore {
                     workspace_id: row.try_get("workspaceId")?,
                     native_id: row.try_get("nativeId")?,
                     dispatched_effort: row.try_get("effort")?,
+                    work_type: row.try_get("workType")?,
+                    estimated_week_percent: row.try_get("estimatedWeekPercent")?,
+                    estimated_p80_week_percent: row.try_get("estimatedP80WeekPercent")?,
                 })
             })
             .collect()
+    }
+
+    /// Records the dispatch-time estimate on the open `workUsage` turn of an
+    /// assignment so completion can compare estimated vs actual usage.
+    pub async fn save_work_estimate(
+        &self,
+        assignment_id: &str,
+        estimated_week_percent: f64,
+        estimated_p80_week_percent: f64,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE workUsage SET estimatedWeekPercent=?,estimatedP80WeekPercent=? WHERE assignmentId=? AND measuredAt IS NULL",
+        )
+        .bind(estimated_week_percent)
+        .bind(estimated_p80_week_percent)
+        .bind(assignment_id)
+        .execute(self.pool())
+        .await?;
+        Ok(())
     }
 
     /// Without anything read, the row says that there is no data.

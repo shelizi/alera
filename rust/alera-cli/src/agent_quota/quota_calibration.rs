@@ -35,8 +35,16 @@ fn period_kind(label: &str) -> Option<(&'static str, i64)> {
 }
 
 #[derive(Clone, Debug, Default)]
+pub(crate) struct WorkEstimateError {
+    pub(crate) samples: i64,
+    pub(crate) sum_abs_error: f64,
+    pub(crate) within_p80: i64,
+}
+
+#[derive(Clone, Debug, Default)]
 pub(crate) struct QuotaCalibrations {
     rows: std::collections::BTreeMap<(String, String), QuotaCalibrationRow>,
+    work_errors: std::collections::BTreeMap<String, WorkEstimateError>,
     /// When the store was last asked whether a run is due.
     pub(crate) checked_at: i64,
     pub(crate) running: bool,
@@ -65,6 +73,40 @@ impl QuotaCalibrations {
         self.row(agent, label)
             .map(EstimateTuning::of)
             .unwrap_or_default()
+    }
+
+    /// Compares a completed work item's estimated weekly percentage against its
+    /// actual measured cost and tracks accuracy alongside quota calibration.
+    pub(crate) fn note_work_estimate_result(
+        &mut self,
+        agent: &str,
+        estimated_week_percent: f64,
+        estimated_p80_week_percent: Option<f64>,
+        actual_week_percent: f64,
+    ) {
+        if !estimated_week_percent.is_finite() || !actual_week_percent.is_finite() {
+            return;
+        }
+        let entry = self.work_errors.entry(agent.to_string()).or_default();
+        entry.samples += 1;
+        entry.sum_abs_error += (actual_week_percent - estimated_week_percent).abs();
+        if let Some(p80) = estimated_p80_week_percent.filter(|v| v.is_finite()) {
+            if actual_week_percent <= p80 {
+                entry.within_p80 += 1;
+            }
+        }
+    }
+
+    pub(crate) fn work_estimate_accuracy(&self, agent: &str) -> Option<Value> {
+        let entry = self.work_errors.get(agent)?;
+        if entry.samples < MIN_ERROR_SAMPLES {
+            return None;
+        }
+        Some(json!({
+            "samples": entry.samples,
+            "meanAbsErrorPercent": ((entry.sum_abs_error / entry.samples as f64) * 100.0).round() / 100.0,
+            "withinP80Percent": ((entry.within_p80 as f64 / entry.samples as f64) * 100.0).round(),
+        }))
     }
 
     /// What the quota details say about this limit.

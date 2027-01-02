@@ -152,9 +152,12 @@ fn snapshot_forecasts(
                 "todayUsedPercent",
                 "todayLeftPercent",
                 "usageBreakdown",
+                "workerSharePercent",
                 "fiveHourPeriodsLeft",
                 "usePerPeriodPercent",
                 "usualWork",
+                "workUsageStatus",
+                "workEstimateAccuracy",
                 "workSamplesNeeded",
             ] {
                 if let Some(value) = row["plan"].get(key) {

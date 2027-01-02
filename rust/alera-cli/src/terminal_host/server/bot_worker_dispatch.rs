@@ -221,6 +221,16 @@ impl ServerActor {
             choice,
         };
         let instructions = self.dispatch_instructions(&project_id).await;
+        let work_estimate = self.agent_quota_pace.estimate_work(
+            &target.provider,
+            None,
+            target.choice.model.as_deref(),
+            target.choice.effort.as_deref(),
+            target
+                .dispatch
+                .as_ref()
+                .and_then(|d| d.work_type.as_deref()),
+        );
         let mut proposal = self
             .management_agent
             .propose_action(
@@ -251,6 +261,7 @@ impl ServerActor {
         if let Some(selection) = dispatch_selection {
             proposal["dispatchSelection"] = selection;
         }
+        proposal["workEstimate"] = work_estimate.to_json();
         Ok(proposal)
     }
 
@@ -499,6 +510,24 @@ impl ServerActor {
             .await
         {
             Ok((item, true)) => {
+                if let Some((p50, p80)) = self
+                    .agent_quota_pace
+                    .estimate_work(
+                        &target.provider,
+                        None,
+                        target.choice.model.as_deref(),
+                        target.choice.effort.as_deref(),
+                        target
+                            .dispatch
+                            .as_ref()
+                            .and_then(|d| d.work_type.as_deref()),
+                    )
+                    .percents()
+                {
+                    if let Err(error) = self.runtime_store.save_work_estimate(id, p50, p80).await {
+                        tracing::warn!("work estimate was not stored: {error}");
+                    }
+                }
                 self.announce_work(&item);
                 self.name_started(&outcome, &item.title, origin).await;
             }

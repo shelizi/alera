@@ -1,6 +1,6 @@
 // What pieces of work usually cost, so that the lead can tell how many more an
-// Agent can take. The figures come from work that was measured, never from the
-// kind of the task.
+// Agent can take. Figures come from token-weighted usage calibrated against
+// quota readings, reported as median (p50) and p80 per work type and per model.
 
 use alera_core::runtime::MeasuredWork;
 
@@ -14,18 +14,61 @@ const MAX_WORK_KINDS: usize = 3;
 /// More than this is no useful number, only a sign that work is cheap.
 const MAX_MORE_WORK: f64 = 99.0;
 
+/// Providers whose local transcripts expose token counts for per-work attribution.
+pub(crate) fn agent_supports_token_usage(agent: &str) -> bool {
+    matches!(agent, "claude" | "codex" | "grok")
+}
+
+fn two_decimals(value: f64) -> f64 {
+    let rounded = (value * 100.0).round() / 100.0;
+    if rounded == 0.0 {
+        0.0
+    } else {
+        rounded
+    }
+}
+
+/// Nearest-rank percentile over a non-empty slice of finite values.
+fn percentile(values: &[f64], p: f64) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    let mut sorted: Vec<f64> = values
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .collect();
+    if sorted.is_empty() {
+        return None;
+    }
+    sorted.sort_by(f64::total_cmp);
+    let rank = ((p.clamp(0.0, 1.0) * sorted.len() as f64).ceil() as usize)
+        .saturating_sub(1)
+        .min(sorted.len() - 1);
+    Some(sorted[rank])
+}
+
+fn normalized_work_type(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim().to_ascii_lowercase();
+    (!trimmed.is_empty()).then_some(trimmed)
+}
+
 #[derive(Default)]
 struct WorkKind {
     pieces: std::collections::BTreeMap<String, WorkPiece>,
 }
 
 /// All measured turns of one assignment.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct WorkPiece {
     ended_at: i64,
     week: f64,
     session: Option<f64>,
     duration_ms: i64,
+    work_type: Option<String>,
+    estimated_week: Option<f64>,
+    estimated_p80_week: Option<f64>,
+    tokens: i64,
 }
 
 /// The mean of the values, recent ones counting more.
@@ -45,9 +88,158 @@ fn named(name: Option<&str>) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-fn more_work(left: f64, each: Option<f64>) -> Option<i64> {
+/// Returns `(count, capped)` where `capped` is true when the raw count hit `MAX_MORE_WORK`.
+fn more_work(left: f64, each: Option<f64>) -> Option<(i64, bool)> {
     let each = each.filter(|each| *each > 0.0)?;
-    Some((left.max(0.0) / each).floor().min(MAX_MORE_WORK) as i64)
+    let raw = (left.max(0.0) / each).floor();
+    let capped = raw >= MAX_MORE_WORK;
+    Some((raw.min(MAX_MORE_WORK) as i64, capped))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum WorkEstimate {
+    Estimated {
+        median_week_percent: f64,
+        p80_week_percent: f64,
+        samples: usize,
+        basis: &'static str,
+        work_type: Option<String>,
+    },
+    InsufficientSamples,
+    NoData,
+}
+
+impl WorkEstimate {
+    pub(crate) fn to_json(&self) -> Value {
+        match self {
+            Self::Estimated {
+                median_week_percent,
+                p80_week_percent,
+                samples,
+                basis,
+                work_type,
+            } => {
+                let mut value = json!({
+                    "status": "estimated",
+                    "medianWeekPercent": two_decimals(*median_week_percent),
+                    "p80WeekPercent": two_decimals(*p80_week_percent),
+                    "samples": samples,
+                    "basis": basis,
+                });
+                if let Some(work_type) = work_type {
+                    value["workType"] = json!(work_type);
+                }
+                value
+            }
+            Self::InsufficientSamples => json!({
+                "status": "insufficientSamples",
+                "samplesNeeded": MIN_WORK_SAMPLES,
+            }),
+            Self::NoData => json!({
+                "status": "noData",
+                "reason": "tokenUsageUnavailable",
+            }),
+        }
+    }
+
+    pub(crate) fn percents(&self) -> Option<(f64, f64)> {
+        match self {
+            Self::Estimated {
+                median_week_percent,
+                p80_week_percent,
+                ..
+            } => Some((*median_week_percent, *p80_week_percent)),
+            _ => None,
+        }
+    }
+}
+
+fn collect_assignments<'a>(
+    work_items: &'a [MeasuredWork],
+    agent: &str,
+    account: Option<&str>,
+) -> std::collections::BTreeMap<(Option<&'a str>, Option<&'a str>), WorkKind> {
+    let account = account.unwrap_or("default");
+    #[derive(Default)]
+    struct AssignmentTotals<'a> {
+        matches_target: bool,
+        has_older_version: bool,
+        has_unmeasured_week: bool,
+        piece: WorkPiece,
+        weights: std::collections::BTreeMap<(Option<&'a str>, Option<&'a str>), (f64, i64)>,
+    }
+    let mut assignments: std::collections::BTreeMap<&str, AssignmentTotals<'_>> =
+        Default::default();
+    for work in work_items {
+        if work
+            .assignment_id
+            .starts_with(alera_core::runtime::LEAD_USAGE_PREFIX)
+        {
+            continue;
+        }
+        let entry = assignments.entry(work.assignment_id.as_str()).or_default();
+        if work.used.algorithm_version != alera_core::runtime::WorkUse::CURRENT_ALGORITHM_VERSION {
+            entry.has_older_version = true;
+            continue;
+        }
+        if work.agent != agent || work.used.account_key.as_deref() != Some(account) {
+            continue;
+        }
+        entry.matches_target = true;
+        let Some(week) = work.used.week_percent else {
+            entry.has_unmeasured_week = true;
+            continue;
+        };
+        entry.piece.ended_at = entry.piece.ended_at.max(work.ended_at);
+        entry.piece.week += week;
+        entry.piece.duration_ms = entry
+            .piece
+            .duration_ms
+            .saturating_add(work.ended_at.saturating_sub(work.started_at).max(0));
+        if let Some(session) = work.used.session_percent {
+            *entry.piece.session.get_or_insert(0.0) += session;
+        }
+        if entry.piece.work_type.is_none() {
+            entry.piece.work_type = normalized_work_type(work.work_type.as_deref());
+        }
+        if entry.piece.estimated_week.is_none() {
+            entry.piece.estimated_week = work.estimated_week_percent;
+            entry.piece.estimated_p80_week = work.estimated_p80_week_percent;
+        }
+        let token_count = work.used.tokens.as_ref().map_or(0, |t| {
+            t.input
+                .saturating_add(t.cached_input)
+                .saturating_add(t.cache_creation)
+                .saturating_add(t.output)
+        });
+        entry.piece.tokens = entry.piece.tokens.saturating_add(token_count);
+        let weight = entry
+            .weights
+            .entry((work.used.model.as_deref(), work.used.effort.as_deref()))
+            .or_default();
+        weight.0 += week.max(0.0);
+        weight.1 = weight.1.saturating_add(token_count);
+    }
+    let mut kinds: std::collections::BTreeMap<(Option<&str>, Option<&str>), WorkKind> =
+        Default::default();
+    for (assignment_id, totals) in assignments {
+        if !totals.matches_target || totals.has_older_version || totals.has_unmeasured_week {
+            continue;
+        }
+        let Some((dominant, _)) = totals
+            .weights
+            .into_iter()
+            .max_by(|(_, left), (_, right)| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)))
+        else {
+            continue;
+        };
+        kinds
+            .entry(dominant)
+            .or_default()
+            .pieces
+            .insert(assignment_id.to_string(), totals.piece);
+    }
+    kinds
 }
 
 impl QuotaPaceHistory {
@@ -62,6 +254,56 @@ impl QuotaPaceHistory {
         self.series.iter().any(|(key, points)| {
             key.agent == agent && points.last().is_some_and(|last| last.last_seen_at >= at)
         })
+    }
+
+    /// Cumulative measured usage across completed turns of one assignment so
+    /// running cards and overviews can report progress without rescanning files.
+    pub(crate) fn assignment_cumulative_usage_json(
+        &self,
+        assignment_id: &str,
+        agent: &str,
+    ) -> Value {
+        if !agent_supports_token_usage(agent) {
+            return json!({
+                "status": "noData",
+                "reason": "tokenUsageUnavailable",
+            });
+        }
+        let mut found = false;
+        let mut tokens: i64 = 0;
+        let mut week_sum: Option<f64> = None;
+        for work in &self.work {
+            if work.assignment_id != assignment_id {
+                continue;
+            }
+            found = true;
+            if let Some(t) = &work.used.tokens {
+                tokens = tokens
+                    .saturating_add(t.input)
+                    .saturating_add(t.cached_input)
+                    .saturating_add(t.cache_creation)
+                    .saturating_add(t.output);
+            }
+            if let Some(pct) = work
+                .used
+                .week_percent
+                .filter(|v| v.is_finite() && *v >= 0.0)
+            {
+                *week_sum.get_or_insert(0.0) += pct;
+            }
+        }
+        if !found {
+            return json!({ "status": "pending" });
+        }
+        let mut out = json!({
+            "status": "estimated",
+            "estimated": true,
+            "tokens": tokens,
+        });
+        if let Some(pct) = week_sum {
+            out["weekPercent"] = json!(two_decimals(pct));
+        }
+        out
     }
 
     /// How much the quotas of the Agent rose around a time, by account. A
@@ -180,9 +422,120 @@ impl QuotaPaceHistory {
         Some(breakdown)
     }
 
+    /// Estimates cost of a proposed piece of work using median (p50) and p80
+    /// of matching `(model, effort, workType)` history, falling back to
+    /// `(model, effort)` and then `(model)` when sample count is below `MIN_WORK_SAMPLES`.
+    pub(crate) fn estimate_work(
+        &self,
+        agent: &str,
+        account: Option<&str>,
+        model: Option<&str>,
+        effort: Option<&str>,
+        work_type: Option<&str>,
+    ) -> WorkEstimate {
+        if !agent_supports_token_usage(agent) {
+            return WorkEstimate::NoData;
+        }
+        let kinds = collect_assignments(&self.work, agent, account);
+        let target_type = normalized_work_type(work_type);
+        let collect_weeks = |filter_effort: bool, filter_type: bool| -> Vec<f64> {
+            let mut weeks = Vec::new();
+            for ((m, e), kind) in &kinds {
+                if let Some(model) = model {
+                    if *m != Some(model) {
+                        continue;
+                    }
+                }
+                if filter_effort {
+                    if let Some(effort) = effort {
+                        if *e != Some(effort) {
+                            continue;
+                        }
+                    }
+                }
+                for piece in kind.pieces.values() {
+                    if filter_type && piece.work_type != target_type {
+                        continue;
+                    }
+                    weeks.push(piece.week);
+                }
+            }
+            weeks
+        };
+        if let Some(ref wt) = target_type {
+            let typed = collect_weeks(true, true);
+            if typed.len() >= MIN_WORK_SAMPLES {
+                return WorkEstimate::Estimated {
+                    median_week_percent: percentile(&typed, 0.5).unwrap_or(0.0),
+                    p80_week_percent: percentile(&typed, 0.8).unwrap_or(0.0),
+                    samples: typed.len(),
+                    basis: "workType",
+                    work_type: Some(wt.clone()),
+                };
+            }
+        }
+        let by_model_effort = collect_weeks(true, false);
+        if by_model_effort.len() >= MIN_WORK_SAMPLES {
+            return WorkEstimate::Estimated {
+                median_week_percent: percentile(&by_model_effort, 0.5).unwrap_or(0.0),
+                p80_week_percent: percentile(&by_model_effort, 0.8).unwrap_or(0.0),
+                samples: by_model_effort.len(),
+                basis: "model",
+                work_type: None,
+            };
+        }
+        let by_model = collect_weeks(false, false);
+        if by_model.len() >= MIN_WORK_SAMPLES {
+            return WorkEstimate::Estimated {
+                median_week_percent: percentile(&by_model, 0.5).unwrap_or(0.0),
+                p80_week_percent: percentile(&by_model, 0.8).unwrap_or(0.0),
+                samples: by_model.len(),
+                basis: "model",
+                work_type: None,
+            };
+        }
+        WorkEstimate::InsufficientSamples
+    }
+
+    /// Computes historical error across completed assignments that kept both a
+    /// dispatch estimate and a measured weekly usage percentage.
+    pub(crate) fn work_estimate_accuracy(&self, agent: &str) -> Option<Value> {
+        let mut samples: i64 = 0;
+        let mut abs_error_sum = 0.0;
+        let mut within_p80: i64 = 0;
+        let mut seen = std::collections::HashSet::new();
+        for work in &self.work {
+            if work.agent != agent
+                || work
+                    .assignment_id
+                    .starts_with(alera_core::runtime::LEAD_USAGE_PREFIX)
+                || !seen.insert(work.assignment_id.as_str())
+            {
+                continue;
+            }
+            if let (Some(est), Some(actual)) = (work.estimated_week_percent, work.used.week_percent)
+            {
+                samples += 1;
+                abs_error_sum += (actual - est).abs();
+                if let Some(p80) = work.estimated_p80_week_percent {
+                    if actual <= p80 {
+                        within_p80 += 1;
+                    }
+                }
+            }
+        }
+        (samples >= MIN_WORK_SAMPLES as i64).then(|| {
+            json!({
+                "samples": samples,
+                "meanAbsErrorPercent": two_decimals(abs_error_sum / samples as f64),
+                "withinP80Percent": ((within_p80 as f64 / samples as f64) * 100.0).round(),
+            })
+        })
+    }
+
     /// The usual cost per model and thinking level, and how much more of it
-    /// fits. `week_left` is what can still be used, `session_left` what the
-    /// running five-hour period has left.
+    /// fits. `week_left` is the net worker budget after deducting lead and
+    /// other usage, `session_left` what the running five-hour period has left.
     fn work_kinds(
         &self,
         agent: &str,
@@ -191,150 +544,107 @@ impl QuotaPaceHistory {
         week_left: f64,
         session_left: Option<(f64, i64)>,
     ) -> Vec<Value> {
-        let account = account.unwrap_or("default");
-        #[derive(Default)]
-        struct AssignmentTotals<'a> {
-            matches_target: bool,
-            has_older_version: bool,
-            has_unmeasured_week: bool,
-            piece: WorkPiece,
-            weights: std::collections::BTreeMap<(Option<&'a str>, Option<&'a str>), (f64, i64)>,
-        }
-        let mut assignments: std::collections::BTreeMap<&str, AssignmentTotals<'_>> =
-            Default::default();
-        for work in &self.work {
-            if work
-                .assignment_id
-                .starts_with(alera_core::runtime::LEAD_USAGE_PREFIX)
-            {
-                continue;
-            }
-            let entry = assignments.entry(work.assignment_id.as_str()).or_default();
-            if work.used.algorithm_version
-                != alera_core::runtime::WorkUse::CURRENT_ALGORITHM_VERSION
-            {
-                entry.has_older_version = true;
-                continue;
-            }
-            if work.agent != agent || work.used.account_key.as_deref() != Some(account) {
-                continue;
-            }
-            entry.matches_target = true;
-            let Some(week) = work.used.week_percent else {
-                entry.has_unmeasured_week = true;
-                continue;
-            };
-            entry.piece.ended_at = entry.piece.ended_at.max(work.ended_at);
-            entry.piece.week += week;
-            entry.piece.duration_ms = entry
-                .piece
-                .duration_ms
-                .saturating_add(work.ended_at.saturating_sub(work.started_at).max(0));
-            if let Some(session) = work.used.session_percent {
-                *entry.piece.session.get_or_insert(0.0) += session;
-            }
-            let token_count = work.used.tokens.as_ref().map_or(0, |t| {
-                t.input
-                    .saturating_add(t.cached_input)
-                    .saturating_add(t.cache_creation)
-                    .saturating_add(t.output)
-            });
-            let weight = entry
-                .weights
-                .entry((work.used.model.as_deref(), work.used.effort.as_deref()))
-                .or_default();
-            weight.0 += week.max(0.0);
-            weight.1 = weight.1.saturating_add(token_count);
-        }
-        let mut kinds: std::collections::BTreeMap<(Option<&str>, Option<&str>), WorkKind> =
-            Default::default();
-        for (assignment_id, totals) in assignments {
-            if !totals.matches_target || totals.has_older_version || totals.has_unmeasured_week {
-                continue;
-            }
-            let Some((dominant, _)) = totals.weights.into_iter().max_by(|(_, left), (_, right)| {
-                left.0.total_cmp(&right.0).then(left.1.cmp(&right.1))
-            }) else {
-                continue;
-            };
-            kinds
-                .entry(dominant)
-                .or_default()
-                .pieces
-                .insert(assignment_id.to_string(), totals.piece);
-        }
-        let mut kinds: Vec<_> = kinds
+        let mut kinds: Vec<_> = collect_assignments(&self.work, agent, account)
             .into_iter()
-            .filter_map(|(key, kind)| {
-                let all_count = kind.pieces.len();
-                let positive_count = kind.pieces.values().filter(|p| p.week > 0.0).count();
-                let eligible = if positive_count > 0 {
-                    positive_count >= MIN_WORK_SAMPLES
-                } else {
-                    all_count >= MIN_WORK_SAMPLES
-                };
-                eligible.then_some((key, kind, positive_count > 0))
-            })
+            .filter(|(_, kind)| kind.pieces.len() >= MIN_WORK_SAMPLES)
             .collect();
-        kinds.sort_by_key(|(_, kind, _)| std::cmp::Reverse(kind.pieces.len()));
+        kinds.sort_by_key(|(_, kind)| std::cmp::Reverse(kind.pieces.len()));
         kinds.truncate(MAX_WORK_KINDS);
         kinds
             .into_iter()
-            .map(|((model, effort), kind, use_positive_only)| {
-                let samples: Vec<WorkPiece> = kind
-                    .pieces
-                    .values()
-                    .copied()
-                    .filter(|piece| !use_positive_only || piece.week > 0.0)
-                    .collect();
-                let week = recent_mean(
-                    samples.iter().map(|piece| (piece.ended_at, piece.week)),
-                    now,
-                );
+            .map(|((model, effort), kind)| {
+                let pieces = kind.pieces.values();
+                // Keep all complete measured pieces (including tiny 0.0%/0.01%
+                // jobs) and report median (p50) + p80 so skewed sizes are visible.
+                let weeks: Vec<f64> = pieces.clone().map(|piece| piece.week).collect();
+                let p50 = percentile(&weeks, 0.5);
+                let p80 = percentile(&weeks, 0.8);
                 let session = recent_mean(
-                    samples
-                        .iter()
+                    pieces
+                        .clone()
                         .filter_map(|piece| Some((piece.ended_at, piece.session?))),
                     now,
                 );
                 let mut row = json!({
                     "model": named(model),
                     "effort": named(effort),
-                    "samples": samples.len(),
-                    "weekPercent": week.map(one_decimal),
+                    "samples": kind.pieces.len(),
+                    "weekPercent": p50.map(two_decimals),
                 });
+                if let Some(p50) = p50 {
+                    row["p50WeekPercent"] = json!(two_decimals(p50));
+                }
+                if let Some(p80) = p80 {
+                    row["p80WeekPercent"] = json!(two_decimals(p80));
+                }
                 if let Some(session) = session {
                     row["fiveHourPercent"] = json!(one_decimal(session));
                 }
-                if let Some(count) = more_work(week_left, week) {
+                if let Some((count, capped)) = more_work(week_left, p50) {
                     row["moreUntilReset"] = json!(count);
+                    if capped {
+                        row["moreUntilResetCapped"] = json!(true);
+                    }
                 }
-                let timed: Vec<_> = samples
-                    .iter()
-                    .filter(|piece| piece.duration_ms > 0 && piece.session.is_some())
+                let mut by_type_map: std::collections::BTreeMap<&str, Vec<f64>> =
+                    Default::default();
+                for piece in pieces.clone() {
+                    if let Some(wt) = piece.work_type.as_deref() {
+                        by_type_map.entry(wt).or_default().push(piece.week);
+                    }
+                }
+                let by_type: Vec<Value> = by_type_map
+                    .into_iter()
+                    .filter(|(_, vals)| vals.len() >= MIN_WORK_SAMPLES)
+                    .map(|(wt, vals)| {
+                        json!({
+                            "workType": wt,
+                            "samples": vals.len(),
+                            "p50WeekPercent": percentile(&vals, 0.5).map(two_decimals),
+                            "p80WeekPercent": percentile(&vals, 0.8).map(two_decimals),
+                        })
+                    })
                     .collect();
+                if !by_type.is_empty() {
+                    row["byWorkType"] = json!(by_type);
+                }
+                let timed = pieces.filter(|piece| piece.duration_ms > 0 && piece.session.is_some());
                 if let Some((left, reset)) = session_left.filter(|(_, reset)| *reset > now) {
-                    if timed.len() >= MIN_WORK_SAMPLES {
+                    if timed.clone().count() >= MIN_WORK_SAMPLES {
                         let duration = recent_mean(
                             timed
-                                .iter()
+                                .clone()
                                 .map(|piece| (piece.ended_at, piece.duration_ms as f64)),
                             now,
                         );
                         let measured_session = recent_mean(
-                            timed
-                                .iter()
-                                .filter_map(|piece| Some((piece.ended_at, piece.session?))),
+                            timed.filter_map(|piece| Some((piece.ended_at, piece.session?))),
                             now,
                         );
-                        if let (Some(time_count), Some(quota_count), Some(week_count)) = (
+                        if let (
+                            Some((time_count, time_capped)),
+                            Some((quota_count, quota_capped)),
+                            Some((week_count, week_capped)),
+                        ) = (
                             more_work((reset - now) as f64, duration),
                             more_work(left, measured_session),
-                            more_work(week_left, week),
+                            more_work(week_left, p50),
                         ) {
-                            let quota_count = quota_count.min(week_count);
-                            row["moreNow"] = json!(time_count.min(quota_count));
-                            row["moreNowLimitedBy"] = json!(if time_count < quota_count {
+                            let (best_quota, best_quota_capped) = if week_count < quota_count {
+                                (week_count, week_capped)
+                            } else {
+                                (quota_count, quota_capped)
+                            };
+                            let (more_now, more_now_capped) = if time_count < best_quota {
+                                (time_count, time_capped)
+                            } else {
+                                (best_quota, best_quota_capped)
+                            };
+                            row["moreNow"] = json!(more_now);
+                            if more_now_capped {
+                                row["moreNowCapped"] = json!(true);
+                            }
+                            row["moreNowLimitedBy"] = json!(if time_count < best_quota {
                                 "timeBeforeReset"
                             } else {
                                 "quota"
@@ -398,7 +708,6 @@ mod quota_work_tests {
         ];
         let rise =
             |from: i64, until: i64| rise_around(&points, NOW + from * MINUTE, NOW + until * MINUTE);
-        // The value before the work was still seen at minute 15.
         assert_eq!(
             rise(20, 40),
             Some(QuotaRise {
@@ -408,7 +717,6 @@ mod quota_work_tests {
             })
         );
         assert_eq!(rise(5, 10).unwrap().percent, 0.0);
-        // Not read again yet, or never before.
         assert_eq!(rise(20, 61), None);
         assert_eq!(rise(-1, 10), None);
 
@@ -427,6 +735,9 @@ mod quota_work_tests {
             agent: "claude".into(),
             started_at: NOW - 10 * MINUTE,
             ended_at: NOW,
+            work_type: None,
+            estimated_week_percent: None,
+            estimated_p80_week_percent: None,
             used: WorkUse {
                 algorithm_version: WorkUse::CURRENT_ALGORITHM_VERSION,
                 account_key: Some("default".into()),
@@ -445,7 +756,6 @@ mod quota_work_tests {
         let mut history = QuotaPaceHistory::default();
         history.add_measured_work([
             work("a", "opus", Some(1.0)),
-            // A second turn belongs to the same piece of work.
             work("a", "opus", Some(1.0)),
             work("b", "opus", Some(2.0)),
             work("c", "opus", Some(2.0)),
@@ -460,6 +770,8 @@ mod quota_work_tests {
                 "effort": "high",
                 "samples": 3,
                 "weekPercent": 2.0,
+                "p50WeekPercent": 2.0,
+                "p80WeekPercent": 2.0,
                 "fiveHourPercent": 20.0,
                 "moreUntilReset": 7,
                 "moreNow": 1,
@@ -491,6 +803,8 @@ mod quota_work_tests {
         history.add_measured_work([work("d", "opus", Some(1.0))]);
         let kinds = history.work_kinds("claude", None, NOW, 100.0, None);
         assert_eq!(kinds[0]["weekPercent"], 1.0);
+        assert_eq!(kinds[0]["moreUntilReset"], 99);
+        assert_eq!(kinds[0]["moreUntilResetCapped"], true);
         assert!(kinds[0].get("moreNow").is_none());
     }
 
@@ -504,22 +818,68 @@ mod quota_work_tests {
     }
 
     #[test]
-    fn zero_readings_do_not_dilute_positive_work_cost() {
+    fn keeps_small_samples_reports_p50_p80_and_groups_by_work_type_with_fallback() {
         let mut history = QuotaPaceHistory::default();
+        let typed = |id: &str, wt: &str, pct: f64| {
+            let mut row = work(id, "opus", Some(pct));
+            row.work_type = Some(wt.into());
+            row
+        };
         history.add_measured_work([
-            work("p1", "opus", Some(0.5)),
-            work("p2", "opus", Some(0.5)),
-            work("p3", "opus", Some(0.5)),
-            work("z1", "opus", Some(0.0)),
-            work("z2", "opus", Some(0.0)),
-            work("z3", "opus", Some(0.0)),
-            work("z4", "opus", Some(0.0)),
+            typed("r1", "review", 0.01),
+            typed("r2", "review", 0.12),
+            typed("r3", "review", 0.15),
+            typed("b1", "build", 0.60),
+            typed("b2", "build", 0.75),
+            typed("b3", "build", 0.79),
+            typed("x1", "tiny", 0.0),
         ]);
         let kinds = history.work_kinds("claude", None, NOW, 10.0, None);
-        assert_eq!(kinds.len(), 1);
-        assert_eq!(kinds[0]["samples"], 3);
-        assert_eq!(kinds[0]["weekPercent"], 0.5);
-        assert_eq!(kinds[0]["moreUntilReset"], 20);
+        assert_eq!(kinds[0]["samples"], 7);
+        assert_eq!(kinds[0]["p50WeekPercent"], 0.15);
+        assert_eq!(kinds[0]["p80WeekPercent"], 0.75);
+        let by_type = kinds[0]["byWorkType"].as_array().unwrap();
+        assert_eq!(by_type.len(), 2);
+        assert_eq!(by_type[0]["workType"], "build");
+        assert_eq!(by_type[0]["p50WeekPercent"], 0.75);
+        assert_eq!(by_type[1]["workType"], "review");
+        assert_eq!(by_type[1]["p50WeekPercent"], 0.12);
+
+        // Matching workType uses typed distribution.
+        let build_est =
+            history.estimate_work("claude", None, Some("opus"), Some("high"), Some("build"));
+        assert_eq!(
+            build_est,
+            WorkEstimate::Estimated {
+                median_week_percent: 0.75,
+                p80_week_percent: 0.79,
+                samples: 3,
+                basis: "workType",
+                work_type: Some("build".into()),
+            }
+        );
+        // Too few samples for "tiny" falls back to model overall.
+        let tiny_est =
+            history.estimate_work("claude", None, Some("opus"), Some("high"), Some("tiny"));
+        assert_eq!(
+            tiny_est,
+            WorkEstimate::Estimated {
+                median_week_percent: 0.15,
+                p80_week_percent: 0.75,
+                samples: 7,
+                basis: "model",
+                work_type: None,
+            }
+        );
+        // Agent without readable token transcripts explicitly reports no data.
+        assert_eq!(
+            history.estimate_work("agy", None, None, None, None),
+            WorkEstimate::NoData
+        );
+        assert_eq!(
+            history.assignment_cumulative_usage_json("w1", "agy")["status"],
+            "noData"
+        );
     }
 
     #[test]
@@ -534,10 +894,8 @@ mod quota_work_tests {
             split_high,
             work("b", "opus", Some(0.5)),
             work("c", "opus", Some(0.5)),
-            // Partial assignment with an unmeasured follow-up turn is excluded.
             work("partial", "opus", Some(0.1)),
             work("partial", "opus", None),
-            // Lead rows must never pollute worker usualWork.
             work(
                 &format!("{}main", alera_core::runtime::LEAD_USAGE_PREFIX),
                 "opus",
@@ -576,7 +934,6 @@ mod quota_work_tests {
         assert_eq!(split["workersPercent"], 10.0);
         assert_eq!(split["otherPercent"], 6.0);
 
-        // Overflow scales attributed shares down so total never exceeds week_used.
         let capped = history
             .usage_breakdown("claude", None, NOW - WEEK_MS, 7.0)
             .unwrap();
@@ -584,7 +941,6 @@ mod quota_work_tests {
         assert_eq!(capped["workersPercent"], 5.0);
         assert_eq!(capped["otherPercent"], 0.0);
 
-        // Without lead records, leadPercent is omitted instead of guessed as 0.
         let mut workers_only = QuotaPaceHistory::default();
         workers_only.add_measured_work([work("w2", "opus", Some(8.0))]);
         let only = workers_only
@@ -593,5 +949,25 @@ mod quota_work_tests {
         assert!(only.get("leadPercent").is_none());
         assert_eq!(only["workersPercent"], 8.0);
         assert_eq!(only["otherPercent"], 12.0);
+    }
+
+    #[test]
+    fn work_estimate_accuracy_compares_estimated_against_actual() {
+        let mut history = QuotaPaceHistory::default();
+        let with_est = |id: &str, est: f64, p80: f64, actual: f64| {
+            let mut row = work(id, "opus", Some(actual));
+            row.estimated_week_percent = Some(est);
+            row.estimated_p80_week_percent = Some(p80);
+            row
+        };
+        history.add_measured_work([
+            with_est("e1", 0.2, 0.5, 0.1),
+            with_est("e2", 0.2, 0.5, 0.3),
+            with_est("e3", 0.2, 0.5, 0.7),
+        ]);
+        let acc = history.work_estimate_accuracy("claude").unwrap();
+        assert_eq!(acc["samples"], 3);
+        assert_eq!(acc["withinP80Percent"], 67.0);
+        assert_eq!(acc["meanAbsErrorPercent"], 0.23);
     }
 }

@@ -426,6 +426,17 @@ impl ServerActor {
                 value["quotaPause"] = json!({"kind":pause.kind,"reason":pause.reason,
                     "resetsAt":pause.resets_at,"menuOpen":pause.menu_open});
             }
+            if matches!(
+                item.state,
+                BotAssignmentState::Running
+                    | BotAssignmentState::NeedsInput
+                    | BotAssignmentState::Preparing
+                    | BotAssignmentState::Uncertain
+            ) {
+                value["currentUsage"] = self
+                    .agent_quota_pace
+                    .assignment_cumulative_usage_json(&item.id, &item.agent_type);
+            }
             if let Some(h) = handovers_out.get(&item.id) {
                 value["handedOverTo"] = json!({
                     "assignmentId": h.new_assignment_id,

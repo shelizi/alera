@@ -310,6 +310,11 @@ impl RuntimeStore {
             .await?;
         self.ensure_column("botAssignments", "workType", "TEXT")
             .await?;
+        self.ensure_column("workUsage", "workType", "TEXT").await?;
+        self.ensure_column("workUsage", "estimatedWeekPercent", "REAL")
+            .await?;
+        self.ensure_column("workUsage", "estimatedP80WeekPercent", "REAL")
+            .await?;
         self.ensure_column("leadTodos", "title", "TEXT NOT NULL DEFAULT ''")
             .await?;
         self.ensure_column("leadTodos", "staleRemindedAt", "TEXT")

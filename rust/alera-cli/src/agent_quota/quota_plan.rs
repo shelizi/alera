@@ -228,26 +228,51 @@ fn attach_plan(
         }
     }
     let cannot_use = plan["cannotUsePercent"].as_f64().unwrap_or_default();
-    let work = history.work_kinds(
-        agent,
-        account,
-        chrono::Utc::now().timestamp_millis().max(now),
-        100.0 - week.used - cannot_use,
-        session.and_then(|session| {
-            Some((
-                100.0 - session.used,
-                session.resets_at?.min(week.resets_at?),
-            ))
-        }),
-    );
-    if work.is_empty() {
-        plan["workSamplesNeeded"] = json!(MIN_WORK_SAMPLES);
+    let gross_week_left = (100.0 - week.used - cannot_use).max(0.0);
+    // Reserve the share of remaining quota consumed by Lead and Other chats so
+    // "how many more fit" stays consistent with the overall run-out projection.
+    let worker_share = plan
+        .get("usageBreakdown")
+        .and_then(|breakdown| {
+            let workers = breakdown.get("workersPercent").and_then(Value::as_f64)?;
+            (week.used > 0.0).then(|| (workers / week.used).clamp(0.0, 1.0))
+        })
+        .unwrap_or(1.0);
+    if worker_share < 1.0 {
+        plan["workerSharePercent"] = json!(one_decimal(worker_share * 100.0));
+    }
+    let net_worker_week_left = gross_week_left * worker_share;
+    if !agent_supports_token_usage(agent) {
+        plan["workUsageStatus"] = json!("noData");
     } else {
-        plan["usualWork"] = json!(work);
+        let work = history.work_kinds(
+            agent,
+            account,
+            chrono::Utc::now().timestamp_millis().max(now),
+            net_worker_week_left,
+            session.and_then(|session| {
+                Some((
+                    100.0 - session.used,
+                    session.resets_at?.min(week.resets_at?),
+                ))
+            }),
+        );
+        if work.is_empty() {
+            plan["workSamplesNeeded"] = json!(MIN_WORK_SAMPLES);
+        } else {
+            plan["usualWork"] = json!(work);
+        }
     }
     let accuracy = history.calibration.accuracy(agent, &week_label);
     if let Some(error) = accuracy.get("errorPercent") {
         plan["recentError"] = json!({ "percent": error, "estimates": accuracy["samples"] });
+    }
+    if let Some(work_accuracy) = history
+        .calibration
+        .work_estimate_accuracy(agent)
+        .or_else(|| history.work_estimate_accuracy(agent))
+    {
+        plan["workEstimateAccuracy"] = work_accuracy;
     }
     row["plan"] = plan;
 }

@@ -153,6 +153,11 @@ impl ServerActor {
             if item.background_until.is_some() {
                 row["waitsForBackgroundWork"] = json!(true);
             }
+            if item.ended_at.is_none() {
+                row["currentUsage"] = self
+                    .agent_quota_pace
+                    .assignment_cumulative_usage_json(&item.id, &item.agent_type);
+            }
             if let Some(pause) = pauses.get(&item.id).filter(|p| p.resumed_at.is_none()) {
                 row["quotaPause"] = json!({"kind":pause.kind,"reason":pause.reason,
                     "resetsAt":pause.resets_at.map(time),"menuOpen":pause.menu_open,
