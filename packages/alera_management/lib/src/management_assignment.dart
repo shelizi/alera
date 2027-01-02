@@ -89,6 +89,33 @@ class ManagementQuotaPause {
   }
 }
 
+/// Handover link from a quota-paused assignment to its replacement worker.
+class ManagementQuotaHandover {
+  const ManagementQuotaHandover({
+    required this.assignmentId,
+    required this.profileName,
+    this.agentType = '',
+    this.state = 'done',
+  });
+
+  static ManagementQuotaHandover? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['assignmentId']?.toString() ?? '';
+    if (id.isEmpty) return null;
+    return ManagementQuotaHandover(
+      assignmentId: id,
+      profileName: raw['profileName']?.toString() ?? '',
+      agentType: raw['agentType']?.toString() ?? '',
+      state: raw['state']?.toString() ?? 'done',
+    );
+  }
+
+  final String assignmentId;
+  final String profileName;
+  final String agentType;
+  final String state;
+}
+
 /// Work a Bot handed to an Agent in a Terminal, or the lead to another Bot.
 class ManagementAssignment {
   const ManagementAssignment({
@@ -132,6 +159,8 @@ class ManagementAssignment {
     this.peerControl,
     this.external,
     this.quotaPause,
+    this.handedOverTo,
+    this.handedOverFrom,
     this.stateName = '',
   });
 
@@ -209,6 +238,8 @@ class ManagementAssignment {
       peerControl: ManagementPeerControl.fromJson(json['peerControl']),
       external: ManagementExternalWork.fromJson(json['external']),
       quotaPause: ManagementQuotaPause.fromJson(json['quotaPause']),
+      handedOverTo: ManagementQuotaHandover.fromJson(json['handedOverTo']),
+      handedOverFrom: json['handedOverFrom'] as String?,
       stateName: text('state'),
     );
   }
@@ -256,6 +287,12 @@ class ManagementAssignment {
 
   /// Set while the Agent is paused for quota or rate limit and waiting to resume.
   final ManagementQuotaPause? quotaPause;
+
+  /// Set when this quota-paused work was handed over to a replacement Agent.
+  final ManagementQuotaHandover? handedOverTo;
+
+  /// The earlier assignment ID if this work took over after a quota pause.
+  final String? handedOverFrom;
 
   final String id;
   final String title;

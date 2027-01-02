@@ -1214,6 +1214,8 @@ class ManagementRoomState {
     this.workerLimit,
     this.reportFormat,
     this.quotaAutoResume,
+    this.quotaHandover,
+    this.quotaHandoverAfterMinutes,
     this.leadOrder,
     this.dispatchOrder,
     this.restrictDispatch,
@@ -1258,6 +1260,11 @@ class ManagementRoomState {
       _ => null,
     },
     quotaAutoResume: json['quotaAutoResume'] as bool?,
+    quotaHandover: switch (json['quotaHandover']) {
+      'off' || 'askLead' || 'auto' => json['quotaHandover'] as String,
+      _ => null,
+    },
+    quotaHandoverAfterMinutes: json['quotaHandoverAfterMinutes'] as int?,
     leadOrder: switch (json['leadOrder']) {
       final List<Object?> items => [
         for (final item in managementItems(items))
@@ -1397,6 +1404,12 @@ class ManagementRoomState {
   /// Whether quota-paused Agents resume automatically after quota recovery or
   /// reset time. Null for an older Host.
   final bool? quotaAutoResume;
+
+  /// `'off'`, `'askLead'`, or `'auto'`. Null for an older Host.
+  final String? quotaHandover;
+
+  /// Wait threshold in minutes before handing over. Null for an older Host.
+  final int? quotaHandoverAfterMinutes;
 
   /// Independent of worker dispatch. Empty disables automatic switching.
   final List<ManagementDispatchOrderEntry>? leadOrder;

@@ -18,6 +18,7 @@ const _maxInstructions = 500;
 
 /// What the Host accepts. 0 is no limit.
 const managementWorkerLimits = [2, 4, 6, 8, 0];
+const managementQuotaHandoverThresholds = [15, 30, 60, 120, 240];
 
 ManagementLeadDefaults managementLeadDefaults(BuildContext context) => (
   name: managementText(context, 'Lead'),
@@ -66,6 +67,11 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   late String? _reportFormat = _knownReportFormat;
   late final bool? _knownQuotaAutoResume = widget.rooms.quotaAutoResume;
   late bool? _quotaAutoResume = _knownQuotaAutoResume;
+  late final String? _knownQuotaHandover = widget.rooms.quotaHandover;
+  late String? _quotaHandover = _knownQuotaHandover;
+  late final int? _knownQuotaHandoverAfterMinutes =
+      widget.rooms.quotaHandoverAfterMinutes;
+  late int? _quotaHandoverAfterMinutes = _knownQuotaHandoverAfterMinutes;
   late final List<ManagementDispatchOrderEntry>? _knownOrder =
       widget.rooms.dispatchOrder;
   late final List<ManagementDispatchOrderRowDraft> _orderRows = [
@@ -151,6 +157,8 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
         _limit != _knownLimit ||
         _reportFormat != _knownReportFormat ||
         _quotaAutoResume != _knownQuotaAutoResume ||
+        _quotaHandover != _knownQuotaHandover ||
+        _quotaHandoverAfterMinutes != _knownQuotaHandoverAfterMinutes ||
         _restrictDispatch != _knownRestriction ||
         reordered(_knownOrder, _orderRows) ||
         reordered(_knownLeadOrder, _leadRows);
@@ -268,6 +276,13 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
       quotaAutoResume: _quotaAutoResume == _knownQuotaAutoResume
           ? null
           : _quotaAutoResume,
+      quotaHandover: _quotaHandover == _knownQuotaHandover
+          ? null
+          : _quotaHandover,
+      quotaHandoverAfterMinutes:
+          _quotaHandoverAfterMinutes == _knownQuotaHandoverAfterMinutes
+          ? null
+          : _quotaHandoverAfterMinutes,
       dispatchOrder: orderUpdate,
       restrictDispatch: _restrictDispatch == _knownRestriction
           ? null
@@ -398,6 +413,57 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
             onChanged: _saving
                 ? null
                 : (value) => setState(() => _quotaAutoResume = value),
+          ),
+        if (_knownQuotaHandover != null)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const ManagementText('Quota Handover'),
+            subtitle: const ManagementText(
+              'When quota reset takes longer than the threshold (or 30 minutes with unknown reset time), hand the work over to another available Agent from Dispatch Order.',
+            ),
+            trailing: DropdownButton<String>(
+              key: const Key('management-quota-handover'),
+              value: _quotaHandover,
+              items: const [
+                DropdownMenuItem(value: 'off', child: ManagementText('Off')),
+                DropdownMenuItem(
+                  value: 'askLead',
+                  child: ManagementText('Ask Lead'),
+                ),
+                DropdownMenuItem(value: 'auto', child: ManagementText('Auto')),
+              ],
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() => _quotaHandover = value),
+            ),
+          ),
+        if (_knownQuotaHandoverAfterMinutes != null && _quotaHandover != 'off')
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const ManagementText('Hand Over Threshold'),
+            trailing: DropdownButton<int>(
+              key: const Key('management-quota-handover-threshold'),
+              value:
+                  managementQuotaHandoverThresholds.contains(
+                    _quotaHandoverAfterMinutes,
+                  )
+                  ? _quotaHandoverAfterMinutes
+                  : 60,
+              items: [
+                for (final minutes in managementQuotaHandoverThresholds)
+                  DropdownMenuItem(
+                    value: minutes,
+                    child: ManagementText(
+                      '{minutes} min',
+                      values: {'minutes': minutes},
+                    ),
+                  ),
+              ],
+              onChanged: _saving
+                  ? null
+                  : (value) =>
+                        setState(() => _quotaHandoverAfterMinutes = value),
+            ),
           ),
         if (_knownLeadOrder != null) _orderSummary(lead: true),
         if (_restrictDispatch case final enabled?)

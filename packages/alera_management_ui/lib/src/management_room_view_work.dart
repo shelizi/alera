@@ -64,7 +64,8 @@ extension _RoomViewWork on _ManagementRoomViewState {
         if (worker.activity == ManagementWorkerActivity.working ||
             worker.activity == ManagementWorkerActivity.waiting ||
             worker.approval != null ||
-            worker.quotaPause != null)
+            worker.quotaPause != null ||
+            worker.handedOverTo != null)
           _work(worker),
     ];
   }
@@ -184,33 +185,54 @@ extension _RoomViewWork on _ManagementRoomViewState {
   /// A worker with what can be done with it, in the list and on the board.
   ManagementRoomWork _work(ManagementAssignment item) {
     final decide = _mayWrite && widget.canDecide && !_rooms.isChanging(item.id);
-    return ManagementRoomWork.worker(item, (
-      // A Bot has no Terminal to close, so its work can be stopped here.
-      stop:
-          (item.workerBotId != null || item.remote?.stopping == false) &&
-              item.state.active &&
-              _mayWrite &&
-              (widget.canDecide || _rooms.offers('stopWork'))
-          ? () => unawaited(_stopWork(item))
-          : null,
-      close: decide && item.canClose && _rooms.offers('close')
-          ? () => unawaited(_closeWorker(item))
-          : null,
-      reopen: decide && item.canReopen && _rooms.offers('reopen')
-          ? () => unawaited(_rooms.reopen(item))
-          : null,
-      check: _checkOf(item),
-      open: item.remote != null
-          ? () => unawaited(showManagementRemotePlace(context, item))
-          : item.workerBotId != null
-          ? _chatOf(item.workerBotId!)
-          : item.tabId == null ||
-                item.canReopen ||
-                item.state == ManagementAssignmentState.lost ||
-                widget.openWorker == null
-          ? null
-          : () => unawaited(_openWorker(item)),
-    ), place: _place(item.projectId, item.workspaceName));
+    final handover = item.handedOverTo;
+    final replacement = handover == null
+        ? null
+        : _rooms.worker(handover.assignmentId);
+    final openHandover = replacement == null
+        ? null
+        : replacement.remote != null
+        ? () => unawaited(showManagementRemotePlace(context, replacement))
+        : replacement.workerBotId != null
+        ? _chatOf(replacement.workerBotId!)
+        : replacement.tabId == null ||
+              replacement.canReopen ||
+              replacement.state == ManagementAssignmentState.lost ||
+              widget.openWorker == null
+        ? null
+        : () => unawaited(_openWorker(replacement));
+    return ManagementRoomWork.worker(
+      item,
+      (
+        // A Bot has no Terminal to close, so its work can be stopped here.
+        stop:
+            (item.workerBotId != null || item.remote?.stopping == false) &&
+                item.state.active &&
+                _mayWrite &&
+                (widget.canDecide || _rooms.offers('stopWork'))
+            ? () => unawaited(_stopWork(item))
+            : null,
+        close: decide && item.canClose && _rooms.offers('close')
+            ? () => unawaited(_closeWorker(item))
+            : null,
+        reopen: decide && item.canReopen && _rooms.offers('reopen')
+            ? () => unawaited(_rooms.reopen(item))
+            : null,
+        check: _checkOf(item),
+        open: item.remote != null
+            ? () => unawaited(showManagementRemotePlace(context, item))
+            : item.workerBotId != null
+            ? _chatOf(item.workerBotId!)
+            : item.tabId == null ||
+                  item.canReopen ||
+                  item.state == ManagementAssignmentState.lost ||
+                  widget.openWorker == null
+            ? null
+            : () => unawaited(_openWorker(item)),
+      ),
+      place: _place(item.projectId, item.workspaceName),
+      onOpenHandover: openHandover,
+    );
   }
 
   Future<void> _openWorker(ManagementAssignment item) async {

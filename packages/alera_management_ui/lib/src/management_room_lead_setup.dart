@@ -206,6 +206,8 @@ class ManagementRoomLeadSetup {
     int? workerLimit,
     String? reportFormat,
     bool? quotaAutoResume,
+    String? quotaHandover,
+    int? quotaHandoverAfterMinutes,
     List<ManagementDispatchOrderEntry>? dispatchOrder,
     bool? restrictDispatch,
     List<ManagementDispatchOrderEntry>? leadOrder,
@@ -220,6 +222,8 @@ class ManagementRoomLeadSetup {
       if ((workerLimit == null &&
               reportFormat == null &&
               quotaAutoResume == null &&
+              quotaHandover == null &&
+              quotaHandoverAfterMinutes == null &&
               dispatchOrder == null &&
               restrictDispatch == null &&
               leadOrder == null) ||
@@ -239,6 +243,12 @@ class ManagementRoomLeadSetup {
       }
       if (quotaAutoResume != null) {
         await client().setBotQuotaAutoResume(enabled: quotaAutoResume);
+      }
+      if (quotaHandover != null || quotaHandoverAfterMinutes != null) {
+        await client().setBotQuotaHandover(
+          mode: quotaHandover,
+          afterMinutes: quotaHandoverAfterMinutes,
+        );
       }
       if (leadOrder != null) await client().setLeadOrder(leadOrder);
       if (dispatchOrder != null || restrictDispatch != null) {

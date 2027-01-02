@@ -436,6 +436,7 @@ const managementStrings = <String, List<String>>{
   'Ask AI': ['詢問 AI', '询问 AI', 'AI に質問'],
   'Ask Before Starting Workers': ['派工前先問我', '派工前先问我', 'ワーカー開始前に確認'],
   'Ask First': ['先提醒我', '先提醒我', '先に確認'],
+  'Ask Lead': ['先問組長', '先问组长', 'リーダーに確認'],
   'Ask Management Agent...': ['詢問管理代理…', '询问管理代理…', '管理エージェントに質問…'],
   'Ask Management Agent…': ['詢問管理代理…', '询问管理代理…', '管理エージェントに質問…'],
   'Ask about projects, Agents, settings, or opening a Terminal.': [
@@ -489,6 +490,7 @@ const managementStrings = <String, List<String>>{
   'Assignment not found': ['找不到這項工作。', '找不到这项工作。', 'この作業が見つかりません。'],
   'Attach Anyway': ['仍要附上', '仍要附加', 'それでも添付'],
   'Attach Files': ['附加檔案', '附加文件', 'ファイルを添付'],
+  'Auto': ['自動', '自动', '自動'],
   'Auto-Resume After Quota Reset': [
     '額度恢復後自動繼續工作',
     '额度恢复后自动继续工作',
@@ -1158,6 +1160,12 @@ const managementStrings = <String, List<String>>{
   'Group Chat': ['群組聊天室', '群组聊天室', 'グループチャット'],
   'Group Chat Reminder': ['群組對話提醒', '群组对话提醒', 'グループチャット通知'],
   'Hand Back': ['交還', '交还', '返す'],
+  'Hand Over Threshold': ['接手門檻', '接手门槛', '引き継ぎしきい値'],
+  'Handed Over to {agent}': [
+    '額度用完，已由 {agent} 接手',
+    '额度用完，已由 {agent} 接手',
+    'クォータ切れのため {agent} に引き継ぎ済み',
+  ],
   'Handled in the Terminal': ['已在終端機處理', '已在终端处理', 'ターミナルで対応済み'],
   'Handled in the Terminal: {reason}': [
     '已在終端機處理：{reason}',
@@ -1776,6 +1784,7 @@ const managementStrings = <String, List<String>>{
     'このプロジェクトに関するメッセージはまだありません。',
   ],
   'OK': ['正常', '正常', '正常'],
+  'Off': ['關', '关', 'オフ'],
   'Offline. Sends when reconnected.': [
     '離線，送出後會在恢復連線時自動送出',
     '离线，发送后会在恢复连接时自动发出',
@@ -2037,6 +2046,11 @@ const managementStrings = <String, List<String>>{
     '已排隊，將在本輪結束後套用。',
     '已排队，将在本轮结束后应用。',
     '待機列に追加しました。現在のターン終了後に適用します。',
+  ],
+  'Quota Handover': [
+    '額度等太久時換 Agent 接手',
+    '额度等太久时换 Agent 接手',
+    'クォータ待ちが長いときの引き継ぎ',
   ],
   'Quota reminder: {agent} has {remaining} left': [
     '額度提醒：{agent} 剩 {remaining}',
@@ -4380,6 +4394,12 @@ const managementStrings = <String, List<String>>{
     '未指定 Agent 时，Alera 会按这个顺序挑第一个可用的 Agent，跳过未安装、卡在确认画面或已知额度用完的项目。留空时维持原本做法。',
     'Agent が指定されていない場合、Alera はこの順で最初に使える Agent を選び、未インストール、確認画面で停止中、または割り当て上限が確認済みの項目をスキップします。空のままにすると従来の動作になります。',
   ],
+  'When quota reset takes longer than the threshold (or 30 minutes with unknown reset time), hand the work over to another available Agent from Dispatch Order.':
+      [
+        '額度重置超過門檻（或時間不明滿 30 分鐘）時，從派工順序換另一個可用的 Agent 接手。',
+        '额度重置超过门槛（或时间不明满 30 分钟）时，从派工顺序换另一个可用的 Agent 接手。',
+        'クォータ回復がしきい値を超える（または不明なまま 30 分経過する）と、派工順の別の利用可能な Agent に引き継ぎます。',
+      ],
   'When quota runs out, switch to the next available lead Agent. Leave empty to disable automatic switching.':
       [
         '額度用完時，依序切換至下一個可用的組長 Agent。留空即可關閉自動切換。',
@@ -4802,6 +4822,7 @@ const managementStrings = <String, List<String>>{
     '第 {index} 处，共 {count} 处',
     '{count} 件中 {index} 件目',
   ],
+  '{minutes} min': ['{minutes} 分鐘', '{minutes} 分钟', '{minutes} 分'],
   '{name} asks for your permission': [
     '{name} 需要你的批准',
     '{name} 需要你的批准',

@@ -345,6 +345,8 @@ class ManagementRoomsController extends ChangeNotifier {
     int? workerLimit,
     String? reportFormat,
     bool? quotaAutoResume,
+    String? quotaHandover,
+    int? quotaHandoverAfterMinutes,
     List<ManagementDispatchOrderEntry>? dispatchOrder,
     bool? restrictDispatch,
     List<ManagementDispatchOrderEntry>? leadOrder,
@@ -354,6 +356,8 @@ class ManagementRoomsController extends ChangeNotifier {
     workerLimit: workerLimit,
     reportFormat: reportFormat,
     quotaAutoResume: quotaAutoResume,
+    quotaHandover: quotaHandover,
+    quotaHandoverAfterMinutes: quotaHandoverAfterMinutes,
     dispatchOrder: dispatchOrder,
     restrictDispatch: restrictDispatch,
     leadOrder: leadOrder,
@@ -923,6 +927,11 @@ class ManagementRoomsController extends ChangeNotifier {
       offers('reportFormat') ? (_state?.reportFormat ?? 'outline') : null;
   bool? get quotaAutoResume =>
       offers('quotaAutoResume') ? (_state?.quotaAutoResume ?? true) : null;
+  String? get quotaHandover =>
+      offers('quotaHandover') ? (_state?.quotaHandover ?? 'auto') : null;
+  int? get quotaHandoverAfterMinutes => offers('quotaHandover')
+      ? (_state?.quotaHandoverAfterMinutes ?? 60)
+      : null;
 
   /// Null for an older Host.
   List<ManagementDispatchOrderEntry>? get leadOrder =>

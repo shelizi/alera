@@ -13,6 +13,7 @@ pub(super) const RECOMMENDED: [&str; 2] = ["claude", "codex"];
 const MAX_INSTRUCTIONS: usize = 500;
 /// What the Host accepts. 0 is no limit.
 const WORKER_LIMITS: [u64; 5] = [2, 4, 6, 8, 0];
+const QUOTA_HANDOVER_THRESHOLDS: [u64; 5] = [15, 30, 60, 120, 240];
 
 pub(super) struct LeadForm {
     pub instructions: Entity<QuickOpenInput>,
@@ -23,6 +24,10 @@ pub(super) struct LeadForm {
     pub report_format: Option<String>,
     /// None from an older Host.
     pub quota_auto_resume: Option<bool>,
+    /// None from an older Host.
+    pub quota_handover: Option<String>,
+    /// None from an older Host.
+    pub quota_handover_after_minutes: Option<u64>,
     /// None from an older Host.
     pub lead_order: Option<Vec<dispatch_order::DispatchOrderRow>>,
     pub dispatch_order: Option<Vec<dispatch_order::DispatchOrderRow>>,
@@ -196,6 +201,8 @@ impl NativeManagementPanel {
             worker_limit: self.worker_limit(),
             report_format: self.report_format(),
             quota_auto_resume: self.quota_auto_resume(),
+            quota_handover: self.quota_handover(),
+            quota_handover_after_minutes: self.quota_handover_after_minutes(),
             dispatch_order,
         });
         let model_rows: Vec<_> = self
@@ -249,6 +256,37 @@ impl NativeManagementPanel {
     fn quota_auto_resume_request(&self) -> Option<Value> {
         let chosen = self.rooms.lead_form.as_ref()?.quota_auto_resume?;
         (self.quota_auto_resume() != Some(chosen)).then(|| json!({"enabled": chosen}))
+    }
+
+    fn quota_handover(&self) -> Option<String> {
+        let state = self.rooms.state.as_ref()?;
+        state
+            .quota_handover
+            .clone()
+            .filter(|_| state.can("quotaHandover"))
+    }
+
+    fn quota_handover_after_minutes(&self) -> Option<u64> {
+        let state = self.rooms.state.as_ref()?;
+        state
+            .quota_handover_after_minutes
+            .filter(|_| state.can("quotaHandover"))
+    }
+
+    fn quota_handover_request(&self) -> Option<Value> {
+        let form = self.rooms.lead_form.as_ref()?;
+        let mut request = json!({});
+        if let Some(mode) = form.quota_handover.as_deref() {
+            if self.quota_handover().as_deref() != Some(mode) {
+                request["mode"] = json!(mode);
+            }
+        }
+        if let Some(minutes) = form.quota_handover_after_minutes {
+            if self.quota_handover_after_minutes() != Some(minutes) {
+                request["afterMinutes"] = json!(minutes);
+            }
+        }
+        (request != json!({})).then_some(request)
     }
 
     fn lead_order(&self) -> Option<Vec<AgentOrderEntry>> {
@@ -411,6 +449,7 @@ impl NativeManagementPanel {
         let limit = self.limit_request();
         let report_format = self.report_format_request();
         let quota_auto_resume = self.quota_auto_resume_request();
+        let quota_handover = self.quota_handover_request();
         // The lead cannot change while it answers, but the limit, format, and order can.
         let same = self.known_lead().is_some_and(|lead| {
             request["instructions"] == lead.instructions.as_str()
@@ -421,6 +460,7 @@ impl NativeManagementPanel {
             && (limit.is_some()
                 || report_format.is_some()
                 || quota_auto_resume.is_some()
+                || quota_handover.is_some()
                 || order.is_some())
         {
             self.rooms.lead_form = None;
@@ -432,6 +472,9 @@ impl NativeManagementPanel {
             }
             if let Some(quota_auto_resume) = quota_auto_resume {
                 self.change_checks("setBotQuotaAutoResume", quota_auto_resume, cx);
+            }
+            if let Some(quota_handover) = quota_handover {
+                self.change_checks("setBotQuotaHandover", quota_handover, cx);
             }
             if let Some(order) = order {
                 self.change_checks("setBotDispatchOrder", order, cx);
@@ -456,6 +499,9 @@ impl NativeManagementPanel {
                 }
                 if let Some(quota_auto_resume) = quota_auto_resume {
                     panel.change_checks("setBotQuotaAutoResume", quota_auto_resume, cx);
+                }
+                if let Some(quota_handover) = quota_handover {
+                    panel.change_checks("setBotQuotaHandover", quota_handover, cx);
                 }
                 if let Some(order) = order {
                     panel.change_checks("setBotDispatchOrder", order, cx);
@@ -612,6 +658,68 @@ impl NativeManagementPanel {
                     "When enabled, paused Agents resume automatically once quota recovers or reset time passes. When disabled, Alera only notifies you.",
                 )))
         });
+        let quota_handover = form.quota_handover.as_deref().map(|chosen| {
+            let mode_choices = [("off", "Off"), ("askLead", "Ask Lead"), ("auto", "Auto")]
+                .into_iter()
+                .map(|(value, title)| {
+                    let id = gpui::SharedString::from(format!("management-quota-handover-{value}"));
+                    action(id, self.t(title), !busy)
+                        .xsmall()
+                        .selected(chosen == value)
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            if let Some(form) = panel.rooms.lead_form.as_mut() {
+                                form.quota_handover = Some(value.to_owned());
+                            }
+                            cx.notify();
+                        }))
+                });
+            let threshold = (chosen != "off")
+                .then_some(form.quota_handover_after_minutes)
+                .flatten()
+                .map(|minutes| {
+                    let choices = QUOTA_HANDOVER_THRESHOLDS.into_iter().map(|value| {
+                        let id = gpui::SharedString::from(format!(
+                            "management-quota-handover-threshold-{value}"
+                        ));
+                        let text = self.tf("{minutes} min", &[("minutes", &value.to_string())]);
+                        action(id, text, !busy)
+                            .xsmall()
+                            .selected(minutes == value)
+                            .on_click(cx.listener(move |panel, _, _, cx| {
+                                if let Some(form) = panel.rooms.lead_form.as_mut() {
+                                    form.quota_handover_after_minutes = Some(value);
+                                }
+                                cx.notify();
+                            }))
+                    });
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(label("Hand Over Threshold"))
+                        .child(div().flex().gap_1().children(choices))
+                });
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(label("Quota Handover"))
+                        .child(div().flex().gap_1().children(mode_choices)),
+                )
+                .children(threshold)
+                .child(caption(self.t(
+                    "When quota reset takes longer than the threshold (or 30 minutes with unknown reset time), hand the work over to another available Agent from Dispatch Order.",
+                )))
+        });
         let lead_order = form
             .lead_order
             .as_deref()
@@ -651,6 +759,7 @@ impl NativeManagementPanel {
             .children(limits)
             .children(report_format)
             .children(quota_auto_resume)
+            .children(quota_handover)
             .children(lead_order)
             .children(order)
             .children(form.restrict_dispatch.map(|enabled| {

@@ -37,12 +37,14 @@ class ManagementRoomWork {
     this.asks,
     this.cache,
   }) : place = '',
-       item = null;
+       item = null,
+       onOpenHandover = null;
 
   ManagementRoomWork.worker(
     ManagementAssignment this.item,
     this.actions, {
     required this.place,
+    this.onOpenHandover,
   }) : name = item.profileName,
        title = item.title,
        asks = item.approval?.title,
@@ -59,18 +61,24 @@ class ManagementRoomWork {
   final ManagementCache? cache;
   final ManagementAssignment? item;
   final ManagementRoomWorkActions actions;
+  final VoidCallback? onOpenHandover;
+
+  /// Handed over after a long quota pause.
+  bool get handedOver => item?.handedOverTo != null;
 
   /// Paused due to quota or rate limit and waiting to resume.
-  bool get quotaPaused => item?.quotaPause != null;
+  bool get quotaPaused => !handedOver && item?.quotaPause != null;
 
   /// Shows an approval or a question instead of working.
   bool get waits =>
+      !handedOver &&
       !quotaPaused &&
       (item?.activity == ManagementWorkerActivity.waiting ||
           asks != null ||
           item?.state == ManagementAssignmentState.needsInput &&
               item?.activity != ManagementWorkerActivity.working);
   bool get works =>
+      !handedOver &&
       !quotaPaused &&
       !waits &&
       (item == null || item!.activity == ManagementWorkerActivity.working);
@@ -96,7 +104,15 @@ class _Work extends StatelessWidget {
     final item = work.item;
     final state = item?.state;
     final quotaPause = item?.quotaPause;
-    final (label, icon) = quotaPause != null
+    final handover = item?.handedOverTo;
+    final (label, icon) = handover != null
+        ? (
+            managementText(context, 'Handed Over to {agent}', {
+              'agent': handover.profileName,
+            }),
+            Icons.swap_horiz,
+          )
+        : quotaPause != null
         ? (
             managementQuotaWaitText(context, quotaPause),
             Icons.schedule_outlined,
@@ -109,7 +125,9 @@ class _Work extends StatelessWidget {
         : work.works || state == null
         ? ('Working', Icons.autorenew)
         : (managementWorkLabel(item!), managementAssignmentLook(state).$2);
-    final tint = quotaPause != null || work.waits
+    final tint = handover != null
+        ? colors.onSurfaceVariant
+        : quotaPause != null || work.waits
         ? ManagementColors.waiting
         : work.works
         ? ManagementColors.working
@@ -117,7 +135,9 @@ class _Work extends StatelessWidget {
         ? colors.onSurfaceVariant
         : managementWorkTint(colors, item);
     final sign = Tooltip(
-      message: quotaPause != null ? label : managementText(context, label),
+      message: handover != null || quotaPause != null
+          ? label
+          : managementText(context, label),
       child: work.waits || work.works
           ? ManagementBusySign(waits: work.waits)
           : Icon(icon, size: 12, color: tint),
@@ -155,7 +175,9 @@ class _Work extends StatelessWidget {
             ),
             if ((asks ?? work.title).isNotEmpty)
               TextSpan(text: ' · ${asks ?? work.title}'),
-            if (quotaPause != null)
+            if (handover != null)
+              TextSpan(text: ' · $label')
+            else if (quotaPause != null)
               TextSpan(
                 text: ' · $label',
                 style: const TextStyle(color: ManagementColors.waiting),
@@ -224,6 +246,23 @@ class _Work extends StatelessWidget {
                   ],
                   if (!second) ?cache,
                   if (time != null) ...[const SizedBox(width: 8), time],
+                  if (handover != null && work.onOpenHandover != null)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: touch
+                            ? VisualDensity.standard
+                            : VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: touch
+                            ? const Size(44, 44)
+                            : const Size(0, 26),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: theme.textTheme.labelMedium,
+                      ),
+                      onPressed: work.onOpenHandover,
+                      icon: const Icon(Icons.swap_horiz, size: 12),
+                      label: Text(handover.profileName),
+                    ),
                   ...buttons,
                 ],
               ),
@@ -260,7 +299,7 @@ class _Work extends StatelessWidget {
               sign,
               const SizedBox(width: 6),
               Expanded(
-                child: quotaPause != null
+                child: handover != null || quotaPause != null
                     ? Text(
                         label,
                         maxLines: 1,
@@ -314,6 +353,24 @@ class _Work extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: ManagementRemoteState(item!),
+            ),
+          if (handover != null && work.onOpenHandover != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: touch
+                      ? VisualDensity.standard
+                      : VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: touch ? const Size(44, 40) : const Size(0, 26),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: theme.textTheme.labelMedium,
+                ),
+                onPressed: work.onOpenHandover,
+                icon: const Icon(Icons.swap_horiz, size: 14),
+                label: Text(label),
+              ),
             ),
           if (buttons.isNotEmpty)
             Wrap(alignment: WrapAlignment.end, children: buttons),

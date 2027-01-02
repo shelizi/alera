@@ -141,6 +141,13 @@ extension ManagementCacheRequests on ManagementAgentClient {
   Future<void> setBotQuotaAutoResume({required bool enabled}) =>
       request('setBotQuotaAutoResume', {'enabled': enabled});
 
+  /// Quota handover policy (`off`, `askLead`, `auto`) and wait threshold.
+  Future<void> setBotQuotaHandover({String? mode, int? afterMinutes}) =>
+      request('setBotQuotaHandover', {
+        if (mode != null) 'mode': mode,
+        if (afterMinutes != null) 'afterMinutes': afterMinutes,
+      });
+
   Future<void> setLeadOrder(List<ManagementDispatchOrderEntry> order) =>
       request('setBotDispatchOrder', {
         'leadOrder': [for (final entry in order) entry.toJson()],

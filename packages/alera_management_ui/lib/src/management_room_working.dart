@@ -182,8 +182,11 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
           one,
     ];
     final quotaPaused = [...widget.busy.where((one) => one.quotaPaused)];
+    final handedOver = [...widget.busy.where((one) => one.handedOver)];
     final busy = [
-      ...widget.busy.where((one) => !one.waits && !one.quotaPaused),
+      ...widget.busy.where(
+        (one) => !one.waits && !one.quotaPaused && !one.handedOver,
+      ),
     ];
     final waits = questions.length + approvals.length + waiting.length;
     final working = busy.length;
@@ -667,10 +670,13 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                       for (final one in busy)
                         ManagementRoomWorkRow(work: one, touch: widget.touch),
                     ],
-                    if (shows(_Part.quota) && quotaPaused.isNotEmpty) ...[
+                    if (shows(_Part.quota) &&
+                        (quotaPaused.isNotEmpty || handedOver.isNotEmpty)) ...[
                       if (!(compact && _only == _Part.quota))
                         const _Section('Waiting for Quota Reset'),
                       for (final one in quotaPaused)
+                        ManagementRoomWorkRow(work: one, touch: widget.touch),
+                      for (final one in handedOver)
                         ManagementRoomWorkRow(work: one, touch: widget.touch),
                     ],
                     for (final (kind, label, some) in [

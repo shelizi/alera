@@ -64,10 +64,20 @@
     "派工前先问我",
     "ワーカー開始前に確認"
   ],
+  "Ask Lead": [
+    "先問組長",
+    "先问组长",
+    "リーダーに確認"
+  ],
   "Assignment not found": [
     "找不到這項工作。",
     "找不到这项工作。",
     "この作業が見つかりません。"
+  ],
+  "Auto": [
+    "自動",
+    "自动",
+    "自動"
   ],
   "Auto-Resume After Quota Reset": [
     "額度恢復後自動繼續工作",
@@ -399,6 +409,11 @@
     "群组对话提醒",
     "グループチャット通知"
   ],
+  "Hand Over Threshold": [
+    "接手門檻",
+    "接手门槛",
+    "引き継ぎしきい値"
+  ],
   "Home Chat": [
     "主對話",
     "主对话",
@@ -629,6 +644,11 @@
     "尚未发送：Agent 停在额度菜单。请在它的终端关闭菜单；Alera 不会自动选择升级或换模型选项。",
     "未送信：Agent はクォータメニューで停止しています。ターミナルでメニューを閉じてください。Alera がアップグレードやモデル変更を選択することはありません。"
   ],
+  "Off": [
+    "關",
+    "关",
+    "オフ"
+  ],
   "Once": [
     "一次",
     "一次",
@@ -673,6 +693,11 @@
     "釘選 Bot",
     "固定 Bot",
     "Bot をピン留め"
+  ],
+  "Quota Handover": [
+    "額度等太久時換 Agent 接手",
+    "额度等太久时换 Agent 接手",
+    "クォータ待ちが長いときの引き継ぎ"
   ],
   "Recommended": [
     "推薦",
@@ -1119,6 +1144,11 @@
     "未指定 Agent 时，Alera 会按这个顺序挑第一个可用的 Agent，跳过未安装、卡在确认画面或已知额度用完的项目。留空时维持原本做法。",
     "Agent が指定されていない場合、Alera はこの順で最初に使える Agent を選び、未インストール、確認画面で停止中、または割り当て上限が確認済みの項目をスキップします。空のままにすると従来の動作になります。"
   ],
+  "When quota reset takes longer than the threshold (or 30 minutes with unknown reset time), hand the work over to another available Agent from Dispatch Order.": [
+    "額度重置超過門檻（或時間不明滿 30 分鐘）時，從派工順序換另一個可用的 Agent 接手。",
+    "额度重置超过门槛（或时间不明满 30 分钟）时，从派工顺序换另一个可用的 Agent 接手。",
+    "クォータ回復がしきい値を超える（または不明なまま 30 分経過する）と、派工順の別の利用可能な Agent に引き継ぎます。"
+  ],
   "When quota runs out, switch to the next available lead Agent. Leave empty to disable automatic switching.": [
     "額度用完時，依序切換至下一個可用的組長 Agent。留空即可關閉自動切換。",
     "额度用完时，依次切换至下一个可用的组长 Agent。留空即可关闭自动切换。",
@@ -1158,5 +1188,10 @@
     "{device} 上傳了較新的組長設定。請到「設定」的「設定同步」檢查。",
     "{device} 上传了较新的组长设置。请到“设置”的“设置同步”检查。",
     "{device} が新しいリーダー設定をアップロードしました。「設定」の「設定の同期」で確認してください。"
+  ],
+  "{minutes} min": [
+    "{minutes} 分鐘",
+    "{minutes} 分钟",
+    "{minutes} 分"
   ]
 }

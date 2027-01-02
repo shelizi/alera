@@ -142,13 +142,32 @@ impl NativeManagementPanel {
         }
     }
 
+    /// Where the replacement assignment lives, if known.
+    pub(super) fn handover_place(&self, assignment_id: &str) -> Option<RoomPlace> {
+        let from_state = self
+            .rooms
+            .state
+            .iter()
+            .flat_map(|state| state.workers.iter())
+            .find(|worker| worker.id == assignment_id);
+        let from_board = self
+            .rooms
+            .board
+            .items
+            .iter()
+            .flatten()
+            .find(|worker| worker.id == assignment_id);
+        let item = from_state.or(from_board)?;
+        RoomBusy::worker(item).place
+    }
+
     /// Workers currently paused for quota or rate limit.
     pub(super) fn room_quota_paused(&self) -> Vec<RoomBusy> {
         self.rooms
             .state
             .iter()
             .flat_map(|state| state.workers.iter())
-            .filter(|worker| worker.quota_pause.is_some())
+            .filter(|worker| worker.quota_pause.is_some() && worker.handed_over_to.is_none())
             .map(|item| self.busy_worker(item))
             .collect()
     }
@@ -205,6 +224,7 @@ impl NativeManagementPanel {
                 worker.is_busy()
                     && !worker.waits()
                     && worker.quota_pause.is_none()
+                    && worker.handed_over_to.is_none()
                     && busy(&worker.id)
             });
             workers
@@ -671,8 +691,23 @@ impl NativeManagementPanel {
         one: &RoomBusy,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let quota_pause = one.item.as_ref().and_then(|item| item.quota_pause.as_ref());
-        let (state, sign_el) = if let Some(pause) = quota_pause {
+        let handover = one
+            .item
+            .as_ref()
+            .and_then(|item| item.handed_over_to.as_ref());
+        let quota_pause = one
+            .item
+            .as_ref()
+            .and_then(|item| item.quota_pause.as_ref())
+            .filter(|_| handover.is_none());
+        let (state, sign_el) = if let Some(h) = handover {
+            (
+                self.tf("Handed Over to {agent}", &[("agent", &h.profile_name)]),
+                icon(UiIcon::ArrowRight, 14., MUTED)
+                    .flex_shrink_0()
+                    .into_any_element(),
+            )
+        } else if let Some(pause) = quota_pause {
             (
                 self.quota_wait_text(pause),
                 icon(UiIcon::Gauge, 14., AGENT_WAITING)
@@ -705,11 +740,25 @@ impl NativeManagementPanel {
             text.push_str(" · ");
             text.push_str(title);
         }
-        if quota_pause.is_some() {
+        if handover.is_some() || quota_pause.is_some() {
             text.push_str(" · ");
             text.push_str(&state);
         }
-        let buttons = self.work_buttons(&format!("room-busy-{index}"), one, cx);
+        let mut buttons = self.work_buttons(&format!("room-busy-{index}"), one, cx);
+        if let Some(h) = handover {
+            if let Some(place) = self.handover_place(&h.assignment_id) {
+                let id = gpui::SharedString::from(format!("room-busy-{index}-handover"));
+                buttons.push(
+                    action(id, h.profile_name.clone(), true)
+                        .xsmall()
+                        .flex_shrink_0()
+                        .child(icon(UiIcon::External, 12., MUTED).flex_shrink_0())
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            panel.open_room_place(place.clone(), cx);
+                        })),
+                );
+            }
+        }
         let cache = one.cache.as_ref().and_then(|cache| {
             let sized = !self.rooms.narrow.get();
             self.cache_time(format!("room-busy-cache-{index}"), cache, sized, false, cx)

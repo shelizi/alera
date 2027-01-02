@@ -280,8 +280,14 @@ impl NativeManagementPanel {
 
     fn work_card(&self, item: &Assignment, cx: &mut Context<Self>) -> gpui::Div {
         let one = self.busy_worker(item);
-        let works = item.is_busy() && item.quota_pause.is_none();
-        let (label_text, tint) = if let Some(pause) = item.quota_pause.as_ref() {
+        let handover = item.handed_over_to.as_ref();
+        let works = item.is_busy() && item.quota_pause.is_none() && handover.is_none();
+        let (label_text, tint) = if let Some(h) = handover {
+            (
+                self.tf("Handed Over to {agent}", &[("agent", &h.profile_name)]),
+                MUTED,
+            )
+        } else if let Some(pause) = item.quota_pause.as_ref() {
             (self.quota_wait_text(pause), AGENT_WAITING)
         } else if works {
             let (label, tint) = busy_label(one.waits);
@@ -290,7 +296,11 @@ impl NativeManagementPanel {
             let state = Some(item.state).filter(|_| !item.is_checked_by_bot());
             (self.t(item.label()), rooms_view::event_tint(state))
         };
-        let sign = if item.quota_pause.is_some() {
+        let sign = if handover.is_some() {
+            icon(UiIcon::ArrowRight, 12., tint)
+                .flex_shrink_0()
+                .into_any_element()
+        } else if item.quota_pause.is_some() {
             icon(UiIcon::Gauge, 12., tint)
                 .flex_shrink_0()
                 .into_any_element()
@@ -381,6 +391,21 @@ impl NativeManagementPanel {
             })
             .children(self.external_lines(item))
             .children(self.external_commands_view(item, cx))
+            .children(handover.and_then(|h| {
+                let place = self.handover_place(&h.assignment_id)?;
+                let id = gpui::SharedString::from(format!("room-card-handover-{}", item.id));
+                let text = self.tf("Handed Over to {agent}", &[("agent", &h.profile_name)]);
+                Some(
+                    div().flex().child(
+                        action(id, text, true)
+                            .xsmall()
+                            .child(icon(UiIcon::External, 12., MUTED).flex_shrink_0())
+                            .on_click(cx.listener(move |panel, _, _, cx| {
+                                panel.open_room_place(place.clone(), cx);
+                            })),
+                    ),
+                )
+            }))
             .child(
                 div()
                     .flex()

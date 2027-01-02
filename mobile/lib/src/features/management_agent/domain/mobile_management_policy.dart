@@ -128,6 +128,7 @@ const mobileManagementControls = {
   'setBotWorkerLimit',
   'setBotDispatchOrder',
   'setBotQuotaAutoResume',
+  'setBotQuotaHandover',
   'setBotReportFormat',
   'setRoomKeepWarm',
   'setRoomLead',

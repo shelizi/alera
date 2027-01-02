@@ -161,6 +161,48 @@ pub struct Assignment {
     pub external: Option<ExternalWork>,
     /// Set while the Agent is paused for quota or rate limit and waiting to resume.
     pub quota_pause: Option<QuotaPause>,
+    /// Set when this quota-paused assignment was handed over to a replacement Agent.
+    pub handed_over_to: Option<QuotaHandover>,
+    /// The earlier assignment ID if this work took over after a quota pause.
+    pub handed_over_from: Option<String>,
+}
+
+/// Handover link from a quota-paused assignment to its replacement worker.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct QuotaHandover {
+    pub assignment_id: String,
+    pub profile_name: String,
+    pub agent_type: String,
+    pub state: String,
+}
+
+impl QuotaHandover {
+    pub fn read(value: &Value) -> Option<Self> {
+        let obj = value.as_object()?;
+        let assignment_id = obj
+            .get("assignmentId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())?
+            .to_owned();
+        Some(Self {
+            assignment_id,
+            profile_name: obj
+                .get("profileName")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            agent_type: obj
+                .get("agentType")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            state: obj
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("done")
+                .to_owned(),
+        })
+    }
 }
 
 /// Quota or rate-limit pause metadata attached to an assignment or room Agent.
@@ -348,6 +390,8 @@ impl Assignment {
             peer_control: PeerControl::read(&value["peerControl"]),
             external: ExternalWork::read(&value["external"]),
             quota_pause: QuotaPause::read(&value["quotaPause"]),
+            handed_over_to: QuotaHandover::read(&value["handedOverTo"]),
+            handed_over_from: known("handedOverFrom"),
             from: known("from"),
             activity: match value["activity"]["state"].as_str() {
                 Some("working") => WorkerActivity::Working,
