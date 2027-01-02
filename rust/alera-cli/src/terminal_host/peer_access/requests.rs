@@ -75,29 +75,35 @@ impl PeerAccess {
             Standing::Allowed(source) => source.name.clone(),
             _ => shown_name(request.payload["name"].as_str().unwrap_or_default()),
         };
-        let mut renamed = false;
-        if let ("peer.hello", Standing::Allowed(source)) = (kind.as_str(), &standing) {
-            let told = shown_name(request.payload["name"].as_str().unwrap_or_default());
-            if !told.is_empty() && told != crate::computer_name::UNNAMED && told != source.name {
-                let saved = self
-                    .store
-                    .rename_peer_source(&peer.account_id, &peer.runtime_id, &told)
-                    .await;
-                match saved {
-                    Ok(()) => renamed = true,
-                    Err(error) => {
-                        tracing::warn!("the new name of a computer was not saved: {error}")
-                    }
-                }
-            }
-        }
         let work_id = request
             .payload
             .get("commandId")
             .and_then(Value::as_str)
             .and_then(|id| uuid::Uuid::parse_str(id).ok())
             .map(|id| id.to_string());
+        let told = shown_name(request.payload["name"].as_str().unwrap_or_default());
         let result = self.answer(peer, own, request, &standing, inbox).await;
+        // Only a request that was accepted as a whole renames, and only the
+        // computer whose approved key sent it.
+        let mut renamed = false;
+        if let ("peer.hello", Ok(_), Standing::Allowed(source)) =
+            (kind.as_str(), &result, &standing)
+        {
+            if !told.is_empty() && told != crate::computer_name::UNNAMED && told != source.name {
+                let saved = self.store.rename_peer_source(
+                    &peer.account_id,
+                    &peer.runtime_id,
+                    &peer.public_key,
+                    &told,
+                );
+                match saved.await {
+                    Ok(done) => renamed = done,
+                    Err(error) => {
+                        tracing::warn!("the new name of a computer was not saved: {error}")
+                    }
+                }
+            }
+        }
         let known = matches!(
             kind.as_str(),
             "peer.hello"

@@ -186,7 +186,7 @@ async fn what_a_computer_offered_belongs_to_its_key() {
         .unwrap()
         .with_timezone(&chrono::Utc);
     store
-        .save_peer_pairing_expiry("me", "b", until)
+        .confirm_peer_pairing("me", "b", "B", "k2", Some(until))
         .await
         .unwrap();
     let kept = store.peer_targets("me").await.unwrap();
@@ -239,4 +239,45 @@ async fn a_computer_cannot_push_its_own_work_out_of_the_record() {
     assert!(all
         .iter()
         .any(|record| record.entry == entry("peer.dispatch", "w1", "ok")));
+}
+
+#[tokio::test]
+async fn an_older_host_that_saves_the_same_text_keeps_only_the_chosen_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+    let open = PeerAccessSettings {
+        enabled: true,
+        ..PeerAccessSettings::default()
+    };
+    store.set_peer_access_settings(&open).await.unwrap();
+    assert!(store.peer_access_settings().await.unwrap().all_projects);
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let text = store.get_metadata("peerAccess.settings").await.unwrap().unwrap();
+    store.set_metadata("peerAccess.settings", &text).await.unwrap();
+    let saved = store.peer_access_settings().await.unwrap();
+    assert!(!saved.all_projects && !saved.all_agents);
+}
+
+#[tokio::test]
+async fn an_expiry_counts_only_for_its_own_confirmation_and_names_need_the_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+    let until = Utc::now() + chrono::Duration::minutes(5);
+    store
+        .confirm_peer_pairing("me", "b", "B", "k1", Some(until))
+        .await
+        .unwrap();
+    assert!(store.peer_targets("me").await.unwrap()[0]
+        .pairing_expires_at
+        .is_some());
+    // As a Host does that does not know the expiry.
+    sqlx::query("UPDATE peerTargets SET confirmedAt='2030-01-01T00:00:00.000Z'")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    assert!(store.peer_targets("me").await.unwrap()[0]
+        .pairing_expires_at
+        .is_none());
+    assert!(!store.rename_peer_target("me", "b", "k2", "X").await.unwrap());
+    assert!(store.rename_peer_target("me", "b", "k1", "X").await.unwrap());
 }

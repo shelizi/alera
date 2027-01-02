@@ -63,6 +63,9 @@ pub const MAX_PEER_DAILY: u32 = 1000;
 struct OpenScope {
     /// The stored settings these belong to.
     settings: String,
+    /// When that row was written.
+    #[serde(default)]
+    written_at: Option<String>,
     all_projects: bool,
     all_agents: bool,
 }
@@ -218,7 +221,14 @@ fn target(row: &SqliteRow) -> Result<PeerTarget> {
         catalog: catalog.and_then(|text| serde_json::from_str(&text).ok()),
         catalog_at: time(row, "catalogAt")?,
         confirmed_at: time(row, "confirmedAt")?.unwrap_or_default(),
-        pairing_expires_at: time(row, "pairingExpiresAt")?,
+        // An expiry counts only for the confirmation it was saved with. A Host
+        // that does not know it leaves it behind when it pairs again.
+        pairing_expires_at: match row.try_get::<Option<String>, _>("pairingExpiresFor")? {
+            Some(of) if of == row.try_get::<String, _>("confirmedAt")? => {
+                time(row, "pairingExpiresAt")?
+            }
+            _ => None,
+        },
         features: features
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default(),
@@ -234,19 +244,31 @@ impl RuntimeStore {
             .await?;
         self.ensure_column("peerTargets", "pairingExpiresAt", "TEXT")
             .await?;
+        self.ensure_column("peerTargets", "pairingExpiresFor", "TEXT")
+            .await?;
         Ok(())
     }
 
     /// An error when they cannot be read. The caller then allows nothing.
     pub async fn peer_access_settings(&self) -> Result<PeerAccessSettings> {
-        let Some(text) = self.get_metadata(SETTINGS_KEY).await? else {
+        // One statement, so that both rows are of the same moment.
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT key, value, updatedAt FROM runtimeMetadata WHERE key IN (?, ?)",
+        )
+        .bind(SETTINGS_KEY)
+        .bind(OPEN_KEY)
+        .fetch_all(self.pool())
+        .await?;
+        let row = |key: &str| rows.iter().find(|row| row.0 == key);
+        let Some((_, text, written)) = row(SETTINGS_KEY) else {
             return Ok(PeerAccessSettings::default());
         };
-        let mut settings: PeerAccessSettings = serde_json::from_str(&text)?;
-        if let Some(open) = self.get_metadata(OPEN_KEY).await? {
-            let open: OpenScope = serde_json::from_str(&open)?;
-            // Settings that an older Host changed since are only what it wrote.
-            if open.settings == text {
+        let mut settings: PeerAccessSettings = serde_json::from_str(text)?;
+        if let Some((_, open, _)) = row(OPEN_KEY) {
+            let open: OpenScope = serde_json::from_str(open)?;
+            // Settings that an older Host saved since are only what it wrote,
+            // also when the text is the same. In doubt the chosen ones count.
+            if open.settings == *text && open.written_at.as_ref() == Some(written) {
                 settings.all_projects = open.all_projects;
                 settings.all_agents = open.all_agents;
             }
@@ -264,8 +286,10 @@ impl RuntimeStore {
         chosen.all_projects = false;
         chosen.all_agents = false;
         let text = serde_json::to_string(&chosen)?;
+        let now = format_timestamp(Utc::now());
         let open = serde_json::to_string(&OpenScope {
             settings: text.clone(),
+            written_at: Some(now.clone()),
             all_projects: settings.all_projects,
             all_agents: settings.all_agents,
         })?;
@@ -276,10 +300,10 @@ impl RuntimeStore {
         )
         .bind(SETTINGS_KEY)
         .bind(&text)
-        .bind(format_timestamp(Utc::now()))
+        .bind(&now)
         .bind(OPEN_KEY)
         .bind(&open)
-        .bind(format_timestamp(Utc::now()))
+        .bind(&now)
         .execute(self.pool())
         .await?;
         Ok(())
@@ -451,7 +475,6 @@ impl RuntimeStore {
         rows.iter().map(target).collect()
     }
 
-    /// Another key is another computer, so what it offered is forgotten.
     pub async fn confirm_peer_target(
         &self,
         account: &str,
@@ -459,31 +482,33 @@ impl RuntimeStore {
         name: &str,
         key: &str,
     ) -> Result<()> {
-        sqlx::query("INSERT INTO peerTargets(accountId,runtimeId,name,publicKey,confirmedAt) VALUES(?,?,?,?,?)
-             ON CONFLICT(accountId,runtimeId) DO UPDATE SET name=excluded.name,confirmedAt=excluded.confirmedAt,pairingExpiresAt=NULL,
+        self.confirm_peer_pairing(account, runtime, name, key, None)
+            .await
+    }
+
+    /// Another key is another computer, so what it offered is forgotten.
+    /// `expires_at` is saved with the confirmation it belongs to, in one step.
+    pub async fn confirm_peer_pairing(
+        &self,
+        account: &str,
+        runtime: &str,
+        name: &str,
+        key: &str,
+        expires_at: Option<DateTime<Utc>>,
+    ) -> Result<()> {
+        let now = format_timestamp(Utc::now());
+        sqlx::query("INSERT INTO peerTargets(accountId,runtimeId,name,publicKey,confirmedAt,pairingExpiresAt,pairingExpiresFor) VALUES(?,?,?,?,?,?,?)
+             ON CONFLICT(accountId,runtimeId) DO UPDATE SET name=excluded.name,confirmedAt=excluded.confirmedAt,
+                 pairingExpiresAt=excluded.pairingExpiresAt,pairingExpiresFor=excluded.pairingExpiresFor,
                  catalog=CASE WHEN publicKey=excluded.publicKey THEN catalog END,
                  catalogAt=CASE WHEN publicKey=excluded.publicKey THEN catalogAt END,
                  features=CASE WHEN publicKey=excluded.publicKey THEN features END,
                  publicKey=excluded.publicKey")
             .bind(account).bind(runtime).bind(name).bind(key)
-            .bind(format_timestamp(Utc::now()))
+            .bind(&now)
+            .bind(expires_at.map(format_timestamp))
+            .bind(&now)
             .execute(self.pool()).await?;
-        Ok(())
-    }
-
-    /// After `confirm_peer_target`, which forgets the one of an earlier pairing.
-    pub async fn save_peer_pairing_expiry(
-        &self,
-        account: &str,
-        runtime: &str,
-        expires_at: DateTime<Utc>,
-    ) -> Result<()> {
-        sqlx::query("UPDATE peerTargets SET pairingExpiresAt=? WHERE accountId=? AND runtimeId=?")
-            .bind(format_timestamp(expires_at))
-            .bind(account)
-            .bind(runtime)
-            .execute(self.pool())
-            .await?;
         Ok(())
     }
 
@@ -520,25 +545,45 @@ impl RuntimeStore {
         Ok(())
     }
 
-    /// A computer the user approved may be renamed on that computer.
-    pub async fn rename_peer_source(&self, account: &str, runtime: &str, name: &str) -> Result<()> {
-        sqlx::query("UPDATE peerSources SET name=? WHERE accountId=? AND runtimeId=?")
-            .bind(name)
-            .bind(account)
-            .bind(runtime)
-            .execute(self.pool())
-            .await?;
-        Ok(())
+    /// A computer the user approved may be renamed on that computer. False
+    /// when it is not the approved key any more, so nothing was changed.
+    pub async fn rename_peer_source(
+        &self,
+        account: &str,
+        runtime: &str,
+        key: &str,
+        name: &str,
+    ) -> Result<bool> {
+        let done = sqlx::query(
+            "UPDATE peerSources SET name=? \
+             WHERE accountId=? AND runtimeId=? AND publicKey=? AND state='allowed'",
+        )
+        .bind(name)
+        .bind(account)
+        .bind(runtime)
+        .bind(key)
+        .execute(self.pool())
+        .await?;
+        Ok(done.rows_affected() == 1)
     }
 
-    pub async fn rename_peer_target(&self, account: &str, runtime: &str, name: &str) -> Result<()> {
-        sqlx::query("UPDATE peerTargets SET name=? WHERE accountId=? AND runtimeId=?")
-            .bind(name)
-            .bind(account)
-            .bind(runtime)
-            .execute(self.pool())
-            .await?;
-        Ok(())
+    pub async fn rename_peer_target(
+        &self,
+        account: &str,
+        runtime: &str,
+        key: &str,
+        name: &str,
+    ) -> Result<bool> {
+        let done = sqlx::query(
+            "UPDATE peerTargets SET name=? WHERE accountId=? AND runtimeId=? AND publicKey=?",
+        )
+        .bind(name)
+        .bind(account)
+        .bind(runtime)
+        .bind(key)
+        .execute(self.pool())
+        .await?;
+        Ok(done.rows_affected() == 1)
     }
 
     pub async fn forget_peer_target(&self, account: &str, runtime: &str) -> Result<bool> {

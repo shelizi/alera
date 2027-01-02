@@ -246,7 +246,7 @@ pub(super) async fn look(
         let features = peer.features.clone();
         if let Some(name) = peer.told_name.as_deref() {
             if name != target.name {
-                let renamed = store.rename_peer_target(account, id, name).await;
+                let renamed = store.rename_peer_target(account, id, key, name).await;
                 renamed.map_err(stored)?;
             }
         }
@@ -916,12 +916,13 @@ impl ServerActor {
                 };
                 if reply.agreed {
                     let key = &asked.public_key;
-                    let saved =
-                        store.confirm_peer_target(&account, &asked.runtime_id, &asked.name, key);
-                    saved.await.map_err(stored)?;
-                    let expires = asked.expires_at;
-                    let saved =
-                        store.save_peer_pairing_expiry(&account, &asked.runtime_id, expires);
+                    let saved = store.confirm_peer_pairing(
+                        &account,
+                        &asked.runtime_id,
+                        &asked.name,
+                        key,
+                        Some(asked.expires_at),
+                    );
                     saved.await.map_err(stored)?;
                 }
                 self.account_push
