@@ -94,11 +94,25 @@ class const WorkspacePullRequestMonitorLoader(
         for (final target in group) {
           next.remove(target.workspaceId);
         }
-        next.addAll(loaded);
+        next.addAll(loaded.summaries);
+        if (loaded.failure case final Object failure) {
+          hadErrors = true;
+          _monitorLog.warning(
+            'could not refresh some pull requests for '
+            '${group.first.projectName}',
+            failure,
+          );
+        }
       } on Object catch (error, stackTrace) {
         hadErrors = true;
-        // Preserve the last known status for one transient provider failure;
-        // the single monitor timer will retry with backoff.
+        // Preserve the last known status for one transient provider failure,
+        // marked as old; the single monitor timer will retry with backoff.
+        for (final target in group) {
+          final known = next[target.workspaceId];
+          if (known != null) {
+            next[target.workspaceId] = known.asStale();
+          }
+        }
         _monitorLog.warning(
           'could not refresh pull requests for ${group.first.projectName}',
           error,
@@ -112,7 +126,10 @@ class const WorkspacePullRequestMonitorLoader(
     );
   }
 
-  Future<Map<String, WorkspacePullRequestSummary>> _loadProject(
+  Future<
+    ({Map<String, WorkspacePullRequestSummary> summaries, Object? failure})
+  >
+  _loadProject(
     List<WorkspacePullRequestMonitorTarget> targets,
     Map<String, WorkspacePullRequestSummary> previous,
   ) async {
@@ -123,12 +140,18 @@ class const WorkspacePullRequestMonitorLoader(
       override: first.providerOverride,
     );
     if (resolution is! HostingProviderResolved) {
-      return const <String, WorkspacePullRequestSummary>{};
+      return (
+        summaries: const <String, WorkspacePullRequestSummary>{},
+        failure: null,
+      );
     }
     final identity = resolution.identity;
     final forge = _registry.forProvider(identity.provider);
     if (forge == null) {
-      return const <String, WorkspacePullRequestSummary>{};
+      return (
+        summaries: const <String, WorkspacePullRequestSummary>{},
+        failure: null,
+      );
     }
 
     final linkedByWorkspace = <String, LinkedReview?>{};
@@ -171,6 +194,13 @@ class const WorkspacePullRequestMonitorLoader(
     final summaries = <String, WorkspacePullRequestSummary>{};
     for (final target in targets) {
       final linked = linkedByWorkspace[target.workspaceId];
+      if (_lookupFailed(target, linked, batch, previous)) {
+        final known = previous[target.workspaceId];
+        if (known != null) {
+          summaries[target.workspaceId] = known.asStale();
+        }
+        continue;
+      }
       final snapshot = _snapshotForTarget(
         target: target,
         linked: linked,
@@ -185,7 +215,26 @@ class const WorkspacePullRequestMonitorLoader(
         checks: snapshot.checks,
       );
     }
-    return summaries;
+    return (summaries: summaries, failure: batch.failure);
+  }
+
+  bool _lookupFailed(
+    WorkspacePullRequestMonitorTarget target,
+    LinkedReview? linked,
+    ForgeReviewBatch batch,
+    Map<String, WorkspacePullRequestSummary> previous,
+  ) {
+    if (linked?.hasReview == true) {
+      return batch.failedNumbers.contains(linked!.number);
+    }
+    if (batch.failedBranches.contains(target.branch)) {
+      return true;
+    }
+    // A review that left the open ones is only known by its number.
+    return batch.byBranch[target.branch]?.review.isOpen != true &&
+        batch.failedNumbers.contains(
+          previous[target.workspaceId]?.review.number,
+        );
   }
 
   /// Branch lookup only auto-detects open reviews, matching

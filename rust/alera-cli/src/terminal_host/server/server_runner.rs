@@ -156,6 +156,10 @@ pub async fn run_terminal_host_server(
         let _ = crate::login_shell_environment::login_shell_path_segments().await;
     });
 
+    tokio::spawn(super::dispatch_profiles::look_for_installed_agents(
+        runtime_store.clone(),
+    ));
+
     let language_approvals =
         mobile_workspace_file_requests::LocalLanguageApprovals::load(&runtime_dir).await;
     host_status::host_started_at();
