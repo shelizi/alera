@@ -1,6 +1,7 @@
 DART ?= dart
 CARGO ?= cargo
 FLUTTER ?= flutter
+PYTHON ?= python3
 APP_DEVICE_ARG = $(if $(APP_DEVICE),--device "$(APP_DEVICE)",)
 ALERA_FLAVOR ?= dev
 ALERA_APP_ID ?= $(if $(filter release,$(ALERA_FLAVOR)),dev.leynier.alera,dev.leynier.alera.dev)
@@ -20,7 +21,7 @@ LIST ?= 0
 JOBS ?= 4
 ALERA_DEBUG_TOOL = tool/debug/alera_debug.dart
 
-.PHONY: help init-submodules init-reference-submodules update-submodules frb-generate rust-test test-changed cli-build cli-help runtime-dev-build host-debug app-debug app-profile app-debug-bundled-cli app-debug-runtime-dev debug-processes host-stop perf-linux perf-macos-resources
+.PHONY: help init-submodules init-reference-submodules update-submodules frb-generate rust-test test-changed check-guards cli-build cli-help runtime-dev-build host-debug app-debug app-profile app-debug-bundled-cli app-debug-runtime-dev debug-processes host-stop perf-linux perf-macos-resources
 
 # List available make targets.
 help:
@@ -70,6 +71,13 @@ rust-test:
 # Run only the tests that belong to the changes since BASE. LIST=1 only lists.
 test-changed:
 	$(DART) $(ALERA_DEBUG_TOOL) test-changed --cargo "$(CARGO)" --flutter "$(FLUTTER)" --dart "$(DART)" --base "$(BASE)" --list "$(LIST)" --jobs "$(JOBS)"
+
+# Run project policy guards (incremental builds and dependency pinning/age).
+check-guards:
+	$(PYTHON) -m unittest discover -s tool/quality -p 'test_incremental_build_guard.py'
+	$(PYTHON) tool/quality/incremental_build_guard.py
+	$(PYTHON) -m unittest discover -s tool/quality -p 'test_dependency_guard.py'
+	$(PYTHON) tool/quality/dependency_guard.py --base "$(BASE)"
 
 # Build the Rust alera CLI sidecar (cargo) used by desktop app launches.
 cli-build:

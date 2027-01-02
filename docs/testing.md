@@ -23,9 +23,12 @@ Run the fast checks first:
 ```bash
 dart format --set-exit-if-changed lib test integration_test tool packages
 dart run tool/quality/check_max_lines.dart
+make check-guards
 flutter analyze
 flutter test --exclude-tags golden
 ```
+
+`make check-guards` runs the unit tests and checks for `tool/quality/incremental_build_guard.py` (keeps debug/test Cargo incremental compilation enabled, with explicit exceptions in `tool/quality/incremental_build_exceptions.json`) and `tool/quality/dependency_guard.py` (requires exact version pins and a minimum 30-day release age for added or changed third-party packages compared against `BASE`, defaulting to `main`; queries only official registries and fails as `無法確認` when offline or unverified, with expiring reasoned exceptions in `tool/quality/dependency_exceptions.json`). Pass `--offline` when invoking `dependency_guard.py` directly if you want to verify pinning and exception validity without network access (unverified packages still fail).
 
 `tool/quality/check_max_lines.dart` enforces the AGENTS.md ~500-line file guidance as a ratchet: new files over the limit (or growth past a baseline entry) fail. Existing debt lives in `tool/quality/max_lines_baseline.txt`; refresh only with `--write-baseline` when intentionally accepting oversized files.
 
