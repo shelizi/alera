@@ -345,12 +345,13 @@ extension _RoomViewPanels on _ManagementRoomViewState {
     final quiet = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    // A menu is outside the language of a phone, so the words are read here.
     Widget words(String title, String detail) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ManagementText(title),
-        ManagementText(detail, style: quiet),
+        Text(managementText(this.context, title)),
+        Text(managementText(this.context, detail), style: quiet),
       ],
     );
     return [
@@ -451,7 +452,7 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                   key: ValueKey('management-room-panel-${panel.name}'),
                   checked: _covered == panel,
                   value: () => _show(_covered == panel ? null : panel),
-                  child: ManagementText(label),
+                  child: Text(managementText(this.context, label)),
                 ),
             if (live != null && widget.canControl) ...[
               const PopupMenuDivider(),
