@@ -31,6 +31,11 @@ pub(crate) struct PeerHostsUi {
     updated: Option<String>,
     /// Polls of the page since it was first opened.
     ticks: u64,
+    /// Whether the running round reads the list, which is tried again.
+    listing: bool,
+    failures: u32,
+    /// Only the newest waiting retry runs.
+    retry: u64,
 }
 
 /// What one round with the Host brought back.
@@ -86,9 +91,18 @@ impl Workbench {
             let _ = owner.update(cx, |view, cx| {
                 let state = &mut view.peer_access_ui.hosts;
                 state.busy = false;
+                let listing = std::mem::take(&mut state.listing);
                 match result {
-                    Ok(value) => take(state, value),
-                    Err(error) => state.error = error.to_string(),
+                    Ok(value) => {
+                        take(state, value);
+                        state.failures = 0;
+                    }
+                    Err(error) => {
+                        state.error = error.to_string();
+                        if listing {
+                            view.retry_peer_hosts_later(cx);
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -108,12 +122,42 @@ impl Workbench {
             .is_some_and(|value| value["cloudEnabled"] == true && value["signedIn"] == true);
         let state = &self.peer_access_ui.hosts;
         let waiting = state.looks.values().any(|look| look.state == "waiting");
-        if ready && state.asking.is_none() && (waiting || tick % 3 == 0) {
+        if ready && state.failures == 0 && state.asking.is_none() && (waiting || tick % 3 == 0) {
             self.refresh_peer_hosts(cx);
         }
     }
 
+    /// Longer after every failure, as the Classic page waits.
+    fn retry_peer_hosts_later(&mut self, cx: &mut Context<Self>) {
+        let state = &mut self.peer_access_ui.hosts;
+        state.failures = state.failures.saturating_add(1);
+        state.retry = state.retry.wrapping_add(1);
+        let retry = state.retry;
+        let seconds = (1_u64 << state.failures.min(6)).min(60);
+        cx.spawn(async move |owner, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(seconds))
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                let shown = view.settings_section.as_deref() == Some("peerAccess");
+                if view.peer_access_ui.hosts.retry != retry {
+                    return;
+                }
+                if shown {
+                    view.refresh_peer_hosts(cx);
+                } else {
+                    view.peer_access_ui.hosts.failures = 0;
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn refresh_peer_hosts(&mut self, cx: &mut Context<Self>) {
+        if self.peer_access_ui.hosts.busy {
+            return;
+        }
+        self.peer_access_ui.hosts.listing = true;
         self.run_peer_hosts(
             |bridge| list_and_look(&bridge),
             |state, round| state.take_round(round),

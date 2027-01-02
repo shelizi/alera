@@ -266,6 +266,7 @@ impl Workbench {
                 if active {
                     view.poll_peer_access(cx);
                     view.follow_peer_hosts(cx);
+                    view.follow_peer_audit(cx);
                 }
                 active
             });
@@ -352,6 +353,32 @@ impl Workbench {
                         state.status_message = error.to_string();
                     }
                 }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Keeps an open log up to date without showing that it is read.
+    fn follow_peer_audit(&mut self, cx: &mut Context<Self>) {
+        if !self.peer_access_ui.audit_expanded || self.peer_access_ui.audit_loading {
+            return;
+        }
+        let Some(bridge) = self.runtime_bridge.clone() else {
+            return;
+        };
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move { bridge.peer_access_audit() })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                let state = &mut view.peer_access_ui;
+                // A failed read keeps what is shown.
+                let Ok(value) = result else {
+                    return;
+                };
+                state.audit_items = value["items"].as_array().cloned().unwrap_or_default();
+                state.audit_error.clear();
                 cx.notify();
             });
         })
