@@ -113,6 +113,8 @@ impl State {
             native_bound: _,
             provider: _,
             connection: _,
+            // Only active during one editor-assistant turn; not kept across handoff.
+            devin_editor: _,
             steering: _,
             phase,
             native_session_id: _,
