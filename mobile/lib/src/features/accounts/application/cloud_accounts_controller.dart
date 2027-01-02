@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
+import 'package:alera_mobile/src/features/accounts/domain/cloud_admin_account.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_device.dart';
 import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferences.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
@@ -84,6 +85,32 @@ class CloudAccountsController extends _$CloudAccountsController {
         }
         return api.listDevices(session);
       });
+
+  /// Null when the account is no administrator of its server.
+  Future<CloudAdminAccounts?> listAdminAccounts(String accountId) =>
+      withSession(accountId, (session) async {
+        final api = ref.read(aleraCloudApiProvider);
+        return api is HttpAleraCloudApi
+            ? await api.listAdminAccounts(session)
+            : null;
+      });
+
+  Future<void> changeAdminAccount(
+    String accountId, {
+    required String targetId,
+    required CloudAdminAction action,
+    String? password,
+  }) => withSession(accountId, (session) async {
+    final api = ref.read(aleraCloudApiProvider);
+    if (api is HttpAleraCloudApi) {
+      await api.changeAdminAccount(
+        session: session,
+        accountId: targetId,
+        action: action,
+        password: password,
+      );
+    }
+  });
 
   Future<void> updateRuntimePreferences({
     required String accountId,

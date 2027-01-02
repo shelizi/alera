@@ -37,6 +37,12 @@ impl CloudRequestError {
     pub(crate) fn is_unapproved_device(&self) -> bool {
         self.status == StatusCode::FORBIDDEN && self.code.as_deref() == Some("relay_disabled")
     }
+    /// The list of accounts is for administrators, on a server that has it.
+    pub(crate) fn refuses_account_management(&self) -> bool {
+        self.status == StatusCode::NOT_FOUND
+            || (self.status == StatusCode::FORBIDDEN
+                && self.code.as_deref() == Some("admin_required"))
+    }
     /// The server is older than the request. An answer of a known route has a
     /// code.
     pub(crate) fn is_unknown_endpoint(&self) -> bool {

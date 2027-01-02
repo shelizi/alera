@@ -15,4 +15,4 @@ pub(crate) use cloud_client::{
 };
 pub(crate) use loopback_callback::{bind_callback_listener, wait_for_callback};
 pub(crate) use pkce::Pkce;
-pub(crate) use service::{AleraAccountService, DeviceChange, LeadAgents};
+pub(crate) use service::{AccountAdminChange, AleraAccountService, DeviceChange, LeadAgents};

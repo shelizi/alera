@@ -6,6 +6,7 @@ import 'dart:io' show HttpDate;
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
+import 'package:alera_mobile/src/features/accounts/domain/cloud_admin_account.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_device.dart';
 import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferences.dart';
 import 'package:http/http.dart' as http;
@@ -383,6 +384,43 @@ class HttpAleraCloudApi({
       for (final item in runtimes) CloudRuntimeProfile.fromJson(_map(item)),
     ];
   }
+
+  /// Every account of the server, or null when this account does not manage
+  /// them: it is no administrator, or the server is older.
+  Future<CloudAdminAccounts?> listAdminAccounts(
+    CloudAccountSession session,
+  ) async {
+    try {
+      return CloudAdminAccounts.fromJson(
+        await _sendJson(
+          'GET',
+          'v1/account/admin/accounts',
+          accessToken: _boundSession(session).accessToken,
+        ),
+      );
+    } on AleraCloudException catch (error) {
+      if (error.statusCode == 403 || error.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// [password] proves again who asks. The server wants none from an account
+  /// that signs in with a provider only.
+  Future<void> changeAdminAccount({
+    required CloudAccountSession session,
+    required String accountId,
+    required CloudAdminAction action,
+    String? password,
+  }) => _sendJson(
+    'POST',
+    'v1/account/admin/change',
+    accessToken: _boundSession(session).accessToken,
+    body: <String, Object?>{
+      'accountId': accountId,
+      'action': action.name,
+      'password': ?password,
+    },
+  );
 
   /// Every device of the account that has not been removed.
   Future<List<CloudDevice>> listDevices(CloudAccountSession session) async {
