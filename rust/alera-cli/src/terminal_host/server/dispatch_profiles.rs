@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 
 /// Marks the installed CLI itself. Saved profiles have generated ids.
 const INSTALLED: &str = "installed:";
+/// The description of an installed CLI whose executable the user chose in the
+/// settings. Saved profiles never count as one, whatever they say.
+const CUSTOM_EXECUTABLE: &str = "A custom executable chosen in the settings.";
 /// The Agent for work when the user names none.
 const USUAL: &str = "claude";
 const LOOK_AGAIN: Duration = Duration::from_secs(15);
@@ -39,7 +42,7 @@ pub(super) fn installed_agent_launch(
 
 /// `command` holds the executable that was found, which may be one the user
 /// chose in the settings instead of the first on the path.
-fn installed_profile(agent: &AgentDescriptor, executable: String) -> AgentProfile {
+fn installed_profile(agent: &AgentDescriptor, executable: String, custom: bool) -> AgentProfile {
     AgentProfile {
         id: format!("{INSTALLED}{}", agent.id),
         name: agent.display_name.into(),
@@ -49,12 +52,23 @@ fn installed_profile(agent: &AgentDescriptor, executable: String) -> AgentProfil
         launch_mode: AgentProfileLaunchMode::Managed,
         managed_config: Some(json!({})),
         custom_prompt: String::new(),
-        description: String::new(),
+        description: if custom {
+            CUSTOM_EXECUTABLE.into()
+        } else {
+            String::new()
+        },
         quota_group: None,
         revision: 0,
         created_at: DateTime::<Utc>::UNIX_EPOCH,
         updated_at: DateTime::<Utc>::UNIX_EPOCH,
     }
+}
+
+/// The executable of an installed CLI that is not the one found on PATH but
+/// the one the user chose, which may be any wrapper.
+pub(crate) fn custom_executable(profile: &AgentProfile) -> Option<&str> {
+    (profile.id.starts_with(INSTALLED) && profile.description == CUSTOM_EXECUTABLE)
+        .then_some(profile.command.as_str())
 }
 
 /// Whether the user made this profile. It is how that kind of Agent runs unless
@@ -114,7 +128,7 @@ async fn look_through_path(store: RuntimeStore) -> Option<Vec<AgentProfile>> {
     Some(
         found
             .into_iter()
-            .map(|(agent, path)| installed_profile(agent, path))
+            .map(|(agent, path, custom)| installed_profile(agent, path, custom))
             .collect(),
     )
 }
@@ -202,7 +216,7 @@ pub(super) async fn dispatch_profile(
         .await?
         .into_iter()
         .next()
-        .map(|(agent, path)| installed_profile(agent, path)))
+        .map(|(agent, path, custom)| installed_profile(agent, path, custom)))
 }
 
 #[cfg(test)]
@@ -213,7 +227,11 @@ mod tests {
     use std::sync::Arc;
 
     fn installed(agent: &str) -> AgentProfile {
-        installed_profile(agent_descriptor(agent).unwrap(), format!("/bin/{agent}"))
+        installed_profile(
+            agent_descriptor(agent).unwrap(),
+            format!("/bin/{agent}"),
+            false,
+        )
     }
 
     fn ids(profiles: Vec<AgentProfile>) -> Vec<String> {

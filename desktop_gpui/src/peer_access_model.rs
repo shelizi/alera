@@ -146,6 +146,9 @@ pub fn risk_description_key(marker: &str) -> Option<&'static str> {
     if marker.starts_with("command:") {
         return Some("Uses a custom launch command that Alera cannot inspect.");
     }
+    if marker.starts_with("customExecutable:") {
+        return Some("Runs a custom executable chosen in the settings.");
+    }
     match marker {
         "unknownAgent" => Some("Uses an unknown agent type whose approvals Alera cannot verify."),
         "noKnownApprovals" => Some("Does not declare known approval settings."),

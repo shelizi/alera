@@ -524,6 +524,9 @@ String? peerRiskDescriptionKey(String marker) {
   if (marker.startsWith('command:')) {
     return 'Uses a custom launch command that Alera cannot inspect.';
   }
+  if (marker.startsWith('customExecutable:')) {
+    return 'Runs a custom executable chosen in the settings.';
+  }
   return switch (marker) {
     'unknownAgent' =>
       'Uses an unknown agent type whose approvals Alera cannot verify.',

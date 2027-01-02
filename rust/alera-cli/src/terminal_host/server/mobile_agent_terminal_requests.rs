@@ -253,7 +253,7 @@ async fn agy_healthy(path: &Path, env: &BTreeMap<String, String>) -> bool {
 pub(super) async fn installed_agents(
     store: &RuntimeStore,
     only: Option<&str>,
-) -> HostResult<Vec<(&'static AgentDescriptor, String)>> {
+) -> HostResult<Vec<(&'static AgentDescriptor, String, bool)>> {
     let wanted: Vec<_> = AGENT_DESCRIPTORS
         .iter()
         .filter(|descriptor| only.is_none_or(|id| id == descriptor.id))
@@ -268,7 +268,9 @@ pub(super) async fn installed_agents(
             .into_iter()
             .filter_map(|descriptor| {
                 let path = resolve_host_agent(descriptor, &env, &overrides)?;
-                Some((descriptor, path.to_str()?.to_owned()))
+                let custom = overrides.classic.contains_key(descriptor.id)
+                    || overrides.gpui.contains_key(descriptor.id);
+                Some((descriptor, path.to_str()?.to_owned(), custom))
             })
             .collect()
     })

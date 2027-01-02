@@ -975,3 +975,8 @@ _version: 2
   zh-TW: "請在那台電腦開啟「接受來自其他電腦的派工」。"
   zh-CN: "请在那台电脑上开启“接受来自其他电脑的派工”。"
   ja: "そのコンピュータで他のコンピュータからの作業の受け付けをオンにしてください。"
+"Runs a custom executable chosen in the settings.":
+  en: "Runs a custom executable chosen in the settings."
+  zh-TW: "執行設定中自行指定的執行檔。"
+  zh-CN: "运行设置中自行指定的可执行文件。"
+  ja: "設定で指定した独自の実行ファイルを使用します。"

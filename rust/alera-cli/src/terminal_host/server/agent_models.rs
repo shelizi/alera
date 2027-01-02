@@ -315,7 +315,7 @@ async fn ask(
     };
     let mut plan = model_discovery_plan(agent).map_err(said)?;
     let found = installed_agents(store, Some(agent)).await.map_err(said)?;
-    let (_, path) = found.into_iter().next().ok_or("it is not installed")?;
+    let (_, path, _) = found.into_iter().next().ok_or("it is not installed")?;
     plan.binary = path;
     let output = run(plan, runtime).await.map_err(said)?;
     let models = parse(agent, &output);

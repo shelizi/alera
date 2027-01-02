@@ -1,7 +1,7 @@
 //! Which projects and profiles another computer may use, and which profiles
 //! need a separate consent because their Agent asks for less.
 use super::{visible, PeerAccess};
-use crate::terminal_host::server::dispatch_profiles_now;
+use crate::terminal_host::server::{custom_executable, dispatch_profiles_now};
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{AgentProfile, AgentProfileLaunchMode, PeerAccessSettings, PeerSource};
 use serde::{Deserialize, Serialize};
@@ -36,6 +36,11 @@ pub(crate) fn profile_risks(profile: &AgentProfile) -> BTreeSet<String> {
         return BTreeSet::from([format!("command:{}", &hash[..16])]);
     }
     let mut risks = BTreeSet::new();
+    // It may be a wrapper that never asks. Another path needs a new consent.
+    if let Some(path) = custom_executable(profile) {
+        let hash = hex::encode(Sha256::digest(path));
+        risks.insert(format!("customExecutable:{}", &hash[..16]));
+    }
     // These have no setting that Alera knows for asking before they act.
     if agent.risk_rules.is_empty() || agent.id == "pi" {
         risks.insert("noKnownApprovals".into());
@@ -215,3 +220,7 @@ impl PeerAccess {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "scope_executable_tests.rs"]
+mod executable_tests;

@@ -137,6 +137,8 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
   'Failed': '失敗',
   'Uses a custom launch command that Alera cannot inspect.':
       '使用自訂啟動指令，Alera 無法檢查其行為。',
+  'Runs a custom executable chosen in the settings.':
+      '執行設定中自行指定的執行檔。',
   'Uses an unknown agent type whose approvals Alera cannot verify.':
       '使用未知的 Agent 類型，Alera 無法確認其權限提示行為。',
   'Does not declare known approval settings.': '未宣告已知的審批設定。',
@@ -423,6 +425,8 @@ const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
   'Failed': '失败',
   'Uses a custom launch command that Alera cannot inspect.':
       '使用自定义启动命令，Alera 无法检查其行为。',
+  'Runs a custom executable chosen in the settings.':
+      '运行设置中自行指定的可执行文件。',
   'Uses an unknown agent type whose approvals Alera cannot verify.':
       '使用未知的 Agent 类型，Alera 无法确认其权限提示行为。',
   'Does not declare known approval settings.': '未声明已知的审批设置。',
@@ -710,6 +714,8 @@ const Map<String, String> _japanesePeerAccess = <String, String>{
   'Failed': '失敗',
   'Uses a custom launch command that Alera cannot inspect.':
       'Alera が検査できないカスタム起動コマンドを使用します。',
+  'Runs a custom executable chosen in the settings.':
+      '設定で指定した独自の実行ファイルを使用します。',
   'Uses an unknown agent type whose approvals Alera cannot verify.':
       'Alera が承認設定を確認できない不明な Agent タイプです。',
   'Does not declare known approval settings.': '既知の承認設定がありません。',
