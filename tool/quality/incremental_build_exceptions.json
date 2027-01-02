@@ -1,0 +1,32 @@
+{
+  "exceptions": [
+    {
+      "path": ".github/actions/setup-rust-sccache/action.yml",
+      "kind": "ci",
+      "pattern": "CARGO_INCREMENTAL=0",
+      "reason": "GitHub Actions CI uses sccache, which cannot cache incremental Rust compilation outputs.",
+      "max_matches": 1
+    },
+    {
+      "path": "tool/development/prepare_windows_build_storage.ps1",
+      "kind": "local-migration",
+      "pattern": "$legacyConfigText",
+      "reason": "Matches a legacy generated .cargo/config.toml solely to migrate it to incremental = true.",
+      "max_matches": 1
+    },
+    {
+      "path": "tool/development/test_windows_build_storage.ps1",
+      "kind": "test-fixture",
+      "pattern": "$legacyConfigText",
+      "reason": "Test fixture verifying migration from legacy incremental = false to incremental = true.",
+      "max_matches": 1
+    },
+    {
+      "path": "tool/development/rust_build_benchmark/measure_rust_build.ps1",
+      "kind": "benchmark",
+      "pattern": "$env:CARGO_INCREMENTAL='0'",
+      "reason": "Benchmark harness disables incremental compilation by default to measure the non-incremental baseline; run_rust_build_benchmark.ps1 explicitly tests CARGO_INCREMENTAL='1'.",
+      "max_matches": 1
+    }
+  ]
+}
