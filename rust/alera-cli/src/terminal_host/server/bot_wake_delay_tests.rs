@@ -328,3 +328,31 @@ async fn waiting_reports_of_lead_omits_stale_report_after_acceptance() {
         .unwrap()
         .is_empty());
 }
+
+#[tokio::test]
+async fn hurried_report_bypasses_the_daily_wake_limit() {
+    let (mut fixture, start) = busy_lead().await;
+    let store = fixture.actor.runtime_store.clone();
+    store.set_bot_wakes_a_day(10).await.unwrap();
+    let sent_at = start.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    for n in 10..20 {
+        running(&fixture, n, start).await;
+        sqlx::query(
+            "INSERT INTO botWakes(id,assignmentId,botId,chatId,cause,turnSequence,state,batchId,createdAt,sentAt) VALUES(?,?,?,?,'reported',1,'delivered',?,?,?)",
+        )
+        .bind(format!("limit-wake-{n}"))
+        .bind(format!("work-{n}"))
+        .bind(&fixture.bot)
+        .bind(&fixture.chat)
+        .bind(format!("limit-batch-{n}"))
+        .bind(&sent_at)
+        .bind(&sent_at)
+        .execute(store.pool())
+        .await
+        .unwrap();
+    }
+    report(&fixture, 1, "Urgent", start).await;
+    assert!(store.hurry_bot_report("work-1", start).await.unwrap());
+    look(&mut fixture, start + Duration::seconds(5)).await;
+    assert_eq!(texts(&fixture).len(), 1);
+}

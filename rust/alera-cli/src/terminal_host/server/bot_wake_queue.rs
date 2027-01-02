@@ -286,12 +286,12 @@ impl ServerActor {
                 .runtime_store
                 .bot_wake_and_reminder_batches_since(&bot.id, today(now))
                 .await?;
-            // User checks, timers and quota-only deliveries retain their
-            // existing exemption from the automatic wake limit.
+            // User checks, hurried reports, timers and quota-only deliveries
+            // retain their exemption from the automatic wake limit.
             let asked = pending
                 .wakes
                 .iter()
-                .any(|wake| wake.cause == BotWakeCause::CheckRequested)
+                .any(|wake| wake.cause == BotWakeCause::CheckRequested || wake.hurried)
                 || pending.reminders.iter().any(|reminder| {
                     // The lead was promised the end of a merge.
                     matches!(
