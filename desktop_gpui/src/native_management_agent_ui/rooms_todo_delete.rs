@@ -6,7 +6,12 @@ const TODO_UNDO_TIME: std::time::Duration = std::time::Duration::from_secs(6);
 const NOT_CHANGED: &str = "Could not update the todo list. Try again.";
 
 /// Whether the list where something was deleted is no longer the one shown.
-fn left_todo_list(open: bool, chat: bool, shown: &Option<String>, deleted_in: &Option<String>) -> bool {
+fn left_todo_list(
+    open: bool,
+    chat: bool,
+    shown: &Option<String>,
+    deleted_in: &Option<String>,
+) -> bool {
     !open || !chat || shown != deleted_in
 }
 
@@ -37,7 +42,12 @@ impl NativeManagementPanel {
     /// Runs after every change of the panel.
     pub(super) fn send_left_todo_deletes(&mut self, cx: &mut Context<Self>) {
         let rooms = &self.rooms;
-        if left_todo_list(self.open, self.mode == Mode::Chat, &rooms.open, &rooms.deleted_in) {
+        if left_todo_list(
+            self.open,
+            self.mode == Mode::Chat,
+            &rooms.open,
+            &rooms.deleted_in,
+        ) {
             self.send_todo_deletes(cx);
         }
     }

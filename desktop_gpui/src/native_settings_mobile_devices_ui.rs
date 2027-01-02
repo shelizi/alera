@@ -6,7 +6,6 @@ use crate::native_settings_row::{
     setting_switch_row, setting_text, CONTROL_WIDTH,
 };
 use alera_gpui_desktop::mobile_pairing::PairingGrant;
-use alera_gpui_desktop::settings_menu_catalog::{first_matching_group_index_localized, section};
 use gpui::SharedString;
 
 fn seconds_until(raw: &str) -> Option<i64> {
@@ -447,16 +446,6 @@ impl Workbench {
         divided_rows(rows).into_any_element()
     }
 
-    fn mobile_search_jumps_to(&self, title: &str, cx: &App) -> bool {
-        let query = self.settings_menu_search.read(cx).query().to_owned();
-        !query.trim().is_empty()
-            && section("mobileDevices").is_some_and(|entry| {
-                let found =
-                    first_matching_group_index_localized(entry, &query, self.settings_menu_locale);
-                found.is_some_and(|index| entry.groups[index].title == title)
-            })
-    }
-
     fn render_mobile_link(&self, snapshot: &Value, cx: &mut Context<Self>) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
         let state = &self.account_mobile_ui;
@@ -468,7 +457,7 @@ impl Workbench {
         {
             return self.render_pairing_grant(grant, cx);
         }
-        let open = state.link_open || self.mobile_search_jumps_to("Link A Device", cx);
+        let open = state.link_open;
         let toggle = native_components::action_button(
             "mobile-link-toggle",
             tr(

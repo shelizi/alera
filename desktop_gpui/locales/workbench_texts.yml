@@ -5837,11 +5837,6 @@ _version: 2
   zh-TW: "使用重置"
   zh-CN: "使用重置"
   ja: "リセットを使う"
-"Applying...":
-  en: "Applying..."
-  zh-TW: "套用中…"
-  zh-CN: "应用中…"
-  ja: "適用中…"
 "Use one Codex rate-limit reset credit? Alera will re-check the active account and offer before applying it.":
   en: "Use one Codex rate-limit reset credit? Alera will re-check the active account and offer before applying it."
   zh-TW: "要使用一次 Codex 用量限制重置額度嗎？Alera 套用前會重新核對目前帳號和優惠內容。"
