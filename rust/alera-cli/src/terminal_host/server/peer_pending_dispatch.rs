@@ -130,6 +130,14 @@ impl ServerActor {
         if !crate::terminal_host::peer_access::scope::profile_allowed(&settings, &profile) {
             return Err("profile_denied");
         }
+        // The list of this computer is asked before a place or room for files
+        // is taken, and again when the files are there.
+        let body = serde_json::from_str(raw_body).map_err(|_| "unavailable")?;
+        let mut choice = crate::management_actions::WorkerChoice::of(&body)
+            .map_err(|_| "profile_denied")?;
+        self.enforce_dispatch(None, &profile.agent_type, &mut choice, &Default::default())
+            .await
+            .map_err(|_| "profile_denied")?;
         let assignment_id = uuid::Uuid::new_v4().to_string();
         let message_id = uuid::Uuid::new_v4().to_string();
         let entries = build_incoming_entries(
@@ -318,6 +326,7 @@ impl ServerActor {
                 super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE
             }
             Some("task_too_large") => "task_too_large",
+            Some("profile_denied") => "profile_denied",
             _ => "start_refused",
         };
         let ended = store

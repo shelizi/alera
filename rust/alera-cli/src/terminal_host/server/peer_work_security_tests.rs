@@ -710,6 +710,59 @@ fn with_file(command: &str, file: &str, content: &[u8]) -> Value {
     task
 }
 
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn a_list_that_refuses_ends_a_task_with_files_without_an_assignment() {
+    let _isolated = crate::test_environment::set(&[("ALERA_TEST_ISOLATED_HOST", "1")]);
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let store = actor.runtime_store.clone();
+    let order = serde_json::from_value(json!([{"agent":"amp"}])).unwrap();
+    store.set_bot_dispatch_order(order).await.unwrap();
+    let [first, second, file] = [(); 3].map(|()| uuid::Uuid::new_v4().to_string());
+    // Accepted while open, refused once the files are there.
+    actor
+        .authorized_peer_work(
+            peer("key"),
+            "peer.dispatch",
+            with_file(&first, &file, b"hello"),
+        )
+        .await
+        .unwrap();
+    store
+        .set_metadata("agents.restrictDispatch", "1")
+        .await
+        .unwrap();
+    let kept = send_part(actor, chunk(&first, &file, b"hello"))
+        .await
+        .unwrap();
+    assert_eq!(kept["started"], false);
+    let read = json!({"commandId":first,"after":0});
+    let ended = actor
+        .authorized_peer_work(peer("key"), "peer.events", read)
+        .await
+        .unwrap();
+    assert_ne!(ended["awaitingFiles"], true, "{ended}");
+    assert!(actor.sessions.is_empty());
+    // Refused before any room is taken.
+    let refused = actor
+        .authorized_peer_work(
+            peer("key"),
+            "peer.dispatch",
+            with_file(&second, &file, b"hello"),
+        )
+        .await;
+    assert_eq!(refused, Err("profile_denied"));
+    let owner = json!(["account", "source", "key"]).to_string();
+    assert!(store.peer_command(&owner, &first).await.unwrap().is_none());
+    assert!(store
+        .peer_pending_dispatch(&owner, &second)
+        .await
+        .unwrap()
+        .is_none());
+}
+
 /// The steps of the server actor one after the other.
 #[cfg(feature = "isolated-host-conformance")]
 async fn send_part(actor: &mut ServerActor, part: Value) -> Result<Value, &'static str> {

@@ -309,6 +309,15 @@ impl ServerActor {
         if !free {
             return Err(HostError::state("The worktree is being changed."));
         }
+        // The list may have become stricter while the files came. Refused work
+        // must not become an assignment, which would look like a start.
+        let body = serde_json::from_str(&pending.body).unwrap_or_default();
+        let mut choice = WorkerChoice::of(&body)?;
+        self.enforce_dispatch(None, &profile.agent_type, &mut choice, &Default::default())
+            .await
+            .map_err(|error| {
+                HostError::conflict("profile_denied", error.to_string(), Value::Null)
+            })?;
         let id = pending.assignment_id.clone();
         let new = NewBotAssignment {
             id: id.clone(),
@@ -329,11 +338,6 @@ impl ServerActor {
             .await
             .map_err(|error| HostError::state(refusal(&error)))?;
         if created.is_some() {
-            // Checked when the task came, before its files.
-            let body = serde_json::from_str(&pending.body).unwrap_or_default();
-            let mut choice = WorkerChoice::of(&body)?;
-            self.enforce_dispatch(None, &profile.agent_type, &mut choice, &Default::default())
-                .await?;
             self.note_peer_choice(&id, &profile, &choice).await;
             let target = WorkerTarget {
                 dispatch: None,
