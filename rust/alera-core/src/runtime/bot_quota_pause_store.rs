@@ -1324,4 +1324,107 @@ mod tests {
             .unwrap();
         assert!(h3.is_none());
     }
+
+    async fn paused(store: &RuntimeStore, id: &str, now: DateTime<Utc>) -> BotQuotaPause {
+        make_assignment(store, id, now).await;
+        sqlx::query("UPDATE botAssignments SET state='stopped' WHERE id=?")
+            .bind(id)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        store
+            .record_bot_quota_pause(new_pause(id), now)
+            .await
+            .unwrap()
+            .0
+    }
+
+    #[tokio::test]
+    async fn a_resume_is_claimed_with_its_message_and_a_new_pause_may_notify_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        let now = Utc::now();
+        let pause = paused(&store, "a", now).await;
+        assert!(store
+            .mark_quota_handover_notified("a", pause.pause_epoch, now)
+            .await
+            .unwrap());
+        let item = store.bot_assignment("a").await.unwrap().unwrap();
+
+        let first = store
+            .claim_and_post_quota_resume(&item, pause.pause_epoch, "Lead", "Go on", now)
+            .await
+            .unwrap()
+            .expect("the first claim");
+        assert!(store
+            .claim_and_post_quota_resume(&item, pause.pause_epoch, "Lead", "Go on", now)
+            .await
+            .unwrap()
+            .is_none());
+        let claimed = store.bot_quota_pause("a").await.unwrap().unwrap();
+        assert_eq!(
+            claimed.resume_message_id.as_deref(),
+            Some(first.id.as_str())
+        );
+
+        let again = store
+            .record_bot_quota_pause(new_pause("a"), now + Duration::hours(1))
+            .await
+            .unwrap()
+            .0;
+        assert!(again.handover_notified_at.is_none());
+
+        sqlx::query("UPDATE botQuotaPauses SET kind='somethingNewer'")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        assert!(store.open_bot_quota_pauses().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_handover_obeys_dispatch_checks_and_a_failed_start_is_not_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        let now = Utc::now();
+        paused(&store, "a", now).await;
+        sqlx::query("INSERT OR REPLACE INTO botDispatchState(botId,consecutiveFailures,pausedReason) VALUES('bot',0,'user')")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        assert!(!store.quota_handover_allowed("a").await.unwrap());
+        sqlx::query("UPDATE botDispatchState SET pausedReason=NULL")
+            .execute(store.pool())
+            .await
+            .unwrap();
+
+        store
+            .begin_quota_handover(
+                NewQuotaHandover {
+                    old_assignment_id: "a".into(),
+                    new_assignment_id: "b".into(),
+                    new_task: "Continue".into(),
+                    profile_id: "claude".into(),
+                    profile_name: "Claude".into(),
+                    agent_type: "claude".into(),
+                    work_type: None,
+                },
+                now,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        // What a failed launch leaves behind.
+        sqlx::query("UPDATE botAssignments SET state='failed' WHERE id='b'")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE botDispatchState SET consecutiveFailures=1")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        store.rollback_quota_handover("a", "b", now).await.unwrap();
+        let state = store.bot_dispatch_state("bot").await.unwrap();
+        assert_eq!(state.consecutive_failures, 0);
+        assert_eq!(store.latest_successor("a").await.unwrap(), "a");
+    }
 }

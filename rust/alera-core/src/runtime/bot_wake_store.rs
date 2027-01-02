@@ -647,5 +647,18 @@ mod newer_host_tests {
             .await
             .unwrap();
         assert!(store.queued_bot_wakes().await.unwrap().is_empty());
+
+        // A delivered notice does not swallow a later one.
+        for _ in 0..2 {
+            store
+                .enqueue_quota_pause_wake(&item, BotWakeCause::QuotaPaused, now)
+                .await
+                .unwrap();
+            assert_eq!(store.queued_bot_wakes().await.unwrap().len(), 1);
+            sqlx::query("UPDATE botWakes SET state='consumed'")
+                .execute(store.pool())
+                .await
+                .unwrap();
+        }
     }
 }

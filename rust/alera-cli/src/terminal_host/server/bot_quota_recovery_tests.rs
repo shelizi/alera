@@ -1558,3 +1558,71 @@ async fn recovered_quota_resumes_the_original_agent_instead_of_handing_over() {
         .unwrap()
         .is_none());
 }
+
+/// A worker stopped by quota, whose reset is `wait` away.
+async fn stopped_for(wait: &str) -> (Fixture, Box<dyn FnMut() -> Option<(Vec<u8>, Vec<u8>)>>) {
+    let (mut fixture, typed) = setup_waking_worker("codex").await;
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    let screen = format!("You've reached your quota limit. Try again in {wait}");
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(screen.as_bytes());
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+    (fixture, typed)
+}
+
+#[tokio::test]
+async fn the_paused_process_needs_no_conversation_proof() {
+    let (mut fixture, mut typed) = stopped_for("1 minute").await;
+    fixture
+        .actor
+        .agent_presence
+        .get_mut("recipient")
+        .unwrap()
+        .conversation_id = None;
+    let later = Utc::now() + Duration::minutes(5);
+    fixture.actor.process_quota_pauses(later).await;
+    fixture.actor.handle_room_tick(later).await;
+    assert!(typed().is_some());
+}
+
+#[tokio::test]
+async fn a_terminal_that_never_takes_the_resume_is_told_to_the_lead() {
+    let (mut fixture, mut typed) = stopped_for("1 minute").await;
+    fixture
+        .actor
+        .agent_presence
+        .get_mut("recipient")
+        .unwrap()
+        .state = AgentPresenceState::Waiting;
+    fixture
+        .actor
+        .process_quota_pauses(Utc::now() + Duration::hours(2))
+        .await;
+    let pause = fixture
+        .actor
+        .runtime_store
+        .bot_quota_pause("assignment")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(pause.unverified_notified_at.is_some());
+    assert!(typed().is_none());
+}
+
+#[tokio::test]
+async fn work_that_cannot_be_handed_over_still_resumes_after_the_reset() {
+    let (mut fixture, mut typed) = stopped_for("5 hours").await;
+    let now = Utc::now();
+    fixture.actor.process_quota_pauses(now).await;
+    let store = fixture.actor.runtime_store.clone();
+    let pause = store.bot_quota_pause("assignment").await.unwrap().unwrap();
+    assert!(pause.handover_notified_at.is_some());
+    let later = now + Duration::hours(6);
+    fixture.actor.process_quota_pauses(later).await;
+    fixture.actor.handle_room_tick(later).await;
+    assert!(typed().is_some());
+}

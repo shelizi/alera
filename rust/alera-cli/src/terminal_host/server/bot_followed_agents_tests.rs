@@ -579,6 +579,27 @@ async fn a_restricted_bot_cannot_give_an_idle_agent_new_work() {
     assert!(typed().is_none());
 }
 
+#[tokio::test]
+async fn naming_an_agent_is_recorded_also_when_nothing_is_restricted() {
+    let native = id();
+    let mut fixture = own(&native).await;
+    fixture.actor.rooms.enabled = true;
+    let followed = tool(&mut fixture, "alera.follow_agent", target())
+        .await
+        .unwrap();
+    let work_id = followed["assignmentId"].as_str().unwrap().to_owned();
+    tool(
+        &mut fixture,
+        "alera.message_worker",
+        json!({"assignmentId":work_id,"text":"Go on","userNamedAgentMessageId":id()}),
+    )
+    .await
+    .unwrap();
+    let store = &fixture.actor.runtime_store;
+    let (user_named, _) = store.bot_assignment_dispatch_meta(&work_id).await.unwrap();
+    assert!(user_named);
+}
+
 #[path = "agent_child_hook_tests.rs"]
 mod child_hooks;
 
