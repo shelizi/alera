@@ -347,9 +347,9 @@ class ManagementRoomsController extends ChangeNotifier {
     bool? quotaAutoResume,
     String? quotaHandover,
     int? quotaHandoverAfterMinutes,
-    bool? quotaPacing,
     Map<String, int>? diskSpaceThresholds,
     List<ManagementDispatchOrderEntry>? dispatchOrder,
+    String? dispatchOrderMode,
     bool? restrictDispatch,
     List<ManagementDispatchOrderEntry>? leadOrder,
   }) => _leadSetup.save(
@@ -360,9 +360,9 @@ class ManagementRoomsController extends ChangeNotifier {
     quotaAutoResume: quotaAutoResume,
     quotaHandover: quotaHandover,
     quotaHandoverAfterMinutes: quotaHandoverAfterMinutes,
-    quotaPacing: quotaPacing,
     diskSpaceThresholds: diskSpaceThresholds,
     dispatchOrder: dispatchOrder,
+    dispatchOrderMode: dispatchOrderMode,
     restrictDispatch: restrictDispatch,
     leadOrder: leadOrder,
   );
@@ -936,8 +936,11 @@ class ManagementRoomsController extends ChangeNotifier {
   int? get quotaHandoverAfterMinutes => offers('quotaHandover')
       ? (_state?.quotaHandoverAfterMinutes ?? 60)
       : null;
-  bool? get quotaPacing =>
-      offers('quotaPacing') ? (_state?.quotaPacing ?? true) : null;
+  String? get dispatchOrderMode => offers('dispatchOrderMode')
+      ? (_state?.dispatchOrderMode ?? 'auto')
+      : null;
+  List<ManagementDispatchOrderPreview> get dispatchOrderPreview =>
+      _state?.dispatchOrderPreview ?? const [];
   Map<String, int>? get diskSpaceThresholds => offers('diskSpaceThresholds')
       ? (_state?.diskSpaceThresholds ?? const {})
       : null;

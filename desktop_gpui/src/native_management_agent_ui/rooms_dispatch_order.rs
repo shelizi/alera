@@ -2,11 +2,68 @@
 use super::super::*;
 use alera_core::agent_descriptor::{agent_descriptor, AGENT_DESCRIPTORS};
 use alera_core::agent_order::{validate_agent_order, AgentOrderEntry, MAX_AGENT_ORDER_ENTRIES};
-use alera_gpui_desktop::management_rooms::AgentModels;
+use alera_gpui_desktop::management_rooms::{AgentModels, DispatchOrderPreview};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "rooms_dispatch_order_models.rs"]
 mod order_models;
+
+#[derive(Clone)]
+struct DispatchOrderRowDrag {
+    index: usize,
+}
+
+struct DispatchOrderDragPreview {
+    label: gpui::SharedString,
+}
+
+impl Render for DispatchOrderDragPreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(BORDER))
+            .bg(rgb(SURFACE))
+            .text_xs()
+            .text_color(rgb(TEXT))
+            .child(self.label.clone())
+    }
+}
+
+fn dispatch_reason_text(panel: &NativeManagementPanel, item: &DispatchOrderPreview) -> String {
+    match (
+        item.reason_kind.as_str(),
+        item.percent,
+        item.resets_in_hours,
+    ) {
+        ("behindSoonReset", Some(percent), Some(hours)) => panel.tf(
+            "{percent}% behind, resets in {hours}h",
+            &[
+                ("percent", &percent.to_string()),
+                ("hours", &hours.to_string()),
+            ],
+        ),
+        ("behindSoonReset", _, Some(hours)) => panel.tf(
+            "Behind daily target, resets in {hours}h",
+            &[("hours", &hours.to_string())],
+        ),
+        ("overDailyTarget", Some(percent), _) => panel.tf(
+            "{percent}% over today target",
+            &[("percent", &percent.to_string())],
+        ),
+        ("ahead", Some(percent), _) => {
+            panel.tf("{percent}% ahead", &[("percent", &percent.to_string())])
+        }
+        ("behind", Some(percent), _) => {
+            panel.tf("{percent}% behind", &[("percent", &percent.to_string())])
+        }
+        ("exhausted", _, _) => panel.t("Quota exhausted"),
+        ("onPace", _, _) => panel.t("On pace"),
+        _ => panel.t("Following list order"),
+    }
+}
 
 static NEXT_ORDER_ROW_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -143,10 +200,15 @@ pub(super) fn render_dispatch_order(
     panel: &NativeManagementPanel,
     rows: &[DispatchOrderRow],
     lead: bool,
+    mode: Option<&str>,
+    preview: &[DispatchOrderPreview],
     busy: bool,
     cx: &mut Context<NativeManagementPanel>,
 ) -> gpui::Div {
     let scope = if lead { "lead" } else { "dispatch" };
+    let is_auto = !lead && mode == Some("auto");
+    let is_manual = !lead && mode == Some("manual");
+    let show_order_buttons = lead || !is_auto;
     let caption = |text: String| div().text_xs().text_color(rgb(MUTED)).child(text);
     let add_enabled = !busy && rows.len() < MAX_AGENT_ORDER_ENTRIES;
     let header = div()
@@ -176,6 +238,58 @@ pub(super) fn render_dispatch_order(
             .xsmall()
             .on_click(cx.listener(move |panel, _, _, cx| panel.add_dispatch_order_row(lead, cx))),
         );
+    let mode_switch = (!lead).then_some(mode).flatten().map(|current| {
+        let choices = [("auto", "Auto"), ("manual", "Manual Order")]
+            .into_iter()
+            .map(|(value, title)| {
+                let id = gpui::SharedString::from(format!("management-dispatch-order-mode-{value}"));
+                action(id, panel.t(title), !busy)
+                    .xsmall()
+                    .selected(current == value)
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        if let Some(form) = panel.rooms.lead_form.as_mut() {
+                            form.dispatch_order_mode = Some(value.to_string());
+                        }
+                        cx.notify();
+                    }))
+            });
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(div().flex().gap_1().children(choices))
+            .child(caption(panel.t(if current == "auto" {
+                "Orders eligible Agents by quota pace: behind and resetting soon first, ahead last, falling back to your list order when pace is even or unknown."
+            } else {
+                "Strictly follows your list order, skipping only Agents that are exhausted or unavailable; quota status is still shown without changing order."
+            })))
+    });
+    let preview_box = (is_auto && !preview.is_empty()).then(|| {
+        let items = preview.iter().map(|item| {
+            div().text_xs().text_color(rgb(MUTED)).child(format!(
+                "{}. {} - {}",
+                item.rank,
+                agent_label(&item.agent),
+                dispatch_reason_text(panel, item),
+            ))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_2()
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(BORDER))
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(rgb(TEXT))
+                    .child(panel.t("Effective Order Now")),
+            )
+            .children(items)
+    });
     let count = rows.len();
     let row_views = rows.iter().enumerate().map(|(index, row)| {
         let pick_id = gpui::SharedString::from(format!("management-{scope}-order-agent-{index}"));
@@ -183,6 +297,23 @@ pub(super) fn render_dispatch_order(
         let down_id = gpui::SharedString::from(format!("management-{scope}-order-down-{index}"));
         let remove_id =
             gpui::SharedString::from(format!("management-{scope}-order-remove-{index}"));
+        let drag_grip = (is_manual && !busy).then(|| {
+            let drag_label = gpui::SharedString::from(agent_label(&row.agent));
+            div()
+                .id(gpui::SharedString::from(format!(
+                    "management-dispatch-order-drag-{index}"
+                )))
+                .cursor_grab()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .px_1()
+                .child("⋮⋮")
+                .on_drag(DispatchOrderRowDrag { index }, move |_, _, _, cx| {
+                    cx.new(|_| DispatchOrderDragPreview {
+                        label: drag_label.clone(),
+                    })
+                })
+        });
         let picker = row.picking_agent.then(|| {
             let options = AGENT_DESCRIPTORS
                 .iter()
@@ -201,7 +332,10 @@ pub(super) fn render_dispatch_order(
                 });
             div().flex().flex_wrap().gap_1().children(options)
         });
-        div()
+        let container = div()
+            .id(gpui::SharedString::from(format!(
+                "management-{scope}-order-row-{index}"
+            )))
             .flex()
             .flex_col()
             .gap_1()
@@ -211,6 +345,7 @@ pub(super) fn render_dispatch_order(
                     .flex_wrap()
                     .items_center()
                     .gap_1()
+                    .children(drag_grip)
                     .child(
                         div()
                             .text_xs()
@@ -225,20 +360,23 @@ pub(super) fn render_dispatch_order(
                                 panel.toggle_dispatch_order_picker(lead, index, cx);
                             })),
                     )
-                    .child(
-                        action(up_id, panel.t("Move Up"), !busy && index > 0)
-                            .xsmall()
-                            .on_click(cx.listener(move |panel, _, _, cx| {
-                                panel.move_dispatch_order_row(lead, index, index - 1, cx);
-                            })),
-                    )
-                    .child(
-                        action(down_id, panel.t("Move Down"), !busy && index + 1 < count)
-                            .xsmall()
-                            .on_click(cx.listener(move |panel, _, _, cx| {
-                                panel.move_dispatch_order_row(lead, index, index + 1, cx);
-                            })),
-                    )
+                    .when(show_order_buttons, |controls| {
+                        controls
+                            .child(
+                                action(up_id, panel.t("Move Up"), !busy && index > 0)
+                                    .xsmall()
+                                    .on_click(cx.listener(move |panel, _, _, cx| {
+                                        panel.move_dispatch_order_row(lead, index, index - 1, cx);
+                                    })),
+                            )
+                            .child(
+                                action(down_id, panel.t("Move Down"), !busy && index + 1 < count)
+                                    .xsmall()
+                                    .on_click(cx.listener(move |panel, _, _, cx| {
+                                        panel.move_dispatch_order_row(lead, index, index + 1, cx);
+                                    })),
+                            )
+                    })
                     .child(
                         action(remove_id, panel.t("Remove"), !busy)
                             .xsmall()
@@ -251,7 +389,18 @@ pub(super) fn render_dispatch_order(
             .children((!lead).then(|| row.excluded_work_types.clone()))
             .child(order_models::render_dispatch_order_choices(
                 panel, row, lead, busy, scope, cx,
-            ))
+            ));
+        if is_manual && !busy {
+            container.on_drop(
+                cx.listener(move |panel, drag: &DispatchOrderRowDrag, _, cx| {
+                    if drag.index != index {
+                        panel.move_dispatch_order_row(false, drag.index, index, cx);
+                    }
+                }),
+            )
+        } else {
+            container
+        }
     });
     let empty = rows.is_empty().then(|| {
         caption(panel.t(if lead {
@@ -260,14 +409,21 @@ pub(super) fn render_dispatch_order(
             "No dispatch order configured. The lead picks an Agent as before."
         }))
     });
+    let fallback_hint = (lead || mode.is_none()).then(|| {
+        caption(panel.t(if lead {
+            "When quota runs out, switch to the next available lead Agent. Leave empty to disable automatic switching."
+        } else {
+            "When no Agent is named, Alera picks the first available Agent in this order, skipping Agents that are not installed, waiting for confirmation, or known to be out of quota. Leave empty to keep the current behavior."
+        }))
+    });
     div()
         .flex()
         .flex_col()
         .gap_2()
         .child(header)
-        .child(caption(panel.t(
-            if lead {"When quota runs out, switch to the next available lead Agent. Leave empty to disable automatic switching."} else {"When no Agent is named, Alera picks the first available Agent in this order, skipping Agents that are not installed, waiting for confirmation, or known to be out of quota. Leave empty to keep the current behavior."},
-        )))
+        .children(mode_switch)
+        .children(preview_box)
+        .children(fallback_hint)
         .children(empty)
         .children(row_views)
 }

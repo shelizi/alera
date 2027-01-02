@@ -74,10 +74,9 @@ sessionHistory	managementAgent.sessionHistory	15000	managementSessionId,beforeSe
 sessionStatus	managementAgent.sessionStatus	15000	managementSessionId	managementSessionId
 sessions	managementAgent.sessions	15000	includeArchived	-
 setBotDiskSpaceThresholds	managementAgent.setBotDiskSpaceThresholds	15000	thresholds	-
-setBotDispatchOrder	managementAgent.setBotDispatchOrder	15000	order,leadOrder	-
+setBotDispatchOrder	managementAgent.setBotDispatchOrder	15000	order,leadOrder,mode	-
 setBotQuotaAutoResume	managementAgent.setBotQuotaAutoResume	15000	enabled	-
 setBotQuotaHandover	managementAgent.setBotQuotaHandover	15000	mode,afterMinutes	-
-setBotQuotaPacing	managementAgent.setBotQuotaPacing	15000	enabled	-
 setBotReportFormat	managementAgent.setBotReportFormat	15000	format	-
 setBotWakesADay	managementAgent.setBotWakesADay	15000	limit	-
 setBotWorkPaused	managementAgent.setBotWorkPaused	15000	botId,paused	-

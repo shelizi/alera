@@ -9,7 +9,7 @@ use crate::management_actions::{DispatchRequest, WorkerChoice};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::agent_descriptor::canonical_agent_id;
 use alera_core::agent_order::AgentOrderEntry;
-use alera_core::runtime::AgentProfile;
+use alera_core::runtime::{AgentProfile, DispatchOrderMode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -40,6 +40,7 @@ struct OrderRequest {
     order: Option<Vec<AgentOrderEntry>>,
     lead_order: Option<Vec<AgentOrderEntry>>,
     restrict_dispatch: Option<bool>,
+    mode: Option<DispatchOrderMode>,
 }
 
 fn entry_label(entry: &AgentOrderEntry) -> String {
@@ -85,6 +86,7 @@ impl ServerActor {
         if request.order.is_none()
             && request.lead_order.is_none()
             && request.restrict_dispatch.is_none()
+            && request.mode.is_none()
         {
             return Err(HostError::format("Missing Agent order."));
         }
@@ -113,8 +115,20 @@ impl ServerActor {
                 .await
                 .map_err(super::room_requests::stored)?;
         }
+        let mode = if let Some(mode) = request.mode {
+            self.runtime_store
+                .set_bot_dispatch_order_mode(mode)
+                .await
+                .map_err(super::room_requests::stored)?;
+            mode
+        } else {
+            self.runtime_store
+                .bot_dispatch_order_mode()
+                .await
+                .map_err(super::room_requests::stored)?
+        };
         self.notice_room(None);
-        Ok(json!({"saved": true, "order": saved}))
+        Ok(json!({"saved": true, "order": saved, "mode": mode.as_str()}))
     }
 
     pub(super) async fn restricts_dispatch(&self) -> HostResult<bool> {
@@ -322,12 +336,12 @@ impl ServerActor {
         } else {
             self.cached_quota_view().await.ok()
         };
-        let pacing_on = request.user_message_id.is_none()
-            && self
-                .runtime_store
-                .bot_quota_pacing_enabled()
-                .await
-                .unwrap_or(true);
+        let order_mode = self
+            .runtime_store
+            .bot_dispatch_order_mode()
+            .await
+            .unwrap_or_default();
+        let pacing_on = order_mode == DispatchOrderMode::Auto && request.user_message_id.is_none();
         let now_ms = chrono::Utc::now().timestamp_millis();
         let mut skipped = Vec::new();
         let mut summary = Vec::new();
@@ -419,8 +433,15 @@ impl ServerActor {
             }
             let pace = quota_pacing_candidate(cached_quota.as_ref(), canonical, now_ms);
             if !pacing_on {
+                let reason = if request.user_message_id.is_some() {
+                    "user-named Agent".to_string()
+                } else {
+                    pace.selection_reason(order_mode)
+                };
                 let mut receipt = json!({
                     "fromOrder": true,
+                    "mode": order_mode.as_str(),
+                    "reason": reason,
                     "selected": selected,
                     "skipped": skipped,
                 });
@@ -437,6 +458,8 @@ impl ServerActor {
         {
             let mut receipt = json!({
                 "fromOrder": true,
+                "mode": order_mode.as_str(),
+                "reason": pace.selection_reason(order_mode),
                 "selected": selected,
                 "skipped": skipped,
             });

@@ -157,7 +157,11 @@ pub struct RoomState {
     pub report_format: Option<String>,
     /// Whether quota-paused Agents auto-resume. None from an older Host.
     pub quota_auto_resume: Option<bool>,
-    pub quota_pacing: Option<bool>,
+    /// `"auto"` (quota-paced) or `"manual"` (strict list order). None from an
+    /// older Host.
+    pub dispatch_order_mode: Option<String>,
+    /// Effective dispatch ranking with structured reason codes from the Host.
+    pub dispatch_order_preview: Vec<DispatchOrderPreview>,
     /// `"off"`, `"askLead"`, or `"auto"`. None from an older Host.
     pub quota_handover: Option<String>,
     /// Threshold in minutes before handing over. None from an older Host.
@@ -181,6 +185,16 @@ pub struct RoomState {
     pub waiting: Vec<RoomWaitingBot>,
     /// Ordered todo items owned by the lead Bot.
     pub todos: Vec<LeadTodo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DispatchOrderPreview {
+    pub agent: String,
+    pub rank: u64,
+    pub list_index: u64,
+    pub reason_kind: String,
+    pub percent: Option<i64>,
+    pub resets_in_hours: Option<i64>,
 }
 
 /// The words of a Bot since its last tool, or the tool it uses.
@@ -253,7 +267,37 @@ impl RoomState {
                 .filter(|value| matches!(*value, "outline" | "full"))
                 .map(str::to_owned),
             quota_auto_resume: room.get("quotaAutoResume").and_then(Value::as_bool),
-            quota_pacing: room.get("quotaPacing").and_then(Value::as_bool),
+            dispatch_order_mode: room
+                .get("dispatchOrderMode")
+                .and_then(Value::as_str)
+                .filter(|value| matches!(*value, "auto" | "manual"))
+                .map(str::to_owned),
+            dispatch_order_preview: room
+                .get("dispatchOrderPreview")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| {
+                            Some(DispatchOrderPreview {
+                                agent: item.get("agent")?.as_str()?.to_owned(),
+                                rank: item.get("rank").and_then(Value::as_u64).unwrap_or(1),
+                                list_index: item
+                                    .get("listIndex")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(1),
+                                reason_kind: item
+                                    .get("reasonKind")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("unknown")
+                                    .to_owned(),
+                                percent: item.get("percent").and_then(Value::as_i64),
+                                resets_in_hours: item.get("resetsInHours").and_then(Value::as_i64),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
             quota_handover: room
                 .get("quotaHandover")
                 .and_then(Value::as_str)

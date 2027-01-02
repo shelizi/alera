@@ -523,6 +523,11 @@ const managementStrings = <String, List<String>>{
   'Back to conversation': ['返回對話', '返回会话', '会話に戻る'],
   'Back to the Previous Message': ['回到上一則訊息', '返回上一条消息', '前のメッセージに戻る'],
   'Background work ended': ['背景工作結束', '后台工作结束', 'バックグラウンドの作業が終了しました'],
+  'Behind daily target, resets in {hours}h': [
+    '低於今日目標，{hours} 小時後重置',
+    '低于今日目标，{hours} 小时后重置',
+    '今日の目標を下回っています（{hours} 時間後にリセット）',
+  ],
   'Billed by a cloud provider.': [
     '由雲端供應商計費。',
     '由云服务商计费。',
@@ -1000,6 +1005,7 @@ const managementStrings = <String, List<String>>{
     '编辑助手 - {name}',
     'エディターアシスタント - {name}',
   ],
+  'Effective Order Now': ['目前實際會採用的順序', '当前实际会采用的顺序', '現在の実際の順序'],
   'Effort (Optional)': ['思考程度（選填）', '思考程度（选填）', '思考レベル（任意）'],
   'Enable management MCP': ['啟用管理 MCP', '启用管理 MCP', '管理 MCP を有効化'],
   'Enable paired mobile management access in the desktop Management Agent settings.':
@@ -1113,6 +1119,7 @@ const managementStrings = <String, List<String>>{
   'Fit to Window': ['符合視窗大小', '适应窗口大小', 'ウィンドウに合わせる'],
   'Fold': ['收合', '收起', '折りたたむ'],
   'Folder: {folder}': ['資料夾：{folder}', '文件夹：{folder}', 'フォルダー：{folder}'],
+  'Following list order': ['照清單順序', '按列表顺序', '一覧の順序どおり'],
   'Fork before Here': ['從這則訊息之前分支', '从这条消息之前分支', 'この前から分岐'],
   'Fork from Here': ['從這裡分支', '从这里分支', 'ここから分岐'],
   'Found outside of this worktree': [
@@ -1459,6 +1466,7 @@ const managementStrings = <String, List<String>>{
     '无法获取管理代理偏好设置。',
     '管理エージェントの設定を取得できません。',
   ],
+  'Manual Order': ['手動順序', '手动顺序', '手動順序'],
   'Mark as Done': ['標記完成', '标记完成', '完了にする'],
   'Mark as Pending': ['標為待做', '标为待办', '未完了に戻す'],
   'Marked as Done': ['已標記完成', '已标记完成', '完了済み'],
@@ -1830,6 +1838,7 @@ const managementStrings = <String, List<String>>{
     '较早记录已清除，请选择“最新”重新加载。',
     '古い記録は削除されました。「最新」を選択して再読み込みしてください。',
   ],
+  'On pace': ['進度正常', '进度正常', 'ペースは正常です'],
   'Once': ['一次', '一次', '1 回'],
   'Only Dispatch Listed Agents': [
     '只派清單裡的 Agent',
@@ -1913,6 +1922,12 @@ const managementStrings = <String, List<String>>{
     '选填，也可以在第一次对话时告诉它。',
     '任意です。最初のチャットで伝えることもできます。',
   ],
+  'Orders eligible Agents by quota pace: behind and resetting soon first, ahead last, falling back to your list order when pace is even or unknown.':
+      [
+        '依額度進度排序：落後且快重置的在前，超前的在後，進度差不多或算不出來時照清單順序。',
+        '按额度进度排序：落后且快重置的在前，超前的在后，进度差不多或算不出来时按列表顺序。',
+        '割り当ての進捗で並べ替えます。遅れていてリセットが近いものを優先し、先行しているものは後回しにし、同等または不明な場合は一覧順を使います。',
+      ],
   'Original creation outcome is unknown. Create a separate session.': [
     '原始對話建立結果未知，請另建對話。',
     '原始会话创建结果未知，请另建会话。',
@@ -2062,7 +2077,7 @@ const managementStrings = <String, List<String>>{
     '额度等太久时换 Agent 接手',
     'クォータ待ちが長いときの引き継ぎ',
   ],
-  'Quota Pacing': ['額度配速派工', '额度配速派工', 'クォータ配分ディスパッチ'],
+  'Quota exhausted': ['額度已用完', '额度已用完', '割り当てを使い切りました'],
   'Quota reminder: {agent} has {remaining} left': [
     '額度提醒：{agent} 剩 {remaining}',
     '额度提醒：{agent} 剩 {remaining}',
@@ -2552,6 +2567,12 @@ const managementStrings = <String, List<String>>{
     '停止由这台电脑派出且仍在执行的任务。',
     'このコンピューターから送られた実行中のタスクを停止します。',
   ],
+  'Strictly follows your list order, skipping only Agents that are exhausted or unavailable; quota status is still shown without changing order.':
+      [
+        '完全照清單順序，只跳過額度用完或無法使用的；額度資訊仍會顯示，但不影響順序。',
+        '完全按列表顺序，只跳过额度用完或无法使用的；额度信息仍会显示，但不影响顺序。',
+        '一覧の順序どおりに割り当て、上限到達や利用不可のエージェントのみスキップします。割り当て状況は表示しますが順序は変えません。',
+      ],
   'Submit with Enter': ['按 Enter 送出', '按 Enter 提交', 'Enter で送信'],
   'Summarize what changed since the last release, draft release notes and check that nothing is missing.':
       [
@@ -4395,12 +4416,6 @@ const managementStrings = <String, List<String>>{
         '报告还在等组长检查时就提醒，仍未处理会每隔同样时间再提醒。组长正在忙时延后 10 分钟。',
         '報告がまだリーダーの確認待ちのとき知らせ、同じ間隔で繰り返します。リーダーが作業中のときは10分延ばします。',
       ],
-  'When enabled, auto-dispatch pushes Agents over their daily target behind and pulls behind-pace Agents resetting soon forward. Dispatch Order, allowlists, and named Agents always take precedence.':
-      [
-        '開啟後，自動派工會把超過今日目標的 Agent 往後排，並優先派給進度落後且即將重置的 Agent。派工順序、允許清單與使用者點名仍優先。',
-        '开启后，自动派工会把超过今日目标的 Agent 往后排，并优先派给进度落后且即将重置的 Agent。派工顺序、允许清单与用户点名仍优先。',
-        '有効にすると、自動ディスパッチで今日の目標を超えたエージェントを後回しにし、進捗が遅れていてまもなくリセットされるエージェントを優先します。ディスパッチ順序、許可リスト、指定されたエージェントが常に優先されます。',
-      ],
   'When enabled, matching historical user-message titles and session IDs may be sent to the management Agent.':
       [
         '啟用後，符合的歷史訊息標題及對話 ID 可能傳給管理代理。',
@@ -4971,10 +4986,22 @@ const managementStrings = <String, List<String>>{
     '{pending} 项待审核 · {unread} 项未读结果',
     '承認待ち {pending} 件 · 未読 {unread} 件',
   ],
+  '{percent}% ahead': ['超前 {percent}%', '超前 {percent}%', '{percent}% 先行'],
+  '{percent}% behind': ['落後 {percent}%', '落后 {percent}%', '{percent}% 遅れ'],
+  '{percent}% behind, resets in {hours}h': [
+    '落後 {percent}%，{hours} 小時後重置',
+    '落后 {percent}%，{hours} 小时后重置',
+    '{percent}% 遅れ（{hours} 時間後にリセット）',
+  ],
   '{percent}% of the context left, {used} of {size} tokens used': [
     '上下文剩餘 {percent}%，已使用 {used}／{size} tokens',
     '上下文剩余 {percent}%，已使用 {used}／{size} tokens',
     'コンテキスト残り {percent}%、{used}／{size} トークン使用済み',
+  ],
+  '{percent}% over today target': [
+    '超過今日目標 {percent}%',
+    '超过今日目标 {percent}%',
+    '今日の目標を {percent}% 超過',
   ],
   '{program} did not say its version in time. Try again in a moment.': [
     '{program} 沒有及時回報版本。請稍後再試一次。',

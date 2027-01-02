@@ -79,8 +79,8 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   late final int? _knownQuotaHandoverAfterMinutes =
       widget.rooms.quotaHandoverAfterMinutes;
   late int? _quotaHandoverAfterMinutes = _knownQuotaHandoverAfterMinutes;
-  late final bool? _knownQuotaPacing = widget.rooms.quotaPacing;
-  late bool? _quotaPacing = _knownQuotaPacing;
+  late final String? _knownOrderMode = widget.rooms.dispatchOrderMode;
+  late String? _orderMode = _knownOrderMode;
   late final Map<String, int>? _knownDiskThresholds =
       widget.rooms.diskSpaceThresholds;
   late final List<(TextEditingController, TextEditingController)> _diskRows = [
@@ -208,7 +208,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
         _quotaAutoResume != _knownQuotaAutoResume ||
         _quotaHandover != _knownQuotaHandover ||
         _quotaHandoverAfterMinutes != _knownQuotaHandoverAfterMinutes ||
-        _quotaPacing != _knownQuotaPacing ||
+        _orderMode != _knownOrderMode ||
         (_knownDiskThresholds != null &&
             (() {
               final next = _parseDiskThresholds();
@@ -234,11 +234,18 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
       lead: lead,
       rows: rows,
       enabled: !_saving,
+      mode: lead ? null : _orderMode,
+      onModeChanged: lead
+          ? null
+          : (next) => _changeOrder(() => setState(() => _orderMode = next)),
+      preview: lead ? const [] : widget.rooms.dispatchOrderPreview,
       onAdd: () => _changeOrder(() => _addOrderRow(rows, lead)),
       onMoveUp: (index) =>
           _changeOrder(() => _moveOrderRow(rows, index, index - 1)),
       onMoveDown: (index) =>
           _changeOrder(() => _moveOrderRow(rows, index, index + 1)),
+      onReorder: (oldIndex, newIndex) =>
+          _changeOrder(() => _moveOrderRow(rows, oldIndex, newIndex)),
       onRemove: (index) => _changeOrder(() => _removeOrderRow(rows, index)),
       onAgentChanged: (index, agent) => _changeOrder(
         () => setState(() {
@@ -283,7 +290,10 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
       agents: [
         for (final row in rows) managementDispatchAgentName(context, row.agent),
       ],
-      changed: !sameDispatchOrder(entries, known),
+      mode: lead ? null : _orderMode,
+      changed:
+          !sameDispatchOrder(entries, known) ||
+          (!lead && _orderMode != _knownOrderMode),
       invalid: !validLocalDispatchOrder(entries),
       onOpen: () => unawaited(_openOrder(lead)),
     );
@@ -352,9 +362,9 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
           _quotaHandoverAfterMinutes == _knownQuotaHandoverAfterMinutes
           ? null
           : _quotaHandoverAfterMinutes,
-      quotaPacing: _quotaPacing == _knownQuotaPacing ? null : _quotaPacing,
       diskSpaceThresholds: diskUpdate,
       dispatchOrder: orderUpdate,
+      dispatchOrderMode: _orderMode == _knownOrderMode ? null : _orderMode,
       restrictDispatch: _restrictDispatch == _knownRestriction
           ? null
           : _restrictDispatch,
@@ -484,19 +494,6 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
             onChanged: _saving
                 ? null
                 : (value) => setState(() => _quotaAutoResume = value),
-          ),
-        if (_knownQuotaPacing != null)
-          SwitchListTile(
-            key: const Key('management-quota-pacing'),
-            contentPadding: EdgeInsets.zero,
-            title: const ManagementText('Quota Pacing'),
-            subtitle: const ManagementText(
-              'When enabled, auto-dispatch pushes Agents over their daily target behind and pulls behind-pace Agents resetting soon forward. Dispatch Order, allowlists, and named Agents always take precedence.',
-            ),
-            value: _quotaPacing ?? true,
-            onChanged: _saving
-                ? null
-                : (value) => setState(() => _quotaPacing = value),
           ),
         if (_knownQuotaHandover != null)
           ListTile(

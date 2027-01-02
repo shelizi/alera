@@ -148,10 +148,6 @@ extension ManagementCacheRequests on ManagementAgentClient {
         if (afterMinutes != null) 'afterMinutes': afterMinutes,
       });
 
-  /// Whether auto-dispatch reorders candidates against daily quota targets.
-  Future<void> setBotQuotaPacing({required bool enabled}) =>
-      request('setBotQuotaPacing', {'enabled': enabled});
-
   /// Per-drive disk space reminder thresholds in GB.
   Future<void> setBotDiskSpaceThresholds(Map<String, int> thresholds) =>
       request('setBotDiskSpaceThresholds', {'thresholds': thresholds});
@@ -161,12 +157,15 @@ extension ManagementCacheRequests on ManagementAgentClient {
         'leadOrder': [for (final entry in order) entry.toJson()],
       });
 
-  /// Ordered fallback list for workers proposed without profileId.
+  /// Ordered fallback list and mode (`auto` or `manual`) for workers proposed
+  /// without profileId.
   Future<void> setBotDispatchOrder(
     List<ManagementDispatchOrderEntry>? order, {
     bool? restrictDispatch,
+    String? mode,
   }) => request('setBotDispatchOrder', {
     if (order != null) 'order': [for (final entry in order) entry.toJson()],
     if (restrictDispatch != null) 'restrictDispatch': restrictDispatch,
+    if (mode != null) 'mode': mode,
   });
 }

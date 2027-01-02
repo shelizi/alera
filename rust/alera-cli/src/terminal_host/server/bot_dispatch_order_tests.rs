@@ -135,6 +135,8 @@ async fn omitting_profile_id_picks_first_available_and_records_skip_reasons() {
         proposal["dispatchSelection"],
         json!({
             "fromOrder": true,
+            "mode": "auto",
+            "reason": "first available in list order (quota unknown)",
             "selected": {
                 "agent": "claude",
                 "profileId": "p-claude",
@@ -666,7 +668,7 @@ async fn quota_pacing_reorders_dispatch_honors_toggle_and_never_blocks_sole_over
     fixture.actor.agent_quota_cache =
         Some((std::time::Instant::now(), 0, snapshot(now, 50.0, 62.0)));
 
-    // Default ON: behind-pace, soon-resetting Claude beats over-target Codex.
+    // Default Auto mode: behind-pace, soon-resetting Claude beats over-target Codex.
     let paced = propose_raw(
         &mut fixture,
         json!({"workspaceId": "workspace", "text": "Fix CI"}),
@@ -674,17 +676,31 @@ async fn quota_pacing_reorders_dispatch_honors_toggle_and_never_blocks_sole_over
     .await
     .unwrap();
     assert_eq!(paced["action"]["target"]["profileId"], "p-claude");
+    assert_eq!(paced["dispatchSelection"]["mode"], "auto");
+    assert!(paced["dispatchSelection"]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("behind"));
     assert!(paced["dispatchSelection"]["quotaStatus"]
         .as_str()
         .unwrap()
         .contains("claude:"));
+    let preview = fixture.actor.dispatch_order_preview().await.unwrap();
+    assert_eq!(preview[0]["agent"], "claude");
+    assert_eq!(preview[0]["reasonKind"], "behindSoonReset");
+    assert_eq!(preview[1]["agent"], "codex");
 
-    // Turning pacing OFF restores strict agents.dispatchOrder.
-    fixture
+    // Switching to Manual mode preserves the saved list and strictly follows it
+    // while still showing quotaStatus.
+    let switched = fixture
         .actor
-        .set_bot_quota_pacing(&json!({"enabled": false}))
+        .set_bot_dispatch_order(&json!({"mode": "manual"}))
         .await
         .unwrap();
+    assert_eq!(switched["mode"], "manual");
+    assert_eq!(switched["order"].as_array().unwrap().len(), 2);
+    assert_eq!(switched["order"][0]["agent"], "codex");
+    assert_eq!(switched["order"][1]["agent"], "claude");
     let unpaced = propose_raw(
         &mut fixture,
         json!({"workspaceId": "workspace", "text": "Fix CI"}),
@@ -692,16 +708,21 @@ async fn quota_pacing_reorders_dispatch_honors_toggle_and_never_blocks_sole_over
     .await
     .unwrap();
     assert_eq!(unpaced["action"]["target"]["profileId"], "p-codex");
+    assert_eq!(unpaced["dispatchSelection"]["mode"], "manual");
+    assert_eq!(
+        unpaced["dispatchSelection"]["reason"],
+        "first available in manual list order"
+    );
     assert!(unpaced["dispatchSelection"]["quotaStatus"]
         .as_str()
         .unwrap()
         .contains("codex:"));
 
-    // When only an over-target Agent is in the order, pacing still dispatches
-    // and records how far over today's target it is.
+    // Switching back to Auto when only an over-target Agent is in the order
+    // still dispatches it and records how far over today's target it is.
     fixture
         .actor
-        .set_bot_quota_pacing(&json!({"enabled": true}))
+        .set_bot_dispatch_order(&json!({"mode": "auto"}))
         .await
         .unwrap();
     fixture
@@ -717,6 +738,11 @@ async fn quota_pacing_reorders_dispatch_honors_toggle_and_never_blocks_sole_over
     .await
     .unwrap();
     assert_eq!(fallback["action"]["target"]["profileId"], "p-codex");
+    assert_eq!(fallback["dispatchSelection"]["mode"], "auto");
+    assert!(fallback["dispatchSelection"]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("over today's target"));
     assert!(fallback["dispatchSelection"]["quotaPacingNote"]
         .as_str()
         .unwrap()

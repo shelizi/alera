@@ -32,15 +32,57 @@ bool validLocalDispatchOrder(List<ManagementDispatchOrderEntry> entries) {
   return true;
 }
 
+String managementDispatchReasonText(
+  BuildContext context,
+  ManagementDispatchOrderPreview item,
+) {
+  final percent = item.percent;
+  final hours = item.resetsInHours;
+  return switch (item.reasonKind) {
+    'behindSoonReset' when percent != null && hours != null => managementText(
+      context,
+      '{percent}% behind, resets in {hours}h',
+      values: {'percent': percent, 'hours': hours},
+    ),
+    'behindSoonReset' when hours != null => managementText(
+      context,
+      'Behind daily target, resets in {hours}h',
+      values: {'hours': hours},
+    ),
+    'overDailyTarget' when percent != null => managementText(
+      context,
+      '{percent}% over today target',
+      values: {'percent': percent},
+    ),
+    'ahead' when percent != null => managementText(
+      context,
+      '{percent}% ahead',
+      values: {'percent': percent},
+    ),
+    'behind' when percent != null => managementText(
+      context,
+      '{percent}% behind',
+      values: {'percent': percent},
+    ),
+    'exhausted' => managementText(context, 'Quota exhausted'),
+    'onPace' => managementText(context, 'On pace'),
+    _ => managementText(context, 'Following list order'),
+  };
+}
+
 class ManagementDispatchOrderEditor extends StatelessWidget {
   const ManagementDispatchOrderEditor({
     super.key,
     this.lead = false,
     required this.rows,
     required this.enabled,
+    this.mode,
+    this.onModeChanged,
+    this.preview = const [],
     required this.onAdd,
     required this.onMoveUp,
     required this.onMoveDown,
+    this.onReorder,
     required this.onRemove,
     required this.onAgentChanged,
     required this.loadModels,
@@ -49,9 +91,13 @@ class ManagementDispatchOrderEditor extends StatelessWidget {
   final bool lead;
   final List<ManagementDispatchOrderRowDraft> rows;
   final bool enabled;
+  final String? mode;
+  final ValueChanged<String>? onModeChanged;
+  final List<ManagementDispatchOrderPreview> preview;
   final VoidCallback onAdd;
   final ValueChanged<int> onMoveUp;
   final ValueChanged<int> onMoveDown;
+  final void Function(int oldIndex, int newIndex)? onReorder;
   final ValueChanged<int> onRemove;
   final void Function(int index, String agent) onAgentChanged;
   final Future<ManagementAgentModels> Function(String agent) loadModels;
@@ -60,6 +106,9 @@ class ManagementDispatchOrderEditor extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final prefix = lead ? 'management-lead-order' : 'management-dispatch-order';
+    final isAuto = !lead && mode == 'auto';
+    final isManual = !lead && mode == 'manual';
+    final showOrderButtons = lead || !isAuto;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -84,14 +133,66 @@ class ManagementDispatchOrderEditor extends StatelessWidget {
             ),
           ],
         ),
-        ManagementText(
-          lead
-              ? 'When quota runs out, switch to the next available lead Agent. Leave empty to disable automatic switching.'
-              : 'When no Agent is named, Alera picks the first available Agent in this order, skipping Agents that are not installed, waiting for confirmation, or known to be out of quota. Leave empty to keep the current behavior.',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+        if (!lead && mode != null && onModeChanged != null) ...[
+          SegmentedButton<String>(
+            key: const Key('management-dispatch-order-mode'),
+            segments: [
+              ButtonSegment(value: 'auto', label: const ManagementText('Auto')),
+              ButtonSegment(
+                value: 'manual',
+                label: const ManagementText('Manual Order'),
+              ),
+            ],
+            selected: {mode!},
+            onSelectionChanged: enabled
+                ? (selection) => onModeChanged!(selection.first)
+                : null,
           ),
-        ),
+          ManagementText(
+            isAuto
+                ? 'Orders eligible Agents by quota pace: behind and resetting soon first, ahead last, falling back to your list order when pace is even or unknown.'
+                : 'Strictly follows your list order, skipping only Agents that are exhausted or unavailable; quota status is still shown without changing order.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ] else
+          ManagementText(
+            lead
+                ? 'When quota runs out, switch to the next available lead Agent. Leave empty to disable automatic switching.'
+                : 'When no Agent is named, Alera picks the first available Agent in this order, skipping Agents that are not installed, waiting for confirmation, or known to be out of quota. Leave empty to keep the current behavior.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        if (isAuto && preview.isNotEmpty)
+          Container(
+            key: const Key('management-dispatch-order-preview'),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest.withValues(
+                alpha: 0.45,
+              ),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 4,
+              children: [
+                ManagementText(
+                  'Effective Order Now',
+                  style: theme.textTheme.labelMedium,
+                ),
+                for (final item in preview)
+                  Text(
+                    '${item.rank}. ${managementDispatchAgentName(context, item.agent)} - ${managementDispatchReasonText(context, item)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ),
         if (rows.isEmpty)
           ManagementText(
             lead ? 'Automatic switching is off.' : 'No dispatch order configured. The lead picks an Agent as before.',
@@ -100,20 +201,60 @@ class ManagementDispatchOrderEditor extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-        for (var i = 0; i < rows.length; i++)
-          ManagementDispatchOrderRow(
-            key: ObjectKey(rows[i]),
-            lead: lead,
-            index: i,
-            count: rows.length,
-            draft: rows[i],
-            enabled: enabled,
-            onMoveUp: () => onMoveUp(i),
-            onMoveDown: () => onMoveDown(i),
-            onRemove: () => onRemove(i),
-            onAgentChanged: (agent) => onAgentChanged(i, agent),
-            loadModels: loadModels,
-          ),
+        if (isManual && onReorder != null && rows.isNotEmpty)
+          ReorderableListView.builder(
+            key: const Key('management-dispatch-order-reorder-list'),
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            itemCount: rows.length,
+            onReorder: (oldIndex, newIndex) {
+              if (!enabled) return;
+              final target = newIndex > oldIndex ? newIndex - 1 : newIndex;
+              if (target != oldIndex) onReorder!(oldIndex, target);
+            },
+            itemBuilder: (context, i) => Padding(
+              key: ObjectKey(rows[i]),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: ManagementDispatchOrderRow(
+                lead: false,
+                index: i,
+                count: rows.length,
+                draft: rows[i],
+                enabled: enabled,
+                showOrderButtons: true,
+                dragHandle: ReorderableDragStartListener(
+                  index: i,
+                  enabled: enabled,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 2),
+                    child: Icon(Icons.drag_handle, size: 18),
+                  ),
+                ),
+                onMoveUp: () => onMoveUp(i),
+                onMoveDown: () => onMoveDown(i),
+                onRemove: () => onRemove(i),
+                onAgentChanged: (agent) => onAgentChanged(i, agent),
+                loadModels: loadModels,
+              ),
+            ),
+          )
+        else
+          for (var i = 0; i < rows.length; i++)
+            ManagementDispatchOrderRow(
+              key: ObjectKey(rows[i]),
+              lead: lead,
+              index: i,
+              count: rows.length,
+              draft: rows[i],
+              enabled: enabled,
+              showOrderButtons: showOrderButtons,
+              onMoveUp: () => onMoveUp(i),
+              onMoveDown: () => onMoveDown(i),
+              onRemove: () => onRemove(i),
+              onAgentChanged: (agent) => onAgentChanged(i, agent),
+              loadModels: loadModels,
+            ),
       ],
     );
   }
@@ -126,6 +267,7 @@ class ManagementDispatchOrderSummary extends StatelessWidget {
     super.key,
     required this.lead,
     required this.agents,
+    this.mode,
     required this.changed,
     required this.invalid,
     required this.onOpen,
@@ -135,6 +277,9 @@ class ManagementDispatchOrderSummary extends StatelessWidget {
 
   /// The names of the Agents, in the order.
   final List<String> agents;
+
+  /// `'auto'` or `'manual'` for worker dispatch order; null for lead order.
+  final String? mode;
   final bool changed;
   final bool invalid;
   final VoidCallback onOpen;
@@ -145,6 +290,12 @@ class ManagementDispatchOrderSummary extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    final modeLabel = switch (mode) {
+      'auto' => managementText(context, 'Auto'),
+      'manual' => managementText(context, 'Manual Order'),
+      _ => null,
+    };
+    final agentsText = agents.join(' › ');
     return ListTile(
       key: Key(
         lead ? 'management-lead-order-open' : 'management-dispatch-order-open',
@@ -155,10 +306,13 @@ class ManagementDispatchOrderSummary extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (agents.isEmpty)
-            ManagementText('Not Set', style: muted)
+            ManagementText(
+              modeLabel == null ? 'Not Set' : '$modeLabel',
+              style: muted,
+            )
           else
             Text(
-              agents.join(' › '),
+              modeLabel == null ? agentsText : '$modeLabel · $agentsText',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: muted,

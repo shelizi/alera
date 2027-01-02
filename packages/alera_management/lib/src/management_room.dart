@@ -1140,6 +1140,40 @@ class ManagementRoomLeadOptions {
 }
 
 /// One ordered fallback entry used when proposing a worker without profileId.
+class ManagementDispatchOrderPreview {
+  const ManagementDispatchOrderPreview({
+    required this.agent,
+    this.model,
+    this.effort,
+    required this.rank,
+    required this.listIndex,
+    required this.reasonKind,
+    this.percent,
+    this.resetsInHours,
+  });
+
+  factory ManagementDispatchOrderPreview.fromJson(ManagementJson json) =>
+      ManagementDispatchOrderPreview(
+        agent: json['agent'] as String? ?? '',
+        model: json['model'] as String?,
+        effort: json['effort'] as String?,
+        rank: json['rank'] as int? ?? 1,
+        listIndex: json['listIndex'] as int? ?? 1,
+        reasonKind: json['reasonKind'] as String? ?? 'unknown',
+        percent: json['percent'] as int?,
+        resetsInHours: json['resetsInHours'] as int?,
+      );
+
+  final String agent;
+  final String? model;
+  final String? effort;
+  final int rank;
+  final int listIndex;
+  final String reasonKind;
+  final int? percent;
+  final int? resetsInHours;
+}
+
 class ManagementDispatchOrderEntry {
   const ManagementDispatchOrderEntry({
     required this.agent,
@@ -1216,7 +1250,8 @@ class ManagementRoomState {
     this.quotaAutoResume,
     this.quotaHandover,
     this.quotaHandoverAfterMinutes,
-    this.quotaPacing,
+    this.dispatchOrderMode,
+    this.dispatchOrderPreview = const [],
     this.diskSpaceThresholds,
     this.leadOrder,
     this.dispatchOrder,
@@ -1267,7 +1302,15 @@ class ManagementRoomState {
       _ => null,
     },
     quotaHandoverAfterMinutes: json['quotaHandoverAfterMinutes'] as int?,
-    quotaPacing: json['quotaPacing'] as bool?,
+    dispatchOrderMode: switch (json['dispatchOrderMode']) {
+      'auto' || 'manual' => json['dispatchOrderMode'] as String,
+      _ => null,
+    },
+    dispatchOrderPreview: [
+      for (final item in managementList(json['dispatchOrderPreview']))
+        if (item is Map)
+          ManagementDispatchOrderPreview.fromJson(managementJson(item)),
+    ],
     diskSpaceThresholds: switch (json['diskSpaceThresholds']) {
       final Map<Object?, Object?> items => {
         for (final MapEntry(:key, :value) in items.entries)
@@ -1421,9 +1464,12 @@ class ManagementRoomState {
   /// Wait threshold in minutes before handing over. Null for an older Host.
   final int? quotaHandoverAfterMinutes;
 
-  /// Whether auto-dispatch paces against daily quota targets. Null for an
-  /// older Host.
-  final bool? quotaPacing;
+  /// `'auto'` (quota-paced, default) or `'manual'` (strict list order). Null
+  /// for an older Host.
+  final String? dispatchOrderMode;
+
+  /// Effective dispatch ranking with structured reason codes from the Host.
+  final List<ManagementDispatchOrderPreview> dispatchOrderPreview;
 
   /// Per-drive disk space reminder thresholds in GB. Null for an older Host.
   final Map<String, int>? diskSpaceThresholds;

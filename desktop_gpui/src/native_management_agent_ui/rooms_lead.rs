@@ -71,7 +71,7 @@ pub(super) struct LeadForm {
     /// None from an older Host.
     pub quota_auto_resume: Option<bool>,
     /// None from an older Host.
-    pub quota_pacing: Option<bool>,
+    pub dispatch_order_mode: Option<String>,
     /// None from an older Host.
     pub quota_handover: Option<String>,
     /// None from an older Host.
@@ -275,7 +275,7 @@ impl NativeManagementPanel {
             worker_limit: self.worker_limit(),
             report_format: self.report_format(),
             quota_auto_resume: self.quota_auto_resume(),
-            quota_pacing: self.quota_pacing(),
+            dispatch_order_mode: self.dispatch_order_mode(),
             quota_handover: self.quota_handover(),
             quota_handover_after_minutes: self.quota_handover_after_minutes(),
             disk_thresholds,
@@ -334,14 +334,12 @@ impl NativeManagementPanel {
         (self.quota_auto_resume() != Some(chosen)).then(|| json!({"enabled": chosen}))
     }
 
-    fn quota_pacing(&self) -> Option<bool> {
+    fn dispatch_order_mode(&self) -> Option<String> {
         let state = self.rooms.state.as_ref()?;
-        state.quota_pacing.filter(|_| state.can("quotaPacing"))
-    }
-
-    fn quota_pacing_request(&self) -> Option<Value> {
-        let chosen = self.rooms.lead_form.as_ref()?.quota_pacing?;
-        (self.quota_pacing() != Some(chosen)).then(|| json!({"enabled": chosen}))
+        state
+            .dispatch_order_mode
+            .clone()
+            .filter(|_| state.can("dispatchOrderMode"))
     }
 
     fn quota_handover(&self) -> Option<String> {
@@ -433,6 +431,11 @@ impl NativeManagementPanel {
         {
             request["restrictDispatch"] = json!(form.restrict_dispatch);
         }
+        if let Some(mode) = form.dispatch_order_mode.as_deref() {
+            if self.dispatch_order_mode().as_deref() != Some(mode) {
+                request["mode"] = json!(mode);
+            }
+        }
         for (key, rows, original) in [
             ("order", &form.dispatch_order, self.dispatch_order()),
             ("leadOrder", &form.lead_order, self.lead_order()),
@@ -466,16 +469,43 @@ impl NativeManagementPanel {
         } else {
             "Dispatch Order"
         });
+        let mode_label = (!lead)
+            .then(|| {
+                self.rooms
+                    .lead_form
+                    .as_ref()
+                    .and_then(|form| form.dispatch_order_mode.as_deref())
+            })
+            .flatten()
+            .map(|mode| {
+                self.t(if mode == "manual" {
+                    "Manual Order"
+                } else {
+                    "Auto"
+                })
+            });
         let names = if entries.is_empty() {
-            self.t("Not Set")
+            mode_label.unwrap_or_else(|| self.t("Not Set"))
         } else {
             let names = entries
                 .iter()
-                .map(|entry| dispatch_order::agent_label(&entry.agent));
-            names.collect::<Vec<_>>().join(" › ")
+                .map(|entry| dispatch_order::agent_label(&entry.agent))
+                .collect::<Vec<_>>()
+                .join(" › ");
+            match mode_label {
+                Some(label) => format!("{label} · {names}"),
+                None => names,
+            }
         };
         let problem = dispatch_order::collect_and_validate(rows, cx).err();
-        let changed = saved.as_deref() != Some(entries.as_slice());
+        let mode_changed = !lead
+            && self
+                .rooms
+                .lead_form
+                .as_ref()
+                .and_then(|form| form.dispatch_order_mode.as_deref())
+                != self.dispatch_order_mode().as_deref();
+        let changed = saved.as_deref() != Some(entries.as_slice()) || mode_changed;
         let note = match problem {
             Some(problem) => Some((self.t(problem), AGENT_BLOCKED)),
             None => changed.then(|| (self.t("Not saved yet."), TEXT)),
@@ -521,7 +551,19 @@ impl NativeManagementPanel {
             form.dispatch_order.as_deref()
         };
         let rows = rows.unwrap_or_default();
-        dispatch_order::render_dispatch_order(self, rows, lead, self.rooms.busy, cx)
+        let mode = (!lead)
+            .then_some(form.dispatch_order_mode.as_deref())
+            .flatten();
+        let preview = if lead {
+            &[][..]
+        } else {
+            self.rooms
+                .state
+                .as_ref()
+                .map(|state| state.dispatch_order_preview.as_slice())
+                .unwrap_or(&[])
+        };
+        dispatch_order::render_dispatch_order(self, rows, lead, mode, preview, self.rooms.busy, cx)
     }
 
     /// None while it stays as it is.
@@ -566,7 +608,6 @@ impl NativeManagementPanel {
         let limit = self.limit_request();
         let report_format = self.report_format_request();
         let quota_auto_resume = self.quota_auto_resume_request();
-        let quota_pacing = self.quota_pacing_request();
         let quota_handover = self.quota_handover_request();
         let disk_thresholds = match self.disk_thresholds_request(cx) {
             Ok(req) => req,
@@ -585,7 +626,6 @@ impl NativeManagementPanel {
             && (limit.is_some()
                 || report_format.is_some()
                 || quota_auto_resume.is_some()
-                || quota_pacing.is_some()
                 || quota_handover.is_some()
                 || disk_thresholds.is_some()
                 || order.is_some())
@@ -599,9 +639,6 @@ impl NativeManagementPanel {
             }
             if let Some(quota_auto_resume) = quota_auto_resume {
                 self.change_checks("setBotQuotaAutoResume", quota_auto_resume, cx);
-            }
-            if let Some(quota_pacing) = quota_pacing {
-                self.change_checks("setBotQuotaPacing", quota_pacing, cx);
             }
             if let Some(quota_handover) = quota_handover {
                 self.change_checks("setBotQuotaHandover", quota_handover, cx);
@@ -632,9 +669,6 @@ impl NativeManagementPanel {
                 }
                 if let Some(quota_auto_resume) = quota_auto_resume {
                     panel.change_checks("setBotQuotaAutoResume", quota_auto_resume, cx);
-                }
-                if let Some(quota_pacing) = quota_pacing {
-                    panel.change_checks("setBotQuotaPacing", quota_pacing, cx);
                 }
                 if let Some(quota_handover) = quota_handover {
                     panel.change_checks("setBotQuotaHandover", quota_handover, cx);
@@ -795,34 +829,6 @@ impl NativeManagementPanel {
                 )
                 .child(caption(self.t(
                     "When enabled, paused Agents resume automatically once quota recovers or reset time passes. When disabled, Alera only notifies you.",
-                )))
-        });
-        let quota_pacing = form.quota_pacing.map(|enabled| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(label("Quota Pacing"))
-                        .child(
-                            Switch::new("management-quota-pacing")
-                                .checked(enabled)
-                                .disabled(busy)
-                                .on_change(cx.listener(|panel, on: &bool, _, cx| {
-                                    if let Some(form) = panel.rooms.lead_form.as_mut() {
-                                        form.quota_pacing = Some(*on);
-                                    }
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(caption(self.t(
-                    "When enabled, auto-dispatch pushes Agents over their daily target behind and pulls behind-pace Agents resetting soon forward. Dispatch Order, allowlists, and named Agents always take precedence.",
                 )))
         });
         let quota_handover = form.quota_handover.as_deref().map(|chosen| {
@@ -993,7 +999,6 @@ impl NativeManagementPanel {
             .children(limits)
             .children(report_format)
             .children(quota_auto_resume)
-            .children(quota_pacing)
             .children(quota_handover)
             .children(lead_order)
             .children(order)

@@ -41,7 +41,7 @@ const FEATURES: &[&str] = &[
     "reportFormat",
     "quotaAutoResume",
     "quotaHandover",
-    "quotaPacing",
+    "dispatchOrderMode",
     "diskSpaceThresholds",
     "keepWarm",
     "ensureLead",
@@ -113,7 +113,6 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.setBotDispatchOrder"
             | "managementAgent.setBotQuotaAutoResume"
             | "managementAgent.setBotQuotaHandover"
-            | "managementAgent.setBotQuotaPacing"
             | "managementAgent.setBotDiskSpaceThresholds"
             | "managementAgent.setBotReportFormat"
             | "managementAgent.setRoomKeepWarm"
@@ -353,8 +352,12 @@ impl ServerActor {
                             .bot_quota_handover_after_minutes()
                             .await
                             .map_err(stored)?);
-                        room["quotaPacing"] =
-                            json!(store.bot_quota_pacing_enabled().await.map_err(stored)?);
+                        room["dispatchOrderMode"] = json!(store
+                            .bot_dispatch_order_mode()
+                            .await
+                            .map_err(stored)?
+                            .as_str());
+                        room["dispatchOrderPreview"] = json!(self.dispatch_order_preview().await?);
                         room["diskSpaceThresholds"] =
                             json!(store.disk_space_thresholds_gb().await.map_err(stored)?);
                         room["fuzzySearch"] =
@@ -552,7 +555,6 @@ impl ServerActor {
                 self.set_bot_quota_auto_resume(payload).await
             }
             "managementAgent.setBotQuotaHandover" => self.set_bot_quota_handover(payload).await,
-            "managementAgent.setBotQuotaPacing" => self.set_bot_quota_pacing(payload).await,
             "managementAgent.setBotDiskSpaceThresholds" => {
                 self.set_bot_disk_space_thresholds(payload).await
             }

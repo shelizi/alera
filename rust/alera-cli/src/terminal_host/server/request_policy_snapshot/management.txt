@@ -61,10 +61,9 @@ sessionHistory	managementSessionId,beforeSequence,afterSequence,limit	session	-	
 sessionStatus	managementSessionId	session	-	ReadOnly,Control,Review
 sessions	includeArchived	-	-	ReadOnly,Control,Review
 setBotDiskSpaceThresholds	thresholds	-	-	Control,Review
-setBotDispatchOrder	order,leadOrder	-	-	Control,Review
+setBotDispatchOrder	order,leadOrder,mode	-	-	Control,Review
 setBotQuotaAutoResume	enabled	-	-	Control,Review
 setBotQuotaHandover	mode,afterMinutes	-	-	Control,Review
-setBotQuotaPacing	enabled	-	-	Control,Review
 setBotReportFormat	format	-	-	Control,Review
 setBotWakesADay	limit	-	-	Control,Review
 setBotWorkerLimit	limit	-	-	Control,Review

@@ -94,6 +94,8 @@ class ManagementDispatchOrderRow extends StatefulWidget {
     required this.onRemove,
     required this.onAgentChanged,
     required this.loadModels,
+    this.showOrderButtons = true,
+    this.dragHandle,
   });
 
   final bool lead;
@@ -106,6 +108,8 @@ class ManagementDispatchOrderRow extends StatefulWidget {
   final VoidCallback onRemove;
   final ValueChanged<String> onAgentChanged;
   final Future<ManagementAgentModels> Function(String agent) loadModels;
+  final bool showOrderButtons;
+  final Widget? dragHandle;
 
   @override
   State<ManagementDispatchOrderRow> createState() =>
@@ -346,6 +350,7 @@ class _ManagementDispatchOrderRowState
           Row(
             spacing: 4,
             children: [
+              ?widget.dragHandle,
               Text('${index + 1}.', style: theme.textTheme.labelMedium),
               Expanded(
                 child: DropdownButtonFormField<String>(
@@ -372,20 +377,22 @@ class _ManagementDispatchOrderRowState
                       : null,
                 ),
               ),
-              IconButton(
-                key: Key('$prefix-up-$index'),
-                tooltip: managementText(context, 'Move Up'),
-                onPressed: enabled && index > 0 ? widget.onMoveUp : null,
-                icon: const Icon(Icons.arrow_upward, size: 18),
-              ),
-              IconButton(
-                key: Key('$prefix-down-$index'),
-                tooltip: managementText(context, 'Move Down'),
-                onPressed: enabled && index + 1 < count
-                    ? widget.onMoveDown
-                    : null,
-                icon: const Icon(Icons.arrow_downward, size: 18),
-              ),
+              if (widget.showOrderButtons) ...[
+                IconButton(
+                  key: Key('$prefix-up-$index'),
+                  tooltip: managementText(context, 'Move Up'),
+                  onPressed: enabled && index > 0 ? widget.onMoveUp : null,
+                  icon: const Icon(Icons.arrow_upward, size: 18),
+                ),
+                IconButton(
+                  key: Key('$prefix-down-$index'),
+                  tooltip: managementText(context, 'Move Down'),
+                  onPressed: enabled && index + 1 < count
+                      ? widget.onMoveDown
+                      : null,
+                  icon: const Icon(Icons.arrow_downward, size: 18),
+                ),
+              ],
               IconButton(
                 key: Key('$prefix-remove-$index'),
                 tooltip: managementText(context, 'Remove'),

@@ -99,6 +99,11 @@
     "自动切换已关闭。",
     "自動切り替えはオフです。"
   ],
+  "Behind daily target, resets in {hours}h": [
+    "低於今日目標，{hours} 小時後重置",
+    "低于今日目标，{hours} 小时后重置",
+    "今日の目標を下回っています（{hours} 時間後にリセット）"
+  ],
   "Bot Actions": [
     "Bot 動作",
     "Bot 操作",
@@ -359,6 +364,11 @@
     "编辑 Bot",
     "Bot を編集"
   ],
+  "Effective Order Now": [
+    "目前實際會採用的順序",
+    "当前实际会采用的顺序",
+    "現在の実際の順序"
+  ],
   "Effort (Optional)": [
     "思考程度（選填）",
     "思考程度（选填）",
@@ -408,6 +418,11 @@
     "找出缺少測試的重要行為，並依專案風格補上重點測試。",
     "找出缺少测试的重要行为，并按项目风格补上重点测试。",
     "テストのない重要な動作を見つけ、プロジェクトの作法に沿ったテストを追加してください。"
+  ],
+  "Following list order": [
+    "照清單順序",
+    "按列表顺序",
+    "一覧の順序どおり"
   ],
   "Friday": [
     "星期五",
@@ -528,6 +543,11 @@
     "研究我提出的問題、比較選項，並以簡短建議與來源回答。",
     "研究我提出的问题、比较选项，并以简短建议与来源回答。",
     "質問を調べて選択肢を比較し、短い提案と出典で答えてください。"
+  ],
+  "Manual Order": [
+    "手動順序",
+    "手动顺序",
+    "手動順序"
   ],
   "Marked as Done": [
     "已標記完成",
@@ -674,6 +694,11 @@
     "关",
     "オフ"
   ],
+  "On pace": [
+    "進度正常",
+    "进度正常",
+    "ペースは正常です"
+  ],
   "Once": [
     "一次",
     "一次",
@@ -688,6 +713,11 @@
     "選填，也可以在第一次對話時告訴它。",
     "选填，也可以在第一次对话时告诉它。",
     "任意です。最初のチャットで伝えることもできます。"
+  ],
+  "Orders eligible Agents by quota pace: behind and resetting soon first, ahead last, falling back to your list order when pace is even or unknown.": [
+    "依額度進度排序：落後且快重置的在前，超前的在後，進度差不多或算不出來時照清單順序。",
+    "按额度进度排序：落后且快重置的在前，超前的在后，进度差不多或算不出来时按列表顺序。",
+    "割り当ての進捗で並べ替えます。遅れていてリセットが近いものを優先し、先行しているものは後回しにし、同等または不明な場合は一覧順を使います。"
   ],
   "Outline": [
     "大綱",
@@ -724,10 +754,10 @@
     "额度等太久时换 Agent 接手",
     "クォータ待ちが長いときの引き継ぎ"
   ],
-  "Quota Pacing": [
-    "額度配速派工",
-    "额度配速派工",
-    "クォータ配分ディスパッチ"
+  "Quota exhausted": [
+    "額度已用完",
+    "额度已用完",
+    "割り当てを使い切りました"
   ],
   "Recommended": [
     "推薦",
@@ -893,6 +923,11 @@
     "啟動中",
     "启动中",
     "起動中"
+  ],
+  "Strictly follows your list order, skipping only Agents that are exhausted or unavailable; quota status is still shown without changing order.": [
+    "完全照清單順序，只跳過額度用完或無法使用的；額度資訊仍會顯示，但不影響順序。",
+    "完全按列表顺序，只跳过额度用完或无法使用的；额度信息仍会显示，但不影响顺序。",
+    "一覧の順序どおりに割り当て、上限到達や利用不可のエージェントのみスキップします。割り当て状況は表示しますが順序は変えません。"
   ],
   "Summarize what changed since the last release, draft release notes and check that nothing is missing.": [
     "整理上次發行後的變更、草擬發行說明，並檢查是否有遺漏。",
@@ -1174,11 +1209,6 @@
     "要 Bot 做什么",
     "Bot に任せること"
   ],
-  "When enabled, auto-dispatch pushes Agents over their daily target behind and pulls behind-pace Agents resetting soon forward. Dispatch Order, allowlists, and named Agents always take precedence.": [
-    "開啟後，自動派工會把超過今日目標的 Agent 往後排，並優先派給進度落後且即將重置的 Agent。派工順序、允許清單與使用者點名仍優先。",
-    "开启后，自动派工会把超过今日目标的 Agent 往后排，并优先派给进度落后且即将重置的 Agent。派工顺序、允许清单与用户点名仍优先。",
-    "有効にすると、自動ディスパッチで今日の目標を超えたエージェントを後回しにし、進捗が遅れていてまもなくリセットされるエージェントを優先します。ディスパッチ順序、許可リスト、指定されたエージェントが常に優先されます。"
-  ],
   "When enabled, paused Agents resume automatically once quota recovers or reset time passes. When disabled, Alera only notifies you.": [
     "開啟時，停工的 Agent 會在額度恢復或重置時間到達後自動繼續。關閉時只會通知。",
     "开启时，停工的 Agent 会在额度恢复或重置时间到达后自动继续。关闭时只会通知。",
@@ -1238,5 +1268,25 @@
     "{minutes} 分鐘",
     "{minutes} 分钟",
     "{minutes} 分"
+  ],
+  "{percent}% ahead": [
+    "超前 {percent}%",
+    "超前 {percent}%",
+    "{percent}% 先行"
+  ],
+  "{percent}% behind": [
+    "落後 {percent}%",
+    "落后 {percent}%",
+    "{percent}% 遅れ"
+  ],
+  "{percent}% behind, resets in {hours}h": [
+    "落後 {percent}%，{hours} 小時後重置",
+    "落后 {percent}%，{hours} 小时后重置",
+    "{percent}% 遅れ（{hours} 時間後にリセット）"
+  ],
+  "{percent}% over today target": [
+    "超過今日目標 {percent}%",
+    "超过今日目标 {percent}%",
+    "今日の目標を {percent}% 超過"
   ]
 }
