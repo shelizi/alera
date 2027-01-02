@@ -359,6 +359,11 @@
     "状态 Hooks",
     "ステータスフック"
   ],
+  "Status Hooks ({on}/{total} On)": [
+    "狀態 Hooks（已開 {on}/{total}）",
+    "状态 Hooks（已开 {on}/{total}）",
+    "ステータス Hooks（{on}/{total} 件オン）"
+  ],
   "Stay connected and hear from the group chat": [
     "保持連線，收到群組聊天室的通知",
     "保持连接，接收群组聊天室的通知",

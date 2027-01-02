@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/settings/application/host_settings_con
 import 'package:alera_mobile/src/features/settings/domain/portable_host_settings.dart';
 import 'package:alera_mobile/src/features/settings/presentation/host_agent_tools_section.dart';
 import 'package:alera_mobile/src/features/settings/presentation/host_general_parity_tiles.dart';
+import 'package:alera_mobile/src/features/settings/presentation/host_status_hooks_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -195,34 +196,7 @@ class const _SettingsBody({
         const SizedBox(height: AleraTokens.spaceXl),
         HostAgentToolsSection(hostId: host.id),
         const SizedBox(height: AleraTokens.spaceXl),
-        MobileText(
-          'Status Hooks',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        const SizedBox(height: AleraTokens.spaceSm),
-        Card(
-          child: Column(
-            children: <Widget>[
-              for (final agent in supportedAgentHooks)
-                SwitchListTile(
-                  value: settings.agentStatusHooks[agent] == true,
-                  onChanged: (value) => controller.setAgentHook(agent, value),
-                  title: Text(
-                    agent == 'fx'
-                        ? mobileText(context, 'fx Status')
-                        : mobileText(context, '{agent} Hooks', {
-                            'agent': agentHookLabels[agent],
-                          }),
-                  ),
-                  subtitle: MobileText(
-                    agent == 'fx'
-                        ? 'Report status through the built-in Herdr integration on macOS and Linux.'
-                        : 'Report direct terminal agent status.',
-                  ),
-                ),
-            ],
-          ),
-        ),
+        HostStatusHooksTile(hostId: host.id, hooks: settings.agentStatusHooks),
       ],
     );
   }

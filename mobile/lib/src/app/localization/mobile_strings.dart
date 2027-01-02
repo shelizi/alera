@@ -7422,6 +7422,11 @@ const mobileStrings = <String, List<String>>{
       ],
   'State': ['狀態', '状态', '状態'],
   'Status Hooks': ['狀態 Hooks', '状态 Hooks', 'ステータスフック'],
+  'Status Hooks ({on}/{total} On)': [
+    '狀態 Hooks（已開 {on}/{total}）',
+    '状态 Hooks（已开 {on}/{total}）',
+    'ステータス Hooks（{on}/{total} 件オン）',
+  ],
   'Status board': ['狀態看板', '状态看板', 'ステータスボード'],
   'Status unknown': ['狀態不明', '状态不明', '状態不明'],
   'Stay Connected': ['保持連線', '保持连接', '接続を維持'],
