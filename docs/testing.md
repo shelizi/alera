@@ -23,9 +23,12 @@ Run the fast checks first:
 ```bash
 dart format --set-exit-if-changed lib test integration_test tool packages
 dart run tool/quality/check_max_lines.dart
+make check-guards
 flutter analyze
 flutter test --exclude-tags golden
 ```
+
+`make check-guards` runs both guards and their unit tests (also executed in the `static` job of `PR Checks`). `tool/quality/incremental_build_guard.py` scans tracked `Cargo.toml`, tracked and local `.cargo/config(.toml)`, and project/local/CI scripts to keep debug and test Cargo incremental compilation enabled (blocking disabling profile settings, `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_INCREMENTAL=0`, `CARGO_PROFILE_TEST_INCREMENTAL=0`, `-C incremental=no`, and `--no-incremental`, while allowing release profiles); explicit CI, benchmark, migration, and fixture exceptions live in `tool/quality/incremental_build_exceptions.json` with `kind`, `pattern`, `reason`, and `max_matches`. `tool/quality/dependency_guard.py` compares `Cargo.lock`, `pubspec.lock`, and npm-family lockfiles (`package-lock.json`, `npm-shrinkwrap.json`, `bun.lock`, `yarn.lock`, `pnpm-lock.yaml`) against `BASE` (defaulting to `main`) and checks only added or changed third-party packages: direct manifests and lockfile entries must pin exact versions (or 40-char commit SHAs for git dependencies), registry entries must carry a checksum/integrity hash, and release age must be at least 30 days queried only from official registries (`crates.io`, `pub.dev`, `registry.npmjs.org`) sending only package name (and version where supported). Offline, missing, or unverified lookups fail as `無法確認` and never pass; exceptions live in `tool/quality/dependency_exceptions.json` with a non-empty `reason`, future `expires` date (`YYYY-MM-DD`), and explicit `allow` rules (`age`, `unpinned`, `unverified`). Pass `--offline` when invoking `dependency_guard.py` directly to check pinning and exception validity without network access (unverified packages still fail).
 
 `tool/quality/check_max_lines.dart` enforces the AGENTS.md ~500-line file guidance as a ratchet: new files over the limit (or growth past a baseline entry) fail. Existing debt lives in `tool/quality/max_lines_baseline.txt`; refresh only with `--write-baseline` when intentionally accepting oversized files.
 

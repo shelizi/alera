@@ -133,6 +133,28 @@ jobs:
           python3 -m unittest discover -s tool/quality -p 'test_module_list_guard.py'
           python3 tool/quality/module_list_guard.py
 
+      - name: Incremental build guard
+        run: |
+          python3 -m unittest discover -s tool/quality -p 'test_incremental_build_guard.py'
+          python3 tool/quality/incremental_build_guard.py
+
+      - name: Dependency guard
+        env:
+          BASE_SHA: ${{ inputs.base_sha || github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ inputs.head_sha || github.event.pull_request.head.sha || github.sha }}
+          DISPATCHED: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tool/quality -p 'test_dependency_guard.py'
+          if [[ "$DISPATCHED" == "true" && "$(git rev-parse HEAD)" != "$HEAD_SHA" ]]; then
+            echo "Dispatched PR Checks ref does not match head_sha." >&2
+            exit 1
+          fi
+          if ! git cat-file -e "$BASE_SHA^{commit}"; then
+            BASE_SHA="$HEAD_SHA^"
+          fi
+          python3 tool/quality/dependency_guard.py --base "$BASE_SHA" --head "$HEAD_SHA"
+
       - name: Setup Flutter workspace
         uses: ./.github/actions/setup-flutter-workspace
         with:

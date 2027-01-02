@@ -11,7 +11,7 @@ dependencies:
     path: ../alera_management
   alera_shared:
     path: ../alera_shared
-  flutter_svg: ^2.3.0
+  flutter_svg: 2.3.0
   markdown: ^7.3.1
   re_highlight: ^0.0.3
   uuid: ^4.6.0

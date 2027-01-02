@@ -211,6 +211,12 @@ When planning is needed, use a spec-driven development flow. Do not jump straigh
 - Every change to what ships in the Host (`rust/alera-cli/src` or `rust/alera-core/src`, tests excepted) MUST raise it before it reaches `main`, once per branch and not per commit. Raise the patch number for a fix or an internal change, the minor number for a new feature, request, field or setting, and the major number when a strict protocol version changes or an older app can no longer use the Host. A higher number sets the lower ones to zero.
 - `dart tool/quality/runtime_host_version_guard.dart` fails when the sources changed since the version was last raised. It runs in PR checks. Run it before merging to `main` and before every release.
 
+## Project Guards
+
+- `dependency_guard.py` blocks unpinned, unverified (`無法確認`), or under-30-day added/changed third-party packages.
+- `incremental_build_guard.py` blocks disabling debug or test Cargo incremental compilation.
+- Run both via `make check-guards` (also in `PR Checks`); details and exceptions are in `docs/testing.md`.
+
 ## Build Flavors
 
 - Alera builds in two flavors selected by the `ALERA_FLAVOR` environment variable: `dev` (default) and `release`.
