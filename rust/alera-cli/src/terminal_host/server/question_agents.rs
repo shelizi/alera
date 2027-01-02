@@ -2,11 +2,15 @@
 //! names that Agent when it is asked, marks it while the question is open, and
 //! writes the words of the card only when the user presses its button in an
 //! app. No tool of a Bot or an Agent reaches that press.
-use alera_core::runtime::{NewRoomMessage, RoomAsk, RoomAuthor, RoomSendState, RoomTargetKind};
+use alera_core::runtime::{
+    BotAssignmentState, FollowedActivity, NewRoomMessage, RoomAsk, RoomAuthor, RoomSendState,
+    RoomTargetKind, USER_ASSIGNMENTS,
+};
 use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::agent_title_state::AgentTitleState;
 use super::client_delivery::LocalClientRole;
 use super::room_requests::{check_text, stored};
 use super::terminal_startup_commands::terminal_session_id;
@@ -186,6 +190,7 @@ impl ServerActor {
             .map_err(stored)?;
         let text = check_text(&press.message_id, &text)?;
         let author = question.author_id.clone().unwrap_or_default();
+        let asker = author.clone();
         let (target, _) = self.room_target(RoomTargetKind::Bot, author, &text).await?;
         let (message, first) = store
             .agree_to_send(
@@ -206,14 +211,73 @@ impl ServerActor {
         if let Some(session) = session.filter(|_| first) {
             let queued =
                 self.queue_agent_text(QUESTION_GENERATION, &session, &press.question_id, &words);
-            if let Err(error) = queued {
-                self.finish_question_write(&press.question_id, Some(error.to_string()))
-                    .await;
+            match queued {
+                // Before the Agent can say anything about them.
+                Ok(()) => {
+                    let followed = self
+                        .hear_of_next_turn(&asker, &agent.workspace_id, &agent.tab_id, &session)
+                        .await;
+                    if let Err(error) = followed {
+                        tracing::warn!("the Bot will not hear what the Agent answers: {error}");
+                    }
+                }
+                Err(error) => {
+                    self.finish_question_write(&press.question_id, Some(error.to_string()))
+                        .await;
+                }
             }
         }
         self.notice_room(message.project_id.as_deref());
         self.look_at_rooms();
         self.show_message(&message).await
+    }
+
+    /// The next turn of the Agent is news for the Bot that asked, as after
+    /// alera.message_worker. Work that runs, waits to be checked or was
+    /// accepted already tells its Bot. Any other Agent is followed from now on.
+    async fn hear_of_next_turn(
+        &self,
+        bot: &str,
+        workspace_id: &str,
+        tab_id: &str,
+        session: &str,
+    ) -> HostResult<()> {
+        let tab = self.runtime_store.find_workspace_tab(tab_id).await;
+        let conversation = tab
+            .map_err(stored)?
+            .and_then(|tab| AgentTitleState::read(&tab))
+            .map(|state| state.conversation_id);
+        let item = self.bot_worker(session).await.map_err(stored)?;
+        let told = item.is_some_and(|item| {
+            let ended = matches!(
+                item.state,
+                BotAssignmentState::Failed | BotAssignmentState::Lost
+            );
+            // Another conversation in the same Terminal is other work.
+            let other = item
+                .conversation_id
+                .zip(conversation)
+                .is_some_and(|(known, now)| known != now);
+            item.bot_id != USER_ASSIGNMENTS && !ended && !other
+        });
+        if told {
+            return Ok(());
+        }
+        let chats = self.runtime_store.room_chats().await.map_err(stored)?;
+        let chat = chats
+            .into_iter()
+            .find(|chat| chat.project_id.is_none() && chat.bot_id == bot)
+            .ok_or_else(|| HostError::state("Bot not found"))?;
+        self.follow_terminal_with_activity(
+            (chat.bot_id, chat.chat_id),
+            workspace_id,
+            tab_id,
+            session,
+            None,
+            Some(FollowedActivity::Working),
+        )
+        .await?;
+        Ok(())
     }
 
     pub(super) async fn finish_question_write(&mut self, question: &str, error: Option<String>) {

@@ -1,5 +1,6 @@
 use super::super::bot_work_requests_tests::tool;
 use super::super::bot_worker_dispatch_tests::Fixture;
+use super::super::bot_worker_tracking_tests::{hook, working};
 use super::super::room_delivery_tests::{call, page, post, room};
 use alera_core::runtime::WorkspaceTabRecord;
 use chrono::Utc;
@@ -84,4 +85,50 @@ async fn words_need_a_confirmation_and_a_terminal_that_exists() {
     ] {
         assert!(tool(&mut fixture, "alera.ask_user", wrong).await.is_err());
     }
+}
+
+#[tokio::test]
+async fn the_bot_hears_what_an_agent_without_open_work_says_after_the_press() {
+    let native = uuid::Uuid::new_v4().to_string();
+    let mut fixture = working("claude").await;
+    let store = fixture.actor.runtime_store.clone();
+    for table in ["botAssignments", "roomMessages"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))
+            .execute(store.pool())
+            .await
+            .unwrap();
+    }
+    let hooks = "settings.agents.agentStatusHooks";
+    store
+        .set_metadata(hooks, r#"{"claude":true}"#)
+        .await
+        .unwrap();
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.agent_identity.declared = Some("claude".into());
+    session.agent_identity.detected = Some("claude");
+    let instance = session.instance_id();
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    hook(&mut fixture, "claude", &native, "Stop", "I may not push.").await;
+    fixture.actor.rooms.typed.desktops.insert(1);
+
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    post(&mut fixture, "Release it", bot).await.unwrap();
+    let ask = json!({
+        "confirm":{"action":"Let that Agent push?","affects":"Everyone."},
+        "agent":{"workspaceId":"workspace","tabId":"tab-recipient","send":"Yes, push it."}
+    });
+    let asked = tool(&mut fixture, "alera.ask_user", ask).await.unwrap();
+    let press = json!({"messageId":uuid::Uuid::new_v4().to_string(),
+        "questionId":asked["questionId"],"tabId":"tab-recipient","text":"Yes, push it."});
+    call(&mut fixture, "sendQuestionToAgent", press)
+        .await
+        .unwrap();
+
+    let work = store.bot_assignment_of_session("recipient", instance);
+    let work = work.await.unwrap().unwrap();
+    assert_eq!(work.bot_id, fixture.bot);
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    hook(&mut fixture, "claude", &native, "Stop", "Blocked again.").await;
+    let now = store.bot_assignment(&work.id).await.unwrap().unwrap();
+    assert_eq!(now.state, alera_core::runtime::BotAssignmentState::Reported);
 }
