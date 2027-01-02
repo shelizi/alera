@@ -114,7 +114,7 @@ impl RuntimeStore {
             "INSERT INTO assignmentConversations(assignmentId,nativeId) SELECT ?1,nativeId FROM assignmentConversations WHERE assignmentId=?2",
             "UPDATE workBaselines SET assignmentId=?1 WHERE assignmentId=?2",
             // It is the same place in the same chain.
-            "UPDATE botAssignments SET (originBotId,rootId,parentId,depth,originHostId,hostId)=(SELECT originBotId,rootId,parentId,depth,originHostId,hostId FROM botAssignments WHERE id=?2) WHERE id=?1",
+            "UPDATE botAssignments SET (originBotId,rootId,parentId,depth,originHostId,hostId,userNamed,workType)=(SELECT originBotId,rootId,parentId,depth,originHostId,hostId,userNamed,workType FROM botAssignments WHERE id=?2) WHERE id=?1",
         ] {
             sqlx::query(statement).bind(&id).bind(previous).execute(&mut *tx).await?;
         }

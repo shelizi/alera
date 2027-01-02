@@ -8,7 +8,7 @@ use crate::management_actions::{DispatchRequest, WorkerChoice};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::agent_descriptor::canonical_agent_id;
 use alera_core::agent_order::AgentOrderEntry;
-use alera_core::runtime::AgentProfile;
+use alera_core::runtime::{AgentProfile, FOLLOWED_AGENT};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -178,14 +178,6 @@ impl ServerActor {
             .map_err(super::room_requests::stored)?;
         let agent = canonical_agent_id(agent).map_or(agent, |canonical| canonical);
         validate_work_type(&order, request)?;
-        if !order
-            .iter()
-            .any(|row| canonical_agent_id(&row.agent) == Some(agent))
-        {
-            if let Some(id) = self.dispatch_exception(chat, agent, request).await? {
-                return Ok(Some(id));
-            }
-        }
         let Some(row) = order.iter().find(|row| {
             canonical_agent_id(&row.agent) == Some(agent)
                 && choice
@@ -194,6 +186,11 @@ impl ServerActor {
                     .is_none_or(|model| row.model.as_ref() == Some(model))
                 && allows_work_type(row, request)
         }) else {
+            // The user's own words allow the Agent, whichever of the agent,
+            // model or work type the list does not have.
+            if let Some(id) = self.dispatch_exception(chat, agent, request).await? {
+                return Ok(Some(id));
+            }
             let allowed = order
                 .iter()
                 .filter(|row| allows_work_type(row, request))
@@ -211,6 +208,33 @@ impl ServerActor {
         choice.model = choice.model.take().or_else(|| row.model.clone());
         choice.effort = choice.effort.take().or_else(|| row.effort.clone());
         Ok(None)
+    }
+
+    /// A message to an Agent that no Bot dispatched is new work for it, also
+    /// when it goes by its Terminal and not by an assignment.
+    pub(super) async fn check_new_terminal_work(
+        &self,
+        generation: &str,
+        handle: &str,
+    ) -> HostResult<()> {
+        if self.calling_bot(generation).await.is_err() {
+            return Ok(());
+        }
+        let Some(session) = self.sessions.get(handle) else {
+            return Ok(());
+        };
+        let dispatched = self
+            .runtime_store
+            .bot_assignment_of_session(handle, session.instance_id())
+            .await
+            .map_err(super::room_requests::stored)?
+            .is_some_and(|item| item.is_of_a_bot() || item.profile_id != FOLLOWED_AGENT);
+        let Some(agent) = self.agent_in(handle).filter(|_| !dispatched) else {
+            return Ok(());
+        };
+        self.enforce_dispatch(None, &agent, &mut Default::default(), &Default::default())
+            .await
+            .map(drop)
     }
 
     fn waiting_for_confirmation(&self, workspace_id: &str, canonical_agent: &str) -> bool {

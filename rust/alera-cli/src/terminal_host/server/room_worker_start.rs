@@ -125,10 +125,15 @@ impl ServerActor {
         {
             return Err(HostError::state("Profile not allowed."));
         }
-        let choice = WorkerChoice {
+        let mut choice = WorkerChoice {
             model: request.model,
             effort: request.effort,
         };
+        // Work from another computer is held to the list of this one.
+        if peer.is_some() {
+            self.enforce_dispatch(None, &profile.agent_type, &mut choice, &Default::default())
+                .await?;
+        }
         // The app only offers what the Agent has, and its Terminal shows the rest.
         self.check_worker_choice(&profile, &choice)?;
         let free = self
@@ -329,7 +334,9 @@ impl ServerActor {
         if created.is_some() {
             // Checked when the task came, before its files.
             let body = serde_json::from_str(&pending.body).unwrap_or_default();
-            let choice = WorkerChoice::of(&body)?;
+            let mut choice = WorkerChoice::of(&body)?;
+            self.enforce_dispatch(None, &profile.agent_type, &mut choice, &Default::default())
+                .await?;
             self.note_peer_choice(&id, &profile, &choice).await;
             let target = WorkerTarget {
                 dispatch: None,
