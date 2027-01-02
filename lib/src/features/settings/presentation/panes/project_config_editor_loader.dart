@@ -11,6 +11,9 @@ class const ProjectConfigEditorLoader({
   required final Future<ProjectConfig?> repoConfigFuture,
   required final String? saveError,
   required final bool saving,
+
+  /// Read after [seedEditor] ran, which may have opened the draft.
+  required final bool Function() unsaved,
   required final ({
     List<EditableCopyRule> copyRules,
     List<String> setupCommands,
@@ -46,6 +49,7 @@ class const ProjectConfigEditorLoader({
         onPromptAppendChanged: onPromptAppendChanged,
         saveError: saveError,
         saving: saving,
+        unsaved: unsaved(),
         updateCopyRule: updateCopyRule,
         removeCopyRule: removeCopyRule,
         addCopyRule: addCopyRule,
@@ -78,6 +82,7 @@ class const ProjectConfigEditorLoader({
             onPromptAppendChanged: onPromptAppendChanged,
             saveError: saveError,
             saving: saving,
+            unsaved: unsaved(),
             updateCopyRule: updateCopyRule,
             removeCopyRule: removeCopyRule,
             addCopyRule: addCopyRule,
@@ -102,6 +107,7 @@ class const ProjectConfigEditorLoader({
           onPromptAppendChanged: onPromptAppendChanged,
           saveError: saveError,
           saving: saving,
+          unsaved: unsaved(),
           updateCopyRule: updateCopyRule,
           removeCopyRule: removeCopyRule,
           addCopyRule: addCopyRule,

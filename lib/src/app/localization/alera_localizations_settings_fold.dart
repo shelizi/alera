@@ -27,6 +27,8 @@ const Map<String, String> _traditionalChineseSettingsFold = <String, String>{
       '這會把終端機的所有設定還原為預設值，包括字型、主題與顏色、捲動紀錄、剪貼簿、關閉確認，以及 Runtime Host 保持開啟多久。',
   'This restores every shortcut you changed or disabled. The choice for a focused terminal is kept.':
       '這會還原你修改或停用過的所有快速鍵。終端機取得焦點時的選擇會保留。',
+  'Unsaved': '未儲存',
+  'Repo File': '儲存庫檔案',
 };
 
 const Map<String, String> _simplifiedChineseSettingsFold = <String, String>{
@@ -56,6 +58,8 @@ const Map<String, String> _simplifiedChineseSettingsFold = <String, String>{
       '这会把终端的所有设置还原为默认值，包括字体、主题与颜色、滚动记录、剪贴板、关闭确认，以及 Runtime Host 保持开启多久。',
   'This restores every shortcut you changed or disabled. The choice for a focused terminal is kept.':
       '这会还原你修改或停用过的所有快捷键。终端获得焦点时的选择会保留。',
+  'Unsaved': '未保存',
+  'Repo File': '仓库文件',
 };
 
 const Map<String, String> _japaneseSettingsFold = <String, String>{
@@ -82,4 +86,6 @@ const Map<String, String> _japaneseSettingsFold = <String, String>{
   'This restores every Terminal setting to its default, including font, theme and colors, scrollback, clipboard, close confirmation and how long the Runtime Host stays open.': 'ターミナルのすべての設定を既定に戻します。フォント、テーマと色、スクロールバック、クリップボード、終了の確認、Runtime Host を開いておく時間も含まれます。',
   'This restores every shortcut you changed or disabled. The choice for a focused terminal is kept.':
       '変更または無効にしたすべてのショートカットを元に戻します。ターミナルにフォーカスがあるときの選択は保持されます。',
+  'Unsaved': '未保存',
+  'Repo File': 'リポジトリのファイル',
 };

@@ -1,3 +1,4 @@
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/feedback/alera_empty_state.dart';
@@ -10,6 +11,7 @@ import 'package:alera/src/features/projects/domain/project_config_paths.dart';
 import 'package:alera/src/features/projects/domain/project_selection_order.dart';
 import 'package:alera/src/features/automations/presentation/automation_policy_sections.dart';
 import 'package:alera/src/shared/git_hosting/domain/git_hosting_provider.dart';
+import 'package:alera/src/features/settings/presentation/panes/project_config_drafts.dart';
 import 'package:alera/src/features/settings/presentation/panes/project_config_editor.dart';
 import 'package:alera/src/features/settings/presentation/panes/project_config_editor_loader.dart';
 import 'package:flutter/material.dart';
@@ -25,14 +27,11 @@ class const ProjectSettingsPane({super.key, final String? initialProjectId})
 class _ProjectSettingsPaneState extends ConsumerState<ProjectSettingsPane> {
   String? _selectedProjectId;
   String? _editingProjectId;
-  String? _seedSignature;
-  List<EditableCopyRule> _copyRules = const <EditableCopyRule>[];
-  List<String> _setupCommands = const <String>[];
-  String _promptAppend = '';
-  GitHostingProvider? _gitHostingProvider;
+  late final ProjectConfigDrafts _drafts = ProjectConfigDrafts.of(
+    ProviderScope.containerOf(context, listen: false),
+  );
   final Map<String, Future<ProjectConfig?>> _repoConfigFutures =
       <String, Future<ProjectConfig?>>{};
-  String? _saveError;
   bool _saving = false;
 
   @override
@@ -70,11 +69,12 @@ class _ProjectSettingsPaneState extends ConsumerState<ProjectSettingsPane> {
                   projects: orderedProjects,
                   selectedProjectId: selected.id,
                   overrideProjectIds: overrides.keys.toSet(),
+                  unsavedProjectIds: <String>{
+                    for (final project in orderedProjects)
+                      if (_drafts[project.id]?.isUnsaved ?? false) project.id,
+                  },
                   onSelect: (project) {
-                    setState(() {
-                      _selectedProjectId = project.id;
-                      _saveError = null;
-                    });
+                    setState(() => _selectedProjectId = project.id);
                   },
                 ),
               ),
@@ -83,10 +83,13 @@ class _ProjectSettingsPaneState extends ConsumerState<ProjectSettingsPane> {
                   crossAxisAlignment: .stretch,
                   children: <Widget>[
                     ProjectConfigEditorLoader(
+                      // Fields must not carry text over to another project.
+                      key: ValueKey<String>('project-config-${selected.id}'),
                       project: selected,
+                      unsaved: () => _drafts[selected.id]?.isUnsaved ?? false,
                       overrideConfig: overrides[selected.id],
                       repoConfigFuture: _repoConfigFuture(selected),
-                      saveError: _saveError,
+                      saveError: _drafts[selected.id]?.saveError,
                       saving: _saving,
                       seedEditor: _seedEditor,
                       updateCopyRule: _updateCopyRule,
@@ -139,165 +142,128 @@ class _ProjectSettingsPaneState extends ConsumerState<ProjectSettingsPane> {
     GitHostingProvider? gitHostingProvider,
   })
   _seedEditor({required Project project, required ProjectConfig config}) {
-    final signature = projectConfigSignature(config);
-    if (_editingProjectId == project.id && _seedSignature == signature) {
-      return (
-        copyRules: _copyRules,
-        setupCommands: _setupCommands,
-        promptAppend: _promptAppend,
-        gitHostingProvider: _gitHostingProvider,
-      );
-    }
     _editingProjectId = project.id;
-    _seedSignature = signature;
-    _copyRules = <EditableCopyRule>[
-      for (final rule in config.worktree.copy)
-        EditableCopyRule(
-          from: rule.from,
-          to: rule.to ?? '',
-          overwrite: rule.overwrite,
-        ),
-    ];
-    _setupCommands = <String>[...config.worktree.setup];
-    _promptAppend = config.newWorkspace.promptAppend;
-    _gitHostingProvider = config.gitHostingProvider;
-    _saveError = null;
+    final draft = _drafts.open(project.id, config);
     return (
-      copyRules: _copyRules,
-      setupCommands: _setupCommands,
-      promptAppend: _promptAppend,
-      gitHostingProvider: _gitHostingProvider,
+      copyRules: draft.copyRules,
+      setupCommands: draft.setupCommands,
+      promptAppend: draft.promptAppend,
+      gitHostingProvider: draft.gitHostingProvider,
     );
   }
 
+  void _edit(void Function(ProjectConfigDraft draft) change) {
+    final draft = _drafts[_editingProjectId];
+    if (draft != null) {
+      setState(() => change(draft));
+    }
+  }
+
   void _setGitHostingProvider(GitHostingProvider? provider) {
-    setState(() => _gitHostingProvider = provider);
+    _edit((draft) => draft.gitHostingProvider = provider);
   }
 
   void _setPromptAppend(String value) {
-    setState(() => _promptAppend = value);
+    _edit((draft) => draft.promptAppend = value);
   }
 
   void _updateCopyRule(int index, EditableCopyRule rule) {
-    setState(() {
-      _copyRules = <EditableCopyRule>[
-        for (var i = 0; i < _copyRules.length; i += 1)
-          if (i == index) rule else _copyRules[i],
-      ];
+    _edit((draft) {
+      draft.copyRules = <EditableCopyRule>[...draft.copyRules]..[index] = rule;
     });
   }
 
   void _removeCopyRule(int index) {
-    setState(() {
-      _copyRules = <EditableCopyRule>[
-        for (var i = 0; i < _copyRules.length; i += 1)
-          if (i != index) _copyRules[i],
-      ];
+    _edit((draft) {
+      draft.copyRules = <EditableCopyRule>[...draft.copyRules]..removeAt(index);
     });
   }
 
   void _addCopyRule() {
-    setState(() {
-      _copyRules = <EditableCopyRule>[..._copyRules, const EditableCopyRule()];
+    _edit((draft) {
+      draft.copyRules = <EditableCopyRule>[
+        ...draft.copyRules,
+        const EditableCopyRule(),
+      ];
     });
   }
 
   void _updateSetupCommand(int index, String command) {
-    setState(() {
-      _setupCommands = <String>[
-        for (var i = 0; i < _setupCommands.length; i += 1)
-          if (i == index) command else _setupCommands[i],
-      ];
+    _edit((draft) {
+      draft.setupCommands = <String>[...draft.setupCommands]..[index] = command;
     });
   }
 
   void _removeSetupCommand(int index) {
-    setState(() {
-      _setupCommands = <String>[
-        for (var i = 0; i < _setupCommands.length; i += 1)
-          if (i != index) _setupCommands[i],
-      ];
+    _edit((draft) {
+      draft.setupCommands = <String>[...draft.setupCommands]..removeAt(index);
     });
   }
 
   void _addSetupCommand() {
-    setState(() {
-      _setupCommands = <String>[..._setupCommands, ''];
+    _edit((draft) {
+      draft.setupCommands = <String>[...draft.setupCommands, ''];
     });
   }
 
   Future<void> _saveOverride(Project project) async {
-    final config = _buildConfig();
+    final draft = _drafts[project.id];
+    if (draft == null) {
+      return;
+    }
+    final config = _buildConfig(draft);
     if (config == null) {
       return;
     }
+    // Input typed while the save runs stays unsaved.
+    final saved = draft.state;
     setState(() {
       _saving = true;
-      _saveError = null;
+      draft.saveError = null;
     });
     try {
       await ref
           .read(projectConfigServiceProvider)
           .saveUiOverride(projectId: project.id, config: config);
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _saving = false;
-        _seedSignature = projectConfigSignature(config);
-      });
+      draft
+        ..savedState = saved
+        ..sourceSignature = projectConfigSignature(config);
     } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _saving = false;
-        _saveError = error.toString();
-      });
+      draft.saveError = error.toString();
+    }
+    if (mounted) {
+      setState(() => _saving = false);
     }
   }
 
   Future<void> _useRepoFile(Project project) async {
+    final draft = _drafts[project.id];
     setState(() {
       _saving = true;
-      _saveError = null;
+      draft?.saveError = null;
     });
     try {
       await ref.read(projectConfigServiceProvider).removeUiOverride(project.id);
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _saving = false;
-        _editingProjectId = null;
-        _seedSignature = null;
-        _copyRules = const <EditableCopyRule>[];
-        _setupCommands = const <String>[];
-        _promptAppend = '';
-        _repoConfigFutures.remove(project.id);
-      });
+      _drafts.discard(project.id);
+      _repoConfigFutures.remove(project.id);
     } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _saving = false;
-        _saveError = error.toString();
-      });
+      draft?.saveError = error.toString();
+    }
+    if (mounted) {
+      setState(() => _saving = false);
     }
   }
 
-  ProjectConfig? _buildConfig() {
+  ProjectConfig? _buildConfig(ProjectConfigDraft draft) {
     final copyRules = <WorktreeCopyRule>[];
-    for (var i = 0; i < _copyRules.length; i += 1) {
-      final rule = _copyRules[i];
+    for (final rule in draft.copyRules) {
       final from = rule.from.trim();
       final to = rule.to.trim();
       if (from.isEmpty && to.isEmpty) {
         continue;
       }
       if (from.isEmpty) {
-        setState(() => _saveError = 'Copy source is required');
+        setState(() => draft.saveError = 'Copy source is required');
         return null;
       }
       try {
@@ -311,7 +277,7 @@ class _ProjectSettingsPaneState extends ConsumerState<ProjectSettingsPane> {
           ),
         );
       } on ProjectConfigPathException catch (error) {
-        setState(() => _saveError = error.message);
+        setState(() => draft.saveError = error.message);
         return null;
       }
     }
@@ -320,12 +286,12 @@ class _ProjectSettingsPaneState extends ConsumerState<ProjectSettingsPane> {
       worktree: WorktreeSetupConfig(
         copy: copyRules,
         setup: <String>[
-          for (final command in _setupCommands)
+          for (final command in draft.setupCommands)
             if (command.trim().isNotEmpty) command.trim(),
         ],
       ),
-      newWorkspace: NewWorkspaceConfig(promptAppend: _promptAppend.trim()),
-      gitHostingProvider: _gitHostingProvider,
+      newWorkspace: NewWorkspaceConfig(promptAppend: draft.promptAppend.trim()),
+      gitHostingProvider: draft.gitHostingProvider,
     );
   }
 }
@@ -334,6 +300,7 @@ class const _ProjectConfigProjectList({
   required final List<Project> projects,
   required final String selectedProjectId,
   required final Set<String> overrideProjectIds,
+  required final Set<String> unsavedProjectIds,
   required final ValueChanged<Project> onSelect,
 }) extends StatelessWidget {
   @override
@@ -374,12 +341,20 @@ class const _ProjectConfigProjectList({
                         ),
                         const SizedBox(height: AleraTokens.space2),
                         Text(
-                          overrideProjectIds.contains(project.id)
-                              ? 'UI Override'
-                              : 'Repo File',
+                          <String>[
+                            context.tr(
+                              overrideProjectIds.contains(project.id)
+                                  ? 'UI Override'
+                                  : 'Repo File',
+                            ),
+                            if (unsavedProjectIds.contains(project.id))
+                              context.tr('Unsaved'),
+                          ].join(' · '),
                           overflow: .ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
-                            color: AleraTokens.foregroundMuted,
+                            color: unsavedProjectIds.contains(project.id)
+                                ? AleraTokens.warning
+                                : AleraTokens.foregroundMuted,
                           ),
                         ),
                       ],

@@ -33,6 +33,7 @@ class const ProjectConfigEditor({
   required final GitHostingProvider? gitHostingProvider,
   required final ValueChanged<GitHostingProvider?> onGitHostingProviderChanged,
   final String? sourceError,
+  final bool unsaved = false,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -173,6 +174,16 @@ class const ProjectConfigEditor({
             saveError!,
             style: theme.textTheme.bodySmall?.copyWith(
               color: AleraTokens.error,
+            ),
+          ),
+        ],
+        if (unsaved) ...<Widget>[
+          const SizedBox(height: AleraTokens.space12),
+          Text(
+            context.tr('Unsaved changes'),
+            textAlign: .right,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AleraTokens.warning,
             ),
           ),
         ],
