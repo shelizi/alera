@@ -362,8 +362,27 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('management-room-panel-board')));
     await settle(tester);
-    expect(card('starts'), findsOneWidget);
+    // What waits for a check is first.
+    expect(card('told'), findsOneWidget);
     expect(find.text('Close'), findsNothing);
+
+    // Finished work is a count, which says that some of it failed.
+    final done = find.byKey(const Key('management-room-board-done'));
+    final sections = find.descendant(
+      of: find.byKey(const Key('management-room-board-sections')),
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(done, 120, scrollable: sections.first);
+    expect(_in(done, '2'), findsOneWidget);
+    expect(_in(done, '1 failed'), findsOneWidget);
+    expect(card('fine'), findsNothing);
+    await tester.tap(done);
+    await settle(tester);
+    await tester.scrollUntilVisible(
+      card('fine'),
+      120,
+      scrollable: sections.first,
+    );
     await close(tester);
   });
 
