@@ -23,6 +23,10 @@ use crate::terminal_host::orchestration::agent_profile_launch_snapshot::{
 
 const CLIENT_MUTATION_ID_MAX_BYTES: usize = 128;
 
+/// Under whose name the Host keeps the receipts of launches it starts itself.
+/// No request of a client can reach it.
+const HOST_CALLER_SCOPE: &str = "host:self";
+
 /// Same digest for interactive Profile creation and read-only reconciliation.
 pub(super) fn interactive_profile_open_digest(workspace_id: &str, profile_id: &str) -> String {
     let digest = agent_profile_launch_payload_digest(workspace_id, profile_id, "", None, false);
@@ -53,8 +57,58 @@ impl ServerActor {
         client_id: Option<u64>,
         payload: &Value,
     ) -> HostResult<Value> {
-        self.launch_agent_profile_inner(client_id, payload, None, false)
+        self.launch_agent_profile_inner(client_id, payload, None, false, false)
             .await
+    }
+
+    /// A launch the Host decides on by itself, with a `clientMutationId` so
+    /// that it cannot start twice.
+    pub(super) async fn launch_agent_profile_of_host(
+        &mut self,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        self.launch_agent_profile_inner(None, payload, None, false, true)
+            .await
+    }
+
+    /// What of a launch can be known before it is tried, for callers that give
+    /// something up in order to launch.
+    pub(super) async fn check_agent_profile_launch(
+        &self,
+        workspace_id: &str,
+        profile_id: &str,
+        choice: &WorkerChoice,
+    ) -> HostResult<()> {
+        let workspace = self
+            .runtime_store
+            .find_workspace(workspace_id)
+            .await
+            .map_err(|error| HostError::state(error.to_string()))?
+            .filter(|workspace| workspace.status == WorkspaceStatus::Active)
+            .ok_or_else(|| HostError::state("The workspace is not active."))?;
+        let config = crate::project_management::effective_project_config(
+            &self.runtime_store,
+            &workspace.project_id,
+        )
+        .await
+        .map_err(|error| HostError::state(error.to_string()))?;
+        if let Some(error) = config.error {
+            return Err(HostError::state(format!(
+                "Could not load project configuration: {error}"
+            )));
+        }
+        let mut profile = dispatch_profile(&self.runtime_store, profile_id)
+            .await?
+            .ok_or_else(|| HostError::state(format!("Agent profile not found: {profile_id}")))?;
+        choice.apply(&mut profile)?;
+        if agent_descriptor(&profile.agent_type).is_none() {
+            return Err(HostError::format(format!(
+                "Unsupported agent type: {}",
+                profile.agent_type
+            )));
+        }
+        launch_for_profile(&profile).map_err(HostError::format)?;
+        Ok(())
     }
 
     /// Open an interactive profile without injecting a task or append prompt.
@@ -72,7 +126,8 @@ impl ServerActor {
         {
             return Err(HostError::format("Interactive Agent open accepts no task or automation fields."));
         }
-        self.launch_agent_profile_inner(Some(client_id), payload, None, true).await
+        self.launch_agent_profile_inner(Some(client_id), payload, None, true, false)
+            .await
     }
 
     /// Called exclusively after the local Host verified the exact original
@@ -83,7 +138,7 @@ impl ServerActor {
         payload: &Value,
         verified: VerifiedHistoryResume,
     ) -> HostResult<Value> {
-        self.launch_agent_profile_inner(Some(client_id), payload, Some(verified), false)
+        self.launch_agent_profile_inner(Some(client_id), payload, Some(verified), false, false)
             .await
     }
 
@@ -93,6 +148,7 @@ impl ServerActor {
         payload: &Value,
         verified_history: Option<VerifiedHistoryResume>,
         open_only: bool,
+        of_host: bool,
     ) -> HostResult<Value> {
         let workspace_id = required_non_blank(payload, "workspaceId")?;
         if !self.mutation_queue.permits_workspace_execution(
@@ -132,6 +188,9 @@ impl ServerActor {
         let caller_scope = client_mutation_id
             .as_ref()
             .map(|_| {
+                if of_host {
+                    return Ok(HOST_CALLER_SCOPE.to_owned());
+                }
                 client_id
                     .ok_or_else(|| {
                         HostError::unauthorized(

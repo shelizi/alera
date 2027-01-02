@@ -356,6 +356,16 @@ impl ServerActor {
             self.notify_handover_once(item, pause, now).await?;
             return Ok(false);
         };
+        // Whatever can be known to stop the start is asked before the Agent is
+        // ended, because ending it cannot be taken back.
+        if let Err(error) = self
+            .check_agent_profile_launch(&workspace.workspace_id, &profile.id, &effective_choice)
+            .await
+        {
+            tracing::warn!("a quota handover cannot start its Agent: {error}");
+            self.notify_handover_once(item, pause, now).await?;
+            return Ok(false);
+        }
         // Ending the Agent forgets what it last said.
         let last_words = item.report.clone().or_else(|| {
             item.session_id

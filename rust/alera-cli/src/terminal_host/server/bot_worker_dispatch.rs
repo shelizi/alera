@@ -463,7 +463,14 @@ impl ServerActor {
             _ => tracing::warn!("a new work was not found"),
         }
         let before = self.workspace_tab_ids(&workspace.workspace_id).await;
-        let mut outcome = match self.launch_agent_profile(client_id, request).await {
+        // Without a client it is the Host that starts, as itself.
+        let launched = match client_id {
+            None if request.get("clientMutationId").is_some() => {
+                self.launch_agent_profile_of_host(request).await
+            }
+            _ => self.launch_agent_profile(client_id, request).await,
+        };
+        let mut outcome = match launched {
             Ok(result) => self.started_worker(&workspace.workspace_id, &result),
             Err(error)
                 if error.error_code()

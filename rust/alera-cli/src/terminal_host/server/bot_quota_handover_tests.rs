@@ -571,3 +571,88 @@ async fn a_long_handover_prompt_keeps_the_task_limit_and_its_ending() {
     assert!(prompt.len() <= alera_core::runtime::MAX_TASK_BYTES);
     assert!(prompt.ends_with("continue from where it stopped.\n"));
 }
+
+/// An Agent that stopped for quota, with `codex` first in the dispatch order.
+async fn paused_with_a_replacement() -> (Fixture, DateTime<Utc>) {
+    let (mut fixture, _typed) = setup_worker("agy").await;
+    hook(&mut fixture, "agy", NATIVE, "PreInvocation", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 3 hours");
+    hook(&mut fixture, "agy", NATIVE, "Stop", "").await;
+    fixture
+        .actor
+        .runtime_store
+        .set_bot_dispatch_order(serde_json::from_value(json!([{"agent": "codex"}])).unwrap())
+        .await
+        .unwrap();
+    (fixture, Utc::now())
+}
+
+async fn hand_over(fixture: &mut Fixture, now: DateTime<Utc>) -> bool {
+    let store = fixture.actor.runtime_store.clone();
+    let item = store.bot_assignment("assignment").await.unwrap().unwrap();
+    let pause = store.bot_quota_pause("assignment").await.unwrap().unwrap();
+    fixture
+        .actor
+        .try_quota_handover(&item, &pause, QuotaHandoverMode::Auto, now)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_handover_ends_the_old_agent_and_starts_the_new_one_once() {
+    let (mut fixture, now) = paused_with_a_replacement().await;
+    assert!(hand_over(&mut fixture, now).await);
+    assert!(!fixture.actor.sessions.contains_key("recipient"));
+
+    let store = fixture.actor.runtime_store.clone();
+    let handover = store
+        .quota_handover_of("assignment")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(handover.state, "done");
+    let new = store
+        .bot_assignment(&handover.new_assignment_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(new.tab_id.is_some(), "{:?}", new.state);
+
+    // A restart finds nothing left to start.
+    let tabs = store.list_workspace_tabs("workspace").await.unwrap().len();
+    fixture
+        .actor
+        .settle_interrupted_quota_handovers(now + Duration::minutes(1))
+        .await
+        .unwrap();
+    assert!(!hand_over(&mut fixture, now + Duration::minutes(2)).await);
+    assert_eq!(
+        store.list_workspace_tabs("workspace").await.unwrap().len(),
+        tabs
+    );
+}
+
+#[tokio::test]
+async fn a_replacement_that_cannot_start_leaves_the_old_agent_running() {
+    let (mut fixture, now) = paused_with_a_replacement().await;
+    // Chosen for the order, but not a profile the launch can find.
+    let gone = serde_json::from_value(json!({"id":"gone","name":"Gone","agentType":"codex",
+        "command":"echo","createdAt":now,"updatedAt":now}))
+    .unwrap();
+    let gone: alera_core::runtime::AgentProfile = gone;
+    fixture.actor.rooms.dispatch_profile_lookup =
+        Some(std::sync::Arc::new(move |_| Some(gone.clone())));
+    assert!(!hand_over(&mut fixture, now).await);
+    assert!(fixture.actor.sessions.contains_key("recipient"));
+    let store = fixture.actor.runtime_store.clone();
+    assert!(store
+        .quota_handover_of("assignment")
+        .await
+        .unwrap()
+        .is_none());
+}
