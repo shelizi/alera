@@ -211,6 +211,7 @@ managementAgent.sessionHistory	local	Core	Available	None	-
 managementAgent.sessionStatus	local	Core	Available	None	-
 managementAgent.sessions	local	Core	Available	None	-
 managementAgent.setBotDispatchOrder	local	Core	Available	None	-
+managementAgent.setBotQuotaAutoResume	local	Core	Available	None	-
 managementAgent.setBotReportFormat	local	Core	Available	None	-
 managementAgent.setBotWakesADay	local	Core	Available	None	-
 managementAgent.setBotWorkPaused	local	Core	Available	None	-
@@ -335,6 +336,7 @@ mobile.management.sessionHistory	phone	Core	Available	None	-
 mobile.management.sessionStatus	phone	Core	Available	None	-
 mobile.management.sessions	phone	Core	Available	None	-
 mobile.management.setBotDispatchOrder	phone	Core	Available	None	-
+mobile.management.setBotQuotaAutoResume	phone	Core	Available	None	-
 mobile.management.setBotReportFormat	phone	Core	Available	None	-
 mobile.management.setBotWakesADay	phone	Core	Available	None	-
 mobile.management.setBotWorkerLimit	phone	Core	Available	None	-

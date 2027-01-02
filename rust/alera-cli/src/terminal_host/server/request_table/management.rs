@@ -577,6 +577,14 @@ pub(super) const REQUESTS: &[Request] = &[
     .needs("mobileManagementRoomsV1")
     .on_desktop(),
     management(
+        "mobile.management.setBotQuotaAutoResume",
+        MOBILE,
+        Control,
+        &["enabled"],
+    )
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
+    management(
         "mobile.management.setBotReportFormat",
         MOBILE,
         Control,

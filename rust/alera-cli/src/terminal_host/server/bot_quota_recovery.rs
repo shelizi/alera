@@ -2,12 +2,17 @@
 //! keeps messages queued while a quota/upgrade menu is open, notifies the lead
 //! with the reason and explicit reset time, and sends one automatic resume when
 //! the reset time arrives and the Terminal is safe for input.
+use super::bot_quota_recovered::{
+    account_quota_state, resolve_worker_account_key, AccountQuotaState,
+};
 use super::quota_screen::{
     classify_quota_text, inspect_terminal_quota, parse_osc_7501_latest, raw_has_quota_menu,
     screen_is_safe_to_resume, Osc7501Status, QuotaScreenReading,
 };
+use super::room_requests::parse;
 use super::ServerActor;
-use crate::agent_quota::{agent_quota_verdict, QuotaVerdict};
+use crate::agent_quota::{agent_quota_verdict, quota_can_be_read, QuotaVerdict};
+use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_presence::{AgentPresence, AgentPresenceState};
 use crate::terminal_host::session::Session;
 use alera_core::agent_descriptor::canonical_agent_id;
@@ -17,6 +22,14 @@ use alera_core::runtime::{
 };
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct QuotaAutoResumeRequest {
+    enabled: bool,
+}
 
 pub(super) const QUOTA_MENU_WORKER: &str = "Not sent yet: the Agent is stopped at a quota menu. Close the menu in its Terminal; Alera never chooses upgrade or model options.";
 pub(super) const QUOTA_WAIT_WORKER: &str = "Not sent yet: the Agent is paused because its quota or rate limit was reached. Waiting until it resets or you continue it in its Terminal.";
@@ -87,6 +100,16 @@ pub(super) fn quota_wake_detail(pause: &BotQuotaPause, menu_reminder: bool) -> S
 }
 
 impl ServerActor {
+    pub(super) async fn set_bot_quota_auto_resume(&self, payload: &Value) -> HostResult<Value> {
+        let request: QuotaAutoResumeRequest = parse(payload)?;
+        self.runtime_store
+            .set_bot_quota_auto_resume(request.enabled)
+            .await
+            .map_err(|error| HostError::state(error.to_string()))?;
+        self.notice_room(None);
+        Ok(json!({"saved": true}))
+    }
+
     pub(super) fn session_has_quota_menu(&self, session_id: &str) -> bool {
         self.sessions.get(session_id).is_some_and(|session| {
             let raw = session_tail(session);
@@ -247,6 +270,15 @@ impl ServerActor {
             return Ok(false);
         };
         let store = &self.runtime_store;
+        let tab = match item.tab_id.as_deref() {
+            Some(tab_id) => store.find_workspace_tab(tab_id).await.ok().flatten(),
+            None => None,
+        };
+        let cached_view = self.cached_quota_view().await.ok();
+        let account_key = match (canonical_agent_id(&item.agent_type), cached_view.as_ref()) {
+            (Some(agent), Some(view)) => resolve_worker_account_key(tab.as_ref(), agent, view),
+            _ => None,
+        };
         let (pause, is_new) = store
             .record_bot_quota_pause(
                 NewBotQuotaPause {
@@ -262,7 +294,7 @@ impl ServerActor {
                     session_instance: item.session_instance,
                     tab_id: item.tab_id.clone(),
                     conversation_id: item.conversation_id.clone(),
-                    account_key: None,
+                    account_key,
                 },
                 now,
             )
@@ -354,6 +386,10 @@ impl ServerActor {
 
     async fn drive_quota_pauses(&mut self, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
         let store = self.runtime_store.clone();
+        let auto_resume_enabled = store.bot_quota_auto_resume().await?;
+        let quota_settings = store.agent_quota_settings().await.unwrap_or_default();
+        let cached_view = self.cached_quota_view().await.ok();
+        let quota_read_at = self.quotas_read_at(now);
         let mut next: Option<DateTime<Utc>> = None;
         let mut sooner = |at: DateTime<Utc>| {
             next = Some(next.map_or(at, |known| known.min(at)));
@@ -400,12 +436,46 @@ impl ServerActor {
                     .set_quota_pause_menu_open(&pause.assignment_id, menu_open, now)
                     .await?;
             }
-            let Some(resets_at) = pause.resets_at else {
-                // Unknown reset time: notify only, never auto-retry.
+            if !auto_resume_enabled {
                 continue;
+            }
+            let canonical = canonical_agent_id(&item.agent_type);
+            let readable_provider =
+                canonical.is_some_and(|agent| quota_can_be_read(agent, &quota_settings.enabled_providers));
+            let quota_state = match (readable_provider, canonical, cached_view.as_ref()) {
+                (true, Some(agent), Some(view)) => account_quota_state(
+                    view,
+                    agent,
+                    pause.account_key.as_deref(),
+                    pause.stopped_at,
+                    quota_read_at,
+                ),
+                _ => AccountQuotaState::Unreadable,
             };
-            if now < resets_at {
-                sooner(resets_at);
+            let ready = match quota_state {
+                AccountQuotaState::StillExhausted => {
+                    sooner(now + RECHECK_AFTER);
+                    false
+                }
+                AccountQuotaState::Recovered { .. } => match (pause.kind, pause.resets_at) {
+                    // For a rate limit with an explicit future cooldown, keep waiting
+                    // so an unrelated full weekly/5h bar cannot bypass the cooldown.
+                    (BotQuotaPauseKind::RateLimited, Some(resets_at)) if now < resets_at => {
+                        sooner(resets_at);
+                        false
+                    }
+                    _ => true,
+                },
+                AccountQuotaState::Unreadable => match pause.resets_at {
+                    Some(resets_at) if now < resets_at => {
+                        sooner(resets_at);
+                        false
+                    }
+                    Some(_) => true,
+                    None => false,
+                },
+            };
+            if !ready {
                 continue;
             }
             if store

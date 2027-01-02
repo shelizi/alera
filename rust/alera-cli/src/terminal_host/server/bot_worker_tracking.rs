@@ -202,11 +202,21 @@ impl ServerActor {
         {
             store.release_bot_report(&item.id).await?;
         }
-        if status.state == AgentPresenceState::Working
-            && !status.beside
-            && store.clear_bot_quota_pause(&item.id).await?
-        {
-            store.set_bot_assignment_last_error(&item.id, None).await?;
+        if status.state == AgentPresenceState::Working && !status.beside {
+            if let Some(pause) = store.bot_quota_pause(&item.id).await? {
+                // Keep a recently claimed auto-resume record so consecutiveAutoResumes
+                // survives if the worker immediately hits quota again.
+                let prompt = status.prompt.as_deref().map(str::trim).unwrap_or("");
+                let is_resume_start = pause.resumed_at.is_some_and(|at| {
+                    now - at <= chrono::Duration::seconds(60)
+                        && (prompt.is_empty()
+                            || prompt.starts_with(super::bot_quota_recovery::RESUME_PROMPT))
+                });
+                if !is_resume_start {
+                    store.clear_bot_quota_pause(&item.id).await?;
+                }
+                store.set_bot_assignment_last_error(&item.id, None).await?;
+            }
         }
         if status.state == AgentPresenceState::Done && under_way && status.failed {
             store
@@ -278,6 +288,8 @@ impl ServerActor {
         self.notice_bot_work(&item.bot_id);
         match (item.state, now_at.state) {
             (_, State::Reported) if new => {
+                // Real non-quota progress resets the consecutive auto-resume counter.
+                let _ = store.clear_bot_quota_pause(&now_at.id).await;
                 self.attach_assignment_report_pictures(&now_at.id).await;
                 self.show_work_changes(&now_at).await;
             }

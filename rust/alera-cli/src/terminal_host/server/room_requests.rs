@@ -39,6 +39,7 @@ const FEATURES: &[&str] = &[
     "dispatchOrder",
     "leadOrder",
     "reportFormat",
+    "quotaAutoResume",
     "keepWarm",
     "ensureLead",
     "recheckLead",
@@ -107,6 +108,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.setRoomReminder"
             | "managementAgent.setBotWorkerLimit"
             | "managementAgent.setBotDispatchOrder"
+            | "managementAgent.setBotQuotaAutoResume"
             | "managementAgent.setBotReportFormat"
             | "managementAgent.setRoomKeepWarm"
             | "managementAgent.recallRoomMessage"
@@ -317,6 +319,8 @@ impl ServerActor {
                             json!(self.lead_rotation().await.map_err(stored)?.order);
                         room["reportFormat"] =
                             json!(store.bot_report_format().await.map_err(stored)?);
+                        room["quotaAutoResume"] =
+                            json!(store.bot_quota_auto_resume().await.map_err(stored)?);
                         room["fuzzySearch"] =
                             json!(store.room_search_fuzzy().await.map_err(stored)?);
                         Ok::<_, HostError>(())
@@ -508,6 +512,7 @@ impl ServerActor {
             "managementAgent.setRoomReminder" => self.set_report_reminder(payload).await,
             "managementAgent.setBotWorkerLimit" => self.set_bot_worker_limit(payload).await,
             "managementAgent.setBotDispatchOrder" => self.set_bot_dispatch_order(payload).await,
+            "managementAgent.setBotQuotaAutoResume" => self.set_bot_quota_auto_resume(payload).await,
             "managementAgent.setBotReportFormat" => self.set_bot_report_format(payload).await,
             "managementAgent.setRoomUndo" => self.set_room_undo(payload).await,
             "managementAgent.takeBackRemoteWork" => {

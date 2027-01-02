@@ -124,11 +124,11 @@ impl ServerActor {
         let missed = times
             .time("missedFollowups", self.report_missed_followups(now))
             .await;
-        let quota = times
-            .time("quotaPauses", self.process_quota_pauses(now))
-            .await;
         let thresholds = times
             .time("quotaThresholds", self.process_quota_thresholds(now))
+            .await;
+        let quota = times
+            .time("quotaPauses", self.process_quota_pauses(now))
             .await;
         let usage = times.time("workUsage", self.measure_work_usage(now)).await;
         let left_todos = times

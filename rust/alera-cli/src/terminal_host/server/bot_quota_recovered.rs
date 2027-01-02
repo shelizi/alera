@@ -11,7 +11,7 @@ use crate::agent_quota::quota_can_be_read;
 use alera_core::agent_descriptor::canonical_agent_id;
 use alera_core::runtime::{
     BotQuotaPauseKind, NewQuotaRecoveryAlert, QuotaPauseReset, QuotaPeriodCycle, QuotaPeriodKey,
-    QuotaRecoveryWatch,
+    QuotaRecoveryWatch, WorkspaceTabRecord,
 };
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
@@ -32,7 +32,103 @@ const USED_UP_BELOW: f64 = 1.0;
 const SAME_RESET_MS: i64 = 2 * 60_000;
 const ROLLING_WATCH: i64 = 0;
 const ROLLING_LOW: f64 = 10.0;
-const ROLLING_USABLE: f64 = 25.0;
+pub(super) const ROLLING_USABLE: f64 = 25.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AccountQuotaState {
+    /// A readable reading taken strictly after `since` shows the account can work.
+    Recovered { read_at: DateTime<Utc> },
+    /// A readable reading shows the account is still exhausted or below rolling usable threshold.
+    StillExhausted,
+    /// No unambiguous readable reading for this account (disabled, unknown, stale, estimated,
+    /// multi-account without identity, or a pre-stop available reading).
+    Unreadable,
+}
+
+/// Resolves the account key used by `botQuotaAccountResumes` and quota cache matching.
+/// Returns `None` when multiple accounts exist and the tab does not identify one.
+pub(super) fn resolve_worker_account_key(
+    tab: Option<&WorkspaceTabRecord>,
+    agent: &str,
+    view: &Value,
+) -> Option<String> {
+    if agent == "agy" {
+        let pinned = tab
+            .and_then(|t| t.payload.get("agyAccountId"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty());
+        return Some(pinned.unwrap_or("default").to_owned());
+    }
+    let rows: Vec<&Value> = view["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["agent"].as_str() == Some(agent))
+        .collect();
+    if rows.len() == 1 {
+        return Some(account_of(rows[0]).0);
+    }
+    if rows.is_empty() {
+        return Some("default".to_owned());
+    }
+    // Multiple accounts exist: only match if the tab carries an explicit accountId.
+    let explicit = tab
+        .and_then(|t| {
+            t.payload
+                .get("accountId")
+                .or_else(|| t.payload.get("codexAccountId"))
+                .or_else(|| t.payload.get("claudeAccountId"))
+        })
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())?;
+    rows.iter()
+        .map(|row| account_of(row).0)
+        .find(|key| key == explicit)
+}
+
+/// Evaluates whether the worker's account quota has recovered strictly after `since`,
+/// reusing `is_readable`, `account_of`, `deciding_periods`, and `ROLLING_USABLE`.
+pub(super) fn account_quota_state(
+    view: &Value,
+    agent: &str,
+    account_key: Option<&str>,
+    since: DateTime<Utc>,
+    fallback_read_at: Option<DateTime<Utc>>,
+) -> AccountQuotaState {
+    let rows: Vec<&Value> = view["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["agent"].as_str() == Some(agent))
+        .collect();
+    let matched = match account_key {
+        Some(key) => rows
+            .into_iter()
+            .find(|row| account_of(row).0 == key),
+        None if rows.len() == 1 => Some(rows[0]),
+        None => None,
+    };
+    let Some(row) = matched.filter(|row| is_readable(row)) else {
+        return AccountQuotaState::Unreadable;
+    };
+    let (periods, can_work) = deciding_periods(row);
+    let rolling_ok = periods
+        .iter()
+        .all(|(period, left)| period["rolling"] != true || *left >= ROLLING_USABLE);
+    if !can_work || !rolling_ok {
+        return AccountQuotaState::StillExhausted;
+    }
+    let read_at = row["fetchedAt"]
+        .as_i64()
+        .and_then(DateTime::from_timestamp_millis)
+        .or(fallback_read_at);
+    match read_at {
+        Some(at) if at > since => AccountQuotaState::Recovered { read_at: at },
+        _ => AccountQuotaState::Unreadable,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Recovery {
@@ -173,7 +269,7 @@ fn rolling_recovery(
     }
 }
 
-fn is_readable(row: &Value) -> bool {
+pub(super) fn is_readable(row: &Value) -> bool {
     row["status"] == "ok" && row["estimated"] != true
 }
 
@@ -206,7 +302,7 @@ fn with_scope<'a>(periods: &'a [Value], scope: &str) -> Vec<(&'a Value, f64)> {
 /// The periods that decide whether the Agent can work. Limits of single models
 /// count only where the provider reports nothing else, and then a used up one
 /// hides the others, because it may be the one that matters.
-fn deciding_periods(row: &Value) -> (Vec<(&Value, f64)>, bool) {
+pub(super) fn deciding_periods(row: &Value) -> (Vec<(&Value, f64)>, bool) {
     let all = row["periods"]
         .as_array()
         .map(Vec::as_slice)
