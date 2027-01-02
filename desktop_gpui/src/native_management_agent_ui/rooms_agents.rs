@@ -134,7 +134,11 @@ impl NativeManagementPanel {
             }
         });
         let found = agents.filter(|offer| offer.matches(wanted));
-        let most = if wanted.is_empty() { FIRST_OFFERS } else { usize::MAX };
+        let most = if wanted.is_empty() {
+            FIRST_OFFERS
+        } else {
+            usize::MAX
+        };
         found.take(most).collect()
     }
 
@@ -154,7 +158,9 @@ impl NativeManagementPanel {
             } else {
                 "Loading…"
             };
-            return shell.child(muted().p_4().child(self.t(note))).into_any_element();
+            return shell
+                .child(muted().p_4().child(self.t(note)))
+                .into_any_element();
         };
         let project = self.rooms.open.as_deref().filter(|open| !open.is_empty());
         let worktree = self.rooms.worktree.as_deref();
@@ -183,13 +189,23 @@ impl NativeManagementPanel {
             )));
         for (label, agents) in [("Not in the Chat", outside), ("In the Chat", inside)] {
             if !agents.is_empty() {
-                let label = div().pt_2().font_weight(gpui::FontWeight::MEDIUM).child(self.t(label));
-                let rows = agents.into_iter().map(|agent| self.room_agent_row(agent, "room-agent", cx));
+                let label = div()
+                    .pt_2()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(self.t(label));
+                let rows = agents
+                    .into_iter()
+                    .map(|agent| self.room_agent_row(agent, "room-agent", cx));
                 list = list.child(label).children(rows.collect::<Vec<_>>());
             }
         }
         if nothing {
-            list = list.child(muted().py_4().text_center().child(self.t("No other Agent is open.")));
+            list = list.child(
+                muted()
+                    .py_4()
+                    .text_center()
+                    .child(self.t("No other Agent is open.")),
+            );
         }
         let problem = agents.problem.map(|problem| {
             let text = div().px_3().py_1().text_xs().text_color(rgb(AGENT_BLOCKED));
@@ -213,7 +229,10 @@ impl NativeManagementPanel {
             .filter(|agent| {
                 !agent.in_chat()
                     && !agent.closed
-                    && matches!(agent.state, WorkerActivity::Working | WorkerActivity::Waiting)
+                    && matches!(
+                        agent.state,
+                        WorkerActivity::Working | WorkerActivity::Waiting
+                    )
                     && project.is_none_or(|project| agent.project_id == project)
                     && worktree.is_none_or(|worktree| agent.workspace_id == worktree)
             })
@@ -261,9 +280,14 @@ impl NativeManagementPanel {
                 .on_click(cx.listener(move |panel, _, _, cx| panel.change_room_agent(&agent, cx)))
         });
         let sign = if quota_sign {
-            Some(icon(UiIcon::Gauge, 12., AGENT_WAITING).flex_shrink_0().into_any_element())
+            Some(
+                icon(UiIcon::Gauge, 12., AGENT_WAITING)
+                    .flex_shrink_0()
+                    .into_any_element(),
+            )
         } else {
-            busy.filter(|_| !agent.closed).map(|waits| self.busy_sign(waits))
+            busy.filter(|_| !agent.closed)
+                .map(|waits| self.busy_sign(waits))
         };
         div()
             .flex()

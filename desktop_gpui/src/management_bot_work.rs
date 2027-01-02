@@ -191,7 +191,10 @@ impl QuotaPause {
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned),
-            menu_open: obj.get("menuOpen").and_then(Value::as_bool).unwrap_or(false),
+            menu_open: obj
+                .get("menuOpen")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         })
     }
 
@@ -492,7 +495,10 @@ fn management_room_work_has_a_place_on_the_board() {
     let columns = |states: &[&str]| {
         let items = states.iter().map(|state| item(state, json!({})));
         let board = read_board(&json!({"assignments":items.collect::<Vec<_>>()})).unwrap();
-        board.iter().map(|item| item.state.column()).collect::<Vec<_>>()
+        board
+            .iter()
+            .map(|item| item.state.column())
+            .collect::<Vec<_>>()
     };
     assert_eq!(columns(&["preparing"]), [0]);
     assert_eq!(columns(&["running", "needsInput", "uncertain"]), [1, 1, 1]);
@@ -542,13 +548,23 @@ fn management_room_work_has_a_place_on_the_board() {
         let item = Assignment::read(&json!({"id":"a","state":"reported","botId":bot,
             "leadCheck":check}))
         .unwrap();
-        assert_eq!((item.label(), item.waits_for_user()), (words, waits), "{bot} {check}");
+        assert_eq!(
+            (item.label(), item.waits_for_user()),
+            (words, waits),
+            "{bot} {check}"
+        );
         assert_eq!(item.is_checked_by_bot(), !waits);
     }
     // What the user accepted before the button had another name stays.
     let before = "Accepted by the user in Alera.";
-    assert_eq!(label(of("accepted", "bot", json!("user"), before)), ("Accepted", None));
-    assert_eq!(label(of("accepted", "user", json!("user"), before)), ("Accepted", None));
+    assert_eq!(
+        label(of("accepted", "bot", json!("user"), before)),
+        ("Accepted", None)
+    );
+    assert_eq!(
+        label(of("accepted", "user", json!("user"), before)),
+        ("Accepted", None)
+    );
     assert_eq!(
         label(of("accepted", "user", json!("user"), MARKED_DONE)),
         ("Marked as Done", None)
@@ -556,7 +572,10 @@ fn management_room_work_has_a_place_on_the_board() {
     assert_eq!(read("accepted", later).label(), "Accepted");
     let of_bot = json!({"workerBotId":"b","activity":null});
     let of_bot = read("preparing", of_bot);
-    assert_eq!((of_bot.label(), of_bot.silent), ("Waiting for Its Turn", false));
+    assert_eq!(
+        (of_bot.label(), of_bot.silent),
+        ("Waiting for Its Turn", false)
+    );
     let working = json!({"activity":{"state":"working"}});
     assert!(!read("needsInput", working).waits());
 }
@@ -568,7 +587,8 @@ fn management_bot_work_reads_remote_host_state_and_inbound_source() {
         "from":"Laptop","remote":{"runtimeId":"studio","hostName":"Studio",
             "projectName":"Website","title":"Fix the app","contact":"offline",
             "stopping":true,"stopProblem":"Could not stop"}
-    })).unwrap();
+    }))
+    .unwrap();
     let remote = item.remote.unwrap();
     assert_eq!(remote.host_name, "Studio");
     assert_eq!(remote.project_name, "Website");

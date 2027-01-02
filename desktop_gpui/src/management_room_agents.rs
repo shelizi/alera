@@ -161,7 +161,9 @@ fn management_room_agents_offer_only_what_the_host_accepts() {
         for (key, value) in more.as_object().unwrap() {
             agent[key] = value.clone();
         }
-        read_room_agents(&json!({"agents":[agent]})).unwrap().remove(0)
+        read_room_agents(&json!({"agents":[agent]}))
+            .unwrap()
+            .remove(0)
     };
     let open = agent(json!({}));
     assert_eq!(open.quiet_label(), "Idle");
@@ -188,6 +190,8 @@ fn management_room_agents_offer_only_what_the_host_accepts() {
     ] {
         assert!(agent(more.clone()).change().is_none(), "{more}");
     }
-    assert!(agent(json!({"problem":"hooksOff"})).problem_note().is_some());
+    assert!(agent(json!({"problem":"hooksOff"}))
+        .problem_note()
+        .is_some());
     assert!(read_room_agents(&json!({})).is_none());
 }

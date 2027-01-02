@@ -104,9 +104,7 @@ pub(super) fn account_quota_state(
         .filter(|row| row["agent"].as_str() == Some(agent))
         .collect();
     let matched = match account_key {
-        Some(key) => rows
-            .into_iter()
-            .find(|row| account_of(row).0 == key),
+        Some(key) => rows.into_iter().find(|row| account_of(row).0 == key),
         None if rows.len() == 1 => Some(rows[0]),
         None => None,
     };

@@ -499,12 +499,7 @@ impl ServerActor {
                 .await?
         {
             self.runtime_store
-                .enqueue_quota_pause_wake(
-                    item,
-                    BotWakeCause::QuotaPaused,
-                    pause.pause_epoch,
-                    now,
-                )
+                .enqueue_quota_pause_wake(item, BotWakeCause::QuotaPaused, pause.pause_epoch, now)
                 .await?;
             self.notice_bot_work(&item.bot_id);
         }
@@ -529,7 +524,10 @@ impl ServerActor {
         if open_picker(&rendered.raw_lines).is_some() {
             return false;
         }
-        if !matches!(classify_screen(&rendered, &[]), ScreenDecision::DismissOnly { .. }) {
+        if !matches!(
+            classify_screen(&rendered, &[]),
+            ScreenDecision::DismissOnly { .. }
+        ) {
             return false;
         }
         self.queue_orchestration_control(session_id, b"\x1b")
@@ -634,15 +632,13 @@ impl ServerActor {
             };
             if let Some(halted_at) = acct_state.as_ref().and_then(|s| s.halted_at) {
                 let cleared = match quota_state {
-                    AccountQuotaState::Recovered { read_at } if read_at > halted_at => {
-                        !matches!(
-                            (pause.kind, pause.resets_at),
-                            (BotQuotaPauseKind::RateLimited, Some(at)) if now < at
-                        )
-                    }
-                    _ if !readable_provider => {
-                        pause.resets_at.is_some_and(|at| now >= at && at > halted_at)
-                    }
+                    AccountQuotaState::Recovered { read_at } if read_at > halted_at => !matches!(
+                        (pause.kind, pause.resets_at),
+                        (BotQuotaPauseKind::RateLimited, Some(at)) if now < at
+                    ),
+                    _ if !readable_provider => pause
+                        .resets_at
+                        .is_some_and(|at| now >= at && at > halted_at),
                     _ => false,
                 };
                 if !cleared {

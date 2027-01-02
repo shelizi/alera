@@ -512,7 +512,9 @@ impl ServerActor {
             "managementAgent.setRoomReminder" => self.set_report_reminder(payload).await,
             "managementAgent.setBotWorkerLimit" => self.set_bot_worker_limit(payload).await,
             "managementAgent.setBotDispatchOrder" => self.set_bot_dispatch_order(payload).await,
-            "managementAgent.setBotQuotaAutoResume" => self.set_bot_quota_auto_resume(payload).await,
+            "managementAgent.setBotQuotaAutoResume" => {
+                self.set_bot_quota_auto_resume(payload).await
+            }
             "managementAgent.setBotReportFormat" => self.set_bot_report_format(payload).await,
             "managementAgent.setRoomUndo" => self.set_room_undo(payload).await,
             "managementAgent.takeBackRemoteWork" => {

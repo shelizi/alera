@@ -754,7 +754,11 @@ async fn quota_menu_on_row_one_is_detected_and_never_receives_enter() {
     );
 }
 
-fn cache_snapshot(provider: &str, used_percent: f64, updated_at: chrono::DateTime<Utc>) -> serde_json::Value {
+fn cache_snapshot(
+    provider: &str,
+    used_percent: f64,
+    updated_at: chrono::DateTime<Utc>,
+) -> serde_json::Value {
     json!({
         "snapshots": [{
             "provider": provider,
@@ -948,7 +952,10 @@ async fn reset_time_reached_while_quota_still_exhausted_waits() {
         .actor
         .handle_room_tick(reset_at + Duration::seconds(15))
         .await;
-    assert!(typed().is_none(), "must wait while quota is still exhausted");
+    assert!(
+        typed().is_none(),
+        "must wait while quota is still exhausted"
+    );
 }
 
 #[tokio::test]

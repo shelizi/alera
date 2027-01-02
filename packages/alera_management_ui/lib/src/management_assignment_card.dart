@@ -93,7 +93,7 @@ Color managementWorkTint(ColorScheme colors, ManagementAssignment item) =>
     item.quotaPause != null
     ? ManagementColors.waiting
     : item.state == ManagementAssignmentState.reported &&
-        item.leadCheck == ManagementLeadCheck.checking
+          item.leadCheck == ManagementLeadCheck.checking
     ? ManagementColors.working
     : item.state == ManagementAssignmentState.reported && !item.waitsForUser
     ? colors.onSurfaceVariant

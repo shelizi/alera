@@ -462,8 +462,7 @@ impl NativeManagementPanel {
             let mixed = shows(WorkPart::Working)
                 && !busy.is_empty()
                 && (waiting > 0 || !quota_paused.is_empty() || !reports.is_empty());
-            let show_quota_heading =
-                shows(WorkPart::QuotaPaused) && !quota_paused.is_empty();
+            let show_quota_heading = shows(WorkPart::QuotaPaused) && !quota_paused.is_empty();
             let lead_todos = todos
                 .filter(|_| shows(WorkPart::Todos))
                 .map(|(label, rows)| div().child(self.list_heading(&label)).child(rows));

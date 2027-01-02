@@ -243,14 +243,14 @@ impl RuntimeStore {
         if let Some(old) = existing {
             if is_new_episode {
                 let next_epoch = old.pause_epoch + 1;
-                let limit_reached_at = if old.consecutive_auto_resumes >= MAX_CONSECUTIVE_AUTO_RESUMES
-                {
-                    old.limit_reached_at
-                        .map(format_timestamp)
-                        .or_else(|| Some(at.clone()))
-                } else {
-                    old.limit_reached_at.map(format_timestamp)
-                };
+                let limit_reached_at =
+                    if old.consecutive_auto_resumes >= MAX_CONSECUTIVE_AUTO_RESUMES {
+                        old.limit_reached_at
+                            .map(format_timestamp)
+                            .or_else(|| Some(at.clone()))
+                    } else {
+                        old.limit_reached_at.map(format_timestamp)
+                    };
                 sqlx::query(
                     "UPDATE botQuotaPauses SET botId=?,chatId=?,kind=?,reason=?,resetsAt=?,resetText=?,menuOpen=?,pauseEpoch=?,menuNotifiedAt=NULL,resumedAt=NULL,resumeMessageId=NULL,sessionId=?,sessionInstance=?,tabId=COALESCE(?,tabId),conversationId=COALESCE(?,conversationId),accountKey=COALESCE(?,accountKey),limitReachedAt=?,menuDismissEpoch=NULL,unverifiedNotifiedAt=NULL,stoppedAt=?,updatedAt=? WHERE assignmentId=?",
                 )
