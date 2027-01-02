@@ -317,12 +317,26 @@ bool managementIsSecretPath(String path) {
         part == 'appdata' ||
         part == 'library',
   );
-  final name = parts.last.trim();
+  return hidden || _isSecretFileName(parts.last.trim());
+}
+
+/// The names `is_secret_file_name` in `alera_core::sensitive_names` refuses.
+/// Both are held to `test/fixtures/secret_paths.json`.
+bool _isSecretFileName(String name) {
   final dot = name.lastIndexOf('.');
   final kind = dot < 0 ? '' : name.substring(dot + 1);
-  return hidden ||
+  return (name.startsWith('appsettings.') &&
+          name.endsWith('.json') &&
+          name != 'appsettings.json') ||
+      name.endsWith('.tfstate') ||
+      name.endsWith('.tfstate.backup') ||
+      name.endsWith('.kubeconfig') ||
+      const {'local.settings.json', 'kubeconfig'}.contains(name) ||
       name.contains('.env.') ||
-      const {'netrc', '_netrc', 'git-credentials'}.contains(name) ||
+      const {
+        'netrc', '_netrc', 'git-credentials', '.git-credentials', //
+        '.npmrc', '.pypirc',
+      }.contains(name) ||
       const [
         'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'credential', //
         'secret', 'password', 'token', 'apikey', 'api_key', 'api-key',
