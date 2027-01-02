@@ -262,7 +262,8 @@ impl ServerActor {
     ) -> Result<Facts> {
         let work = self.runtime_store.assignments_of_tab(tab).await?;
         let kept = all.tabs.get(tab);
-        let mut since = kept.and_then(|kept| kept.since);
+        let begun_again = kept.and_then(|kept| kept.since);
+        let mut since = begun_again;
         if since.is_none() {
             let record = self.runtime_store.find_workspace_tab(tab).await?;
             since = record.map(|record| record.created_at);
@@ -272,7 +273,9 @@ impl ServerActor {
             compactions: kept.map_or(0, |kept| kept.compactions),
             jobs: work
                 .iter()
-                .filter(|item| since.is_none_or(|since| item.created_at >= since))
+                // The first work of a tab is recorded just before its tab, so
+                // the first conversation counts all work of the tab.
+                .filter(|item| begun_again.is_none_or(|since| item.created_at >= since))
                 .count() as u32,
             hours: since.map_or(0, |since| (now - since).num_hours()),
             unfinished: work

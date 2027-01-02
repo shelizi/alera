@@ -136,3 +136,34 @@ async fn only_work_that_ended_for_good_is_over() {
     item.state = State::Stopped;
     assert!(unfinished(&item, true));
 }
+
+#[tokio::test]
+async fn the_first_work_of_a_tab_counts_although_it_is_older_than_the_tab() {
+    use crate::terminal_host::server::bot_worker_tracking_tests::working;
+    let fixture = working("claude").await;
+    let store = fixture.actor.runtime_store.clone();
+    let item = store.bot_assignment("assignment").await.unwrap().unwrap();
+    let tab = item.tab_id.clone().unwrap();
+    // As a launch does it: the assignment first, then the tab.
+    let mut record = store.find_workspace_tab(&tab).await.unwrap().unwrap();
+    record.created_at = item.created_at + Duration::milliseconds(5);
+    store.remove_workspace_tab(&tab).await.unwrap();
+    store.upsert_workspace_tab(record).await.unwrap();
+
+    let mut all = Renewals::default();
+    let facts = fixture
+        .actor
+        .renewal_facts(&all, &tab, &json!(null), Utc::now())
+        .await
+        .unwrap();
+    assert_eq!(facts.jobs, 1);
+
+    // A conversation Alera began anew does not count what came before it.
+    all.tabs.entry(tab.clone()).or_default().since = Some(Utc::now());
+    let facts = fixture
+        .actor
+        .renewal_facts(&all, &tab, &json!(null), Utc::now())
+        .await
+        .unwrap();
+    assert_eq!(facts.jobs, 0);
+}
