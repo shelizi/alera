@@ -2,7 +2,7 @@ use super::*;
 use crate::{database::DatabaseDriver, mcp_websocket::TransportSnapshot, mobile_relay::LivePeers};
 
 fn fixture() -> (tempfile::TempDir, Scope) {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = crate::private::test_directory::private_tempdir();
     let db = directory.path().join("fixture.sqlite");
     fs::write(&db, b"fixture").unwrap();
     let scope = Scope::new(

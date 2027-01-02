@@ -2,7 +2,7 @@ use super::*;
 use crate::mobile_relay::LivePeers;
 
 fn fixture() -> (tempfile::TempDir, Scope) {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = crate::private::test_directory::private_tempdir();
     let path = directory.path().join("source.sqlite");
     fs::write(&path, b"fixture").unwrap();
     let scope = Scope::new(
@@ -202,7 +202,7 @@ fn rejects_public_directories_and_symlinks() {
     fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o755)).unwrap();
     assert!(Writer::new(directory.path(), scope.clone()).is_err());
     fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
-    let other = tempfile::tempdir().unwrap();
+    let other = crate::private::test_directory::private_tempdir();
     symlink(other.path(), directory.path().join(DIRECTORY)).unwrap();
     assert!(Writer::new(directory.path(), scope.clone()).is_err());
     assert!(read(directory.path(), &scope, 100).is_err());

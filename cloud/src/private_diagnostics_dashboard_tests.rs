@@ -60,7 +60,7 @@ fn resource_charts_break_at_unknown_values_and_restarts() {
 
 #[test]
 fn export_refuses_existing_file_and_non_html_destination() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::private::test_directory::private_tempdir();
     let target = root.path().join("report.html");
     write_new(&target, "<html>first</html>").unwrap();
     assert!(write_new(&target, "<html>second</html>").is_err());

@@ -134,7 +134,7 @@ async fn web_account_create_reset_revoke_and_audit() {
 #[tokio::test]
 async fn web_settings_persist_reject_unknown_and_stale_revision() {
     let (dir, store, _, _) = fixture().await;
-    let state = tempfile::tempdir().unwrap();
+    let state = crate::private::test_directory::private_tempdir();
     let ops = Arc::new(
         Operations::new(
             Some(state.path().to_path_buf()),
@@ -231,7 +231,7 @@ async fn web_settings_persist_reject_unknown_and_stale_revision() {
 #[tokio::test]
 async fn web_backup_verify_restore_new_candidate_preserves_live_database() {
     let (dir, store, account, _) = fixture().await;
-    let state = tempfile::tempdir().unwrap();
+    let state = crate::private::test_directory::private_tempdir();
     store
         .set_policy(
             account,
@@ -334,7 +334,7 @@ const HOST: &str = "admin.example.test";
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 async fn fixture() -> (tempfile::TempDir, SqliteStore, Uuid, Router) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::private::test_directory::private_tempdir();
     let store = SqliteStore::open(&dir.path().join("relay.sqlite"))
         .await
         .unwrap();

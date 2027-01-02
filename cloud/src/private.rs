@@ -92,6 +92,9 @@ mod supervisor;
 mod supervisor_profile;
 #[path = "private_supervisor_recovery.rs"]
 mod supervisor_recovery;
+#[cfg(test)]
+#[path = "private_test_directory.rs"]
+mod test_directory;
 #[path = "private_web_admin.rs"]
 mod web_admin;
 use storage::PrivateStore;
