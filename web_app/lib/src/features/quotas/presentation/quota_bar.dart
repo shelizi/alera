@@ -32,9 +32,14 @@ class const QuotaBar({super.key, required final String runtimeId})
       ),
     );
     final snapshots = all ?? const <QuotaSnapshot>[];
+    final unset = [
+      for (final snapshot in snapshots)
+        if (snapshot.isUnset) snapshot,
+    ];
     final pinned = [
       for (final snapshot in snapshots)
-        if (!unpinned.contains(quotaKey(snapshot))) snapshot,
+        if (!snapshot.isUnset && !unpinned.contains(quotaKey(snapshot)))
+          snapshot,
     ];
     final style = Theme.of(context).textTheme.labelSmall
         ?.copyWith(color: AleraTokens.foregroundMuted);
@@ -75,7 +80,7 @@ class const QuotaBar({super.key, required final String runtimeId})
                     snapshots.isEmpty
                         ? context.tr(message)
                         : context.tr('{count} agent quotas', {
-                            'count': snapshots.length,
+                            'count': snapshots.length - unset.length,
                           }),
                   ),
                 ),
@@ -86,6 +91,12 @@ class const QuotaBar({super.key, required final String runtimeId})
               children: [
                 overview(null),
                 const _Line(),
+                if (unset.isNotEmpty)
+                  overview(
+                    context.tr('Other providers: {count}', {
+                      'count': unsetProviderCount(unset),
+                    }),
+                  ),
                 Flexible(
                   child: pinned.isEmpty
                       ? Padding(
@@ -166,7 +177,7 @@ class const _Summary({
               ),
             if (readings.isEmpty)
               Text(
-                'n/a',
+                snapshot.status == 'ok' ? 'n/a' : context.tr('Unavailable'),
                 style: mono(10, quotaColor(quotaLevel(snapshot, null))),
               ),
             for (final reading in readings)

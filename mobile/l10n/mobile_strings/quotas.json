@@ -179,6 +179,11 @@
     "未启用任何额度供应商。",
     "有効な利用枠プロバイダーがありません。"
   ],
+  "Not set up": [
+    "尚未設定",
+    "尚未设置",
+    "未セットアップ"
+  ],
   "Only variable names and availability leave the host.": [
     "只有變數名稱與可用狀態會離開主機。",
     "只有变量名称与可用状态会离开主机。",
@@ -188,6 +193,11 @@
     "開啟額度",
     "打开额度",
     "利用枠を開く"
+  ],
+  "Other providers: {count}": [
+    "其他 {count} 家",
+    "其他 {count} 家",
+    "その他のプロバイダー: {count} 件"
   ],
   "Pair a host or sign in to choose quota hosts.": [
     "配對主機或登入後即可選擇額度主機。",

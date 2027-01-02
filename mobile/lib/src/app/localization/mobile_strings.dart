@@ -5044,6 +5044,7 @@ const mobileStrings = <String, List<String>>{
     '完了した作業が足りず、1 件あたりの使用量はまだ分かりません',
   ],
   'Not reviewed': ['尚未檢查', '尚未检查', '未確認'],
+  'Not set up': ['尚未設定', '尚未设置', '未セットアップ'],
   'Not started': ['尚未開始', '尚未开始', '未開始'],
   'Nothing has been closed or deleted yet. Cancel keeps everything as it is.': [
     '目前還沒有關閉或刪除任何內容。選「取消」會維持原狀。',
@@ -5298,6 +5299,11 @@ const mobileStrings = <String, List<String>>{
     '元のワークスペースブランチは登録されたままです。',
   ],
   'Other Terminals': ['其他終端機', '其他终端', 'その他のターミナル'],
+  'Other providers: {count}': [
+    '其他 {count} 家',
+    '其他 {count} 家',
+    'その他のプロバイダー: {count} 件',
+  ],
   'Other worktree · {id}': [
     '其他 Worktree · {id}',
     '其他工作树 · {id}',

@@ -13,6 +13,7 @@ import 'package:alera_mobile/src/features/quotas/presentation/quota_display_labe
 import 'package:alera_mobile/src/features/quotas/presentation/quota_ordering.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/quota_hosts_settings_screen.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/quota_status_pill.dart';
+import 'package:alera_mobile/src/features/quotas/presentation/unset_quota_providers.dart';
 import 'package:alera_mobile/src/features/settings/application/host_settings_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -137,7 +138,11 @@ class const HomeQuotasSection({
       return const <Widget>[];
     }
 
-    final snapshots = sortedQuotaSnapshots(state.snapshots, settings: settings);
+    final all = sortedQuotaSnapshots(state.snapshots, settings: settings);
+    final unset = [
+      for (final snapshot in all)
+        if (snapshot.isUnset) snapshot,
+    ];
 
     return <Widget>[
       if (showHostHeading)
@@ -151,11 +156,15 @@ class const HomeQuotasSection({
             style: Theme.of(context).textTheme.titleSmall,
           ),
         ),
-      for (final snapshot in snapshots) ...<Widget>[
+      for (final snapshot in all.where((item) => !item.isUnset)) ...<Widget>[
         _HomeQuotaCard(
           snapshot: snapshot,
           onTap: () => _openQuotas(context, host),
         ),
+        const SizedBox(height: AleraTokens.spaceMd),
+      ],
+      if (unset.isNotEmpty) ...<Widget>[
+        UnsetQuotaProviders(unset: unset),
         const SizedBox(height: AleraTokens.spaceMd),
       ],
     ];
@@ -204,6 +213,18 @@ class const _HomeQuotaCard({
                   QuotaStatusPill(status: snapshot.status),
                 ],
               ),
+              if (snapshot.status != 'ok')
+                if (snapshot.error case final error?) ...<Widget>[
+                  const SizedBox(height: AleraTokens.spaceSm),
+                  Text(
+                    normalizeQuotaText(error),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: snapshot.status == 'stale'
+                          ? AleraTokens.warning
+                          : AleraTokens.error,
+                    ),
+                  ),
+                ],
               if (meters.isNotEmpty) ...<Widget>[
                 const SizedBox(height: AleraTokens.spaceMd),
                 for (var index = 0; index < meters.length; index++) ...<Widget>[

@@ -10,6 +10,7 @@ import 'package:alera_mobile/src/features/quotas/presentation/quota_forecast_sec
 import 'package:alera_mobile/src/features/quotas/presentation/quota_display_labels.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/quota_ordering.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/quota_status_pill.dart';
+import 'package:alera_mobile/src/features/quotas/presentation/unset_quota_providers.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/settings/application/host_settings_controller.dart';
 import 'package:flutter/material.dart';
@@ -92,7 +93,15 @@ class _QuotaListState extends ConsumerState<_QuotaList> {
     final settings = widget.settings;
     final dense = widget.dense;
     final onRefresh = widget.onRefresh;
-    final snapshots = sortedQuotaSnapshots(state.snapshots, settings: settings);
+    final all = sortedQuotaSnapshots(state.snapshots, settings: settings);
+    final snapshots = [
+      for (final snapshot in all)
+        if (!snapshot.isUnset) snapshot,
+    ];
+    final unset = [
+      for (final snapshot in all)
+        if (snapshot.isUnset) snapshot,
+    ];
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
@@ -111,7 +120,7 @@ class _QuotaListState extends ConsumerState<_QuotaList> {
             ),
             const SizedBox(height: AleraTokens.spaceMd),
           ],
-          if (snapshots.isEmpty)
+          if (all.isEmpty)
             const _EmptyQuotas()
           else
             for (final snapshot in snapshots) ...<Widget>[
@@ -120,6 +129,7 @@ class _QuotaListState extends ConsumerState<_QuotaList> {
                 height: dense ? AleraTokens.space8 : AleraTokens.spaceMd,
               ),
             ],
+          if (unset.isNotEmpty) UnsetQuotaProviders(unset: unset),
         ],
       ),
     );

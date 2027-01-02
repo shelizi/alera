@@ -19,6 +19,9 @@ class const QuotaReading({
 String quotaKey(QuotaSnapshot snapshot) =>
     '${snapshot.provider}:${snapshot.accountId}';
 
+int unsetProviderCount(List<QuotaSnapshot> unset) =>
+    unset.map((snapshot) => snapshot.provider).toSet().length;
+
 /// The account, where a provider can have more than one.
 String? quotaAccountLabel(QuotaSnapshot snapshot, List<QuotaSnapshot> all) {
   if (snapshot.provider == 'opencode') {

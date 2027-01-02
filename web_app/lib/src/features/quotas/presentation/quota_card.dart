@@ -109,10 +109,19 @@ class _QuotaListState extends ConsumerState<QuotaList> {
         (layout) => layout.unpinnedQuotas,
       ),
     );
+    // One account asked for by name is shown whatever its state.
+    final unset = [
+      for (final snapshot in shown)
+        if (only == null && snapshot.isUnset) snapshot,
+    ];
+    final cards = [
+      for (final snapshot in shown)
+        if (!unset.contains(snapshot)) snapshot,
+    ];
     return ListView.separated(
       shrinkWrap: !page,
       padding: EdgeInsets.all(page ? AleraTokens.space16 : AleraTokens.space12),
-      itemCount: shown.isEmpty ? 1 : shown.length,
+      itemCount: shown.isEmpty ? 1 : cards.length + (unset.isEmpty ? 0 : 1),
       separatorBuilder: (_, _) =>
           const Divider(color: AleraTokens.borderSubtle),
       itemBuilder: (_, index) {
@@ -127,16 +136,64 @@ class _QuotaListState extends ConsumerState<QuotaList> {
                 : 'No quota data',
           );
         }
-        final key = quotaKey(shown[index]);
+        if (index == cards.length) return _UnsetProviders(unset);
+        final key = quotaKey(cards[index]);
         return _Account(
           runtimeId: runtimeId,
-          snapshot: shown[index],
-          account: quotaAccountLabel(shown[index], all),
+          snapshot: cards[index],
+          account: quotaAccountLabel(cards[index], all),
           busy: quotas.isLoading,
           pinned: only != null || page ? null : !unpinned.contains(key),
           page: page,
         );
       },
+    );
+  }
+}
+
+/// The providers that were never set up on the Host, folded into one entry.
+class const _UnsetProviders(final List<QuotaSnapshot> unset)
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: AleraTokens.foregroundMuted);
+    return ExpansionTile(
+      title: Text(
+        context.tr('Other providers: {count}', {
+          'count': unsetProviderCount(unset),
+        }),
+        style: Theme.of(context).textTheme.titleSmall,
+      ),
+      shape: const Border(),
+      collapsedShape: const Border(),
+      tilePadding: EdgeInsets.zero,
+      expandedCrossAxisAlignment: .stretch,
+      children: [
+        for (final snapshot in unset)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AleraTokens.space8),
+            child: Row(
+              crossAxisAlignment: .start,
+              spacing: AleraTokens.space8,
+              children: [
+                QuotaIcon(snapshot.provider),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: .start,
+                    children: [
+                      Text(
+                        quotaProviderLabels[snapshot.provider] ??
+                            snapshot.provider,
+                      ),
+                      Tr(snapshot.error ?? 'Not set up', style: muted),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

@@ -35,6 +35,9 @@ class const QuotaSnapshot({
   final List<QuotaAmount> amounts = const <QuotaAmount>[],
   final QuotaForecast? forecast,
   final List<QuotaForecast> shortForecasts = const <QuotaForecast>[],
+
+  /// The Host holds no login or key for it and never read it.
+  final bool notSetUp = false,
 }) {
   factory fromJson(Map<String, Object?> json) {
     return QuotaSnapshot(
@@ -62,6 +65,7 @@ class const QuotaSnapshot({
         _ => null,
       },
       dataQuality: json['dataQuality'] as String?,
+      notSetUp: json['notSetUp'] == true,
       amounts: <QuotaAmount>[
         for (final item in json.objectList('amounts'))
           if (item is Map) QuotaAmount.fromJson(asJsonMap(item)),
@@ -76,6 +80,11 @@ class const QuotaSnapshot({
       ],
     );
   }
+
+  /// Never set up and with nothing to show, so it may share one entry with
+  /// the other such providers.
+  bool get isUnset =>
+      notSetUp && windows.isEmpty && buckets.isEmpty && amounts.isEmpty;
 }
 
 class const CodexResetCredits({
