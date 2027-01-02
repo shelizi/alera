@@ -42,11 +42,26 @@ The difference between the captured text and the result, by lines split at line 
 
 ### Limits Of The Editor Assistant
 
-Before each request an app sends `managementAgent.editorAssistant` with the conversation, its worktree and the unsaved text of the file. The Host refuses it for a Bot conversation and for an Agent other than Claude Code, and then nothing is asked. For such a conversation the Host starts Claude Code with `--tools Read,Grep,Glob`, `--strict-mcp-config`, `--permission-mode default`, `--disable-slash-commands`, `--no-chrome` and `--add-dir <worktree>`, and gives it one tool of Alera, `alera.propose_edit`. Every other permission question is answered with no, and the user is asked nothing. It does not start through an ACP adapter, which takes no such limit. The Host checks a proposal against the text it was sent and refuses one that does not fit, so the Agent can try again; nothing is written by it.
+Before each request an app sends `managementAgent.editorAssistant` with the conversation, its worktree and the unsaved text of the file. The Host refuses it for a Bot conversation and for an Agent other than Claude Code or Devin, and then nothing is asked. For Claude Code the Host starts Claude Code with `--tools Read,Grep,Glob`, `--strict-mcp-config`, `--permission-mode default`, `--disable-slash-commands`, `--no-chrome` and `--add-dir <worktree>`, and gives it one tool of Alera, `alera.propose_edit`. Every other permission question is answered with no, and the user is asked nothing. It does not start through an ACP adapter, which takes no such limit. The Host checks a proposal against the text it was sent and refuses one that does not fit, so the Agent can try again; nothing is written by it.
 
 Continue in Chat sends `release`, which stops the program and removes the limit, so the next start is an ordinary conversation that asks as usual. The next request of the prompt box limits it again. Only the desktop app of this computer can send either; a phone cannot lift the limit.
 
 Permission rules and hooks in the user's own Claude Code settings still apply to the reading tools.
+
+### Devin
+
+Devin's usual modes write files and run commands without asking, and deny rules do not stop them. In Ask mode it still reads files outside the project and reaches the MCP servers of the user, and it cannot call `alera.propose_edit` because that is not a read-only tool. So its editor assistant is different:
+
+- The Host starts `devin acp --agent-type summarizer --model <model>` as an ordinary child process (never a Worker). That agent of Devin has no tools: no reading, writing, commands or MCP. No MCP server of Alera is given to it. Its working folder is the private folder of the conversation.
+- It then sets Ask mode and checks that the current mode is `ask` before anything is sent, and again before every message. A missing or unconfirmed mode, a change of mode or any tool call ends the program with an error. There is no fallback to another mode. Every permission request is refused, and saved choices and the preferred mode are not applied.
+- Since it cannot read the file, the app puts the whole current file into the editor context (`contentState: full`, or `around` for a long one, or `unchanged` when already sent). The text of a file that looks like a secret only goes when the context already carries it.
+- The Host appends the answer format to the message: one JSON object with `message` and either `edits` or `text`. It takes the answer out of the stream, checks a change with the same code as `alera.propose_edit`, and shows `message` as the reply. Anything else is shown as it is, with `editorProblem` in the conversation status saying why nothing is proposed.
+- The model is the one of the Editor Assistant row of AI Assist or the one chosen in the box, otherwise `swe-2-flash-medium`, which is free; the saved Devin model of other features is not used. The app sends it as `model` with `managementAgent.editorAssistant`, which answers with the model and what `devin models` listed, with `free` marks. Another model restarts the program and continues the conversation.
+- Alera checks no quota before a request, so a used up Devin quota does not stop a free model. A paid model fails as Devin says.
+
+### Opening The Box
+
+When the box opens, the app already prepares the conversation and starts its program, without sending anything, so the first answer does not wait. It does not do so after Continue in Chat until the next request.
 
 ### Unsaved Text Sent Once (`sent_once_keys.json`)
 
@@ -58,7 +73,7 @@ The action is `editorAssist`, default `Mod+I`, in the editor group, rebindable. 
 
 ### Settings
 
-Agent: the Editor Assistant row of AI Assist, otherwise the global AI Assist Agent, if it is an available management Agent, otherwise the default management Agent. Model: the row's model, otherwise the saved model of that Agent. Thinking level: the row's, otherwise the one saved for the model. A model or level the conversation does not offer is not set, and for a model the box says which one is used instead. The box can choose another model for one request: the choice is cleared as soon as that request is made, and the conversation gets its earlier model back when its turn has ended.
+Agent: the Editor Assistant row of AI Assist, otherwise the global AI Assist Agent, if it is an available management Agent, otherwise the default management Agent. Model: the row's model, otherwise the saved model of that Agent (for Devin: `swe-2-flash-medium`). Thinking level: the row's, otherwise the one saved for the model. A model or level the conversation does not offer is not set, and for a model the box says which one is used instead. The box can choose another model for one request: the choice is cleared as soon as that request is made, and the conversation gets its earlier model back when its turn has ended.
 
 ### Screen
 

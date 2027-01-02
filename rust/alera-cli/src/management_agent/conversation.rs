@@ -69,6 +69,8 @@ pub(super) struct State {
     pub(super) load_session: bool,
     pub(super) mcp_token: Option<zeroize::Zeroizing<String>>,
     pub(super) mcp_discovered: bool,
+    /// Set while the program is a Devin editor assistant.
+    pub(super) devin_editor: Option<devin_editor::DevinEditor>,
     pub(super) tools: newer_tools::ToolsOfAgent,
     pub(super) turn: Option<String>,
     /// The message of the group chat that began this turn.
@@ -144,6 +146,7 @@ impl State {
             load_session: false,
             mcp_token: None,
             mcp_discovered: false,
+            devin_editor: None,
             tools: Default::default(),
             turn: None,
             answers: None,

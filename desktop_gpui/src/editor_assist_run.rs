@@ -8,7 +8,7 @@ use crate::editor_sent::SentText;
 use crate::management_center::{ManagementCache, ManagementMessage};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -48,6 +48,10 @@ pub struct AssistMemory {
     /// The option and model to give back after a request that borrowed it.
     borrowed: Mutex<Option<(String, String)>>,
     sent: Arc<SentText>,
+    /// Held while the conversation is opened, so a request waits for a box
+    /// that already opens it.
+    opening: Mutex<()>,
+    requests: AtomicU64,
 }
 
 impl AssistMemory {
@@ -56,6 +60,8 @@ impl AssistMemory {
         Self {
             borrowed: Default::default(),
             sent: SentText::app(),
+            opening: Default::default(),
+            requests: Default::default(),
         }
     }
 }
@@ -65,6 +71,8 @@ impl AssistMemory {
 pub struct AssistAnswer {
     pub reply: String,
     pub proposal: Option<EditProposal>,
+    /// Why there is no change although one was meant.
+    pub problem: Option<String>,
 }
 
 pub enum AssistProgress {
@@ -73,6 +81,8 @@ pub enum AssistProgress {
         offered: Vec<(String, String)>,
         current: String,
         missing: Option<String>,
+        /// Those of `offered` that cost nothing.
+        free: Vec<String>,
     },
 }
 
@@ -257,14 +267,22 @@ impl Run<'_> {
                     offered,
                     current,
                     missing,
+                    free: Vec::new(),
                 });
             }
         }
         Ok(())
     }
 
-    fn send(&self, job: AssistJob) -> Result<AssistAnswer, AssistFailure> {
-        let wanted = match &job.choice.provider {
+    /// Gets the editor assistant conversation ready to be asked.
+    fn open(
+        &self,
+        workspace_id: &str,
+        title: &str,
+        file: Option<&str>,
+        choice: &AssistChoice,
+    ) -> Result<Opened, AssistFailure> {
+        let wanted = match &choice.provider {
             Some(provider) => {
                 let rows = self.call("providers", json!({}))?;
                 let available = rows["items"].as_array().is_some_and(|rows| {
@@ -275,7 +293,7 @@ impl Run<'_> {
             }
             None => None,
         };
-        let (id, record) = find(self.relay, &job.workspace_id)?;
+        let (id, record) = find(self.relay, workspace_id)?;
         self.check()?;
         if record.is_none() {
             let answer = self.call("preferences", json!({}))?;
@@ -291,7 +309,7 @@ impl Run<'_> {
             self.check()?;
             self.call(
                 "createSession",
-                json!({"managementSessionId":id,"provider":provider,"title":job.title,
+                json!({"managementSessionId":id,"provider":provider,"title":title,
                     // Its only way to propose a change.
                     "mcpEnabled":true}),
             )?;
@@ -317,11 +335,48 @@ impl Run<'_> {
         }
         // Refused by a Host or an Agent that cannot limit it, and then nothing
         // is asked. It also stops a program that was started with more.
-        let mut request = json!({"managementSessionId":id,"workspaceId":job.workspace_id});
-        if let Some(file) = &job.file {
+        let mut request = json!({"managementSessionId":id,"workspaceId":workspace_id});
+        if let Some(file) = file {
             request["file"] = json!(file);
         }
-        self.call("editorAssistant", request)?;
+        // Devin takes its model when its program starts. A model configured
+        // for another Agent is not one of its own.
+        let agent = wanted.as_deref().or_else(|| {
+            record
+                .as_ref()
+                .and_then(|record| record["provider"].as_str())
+        });
+        let own = choice.once || choice.provider.as_deref() == Some("devin");
+        if let Some(model) = choice
+            .model
+            .as_deref()
+            .filter(|_| own && agent == Some("devin"))
+        {
+            request["model"] = json!(model);
+        }
+        let limited = self.call("editorAssistant", request)?;
+        // The Host knows which Agent it is when the configured one is not used.
+        let devin = limited["model"].as_str();
+        if let Some(current) = devin {
+            let models = limited["models"].as_array().into_iter().flatten();
+            let (mut offered, mut free) = (Vec::new(), Vec::new());
+            for one in models {
+                let Some(value) = one["value"].as_str() else {
+                    continue;
+                };
+                let name = one["name"].as_str().unwrap_or(value);
+                offered.push((value.to_owned(), name.to_owned()));
+                if one["free"] == true {
+                    free.push(value.to_owned());
+                }
+            }
+            (self.report)(AssistProgress::Models {
+                offered,
+                current: current.to_owned(),
+                missing: None,
+                free,
+            });
+        }
         let mut live = self.wait(&id, &["stopping"])?;
         if live["phase"] != "ready" {
             self.call("startSession", json!({"managementSessionId":id}))?;
@@ -336,7 +391,42 @@ impl Run<'_> {
                     .to_owned(),
             ));
         };
-        let result = self.turn(&id, &generation, &live, job);
+        Ok(Opened {
+            id,
+            generation,
+            live,
+            devin: devin.is_some(),
+        })
+    }
+
+    fn send(&self, mut job: AssistJob) -> Result<AssistAnswer, AssistFailure> {
+        self.memory.requests.fetch_add(1, Ordering::SeqCst);
+        let opened = {
+            let _opening = self.memory.opening.lock();
+            self.open(
+                &job.workspace_id,
+                &job.title,
+                job.file.as_deref(),
+                &job.choice,
+            )?
+        };
+        let Opened {
+            id,
+            generation,
+            live,
+            devin,
+        } = opened;
+        // Devin cannot read the file. The text of one that looks like a secret
+        // only goes when the context already carries it.
+        if devin {
+            if let (Some(context), Some(file)) = (&mut job.context, &job.file) {
+                if !context.secret_file && context.content.is_empty() {
+                    context.content = file.clone();
+                    context.content_state = "full".to_owned();
+                }
+            }
+        }
+        let result = self.turn(&id, &generation, &live, devin, job);
         // On every way out, a failed cancel too.
         self.give_back(&id, &generation);
         result
@@ -347,6 +437,7 @@ impl Run<'_> {
         id: &str,
         generation: &str,
         live: &Value,
+        devin: bool,
         job: AssistJob,
     ) -> Result<AssistAnswer, AssistFailure> {
         self.choose(id, generation, live, &job.choice)?;
@@ -393,9 +484,23 @@ impl Run<'_> {
             Err(error) => return Err(error),
         };
         let proposal = EditProposal::read(&ended["editorProposal"]);
+        let problem = ended["editorProblem"].as_str().map(str::to_owned);
+        // The Host stops a Devin that left Ask mode, and that has to be told.
+        if devin && ended["phase"] == "failed" {
+            let error = ended["error"].as_str();
+            return Err(AssistFailure::Said(
+                error
+                    .unwrap_or("Management agent stopped unexpectedly")
+                    .to_owned(),
+            ));
+        }
         self.wait_until_saved(id, ended)?;
         let reply = self.answer(id, &text)?;
-        Ok(AssistAnswer { reply, proposal })
+        Ok(AssistAnswer {
+            reply,
+            proposal,
+            problem,
+        })
     }
 
     fn compose(&self, words: &str, context: Option<EditorChatContext>, key: &str) -> String {
@@ -492,6 +597,58 @@ fn answer_to(text: &str, messages: &[ManagementMessage]) -> String {
         .map(|message| message.text.as_str())
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+struct Opened {
+    id: String,
+    generation: String,
+    live: Value,
+    devin: bool,
+}
+
+/// What [`warm_assist`] needs, taken when the box opens.
+pub struct WarmJob {
+    pub workspace_id: String,
+    pub title: String,
+    pub file: Option<String>,
+    pub choice: AssistChoice,
+    /// [`AssistMemory::requests`] at that time.
+    pub seen: u64,
+}
+
+impl AssistMemory {
+    /// How many requests were begun.
+    pub fn requests(&self) -> u64 {
+        self.requests.load(Ordering::SeqCst)
+    }
+}
+
+/// Opens the conversation before anything is asked, so the first answer does
+/// not wait for it. A request that began meanwhile opens it itself, and a
+/// failure is told by the request.
+pub fn warm_assist(
+    relay: &Relay<'_>,
+    job: WarmJob,
+    memory: &AssistMemory,
+    report: &dyn Fn(AssistProgress),
+) {
+    let _opening = memory.opening.lock();
+    if memory.requests() != job.seen {
+        return;
+    }
+    let cancelled = AtomicBool::new(false);
+    let run = Run {
+        relay,
+        memory,
+        cancelled: &cancelled,
+        report,
+    };
+    let _ = run.open(
+        &job.workspace_id,
+        &job.title,
+        job.file.as_deref(),
+        &job.choice,
+    );
 }
 
 /// Runs `job` to its end or until `cancelled` is set.

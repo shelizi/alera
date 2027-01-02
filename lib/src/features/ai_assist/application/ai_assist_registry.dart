@@ -324,14 +324,16 @@ List<AiAssistModel> parseDevinModels(String stdout) {
   final models = <AiAssistModel>[];
   final seen = <String>{};
   final modelLine = RegExp(
-    r'^\s{2}([A-Za-z0-9][A-Za-z0-9._-]*)\s{2,}(.+?)\s{2,}\[',
+    r'^\s{2}([A-Za-z0-9][A-Za-z0-9._-]*)\s{2,}(.+?)\s{2,}\[([^\]]*)',
   );
   for (final line in const LineSplitter().convert(stdout)) {
     final match = modelLine.firstMatch(line);
     if (match == null) continue;
     final id = match.group(1)!;
     if (!seen.add(id)) continue;
-    models.add(AiAssistModel(id: id, label: match.group(2)!.trim()));
+    final label = match.group(2)!.trim();
+    final free = match.group(3)!.split(', ').contains('Free');
+    models.add(AiAssistModel(id: id, label: free ? '$label (Free)' : label));
   }
   return models;
 }

@@ -24,6 +24,7 @@ class EditorAssistRequest {
     required this.editId,
     this.file,
     this.restoreDraft,
+    this.composeWhole,
   });
 
   final String tabId;
@@ -33,6 +34,9 @@ class EditorAssistRequest {
   /// Adds what the editor showed when the request was made. The argument is
   /// the key under which the receiver keeps what it gets.
   final String Function(String key) compose;
+
+  /// [compose] with the whole file, for an Agent that cannot read it itself.
+  final String Function(String key)? composeWhole;
   final void Function(String key) forget;
 
   /// The text of the file when the request was made, and under which edit ID
@@ -91,7 +95,7 @@ class EditorAssistRunner extends ChangeNotifier {
   String? missingModel;
 
   /// The models the conversation offers, once it has started.
-  List<({String value, String name})> models = const [];
+  List<({String value, String name, bool free})> models = const [];
   String? model;
 
   /// Changes that were discarded, which a box does not show again.
@@ -102,6 +106,12 @@ class EditorAssistRunner extends ChangeNotifier {
   ManagementScope? _scope;
   String? _turn;
   int _run = 0;
+
+  /// The conversation being opened before anything was asked.
+  Future<void>? _warming;
+
+  /// The user went on in the chat, so only a request takes it back.
+  bool _released = false;
   bool _disposed = false;
 
   bool get busy => current != null;
@@ -175,6 +185,7 @@ class EditorAssistRunner extends ChangeNotifier {
     if (id == null || busy) return false;
     try {
       await client.editorAssistant(id, release: true);
+      _released = true;
       return true;
     } catch (failure) {
       error = '$failure';
@@ -207,13 +218,31 @@ class EditorAssistRunner extends ChangeNotifier {
     _changed();
   }
 
+  /// Opens the conversation when the box opens, so the first answer does not
+  /// wait for it. Nothing is asked, and a failure is told by the request.
+  void warm(EditorAssistChoice choice, String? file) {
+    if (busy || waiting.isNotEmpty || _warming != null || _released) return;
+    final run = _run;
+    _warming = _open(choice, file, run)
+        .then<void>((_) {})
+        .catchError((Object _) {})
+        .whenComplete(() {
+          _warming = null;
+          _changed();
+        });
+  }
+
   Future<void> _next() async {
     if (busy || waiting.isEmpty) return;
     final request = current = waiting.removeAt(0);
-    final run = ++_run;
+    _released = false;
     reply = error = missingModel = null;
     proposal = proposalId = null;
     _changed();
+    await _warming;
+    // Stopped while the conversation was still opening.
+    if (!identical(current, request)) return;
+    final run = ++_run;
     try {
       final answer = await _send(request, run);
       if (run != _run) return;
@@ -221,6 +250,7 @@ class EditorAssistRunner extends ChangeNotifier {
       proposal = answer.proposal;
       proposalId = answer.proposal == null ? null : request.editId();
       replyTabId = request.tabId;
+      error = answer.problem;
     } catch (failure) {
       if (run != _run) return;
       if (failure is _MissingManagementAgent) request.restoreDraft?.call();
@@ -265,15 +295,17 @@ class EditorAssistRunner extends ChangeNotifier {
   /// Polls without any more of the turn being saved, about 16 seconds.
   static const _saveStallPolls = 40;
 
-  Future<({String reply, ManagementEditProposal? proposal})> _send(
-    EditorAssistRequest request,
+  /// Gets the editor assistant conversation ready to be asked.
+  Future<({String id, ManagementJson status, bool devin})> _open(
+    EditorAssistChoice choice,
+    String? file,
     int run,
   ) async {
     void check() {
       if (run != _run) throw StateError('Cancelled');
     }
 
-    final wanted = await _available(request.choice.provider);
+    final wanted = await _available(choice.provider);
     final found = await _find();
     check();
     final id = found.id;
@@ -315,13 +347,32 @@ class EditorAssistRunner extends ChangeNotifier {
       );
       status = await _wait(id, run, const {'stopping'});
     }
+    final devin = (wanted ?? record?['provider']) == 'devin';
     // Refused by a Host or an Agent that cannot limit it, and then nothing is
     // asked. It also stops a program that was started with more.
-    await client.editorAssistant(
+    final limited = await client.editorAssistant(
       id,
       workspaceId: workspaceId,
-      file: request.file,
+      file: file,
+      // Devin takes its model when its program starts. A model configured for
+      // another Agent is not one of its own.
+      model: devin && (choice.provider == 'devin' || choice.once)
+          ? choice.model
+          : null,
     );
+    // The Host knows which Agent it is when the configured one is not used.
+    final isDevin = limited['model'] is String;
+    if (isDevin) {
+      models = [
+        for (final one in managementItems(limited['models']))
+          (
+            value: '${one['value']}',
+            name: '${one['name']}',
+            free: one['free'] == true,
+          ),
+      ];
+      model = limited['model'] as String;
+    }
     status = await _wait(id, run, const {'stopping'});
     check();
     if (status['phase'] != 'ready') {
@@ -333,17 +384,29 @@ class EditorAssistRunner extends ChangeNotifier {
         'running',
       });
     }
-    final generation = status['generation'] as String?;
-    if (status['phase'] != 'ready' || generation == null) {
+    if (status['phase'] != 'ready' || status['generation'] is! String) {
       throw StateError(
         status['error'] as String? ?? 'Management Agent did not become ready',
       );
     }
+    return (id: id, status: status, devin: isDevin);
+  }
+
+  Future<({String reply, ManagementEditProposal? proposal, String? problem})>
+  _send(EditorAssistRequest request, int run) async {
+    void check() {
+      if (run != _run) throw StateError('Cancelled');
+    }
+
+    final opened = await _open(request.choice, request.file, run);
+    final (id, status) = (opened.id, opened.status);
+    final generation = status['generation'] as String;
     final scope = ManagementScope(id, generation);
     await _choose(scope, status, request.choice);
     check();
     final key = '$id:$generation';
-    final text = request.compose(key);
+    final compose = opened.devin ? request.composeWhole : null;
+    final text = (compose ?? request.compose)(key);
     try {
       final sent = await client.prompt(scope, text);
       final turn = sent['turnId'] as String?;
@@ -366,10 +429,17 @@ class EditorAssistRunner extends ChangeNotifier {
     // Nothing is left to stop, and saving the answer may take a moment.
     _turn = null;
     await _giveBack(scope);
+    // The Host stops a Devin that left Ask mode, and that has to be told.
+    if (opened.devin && ended['phase'] == 'failed') {
+      throw StateError(
+        ended['error'] as String? ?? 'Management agent stopped unexpectedly',
+      );
+    }
     await _waitUntilSaved(id, run, ended);
     return (
       reply: await _answer(id, run, text),
       proposal: ManagementEditProposal.from(ended['editorProposal']),
+      problem: ended['editorProblem'] as String?,
     );
   }
 
@@ -464,7 +534,7 @@ class EditorAssistRunner extends ChangeNotifier {
       if (!isModel && !isEffort) continue;
       final offered = [
         for (final one in managementItems(option['options']))
-          (value: '${one['value']}', name: '${one['name']}'),
+          (value: '${one['value']}', name: '${one['name']}', free: false),
       ];
       var current = '${option['currentValue']}';
       var wanted = isModel ? choice.model : choice.thinking;

@@ -180,3 +180,43 @@ fn the_answer_is_read_once_the_host_has_saved_all_of_it() {
     let expected: String = (0..300).map(|n| format!("{n};")).collect();
     assert!(matches!(result, Ok(answer) if answer.reply == expected));
 }
+
+#[test]
+fn devin_gets_the_whole_file_and_says_why_nothing_was_proposed() {
+    let prompted = RefCell::new(None);
+    let relay = |method: &str, payload: Value| -> std::io::Result<Value> {
+        Ok(match method {
+            "sessions" => json!({"items":[]}),
+            "preferences" => json!({"defaultProvider":"devin"}),
+            "editorAssistant" => json!({"model":"swe-2-flash-medium","models":[]}),
+            "sessionStatus" => json!({"live":{"phase":"ready","generation":"g"}}),
+            "prompt" => {
+                *prompted.borrow_mut() = payload["text"].as_str().map(str::to_owned);
+                return Err(Error::other("enough"));
+            }
+            "createSession" => json!({}),
+            _ => panic!("unexpected request {method}"),
+        })
+    };
+    let job = AssistJob {
+        workspace_id: "w".into(),
+        title: "t".into(),
+        words: "words".into(),
+        context: Some(EditorChatContext {
+            tab_id: "tab".into(),
+            path: "a.rs".into(),
+            ..Default::default()
+        }),
+        file: Some("fn whole_file() {}".into()),
+        choice: AssistChoice::default(),
+    };
+    let result = run_assist(
+        &relay,
+        job,
+        &AssistMemory::default(),
+        &AtomicBool::new(false),
+        &|_| {},
+    );
+    assert!(matches!(result, Err(AssistFailure::Said(_))));
+    assert!(prompted.borrow().as_deref().unwrap().contains("whole_file"));
+}

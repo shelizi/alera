@@ -35,6 +35,7 @@ mod background_origin;
 #[cfg(test)]
 mod bot_live_probe;
 mod conversation;
+mod devin_editor;
 mod drive;
 #[cfg(test)]
 mod drive_tests;
@@ -119,7 +120,7 @@ pub struct ManagementAgent {
     /// What each conversation is, which decides about its tools.
     callers: Mutex<HashMap<String, Caller>>,
     /// The request of each editor assistant.
-    editor: HashMap<String, editor_assistant::EditorDraft>,
+    editor: HashMap<String, editor_assistant::SharedDraft>,
 }
 
 impl ManagementAgent {
@@ -273,8 +274,10 @@ impl ManagementAgent {
         self.make_room()?;
         let choices = lifecycle::choice_file(&cwd, &record.id);
         let folder = cwd.clone();
+        let editor = self.editor_draft(&record.id);
         let run = Self::spawn_run(
             RunStartOptions {
+                editor,
                 provider: record.provider,
                 executable,
                 cwd,
@@ -333,6 +336,7 @@ impl ManagementAgent {
                 persistence: None,
                 on_session_changed: None,
                 tool_caller: Caller::default(),
+                editor: Default::default(),
             },
             on_finished,
         )?);

@@ -60,8 +60,10 @@ pub enum AcpError {
     NoProgram(NativeProblem),
     #[error("Management session storage could not confirm the native conversation or history")]
     Storage,
-    #[error("The editor assistant can only limit Claude Code itself, with Alera's tools on. Update Claude Code, or continue in chat.")]
+    #[error("The editor assistant works with Claude Code itself, with Alera's tools on, or with Devin. Update Claude Code, choose Devin, or continue in chat.")]
     Unlimited,
+    #[error("Devin could not be held in Ask mode without tools, so the editor assistant stopped. Nothing was written. Try again, or continue in chat.")]
+    EditorNotHeld,
 }
 
 /// A single reader owns the partial frame buffer. Dropping a pending receive
@@ -355,6 +357,11 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
 
     pub fn session_id(&self) -> Option<&str> {
         self.session_id.as_deref()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_provider(&mut self, provider: ManagementProvider) {
+        self.provider = Some(provider);
     }
 
     pub fn config_options(&self) -> &[ManagementConfigOption] {
@@ -1081,6 +1088,25 @@ impl AcpProcess {
         Self::spawn_with_environment(provider, executable, cwd, version, &BTreeMap::new()).await
     }
 
+    /// `arguments` follow those of the preset.
+    pub async fn spawn_with_arguments(
+        provider: ManagementProvider,
+        executable: &Path,
+        cwd: &Path,
+        version: &str,
+        arguments: &[String],
+    ) -> Result<Self, AcpError> {
+        Self::spawn_adapter(
+            provider,
+            executable,
+            cwd,
+            version,
+            &BTreeMap::new(),
+            arguments,
+        )
+        .await
+    }
+
     /// `environment` is applied before Alera's own values are removed.
     pub async fn spawn_with_environment(
         provider: ManagementProvider,
@@ -1088,6 +1114,17 @@ impl AcpProcess {
         cwd: &Path,
         version: &str,
         environment: &BTreeMap<String, String>,
+    ) -> Result<Self, AcpError> {
+        Self::spawn_adapter(provider, executable, cwd, version, environment, &[]).await
+    }
+
+    async fn spawn_adapter(
+        provider: ManagementProvider,
+        executable: &Path,
+        cwd: &Path,
+        version: &str,
+        environment: &BTreeMap<String, String>,
+        arguments: &[String],
     ) -> Result<Self, AcpError> {
         if !executable.is_absolute() || !executable.is_file() || !cwd.is_absolute() || !cwd.is_dir()
         {
@@ -1097,6 +1134,7 @@ impl AcpProcess {
         let mut command = Command::new(executable);
         command
             .args(preset.arguments)
+            .args(arguments)
             .envs(environment)
             .current_dir(cwd)
             .stdin(Stdio::piped())

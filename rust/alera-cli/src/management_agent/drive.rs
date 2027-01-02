@@ -44,7 +44,11 @@ async fn send_prompt_now<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     }
     // Small local files, read once per message.
     let introduced = persistence.and_then(|p| handoff::introduce(&p.folder, &p.id, text));
-    let sent = introduced.as_deref().unwrap_or(text);
+    let mut sent = introduced.as_deref().unwrap_or(text).to_owned();
+    if let Some(editor) = &mut state(shared).devin_editor {
+        sent = editor.outgoing(session.config_options(), &sent)?;
+    }
+    let sent = sent.as_str();
     let extra = attachments::blocks(attached, session.capabilities.images).await;
     let written = if postponed {
         timeout(WRITE_TIMEOUT, session.join_prompt(sent, extra)).await
@@ -136,8 +140,13 @@ pub(super) async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     }
                     Command::SetConfigOption{config_id,value}=>{
                         {
-                            let s=state(shared);
+                            let mut s=state(shared);
                             if s.phase != Phase::Ready || !s.config_change_pending {continue}
+                            if s.devin_editor.is_some() {
+                                s.config_change_pending=false;
+                                s.config_change_error=Some("The editor assistant keeps Devin in Ask mode.".into());
+                                continue;
+                            }
                         }
                         // Its answer comes before anything else, so there is
                         // no state in between that could be kept.
@@ -223,6 +232,13 @@ pub(super) async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             }
                         }
                         let mut s=state(shared);
+                        let update=match &mut s.devin_editor {
+                            Some(editor)=>match editor.hear(session.config_options(),update)? {
+                                Some(update)=>update,
+                                None=>continue,
+                            },
+                            None=>update,
+                        };
                         if acp::is_management_config_update(&update) {
                             s.config_options=session.config_options().to_vec();
                             if let Some(p)=persistence.filter(|_| !s.signed_out) {known_options::remember(p,s.provider,s.config_options.clone(),false);}
@@ -243,7 +259,9 @@ pub(super) async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         let mut automatic=None;
                         let cancel_reason={
                             let mut s=state(shared);
-                            if s.phase!=Phase::Running || s.turn.is_none(){
+                            if s.devin_editor.is_some(){
+                                Some("editorAssistant")
+                            }else if s.phase!=Phase::Running || s.turn.is_none(){
                                 Some("cancelledTurn")
                             }else if bytes>MAX_PERMISSION_BYTES{
                                 Some("oversizedRequest")
@@ -291,6 +309,9 @@ pub(super) async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         let mut s=state(shared);
                         let turn=s.turn.clone();
                         if stop_reason != "end_turn" { s.actions.invalidate_pending(); }
+                        if let Some(answer)=s.devin_editor.as_mut().and_then(|editor|editor.finish(ended)) {
+                            if let Some(event)=s.digest(answer,false) {s.push(event);}
+                        }
                         s.end_reply(false, !ended);
                         let guess=s.take_guess().filter(|_| ended);
                         let mut finished=json!({"kind":"promptFinished","turnId":turn,"stopReason":stop_reason});
@@ -315,6 +336,9 @@ pub(super) async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         let mut s=state(shared);
                         let turn=s.turn.clone();
                         s.actions.invalidate_pending();
+                        if let Some(answer)=s.devin_editor.as_mut().and_then(|editor|editor.finish(false)) {
+                            if let Some(event)=s.digest(answer,false) {s.push(event);}
+                        }
                         s.end_reply(false, true);
                         let mut event = json!({"kind":"promptRejected","turnId":turn,"code":code});
                         if quota_exhausted { event["quotaExhausted"] = json!(true); }

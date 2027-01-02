@@ -17,6 +17,8 @@ pub(super) struct RunStartOptions {
     pub(super) persistence: Option<SessionPersistence>,
     pub(super) on_session_changed: Option<Arc<dyn Fn(String) + Send + Sync>>,
     pub(super) tool_caller: Caller,
+    /// The request of an editor assistant, if it becomes one.
+    pub(super) editor: editor_assistant::SharedDraft,
 }
 
 struct RunProcessOptions {
@@ -25,6 +27,7 @@ struct RunProcessOptions {
     cwd: PathBuf,
     resume: Option<(String, ManagementConnection)>,
     persistence: Option<SessionPersistence>,
+    editor: editor_assistant::SharedDraft,
 }
 
 impl Run {
@@ -99,6 +102,7 @@ async fn run_process(
         cwd,
         resume,
         persistence,
+        editor,
     } = options;
     state(&shared).announce();
     let result = async {
@@ -116,26 +120,49 @@ async fn run_process(
         .map_err(|_| AcpError::Failed)??;
         state(&shared).native_problem = problem;
         state(&shared).connection = Some(launch.connection);
-        let mut process =
-            AcpProcess::launch(provider, &launch, &cwd, env!("CARGO_PKG_VERSION"), false,
-                keeping::kept(&cwd, persistence.as_ref())).await?;
+        let mark = editor_assistant::editor_mark_of(persistence.as_ref()).await?;
+        // A Devin editor assistant is not handed to a Worker: a Host that took
+        // it over would not know what holds it.
+        let devin = match &mark {
+            Some(_) => {
+                editor_assistant::devin_model(provider, launch.connection, persistence.as_ref())
+                    .await?
+            }
+            None => None,
+        };
+        let mut process = match &devin {
+            Some(model) => {
+                let arguments = devin_editor::arguments(model);
+                AcpProcess::spawn_with_arguments(
+                    provider,
+                    &launch.executable,
+                    &cwd,
+                    env!("CARGO_PKG_VERSION"),
+                    &arguments,
+                )
+                .await?
+            }
+            None => {
+                AcpProcess::launch(provider, &launch, &cwd, env!("CARGO_PKG_VERSION"), false,
+                    keeping::kept(&cwd, persistence.as_ref())).await?
+            }
+        };
+        let held = devin.is_some();
+        if held {
+            state(&shared).devin_editor = Some(devin_editor::DevinEditor::new(editor));
+        }
         state(&shared).steering = process.session.steering();
         let result = async {
             let generation = state(&shared).generation.clone();
             let mut servers = management_mcp_servers(&shared, &cwd, provider)?;
-            if let Some(p) = &persistence {
-                let mark = editor_assistant::editor_mark(&p.id);
-                let root = p.store.get_metadata(&mark).await;
-                let root = root.map_err(|_| AcpError::Storage)?;
-                if let Some(root) = root.filter(|root| !root.is_empty()) {
-                    limit_to_editor(&mut servers, provider, launch.connection, root)?;
-                }
+            if let Some(root) = mark {
+                editor_assistant::limit_to_editor(&mut servers, provider, launch.connection, root)?;
             }
             // Every conversation shows what the user may write next. A Bot
             // says it in its answer, which takes no request of its own.
             let answers_with_it = crate::management_bot_instructions::ask_for_next(&cwd);
             state(&shared).reported.reply.on = answers_with_it;
-            if persistence.is_some() && !answers_with_it {
+            if persistence.is_some() && !answers_with_it && !held {
                 process.session.want_suggestions().await?;
             }
             state(&shared).stage = if resume.is_some() {
@@ -171,7 +198,7 @@ async fn run_process(
                 state(&shared).stage = "historyBind";
                 bind_opened_management_session(p, &generation, &process.session, &replay).await?;
             }
-            if resume.is_none() && provider.preferred_management_mode().is_some() {
+            if !held && resume.is_none() && provider.preferred_management_mode().is_some() {
                 if state(&shared).phase == Phase::Stopping {
                     return Err(AcpError::Failed);
                 }
@@ -187,7 +214,11 @@ async fn run_process(
                     }));
                 }
             }
-            if let Some(p) = &persistence {
+            if held {
+                // Saved choices are left alone: Ask is the only mode here.
+                state(&shared).stage = "sessionConfig";
+                replay.extend(devin_editor::hold_in_ask(&mut process.session).await?);
+            } else if let Some(p) = &persistence {
                 state(&shared).stage = "sessionConfig";
                 replay.extend(lifecycle::restore_choices(&mut process.session, p).await?);
             }
@@ -200,13 +231,14 @@ async fn run_process(
                 s.native_session_id = process.session.session_id().map(str::to_owned);
                 s.config_options = process.session.config_options().to_vec();
                 s.signed_out = process.session.signed_out();
-                if let Some(p) = persistence.as_ref().filter(|_| !s.signed_out) {
+                if let Some(p) = persistence.as_ref().filter(|_| !s.signed_out && !held) {
                     known_options::remember(p, provider, s.config_options.clone(), true);
                 }
                 s.native_bound = persistence.is_some();
                 s.load_session = process.session.capabilities.load_session;
                 for update in replay {
-                    if acp::is_management_config_update(&update) {
+                    // A Devin editor assistant would replay its JSON answers.
+                    if held || acp::is_management_config_update(&update) {
                         continue;
                     }
                     if let Some(event) = s.digest(update, true) {
@@ -314,34 +346,6 @@ pub(super) fn close_run_admission(shared: &Shared, result: &Result<(), AcpError>
     if s.phase != previous_phase {
         s.notify_changed();
     }
-}
-
-/// The program of an editor assistant starts only when it can be limited.
-fn limit_to_editor(
-    servers: &mut [acp::StdioMcpServer],
-    provider: ManagementProvider,
-    connection: ManagementConnection,
-    root: String,
-) -> Result<(), AcpError> {
-    // The limit is an argument that only Claude Code itself takes, and its one
-    // tool comes from the server of Alera.
-    let server = servers
-        .first_mut()
-        .filter(|_| provider == ManagementProvider::Claude)
-        .filter(|_| connection == ManagementConnection::Native)
-        .ok_or(AcpError::Unlimited)?;
-    let caller = crate::management_mcp_guide::CALLER_ENV;
-    server.env.retain(|one| one.name != caller);
-    for (name, value) in [
-        (caller, Caller::Editor.wire().to_owned()),
-        (editor_assistant::EDITOR_ROOT_ENV, root),
-    ] {
-        server.env.push(acp::McpEnvironment {
-            name: name.into(),
-            value,
-        });
-    }
-    Ok(())
 }
 
 pub(super) fn management_mcp_servers(
@@ -452,6 +456,7 @@ impl ManagementAgent {
             cwd: options.cwd,
             resume: options.resume,
             persistence: options.persistence.clone(),
+            editor: options.editor,
         };
         let task = tokio::spawn(run_process(
             shared.clone(),

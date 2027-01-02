@@ -12,9 +12,17 @@ impl AssistBox {
         cx: &Context<Self>,
     ) -> Option<(gpui::Stateful<gpui::Div>, Option<gpui::Stateful<gpui::Div>>)> {
         let current = self.model.clone().or_else(|| session.model.clone())?;
+        let locale = self.locale;
+        let labelled = |value: &str, name: &str| {
+            if session.free.iter().any(|free| free == value) {
+                format!("{name} · {}", management_tr(locale, "Free"))
+            } else {
+                name.to_owned()
+            }
+        };
         let name = |value: &str| {
             let found = session.models.iter().find(|(id, _)| id == value);
-            found.map_or_else(|| value.to_owned(), |(_, name)| name.clone())
+            found.map_or_else(|| value.to_owned(), |(_, name)| labelled(value, name))
         };
         let button = div()
             .id("editor-assist-model")
@@ -45,13 +53,14 @@ impl AssistBox {
                         .iter()
                         .enumerate()
                         .map(|(index, (value, name))| {
+                            let label = labelled(value, name);
                             let value = value.clone();
                             div()
                                 .id(("editor-assist-model-choice", index))
                                 .px_2()
                                 .cursor_pointer()
                                 .hover(|style| style.text_color(rgb(TEXT)))
-                                .child(name.clone())
+                                .child(label)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.model = Some(value.clone());
                                     this.models_open = false;

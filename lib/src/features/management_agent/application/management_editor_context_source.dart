@@ -148,6 +148,7 @@ class DesktopEditorContextSource implements ManagementEditorContextSource {
     required String? conversation,
     bool assistant = false,
     String instructions = '',
+    bool wholeFile = false,
     int maxBytes = 65536,
   }) {
     // A command such as `/compact` may make the Agent forget.
@@ -160,6 +161,16 @@ class DesktopEditorContextSource implements ManagementEditorContextSource {
             ? managementEditorAssistAsk(editId, instructions: instructions)
             : managementEditAsk(editId, instructions: instructions),
       );
+    }
+    // For an Agent that cannot read the file. The text of a file that looks
+    // like a secret only goes when the context already carries it.
+    if (wholeFile &&
+        context != null &&
+        target != null &&
+        context.tabId == target.tabId &&
+        !context.secret &&
+        context.content.isEmpty) {
+      context = context.copy(content: target.text, contentState: 'full');
     }
     final known = _memory.sent[conversation]?[context?.tabId];
     if (context != null &&

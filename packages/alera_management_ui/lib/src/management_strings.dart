@@ -1001,6 +1001,12 @@ const managementStrings = <String, List<String>>{
     '详细信息与本轮工具调用匹配。',
     '詳細はこのターンのツール呼び出しと一致しています。',
   ],
+  'Devin could not be held in Ask mode without tools, so the editor assistant stopped. Nothing was written. Try again, or continue in chat.':
+      [
+        '無法讓 Devin 維持在沒有工具的 Ask 模式，編輯助手已停止。沒有寫入任何內容。請再試一次，或改用聊天繼續。',
+        '无法让 Devin 保持在没有工具的 Ask 模式，编辑助手已停止。没有写入任何内容。请重试，或改用聊天继续。',
+        'Devin をツールなしの Ask モードに保てなかったため、エディターアシスタントを停止しました。何も書き込まれていません。もう一度試すか、チャットで続けてください。',
+      ],
   'Diagram': ['圖表', '图表', '図'],
   'Did Not Start': ['未能啟動', '未能启动', '起動失敗'],
   'Disabled': ['停用', '禁用', '無効'],
@@ -3132,6 +3138,12 @@ const managementStrings = <String, List<String>>{
     '使用中的会话会自动创建检查点。',
     '使用中のセッションは自動的にチェックポイントが作成されます。',
   ],
+  'The answer could not be read as a change, so nothing is proposed. Ask again.':
+      [
+        '無法把回覆讀成修改，因此沒有任何提案。請再問一次。',
+        '无法把回复读成修改，因此没有任何提案。请再问一次。',
+        '回答を変更として読み取れなかったため、提案はありません。もう一度依頼してください。',
+      ],
   'The answer could not be sent. The question may be closed.': [
     '無法送出回答，這個問題可能已結束。',
     '无法发送回答，这个问题可能已结束。',
@@ -3232,11 +3244,22 @@ const managementStrings = <String, List<String>>{
     '无法加载差异。',
     '差分を読み込めませんでした。',
   ],
-  'The editor assistant can only limit Claude Code itself, with Alera\'s tools on. Update Claude Code, or continue in chat.':
+  'The editor assistant keeps Devin in Ask mode.': [
+    '編輯助手會讓 Devin 固定在 Ask 模式。',
+    '编辑助手会让 Devin 固定在 Ask 模式。',
+    'エディターアシスタントは Devin を Ask モードに固定します。',
+  ],
+  'The editor assistant works with Claude Code itself, with Alera\'s tools on, or with Devin. Update Claude Code, choose Devin, or continue in chat.':
       [
-        '編輯助手只能在開啟 Alera 工具時限制 Claude Code 本身。請更新 Claude Code，或改用聊天繼續。',
-        '编辑助手只能在开启 Alera 工具时限制 Claude Code 本身。请更新 Claude Code，或改用聊天继续。',
-        'エディターアシスタントが制限できるのは、Alera のツールを有効にした Claude Code 本体だけです。Claude Code を更新するか、チャットで続けてください。',
+        '編輯助手可用開啟 Alera 工具的 Claude Code 本身，或使用 Devin。請更新 Claude Code、選擇 Devin，或改用聊天繼續。',
+        '编辑助手可用开启 Alera 工具的 Claude Code 本身，或使用 Devin。请更新 Claude Code、选择 Devin，或改用聊天继续。',
+        'エディターアシスタントは、Alera のツールを有効にした Claude Code 本体、または Devin で使えます。Claude Code を更新するか、Devin を選ぶか、チャットで続けてください。',
+      ],
+  'The editor assistant works with Claude Code or Devin. Choose one of them for it.':
+      [
+        '編輯助手可用 Claude Code 或 Devin。請為它選擇其中一個。',
+        '编辑助手可用 Claude Code 或 Devin。请为它选择其中一个。',
+        'エディターアシスタントは Claude Code か Devin で使えます。どちらかを選んでください。',
       ],
   'The file changed on the other computer. Refresh the list.': [
     '另一台電腦上的檔案已變更。請重新整理清單。',
@@ -3751,6 +3774,12 @@ const managementStrings = <String, List<String>>{
     '无法显示这张图片。',
     '画像を表示できませんでした。',
   ],
+  'The proposed change does not fit the file, so nothing is proposed. Ask again.':
+      [
+        '提出的修改與檔案對不上，因此沒有任何提案。請再問一次。',
+        '提出的修改与文件对不上，因此没有任何提案。请再问一次。',
+        '提案された変更がファイルに合わないため、提案はありません。もう一度依頼してください。',
+      ],
   'The provider has probably dropped this conversation from its cache.': [
     '廠商的快取大概已經沒有這個對話了。',
     '厂商的缓存大概已经没有这个对话了。',

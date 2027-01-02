@@ -474,8 +474,11 @@ class _AiAssistSettingsPaneState extends ConsumerState<AiAssistSettingsPane> {
         ? const AiAssistModel(id: 'custom', label: 'Custom')
         : modelForAgentType(
             agentType,
-            settings.modelForType(agentType) ??
-                defaultModelIdForAgentType(agentType, settings),
+            operation == AiAssistOperation.editorAssist &&
+                    agentType == AgentType.devin
+                ? devinEditorAssistModel
+                : settings.modelForType(agentType) ??
+                      defaultModelIdForAgentType(agentType, settings),
             extraModels: discoveredModelsForAgentType(settings, agentType),
           );
     final spec = aiAssistCapabilityFor(agentType);

@@ -1,3 +1,5 @@
+import 'package:alera/src/features/ai_assist/application/ai_assist_registry.dart';
+import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
 import 'package:alera/src/features/editor_assist/application/editor_assist_runner.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_editor_context_source.dart';
@@ -180,6 +182,91 @@ void main() {
     }
     expect(runner.error, 'Only Claude Code.');
     expect(asked, isNot(contains('prompt')));
+  });
+
+  // No request of this path asks for a quota, so a Devin without any left is
+  // still asked for its free model.
+  test('Devin is asked with the whole file and without any quota', () async {
+    final asked = <String>[];
+    String? sent;
+    var model = 'unset';
+    final runner = EditorAssistRunner(
+      client: ManagementAgentClient((method, payload, _) async {
+        final name = method.split('.').last;
+        asked.add(name);
+        switch (name) {
+          case 'sessions':
+            return {'items': <Object?>[]};
+          case 'providers':
+            return {
+              'items': [
+                {'provider': 'devin', 'available': true},
+              ],
+            };
+          case 'editorAssistant':
+            model = '${payload['model']}';
+            return {'model': 'swe-2-flash-medium', 'models': <Object?>[]};
+          case 'sessionStatus':
+            return {
+              'live': {
+                'phase': 'ready',
+                'generation': 'g',
+                'editorProblem': 'Not a change.',
+              },
+            };
+          case 'prompt':
+            sent = payload['text'] as String?;
+            return {'turnId': 't'};
+          default:
+            return <String, Object?>{};
+        }
+      }),
+      workspaceId: 'workspace',
+      abandoned: () => false,
+    );
+    addTearDown(runner.dispose);
+    runner.ask(
+      EditorAssistRequest(
+        tabId: 'tab',
+        words: 'words',
+        choice: (provider: 'devin', model: null, thinking: null, once: false),
+        compose: (_) => 'part',
+        composeWhole: (_) => 'whole',
+        forget: (_) {},
+        editId: () => null,
+      ),
+    );
+    while (runner.busy) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(sent, 'whole');
+    expect(model, 'null');
+    expect(runner.model, 'swe-2-flash-medium');
+    expect(runner.error, 'Not a change.');
+    expect(asked.where((name) => name.contains('quota')), isEmpty);
+  });
+
+  test('the editor assistant asks Devin for its free model by default', () {
+    const settings = AiAssistSettings(
+      agent: 'devin',
+      selectedModelByAgent: {'devin': 'swe-2-max'},
+    );
+    expect(
+      settings.modelForOperation(AiAssistOperation.editorAssist),
+      devinEditorAssistModel,
+    );
+    expect(
+      settings.modelForOperation(AiAssistOperation.agentTitle),
+      'swe-2-max',
+    );
+    final models = parseDevinModels(
+      '  swe-2-flash-medium  SWE-2 Flash Medium  [262K context, Free]\n'
+      '  adaptive  Adaptive  [200K context, \$1 / 1M Input]\n',
+    );
+    expect(models.map((model) => model.label), [
+      'SWE-2 Flash Medium (Free)',
+      'Adaptive',
+    ]);
   });
 
   testWidgets('a turn that is never saved is told, not shown in part', (
