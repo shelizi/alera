@@ -370,6 +370,20 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a narrow phone keeps a project filter in sight', (tester) async {
+    final rooms = _Todos()..host.memory.selectedRoom = 'app';
+    await tester.pumpWidget(
+      rooms.panel(phone: true, expanded: false, width: 360),
+    );
+    await settle(tester);
+
+    final filter = find.byKey(const Key('management-room-project'));
+    expect(filter, findsOneWidget);
+    expect(tester.getSize(filter).height, greaterThanOrEqualTo(40));
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
   testWidgets('a finger hits the button of waiting work', (tester) async {
     final rooms = _workingTodos();
     await tester.pumpWidget(
