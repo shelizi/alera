@@ -319,7 +319,7 @@ impl Workbench {
                     .child(if let Some(input) = sidebar_rename_input {
                         div().flex().flex_col().gap_1().p_2()
                             .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Rename Classic project / Workspace")))
-                            .child(input)
+                            .child(self.enter_submits(input, cx, |view, _, cx| view.submit_sidebar_rename(cx)))
                             .child(div().flex().gap_3()
                                 .child(native_components::action_button("sidebar-rename-confirm", tr(locale, "Save display name"), true, false)
                                     .disabled(worktree_busy).loading(worktree_busy)
@@ -337,7 +337,7 @@ impl Workbench {
                     .child(if let Some(input) = sidebar_create_input {
                         div().flex().flex_col().gap_1().p_2()
                             .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "New Classic tag / workspace section")))
-                            .child(input)
+                            .child(self.enter_submits(input, cx, |view, _, cx| view.submit_sidebar_create(cx)))
                             .child(div().flex().gap_3()
                                 .child(native_components::action_button("sidebar-create-confirm", tr(locale, "Create"), true, false)
                                     .disabled(worktree_busy).loading(worktree_busy)
@@ -999,7 +999,9 @@ impl Workbench {
                     .child(div().text_xs().text_color(rgb(MUTED))
                         .child(tr_message(locale, &format!("Project: {}", worktree_create_root.as_deref()
                             .unwrap_or(workspace_root.as_path()).display()))))
-                    .when(!worktree_create_from_existing, |form| form.child(input))
+                    .when(!worktree_create_from_existing, |form| {
+                        form.child(self.enter_submits(input, cx, |view, _, cx| view.create_worktree(cx)))
+                    })
                     .child(
                         ButtonGroup::new("worktree-create-branch-mode").small().outline()
                             .disabled(worktree_busy || self.mcp_workspace_create_busy)

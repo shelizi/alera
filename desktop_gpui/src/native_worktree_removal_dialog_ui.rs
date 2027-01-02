@@ -3,7 +3,7 @@
 use super::*;
 use alera_gpui_desktop::editor::UnsavedBelow;
 use alera_gpui_desktop::worktree_progress::{BranchRemoval, UnmergedBranch};
-use gpui_kit::component::button::ButtonVariant;
+use native_delete_question::delete_footer;
 use gpui_kit::component::checkbox::Checkbox;
 use std::cell::Cell;
 
@@ -127,10 +127,6 @@ impl Workbench {
             dialog
                 .title(tr(locale, "Remove Worktree?"))
                 .width(px(460.0))
-                .confirm()
-                .ok_text(tr(locale, if deleting { "Remove with Branch" } else { "Remove Worktree" }))
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(tr(locale, "Cancel"))
                 .description(div().min_w_0().flex().flex_col().gap_2().text_sm()
                     .child(message.clone())
                     .children(unsaved_list(&unsaved, locale))
@@ -146,13 +142,17 @@ impl Workbench {
                         ),
                     ))
                     .children(note))
-                .on_ok(move |_, window, cx| {
-                    let branch = chosen.get().then(BranchRemoval::default);
-                    let _ = owner.update(cx, |view, cx| {
-                        view.begin_registered_worktree_removal(target.clone(), branch, window, cx);
-                    });
-                    true
-                })
+                .footer(delete_footer(
+                    locale,
+                    tr(locale, if deleting { "Remove with Branch" } else { "Remove Worktree" }),
+                    std::rc::Rc::new(move |window: &mut Window, cx: &mut gpui::App| {
+                        let branch = chosen.get().then(BranchRemoval::default);
+                        let _ = owner.update(cx, |view, cx| {
+                            view.begin_registered_worktree_removal(target.clone(), branch, window, cx);
+                        });
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
     }
 
@@ -171,20 +171,20 @@ impl Workbench {
             dialog
                 .title(tr(locale, "Delete Unmerged Branch?"))
                 .width(px(460.0))
-                .confirm()
-                .ok_text(tr(locale, "Remove with Branch"))
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(tr(locale, "Cancel"))
                 .description(div().min_w_0().flex().flex_col().gap_2().text_sm()
                     .child(div().text_color(rgb(TEXT)).child(message.clone()))
                     .child(tr(locale, "Nothing has been closed or deleted yet. Cancel keeps everything as it is.")))
-                .on_ok(move |_, window, cx| {
-                    let branch = BranchRemoval { confirmed_tip: Some(tip.clone()) };
-                    let _ = owner.update(cx, |view, cx| {
-                        view.begin_registered_worktree_removal(target.clone(), Some(branch), window, cx);
-                    });
-                    true
-                })
+                .footer(delete_footer(
+                    locale,
+                    tr(locale, "Remove with Branch"),
+                    std::rc::Rc::new(move |window: &mut Window, cx: &mut gpui::App| {
+                        let branch = BranchRemoval { confirmed_tip: Some(tip.clone()) };
+                        let _ = owner.update(cx, |view, cx| {
+                            view.begin_registered_worktree_removal(target.clone(), Some(branch), window, cx);
+                        });
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
     }
 }
