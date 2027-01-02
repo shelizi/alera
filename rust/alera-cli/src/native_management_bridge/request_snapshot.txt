@@ -77,6 +77,7 @@ setBotDiskSpaceThresholds	managementAgent.setBotDiskSpaceThresholds	15000	thresh
 setBotDispatchOrder	managementAgent.setBotDispatchOrder	15000	order,leadOrder	-
 setBotQuotaAutoResume	managementAgent.setBotQuotaAutoResume	15000	enabled	-
 setBotQuotaHandover	managementAgent.setBotQuotaHandover	15000	mode,afterMinutes	-
+setBotQuotaPacing	managementAgent.setBotQuotaPacing	15000	enabled	-
 setBotReportFormat	managementAgent.setBotReportFormat	15000	format	-
 setBotWakesADay	managementAgent.setBotWakesADay	15000	limit	-
 setBotWorkPaused	managementAgent.setBotWorkPaused	15000	botId,paused	-

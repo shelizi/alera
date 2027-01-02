@@ -26,6 +26,7 @@ mod bot_closing_store;
 mod bot_dispatch_order_store;
 mod bot_followed_store;
 mod bot_lead_work_store;
+mod bot_quota_pacing_store;
 mod bot_quota_pause_store;
 mod bot_reminder_store;
 mod bot_report_format_store;

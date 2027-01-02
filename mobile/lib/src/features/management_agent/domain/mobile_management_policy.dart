@@ -129,6 +129,7 @@ const mobileManagementControls = {
   'setBotDispatchOrder',
   'setBotQuotaAutoResume',
   'setBotQuotaHandover',
+  'setBotQuotaPacing',
   'setBotDiskSpaceThresholds',
   'setBotReportFormat',
   'setRoomKeepWarm',

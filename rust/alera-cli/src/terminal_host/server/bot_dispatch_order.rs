@@ -1,5 +1,6 @@
 //! Selects a dispatch target from the saved `agents.dispatchOrder` list when
 //! `alera.propose_worker` omits `profileId`.
+use super::bot_quota_pacing::quota_pacing_candidate;
 use super::dispatch_profiles::{dispatch_profile, is_saved};
 use super::room_requests::parse;
 use super::ServerActor;
@@ -321,9 +322,17 @@ impl ServerActor {
         } else {
             self.cached_quota_view().await.ok()
         };
+        let pacing_on = request.user_message_id.is_none()
+            && self
+                .runtime_store
+                .bot_quota_pacing_enabled()
+                .await
+                .unwrap_or(true);
+        let now_ms = chrono::Utc::now().timestamp_millis();
         let mut skipped = Vec::new();
         let mut summary = Vec::new();
-        for entry in &order {
+        let mut candidates = Vec::new();
+        for (index, entry) in order.iter().enumerate() {
             let Some(canonical) = canonical_agent_id(&entry.agent) else {
                 let reason = "unknown agent";
                 skipped.push(skipped_json(entry, reason));
@@ -408,11 +417,35 @@ impl ServerActor {
             if let Some(effort) = &effective_choice.effort {
                 selected["effort"] = json!(effort);
             }
-            let receipt = json!({
+            let pace = quota_pacing_candidate(cached_quota.as_ref(), canonical, now_ms);
+            if !pacing_on {
+                let mut receipt = json!({
+                    "fromOrder": true,
+                    "selected": selected,
+                    "skipped": skipped,
+                });
+                if let Some(line) = pace.status_line {
+                    receipt["quotaStatus"] = json!(line);
+                }
+                return Ok((profile, effective_choice, model_note, receipt));
+            }
+            candidates.push((index, profile, effective_choice, model_note, selected, pace));
+        }
+        if let Some((_, profile, effective_choice, model_note, selected, pace)) = candidates
+            .into_iter()
+            .min_by_key(|(index, _, _, _, _, pace)| pace.sort_key(*index))
+        {
+            let mut receipt = json!({
                 "fromOrder": true,
                 "selected": selected,
                 "skipped": skipped,
             });
+            if let Some(line) = pace.status_line {
+                receipt["quotaStatus"] = json!(line);
+            }
+            if let Some(note) = pace.over_note {
+                receipt["quotaPacingNote"] = json!(note);
+            }
             return Ok((profile, effective_choice, model_note, receipt));
         }
         Err(HostError::state(format!(

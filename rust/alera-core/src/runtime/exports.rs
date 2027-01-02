@@ -23,6 +23,7 @@ pub use super::bot_assignment_store::{
 pub use super::bot_closing_store::ClosingAgent;
 pub use super::bot_followed_store::{FollowedActivity, FollowedTerminal, FOLLOWED_AGENT};
 pub use super::bot_lead_work_store::{WorkChain, BOT_ALREADY_WORKS, BOT_WORKER, NOT_THE_LEAD};
+pub use super::bot_quota_pacing_store::QUOTA_PACING_KEY;
 pub use super::bot_quota_pause_store::{
     BotQuotaAccountState, BotQuotaHandover, BotQuotaPause, BotQuotaPauseKind, NewBotQuotaPause,
     NewQuotaHandover, QuotaHandoverMode, DEFAULT_QUOTA_HANDOVER_AFTER_MINUTES,

@@ -77,6 +77,7 @@ mod bot_followed_agents_tests;
 mod bot_lead_work;
 mod bot_merge_batches;
 mod bot_quota_history;
+mod bot_quota_pacing;
 mod bot_quota_recovered;
 mod bot_quota_recovery;
 mod bot_quota_thresholds;

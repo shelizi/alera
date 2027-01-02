@@ -214,6 +214,7 @@ managementAgent.setBotDiskSpaceThresholds	local	Core	Available	None	-
 managementAgent.setBotDispatchOrder	local	Core	Available	None	-
 managementAgent.setBotQuotaAutoResume	local	Core	Available	None	-
 managementAgent.setBotQuotaHandover	local	Core	Available	None	-
+managementAgent.setBotQuotaPacing	local	Core	Available	None	-
 managementAgent.setBotReportFormat	local	Core	Available	None	-
 managementAgent.setBotWakesADay	local	Core	Available	None	-
 managementAgent.setBotWorkPaused	local	Core	Available	None	-
@@ -341,6 +342,7 @@ mobile.management.setBotDiskSpaceThresholds	phone	Core	Available	None	-
 mobile.management.setBotDispatchOrder	phone	Core	Available	None	-
 mobile.management.setBotQuotaAutoResume	phone	Core	Available	None	-
 mobile.management.setBotQuotaHandover	phone	Core	Available	None	-
+mobile.management.setBotQuotaPacing	phone	Core	Available	None	-
 mobile.management.setBotReportFormat	phone	Core	Available	None	-
 mobile.management.setBotWakesADay	phone	Core	Available	None	-
 mobile.management.setBotWorkerLimit	phone	Core	Available	None	-

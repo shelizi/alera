@@ -613,3 +613,112 @@ async fn restrictive_order_checks_the_explicit_agent_model_and_work_type() {
         .unwrap_err()
         .contains("refused"));
 }
+
+#[tokio::test]
+async fn quota_pacing_reorders_dispatch_honors_toggle_and_never_blocks_sole_over_target_agent() {
+    let mut fixture = Fixture::new(false).await;
+    let profiles = HashMap::from([
+        (
+            "codex".to_owned(),
+            fake_profile("p-codex", "Codex", "codex"),
+        ),
+        (
+            "claude".to_owned(),
+            fake_profile("p-claude", "Claude", "claude"),
+        ),
+    ]);
+    fixture.actor.rooms.dispatch_profile_lookup =
+        Some(Arc::new(move |agent| profiles.get(agent).cloned()));
+    fixture
+        .actor
+        .runtime_store
+        .set_bot_dispatch_order(
+            serde_json::from_value(json!([{"agent": "codex"}, {"agent": "claude"}])).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let now = chrono::Utc::now().timestamp_millis();
+    let hour = 3_600_000;
+    let codex_reset = now + 96 * hour;
+    let claude_reset = now + 36 * hour;
+    let snapshot = |at: i64, codex_used: f64, claude_used: f64| {
+        json!({"snapshots": [
+            {
+                "provider": "codex",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": at,
+                "windows": [{"label": "Weekly", "usedPercent": codex_used, "resetsAt": codex_reset}]
+            },
+            {
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": at,
+                "windows": [{"label": "Weekly", "usedPercent": claude_used, "resetsAt": claude_reset}]
+            }
+        ]})
+    };
+    fixture
+        .actor
+        .note_quota_pace(&snapshot(now - 25 * hour, 10.0, 60.0));
+    fixture.actor.agent_quota_cache =
+        Some((std::time::Instant::now(), 0, snapshot(now, 50.0, 62.0)));
+
+    // Default ON: behind-pace, soon-resetting Claude beats over-target Codex.
+    let paced = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(paced["action"]["target"]["profileId"], "p-claude");
+    assert!(paced["dispatchSelection"]["quotaStatus"]
+        .as_str()
+        .unwrap()
+        .contains("claude:"));
+
+    // Turning pacing OFF restores strict agents.dispatchOrder.
+    fixture
+        .actor
+        .set_bot_quota_pacing(&json!({"enabled": false}))
+        .await
+        .unwrap();
+    let unpaced = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(unpaced["action"]["target"]["profileId"], "p-codex");
+    assert!(unpaced["dispatchSelection"]["quotaStatus"]
+        .as_str()
+        .unwrap()
+        .contains("codex:"));
+
+    // When only an over-target Agent is in the order, pacing still dispatches
+    // and records how far over today's target it is.
+    fixture
+        .actor
+        .set_bot_quota_pacing(&json!({"enabled": true}))
+        .await
+        .unwrap();
+    fixture
+        .actor
+        .runtime_store
+        .set_bot_dispatch_order(serde_json::from_value(json!([{"agent": "codex"}])).unwrap())
+        .await
+        .unwrap();
+    let fallback = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(fallback["action"]["target"]["profileId"], "p-codex");
+    assert!(fallback["dispatchSelection"]["quotaPacingNote"]
+        .as_str()
+        .unwrap()
+        .contains("over today's target"));
+}

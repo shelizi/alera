@@ -1,6 +1,7 @@
 //! One short answer to "how far is everything": what a Bot otherwise puts
 //! together from its assignments, the Agents, each report and the quotas.
 //! It reads only what the Host already has.
+use super::bot_quota_pacing::overview_quota_pacing_line;
 use super::bot_work_requests::stored;
 use super::ServerActor;
 use crate::terminal_host::host_error::HostResult;
@@ -222,6 +223,9 @@ impl ServerActor {
             response["quotasReadAt"] = json!(time_of_ms(&json!(oldest)));
         }
         response["quotas"] = json!(quotas);
+        if let Some(line) = overview_quota_pacing_line(&view, Utc::now().timestamp_millis()) {
+            response["quotaPacingLine"] = json!(line);
+        }
         Ok(response)
     }
 }
