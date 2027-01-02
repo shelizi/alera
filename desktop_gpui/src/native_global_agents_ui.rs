@@ -82,8 +82,8 @@ mod dashboard_card_preview_tests {
 
 fn dashboard_completion(session: &TerminalSession) -> Option<&str> {
     if alera_gpui_desktop::agent_status_visual::dashboard_status_group(
-        session.agent_state,
-        session.interrupted,
+        session.shown_state(),
+        session.shown_interrupted(),
     )
     .0 != 4
     {
@@ -124,8 +124,8 @@ fn sort_dashboard_done_peers<T: Borrow<TerminalSession>>(
         let b = b.borrow();
         let group = |session: &TerminalSession| {
             alera_gpui_desktop::agent_status_visual::dashboard_status_group(
-                session.agent_state,
-                session.interrupted,
+                session.shown_state(),
+                session.shown_interrupted(),
             )
             .0
         };
@@ -352,6 +352,7 @@ mod exact_history_resume_retry_tests {
             agent_context: None,
             builtin_mcp_status: None,
             shell_family: None,
+            awaits_confirmation: false,
             display_agent_type: None,
         };
         assert!(verified_running_history_session(
@@ -633,6 +634,7 @@ mod gpui_dashboard_parity_tests {
             agent_context: None,
             builtin_mcp_status: None,
             shell_family: None,
+            awaits_confirmation: false,
             display_agent_type: None,
         }
     }
@@ -804,13 +806,13 @@ fn sort_dashboard_sessions<T: Borrow<TerminalSession>>(
         let a = a.borrow();
         let b = b.borrow();
         let a_group = alera_gpui_desktop::agent_status_visual::dashboard_status_group(
-            a.agent_state,
-            a.interrupted,
+            a.shown_state(),
+            a.shown_interrupted(),
         )
         .0;
         let b_group = alera_gpui_desktop::agent_status_visual::dashboard_status_group(
-            b.agent_state,
-            b.interrupted,
+            b.shown_state(),
+            b.shown_interrupted(),
         )
         .0;
         a_group
@@ -3248,8 +3250,8 @@ impl DashboardLaneBoard {
         let mut rows: [_; 6] = std::array::from_fn(|_| Vec::new());
         for &session in sessions {
             let rank = alera_gpui_desktop::agent_status_visual::dashboard_status_group(
-                session.agent_state,
-                session.interrupted,
+                session.shown_state(),
+                session.shown_interrupted(),
             )
             .0;
             let key = GlobalAgentPromptTarget::from_session(session);

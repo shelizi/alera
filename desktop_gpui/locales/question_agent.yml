@@ -1,0 +1,112 @@
+# Question cards that point to an Agent, and several open cards answered in a row.
+_version: 2
+"Agent Needs Confirmation":
+  en: "Needs Confirmation"
+  zh-TW: "待確認"
+  zh-CN: "待确认"
+  ja: "確認待ち"
+"Send to Agent":
+  en: "Send"
+  zh-TW: "傳送"
+  zh-CN: "发送"
+  ja: "送信"
+"Don't Send":
+  en: "Don't Send"
+  zh-TW: "不傳送"
+  zh-CN: "不发送"
+  ja: "送信しない"
+"Words to Send":
+  en: "Words to Send"
+  zh-TW: "要傳送的文字"
+  zh-CN: "要发送的文字"
+  ja: "送信する内容"
+"Card Agent: {value}":
+  en: "Agent: {value}"
+  zh-TW: "Agent：{value}"
+  zh-CN: "Agent：{value}"
+  ja: "Agent：{value}"
+"Card Project: {value}":
+  en: "Project: {value}"
+  zh-TW: "專案：{value}"
+  zh-CN: "项目：{value}"
+  ja: "プロジェクト：{value}"
+"Card Worktree: {value}":
+  en: "Worktree: {value}"
+  zh-TW: "Worktree：{value}"
+  zh-CN: "Worktree：{value}"
+  ja: "Worktree：{value}"
+"Card Words Sending":
+  en: "Sending…"
+  zh-TW: "傳送中…"
+  zh-CN: "发送中…"
+  ja: "送信中…"
+"Card Words Sent":
+  en: "Sent"
+  zh-TW: "已送出"
+  zh-CN: "已发送"
+  ja: "送信済み"
+"The words were not sent.":
+  en: "The words were not sent."
+  zh-TW: "文字沒有送出。"
+  zh-CN: "文字没有发送。"
+  ja: "内容は送信されませんでした。"
+"It is not known whether the words arrived. Open the Terminal to look.":
+  en: "It is not known whether the words arrived. Open the Terminal to look."
+  zh-TW: "無法確定文字是否已送達，請開啟終端機查看。"
+  zh-CN: "无法确定文字是否已送达，请打开终端查看。"
+  ja: "内容が届いたかどうかは分かりません。ターミナルを開いて確認してください。"
+"The words could not be sent. Open the Terminal to look.":
+  en: "The words could not be sent. Open the Terminal to look."
+  zh-TW: "無法傳送文字，請開啟終端機查看。"
+  zh-CN: "无法发送文字，请打开终端查看。"
+  ja: "内容を送信できませんでした。ターミナルを開いて確認してください。"
+"Its Terminal is not running. Open it, then press again.":
+  en: "Its Terminal is not running. Open it, then press again."
+  zh-TW: "它的終端機沒有在執行。請開啟後再按一次。"
+  zh-CN: "它的终端没有在运行。请打开后再按一次。"
+  ja: "ターミナルが実行されていません。開いてから、もう一度押してください。"
+"Alera cannot tell that an Agent waits for words in this Terminal. Open it to look.":
+  en: "Alera cannot tell that an Agent waits for words in this Terminal. Open it to look."
+  zh-TW: "Alera 無法確認這個終端機裡有 Agent 在等輸入。請開啟查看。"
+  zh-CN: "Alera 无法确认这个终端里有 Agent 在等待输入。请打开查看。"
+  ja: "このターミナルで Agent が入力を待っているか確認できません。開いて確認してください。"
+"The Agent shows a question, permission, trust or sign-in screen, where nothing is typed for you. Open its Terminal.":
+  en: "The Agent shows a question, permission, trust or sign-in screen, where nothing is typed for you. Open its Terminal."
+  zh-TW: "Agent 正在顯示提問、權限、信任或登入畫面，這種畫面不會代你輸入。請開啟它的終端機。"
+  zh-CN: "Agent 正在显示提问、权限、信任或登录画面，这种画面不会代你输入。请打开它的终端。"
+  ja: "Agent は質問、権限、信頼またはサインインの画面を表示しているため、代わりに入力しません。ターミナルを開いてください。"
+"Something else is being typed into this Terminal. Press again in a moment.":
+  en: "Something else is being typed into this Terminal. Press again in a moment."
+  zh-TW: "這個終端機正在輸入其他內容，請稍後再按一次。"
+  zh-CN: "这个终端正在输入其他内容，请稍后再按一次。"
+  ja: "このターミナルには別の内容が入力中です。少し待ってからもう一度押してください。"
+"This card does not send those words there. Read it again.":
+  en: "This card does not send those words there. Read it again."
+  zh-TW: "這張卡片不會把那些文字送到那裡。請重新閱讀。"
+  zh-CN: "这张卡片不会把那些文字送到那里。请重新阅读。"
+  ja: "このカードはその内容をそこへ送信しません。もう一度読んでください。"
+"This Terminal was closed.":
+  en: "This Terminal was closed."
+  zh-TW: "這個終端機已關閉。"
+  zh-CN: "这个终端已关闭。"
+  ja: "このターミナルは閉じられました。"
+"Only the user can send this, in an Alera app.":
+  en: "Only the user can send this, in an Alera app."
+  zh-TW: "只有使用者本人能在 Alera App 裡送出。"
+  zh-CN: "只有用户本人能在 Alera App 里发送。"
+  ja: "これはユーザー本人が Alera アプリでのみ送信できます。"
+"Previous Question":
+  en: "Previous Question"
+  zh-TW: "上一題"
+  zh-CN: "上一题"
+  ja: "前の質問"
+"Next Question":
+  en: "Next Question"
+  zh-TW: "下一題"
+  zh-CN: "下一题"
+  ja: "次の質問"
+"Question {number} of {total}":
+  en: "Question {number} of {total}"
+  zh-TW: "第 {number} 題，共 {total} 題"
+  zh-CN: "第 {number} 题，共 {total} 题"
+  ja: "{total} 件中 {number} 件目"

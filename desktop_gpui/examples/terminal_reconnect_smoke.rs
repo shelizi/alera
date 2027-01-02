@@ -89,6 +89,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         agent_state_started_at: None, agent_updated_at: None, agent_context: None,
         builtin_mcp_status: None,
         shell_family: None,
+        awaits_confirmation: false,
     }]);
     assert!(dock.open(SESSION));
     let mut bridge = NativeTerminalStreamBridge::start(&runtime)?;

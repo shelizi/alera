@@ -179,7 +179,7 @@ fn open(entity: &Entity<Workbench>, cx: &mut App) {
         view.terminals.update_sessions(vec![TerminalSession {
             handle: TAB.into(), workspace_id: WORKSPACE.into(), tab_id: "tab-select-smoke".into(), running: true,
             agent_type: None, agent_state: None, interrupted: false, agent_state_started_at: None,
-            agent_updated_at: None, agent_context: None, builtin_mcp_status: None, shell_family: None, display_agent_type: None,
+            agent_updated_at: None, agent_context: None, builtin_mcp_status: None, shell_family: None, awaits_confirmation: false, display_agent_type: None,
         }]);
         view.select_terminal(TAB.into(), cx);
         let earlier = (0..60).map(|n| format!("earlier line {n:02}\r\n")).collect::<String>();

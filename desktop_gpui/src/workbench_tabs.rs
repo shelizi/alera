@@ -233,9 +233,9 @@ impl WorkbenchTabs {
                     && session.workspace_id == target.workspace_id()
                     && session.tab_id == target.tab_id()
             });
-            let state = exact.and_then(|session| session.agent_state);
+            let state = exact.and_then(|session| session.shown_state());
             let interrupted = exact.is_some_and(|session| {
-                session.interrupted && state == Some(AgentActivityState::Done)
+                session.shown_interrupted() && state == Some(AgentActivityState::Done)
             });
             if tab.agent_state != state || tab.interrupted != interrupted {
                 tab.agent_state = state;
@@ -407,6 +407,7 @@ mod tests {
             agent_context: None,
             builtin_mcp_status: None,
             shell_family: None,
+            awaits_confirmation: false,
             display_agent_type: None,
         }]);
         dock.open(handle);

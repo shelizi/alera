@@ -1,14 +1,16 @@
 //! What waits for the user, first in the list of everyone who works in the
 //! group chat. A question can be answered there with its own card.
 use super::{
-    rooms_close_question::host_words, rooms_view::first_line, rooms_working::{RoomPlace, WorkPart},
+    rooms_close_question::host_words,
+    rooms_view::first_line,
+    rooms_working::{RoomPlace, WorkPart},
     *,
 };
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use alera_gpui_desktop::{
     management_room_waiting::{can_be_dismissed, RoomWaitingBot},
     management_rooms::{RoomMessage, RoomState},
 };
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 
 const NOT_CLOSED: &str = "The question could not be closed. It may be closed already.";
 /// As high as the list gets, so that a card fits.
@@ -122,42 +124,6 @@ impl NativeManagementPanel {
         gpui::canvas(measure, |_, _, _, _| {}).absolute().inset_0()
     }
 
-    fn toggle_waiting(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.remeasure_listed();
-        let opens = self.rooms.waiting_open.as_deref() != Some(id);
-        self.rooms.waiting_open = opens.then(|| id.to_owned());
-        self.remeasure_listed();
-        let mut asked = self.rooms.state.iter().flat_map(|state| &state.questions);
-        if let Some(at) = asked.position(|message| message.id == id).filter(|_| opens) {
-            // The heading is above them.
-            self.rooms.waiting_scroll.scroll_to_item(at + 1);
-        }
-        cx.notify();
-    }
-
-    /// The card goes with its question, whoever answered it.
-    pub(super) fn forget_answered(&mut self) {
-        let open = self.rooms.waiting_open.as_deref();
-        if open.is_some_and(|id| self.open_question(id).is_none()) {
-            self.remeasure_listed();
-            self.rooms.waiting_open = None;
-        }
-    }
-
-    /// The Host has the answer, or knows that none is needed. Its row goes with
-    /// the next look, together with what its Agent does then.
-    pub(super) fn question_is_done(&mut self, id: &str) {
-        self.rooms.choices.remove(id);
-        self.rooms.question_pages.remove(id);
-        self.rooms
-            .own_answers
-            .retain(|(message, _), _| message != id);
-        if self.rooms.waiting_open.as_deref() == Some(id) {
-            self.remeasure_listed();
-            self.rooms.waiting_open = None;
-        }
-    }
-
     pub(super) fn can_dismiss(&self, message: &RoomMessage) -> bool {
         let id = message.assignment_id.as_ref();
         let mut workers = self.rooms.state.iter().flat_map(|state| &state.workers);
@@ -180,9 +146,9 @@ impl NativeManagementPanel {
             "dismissRoomQuestion",
             request,
             NOT_CLOSED,
-            move |panel, closed, _| {
+            move |panel, closed, cx| {
                 if closed.is_some() {
-                    panel.question_is_done(&id);
+                    panel.question_is_done(&id, cx);
                 }
             },
             cx,
@@ -259,6 +225,7 @@ impl NativeManagementPanel {
         for message in &state.questions {
             rows.push(self.question_row(message, cx).into_any_element());
         }
+        rows.extend(self.chain_card(cx));
         for bot in state.waiting_for_approval() {
             rows.push(self.approval_row(bot, cx));
         }
@@ -345,31 +312,21 @@ impl NativeManagementPanel {
         let answer = action(key, label, true)
             .xsmall()
             .on_click(cx.listener(move |panel, _, _, cx| panel.toggle_waiting(&id, cx)));
-        let asked = message.question.as_ref().filter(|_| open);
-        let card = asked.map(|asked| {
-            let card = self.room_question(message, asked, true, false, cx);
-            div().pr(px(6.)).pt(px(2.)).pb(px(8.)).child(card)
-        });
-        div()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(div().flex_1().min_w_0().child(line.context_menu(copy)))
-                    .child(
-                        div()
-                            .relative()
-                            .flex_shrink_0()
-                            .child(answer)
-                            .children(mark),
-                    ),
-            )
-            .children(card)
+        div().min_w_0().flex().flex_col().child(
+            div()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(div().flex_1().min_w_0().child(line.context_menu(copy)))
+                .child(
+                    div()
+                        .relative()
+                        .flex_shrink_0()
+                        .child(answer)
+                        .children(mark),
+                ),
+        )
     }
 
     /// Its own chat shows the request in full and takes the answer.

@@ -18,6 +18,8 @@ use super::{
 };
 use alera_gpui_desktop::management_room_accepted::AcceptedOnCards;
 use alera_gpui_desktop::management_room_notices::{RoomNotice, RoomNotices};
+use alera_gpui_desktop::management_room_question_chain::QuestionChain;
+use alera_gpui_desktop::native_i18n::tr;
 use alera_gpui_desktop::{
     management_bot_tabs::ROOM_TAB,
     management_bot_work::{read_board, Assignment, AssignmentState},
@@ -129,6 +131,10 @@ pub(super) struct NativeRooms {
     /// The question whose card is open in that list.
     pub(super) waiting_open: Option<String>,
     pub(super) waiting_scroll: gpui::ScrollHandle,
+    /// The questions that card goes through one after another.
+    pub(super) waiting_chain: QuestionChain,
+    /// The card that came by itself and takes no press yet.
+    pub(super) waiting_held: Option<String>,
     /// How high that list can be in this window.
     pub(super) list_room: Rc<std::cell::Cell<gpui::Pixels>>,
     pub(super) panel: RoomPanel,
@@ -249,6 +255,8 @@ impl Default for NativeRooms {
             working_part: None,
             waiting_open: None,
             waiting_scroll: Default::default(),
+            waiting_chain: Default::default(),
+            waiting_held: None,
             list_room: Rc::new(std::cell::Cell::new(px(rooms_waiting::MOST_LIST))),
             panel: RoomPanel::default(),
             board: RoomBoard::default(),
@@ -820,7 +828,7 @@ impl NativeManagementPanel {
         let count = self.room_count();
         self.rooms.list = look.rooms;
         self.rooms.state = look.state;
-        self.forget_answered();
+        self.forget_answered(cx);
         if count != self.room_count() {
             cx.emit(ManagementAttentionChanged);
         }
@@ -1175,6 +1183,7 @@ impl NativeManagementPanel {
                             || matches!(
                                 method,
                                 "answerRoomQuestion"
+                                    | "sendQuestionToAgent"
                                     | "dismissRoomQuestion"
                                     | "sendRoomMessageNow"
                                     | "stopAssignment"
@@ -1185,6 +1194,13 @@ impl NativeManagementPanel {
                             )
                     })
                     .map(|reason| (failure, reason));
+                // Its sentences are in the table of this app.
+                if method == "sendQuestionToAgent" {
+                    let said = panel.rooms.reason.take().map(|(_, reason)| reason);
+                    let said = said.unwrap_or_else(|| failure.to_owned());
+                    let said = tr(panel.locale, &said);
+                    panel.rooms.reason = done.is_none().then_some((failure, said));
+                }
                 panel.rooms.not_sent_now = sent_now.filter(|_| done.is_none());
                 panel.rooms.epoch = panel.rooms.epoch.wrapping_add(1);
                 panel.rooms.source.version = None;

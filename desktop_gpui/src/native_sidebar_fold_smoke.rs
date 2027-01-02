@@ -37,7 +37,7 @@ fn session(workspace: &str) -> alera_gpui_desktop::terminal::TerminalSession {
         handle: format!("{workspace}-handle"), workspace_id: workspace.into(), tab_id: format!("{workspace}-tab"),
         running: true, agent_type: Some("codex".into()), agent_state: None, interrupted: false,
         agent_state_started_at: None, agent_updated_at: None, agent_context: None,
-        builtin_mcp_status: None, shell_family: None, display_agent_type: None,
+        builtin_mcp_status: None, shell_family: None, awaits_confirmation: false, display_agent_type: None,
     }
 }
 

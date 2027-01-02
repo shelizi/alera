@@ -995,6 +995,7 @@ mod tests {
             agent_context: None,
             builtin_mcp_status: None,
             shell_family: None,
+            awaits_confirmation: false,
             display_agent_type: None,
         }]);
         dock.open(handle);
@@ -1138,6 +1139,7 @@ mod tests {
                 agent_context: None,
                 builtin_mcp_status: None,
                 shell_family: None,
+                awaits_confirmation: false,
                 display_agent_type: None,
             },
             TerminalSession {
@@ -1153,6 +1155,7 @@ mod tests {
                 agent_context: None,
                 builtin_mcp_status: None,
                 shell_family: None,
+                awaits_confirmation: false,
                 display_agent_type: None,
             },
         ];

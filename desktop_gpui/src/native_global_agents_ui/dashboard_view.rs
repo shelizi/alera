@@ -812,7 +812,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                             let Some(session) = view.terminals.sessions.iter().find(|session| {
                                 row.key.matches_session(session)
                                     && alera_gpui_desktop::agent_status_visual::dashboard_status_group(
-                                        session.agent_state, session.interrupted,
+                                        session.shown_state(), session.shown_interrupted(),
                                     ).0 == rank
                             }) else {
                                 return div().into_any_element();

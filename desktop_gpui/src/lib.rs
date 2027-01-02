@@ -116,6 +116,8 @@ pub mod management_remote_work;
 pub mod management_room_accepted;
 pub mod management_room_agents;
 pub mod management_room_notices;
+pub mod management_room_question_agent;
+pub mod management_room_question_chain;
 pub mod management_room_reading;
 pub mod management_room_search;
 pub mod management_room_updates;

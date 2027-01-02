@@ -27,6 +27,7 @@ fn session(tab: &str, state: AgentActivityState) -> TerminalSession {
         }),
         builtin_mcp_status: None,
         shell_family: None,
+        awaits_confirmation: false,
         display_agent_type: None,
     }
 }

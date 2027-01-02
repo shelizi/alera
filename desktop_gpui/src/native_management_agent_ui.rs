@@ -135,6 +135,7 @@ mod rooms_peek_smoke;
 mod rooms_peer;
 mod rooms_pins;
 mod rooms_projects;
+mod rooms_question_agent;
 mod rooms_question_view;
 mod rooms_reading;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -166,6 +167,7 @@ mod rooms_undo;
 mod rooms_unsendable;
 mod rooms_view;
 mod rooms_waiting;
+mod rooms_waiting_chain;
 mod rooms_work;
 mod rooms_worker_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]

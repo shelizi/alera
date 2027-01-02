@@ -11,6 +11,7 @@ use alera_gpui_desktop::{
     management_bot_schedules::local_time,
     management_room_waiting::RoomQuestionEnd,
     management_rooms::{QuestionState, RoomMessage, RoomQuestions},
+    native_i18n::tr,
 };
 use gpui_kit::component::button::Button;
 
@@ -51,6 +52,8 @@ impl NativeManagementPanel {
     ) -> gpui::Div {
         let id = card.message.id.clone();
         let free = !self.rooms.busy;
+        // Agreeing to such a card is the press that sends its words.
+        let sends = card.asked.sends_words();
         let confirms = card.asked.is_confirmation();
         let writes = confirms && card.own.iter().any(Option::is_some);
         let mut row = div().flex().flex_wrap().items_center().gap_2();
@@ -61,7 +64,10 @@ impl NativeManagementPanel {
                     panel.decide_in_room(&id, option, cx);
                 })
             };
-            let agree = self.t("Agree");
+            let agree = match sends {
+                true => tr(self.locale, "Send to Agent"),
+                false => self.t("Agree"),
+            };
             let agree = main_button(
                 card.key("agree"),
                 agree,
@@ -72,13 +78,25 @@ impl NativeManagementPanel {
             );
             let refuse = Button::new(card.key("refuse"))
                 .outline()
-                .label(self.t("Don't"))
+                .label(match sends {
+                    true => tr(self.locale, "Don't Send"),
+                    false => self.t("Don't"),
+                })
                 .disabled(!free)
                 // The list has a tinted ground, on which other borders vanish.
                 .border_color(gpui::Hsla::from(rgb(MUTED)).opacity(0.6))
                 .h(px(28.));
+            let agree = match sends {
+                true => {
+                    let id = id.clone();
+                    agree.on_click(cx.listener(move |panel, _, _, cx| {
+                        panel.send_to_agent(&id, cx);
+                    }))
+                }
+                false => agree.on_click(decide(0)),
+            };
             row = row
-                .child(card.placed("agree", agree.on_click(decide(0))))
+                .child(card.placed("agree", agree))
                 .child(card.placed("refuse", refuse.on_click(decide(1))));
             if self.takes_own_answer(card.asked, 0) {
                 let id = id.clone();
@@ -139,10 +157,15 @@ impl NativeManagementPanel {
         row.children(options.enumerate().map(|(at, (label, _))| {
             let key = card.key(&format!("settled-{at}"));
             let chosen = card.chosen.first().is_some_and(|set| set.contains(&at));
+            let label = match (card.asked.sends_words(), at) {
+                (true, 0) => tr(self.locale, "Send to Agent"),
+                (true, _) => tr(self.locale, "Don't Send"),
+                (false, _) => self.t(label),
+            };
             let button = if chosen {
-                main_button(key, self.t(label), UiIcon::Check, AGENT_WORKING, false, cx)
+                main_button(key, label, UiIcon::Check, AGENT_WORKING, false, cx)
             } else {
-                let button = Button::new(key).outline().label(self.t(label));
+                let button = Button::new(key).outline().label(label);
                 button.disabled(true).h(px(28.))
             };
             let place = if card.listed { "list" } else { "chat" };
