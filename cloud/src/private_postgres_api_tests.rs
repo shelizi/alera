@@ -20,6 +20,9 @@ use tokio_tungstenite::{
     tungstenite::{client::IntoClientRequest, Error, Message},
 };
 use uuid::Uuid;
+#[path = "private_account_admin_scenarios.rs"]
+#[allow(clippy::duplicate_mod)] // Shared by both storage engines.
+mod account_admin_scenarios;
 #[path = "private_bots_configuration_scenarios.rs"]
 #[allow(clippy::duplicate_mod)] // Shared by both storage engines.
 mod bots;
@@ -959,4 +962,32 @@ async fn private_external_computer_must_prove_its_key() {
 async fn private_older_computer_connects_without_a_proof() {
     let f = Fixture::start("alera_private_older").await;
     devices::an_older_computer_connects_without_a_proof(f).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL cluster with dedicated empty fixture databases"]
+async fn private_administrators_are_named_by_the_operator_and_lose_it_at_once() {
+    let f = Fixture::start("alera_private_admin_1").await;
+    account_admin_scenarios::administrators_are_named_by_the_operator_and_lose_it_at_once(f).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL cluster with dedicated empty fixture databases"]
+async fn private_an_administrator_removes_another_account() {
+    let f = Fixture::start("alera_private_admin_2").await;
+    account_admin_scenarios::an_administrator_removes_another_account(f).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL cluster with dedicated empty fixture databases"]
+async fn private_two_changes_cannot_leave_no_administrator() {
+    let f = Fixture::start("alera_private_admin_3").await;
+    account_admin_scenarios::two_changes_cannot_leave_no_administrator(f).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL cluster with dedicated empty fixture databases"]
+async fn private_a_password_account_repeats_its_password() {
+    let f = Fixture::start("alera_private_admin_4").await;
+    account_admin_scenarios::a_password_account_repeats_its_password(f).await;
 }

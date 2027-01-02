@@ -312,7 +312,10 @@ async fn accounts<S: PrivateStore, R: BufRead, W: Write>(
     };
     if choice == "r" {
         if confirmed(reader, output, "REVOKE ACCOUNT")? {
-            result(output, store.revoke_account_checked(account).await)?;
+            let removed = store
+                .change_account(None, account, crate::account_admin::AdminAction::Remove)
+                .await;
+            result(output, removed.map_err(Into::into))?;
         }
     } else if let Some(index) = selected_index(&choice, devices.len()) {
         device(store, reader, output, account, &devices[index]).await?;

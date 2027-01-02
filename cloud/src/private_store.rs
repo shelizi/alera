@@ -84,6 +84,7 @@ pub(super) trait PrivateStore:
     CredentialRepository
     + crate::external_oauth::OAuthStore
     + super::migration::MigrationSource
+    + crate::account_admin::AccountAdminRepository
     + Clone
     + Send
     + Sync
@@ -134,7 +135,6 @@ pub(super) trait PrivateStore:
         role: Role,
         id: &str,
     ) -> anyhow::Result<()>;
-    async fn revoke_account_checked(&self, account: Uuid) -> anyhow::Result<()>;
     /// Forgets every device key and approval of the account, so the next desktop
     /// that connects becomes its first approved one again.
     async fn reset_device_approvals(&self, account: Uuid) -> anyhow::Result<()>;
@@ -334,15 +334,6 @@ impl PrivateStore for SqliteStore {
         );
         Ok(())
     }
-    async fn revoke_account_checked(&self, account: Uuid) -> anyhow::Result<()> {
-        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?)")
-            .bind(account.to_string())
-            .fetch_one(self.pool())
-            .await?;
-        anyhow::ensure!(exists, "account not found");
-        self.revoke_account(account).await?;
-        Ok(())
-    }
     fn router(
         &self,
         tokens: TokenService,
@@ -512,15 +503,6 @@ impl PrivateStore for PrivatePostgresStore {
             self.forget_device_keys(account).await?,
             "account has no devices"
         );
-        Ok(())
-    }
-    async fn revoke_account_checked(&self, account: Uuid) -> anyhow::Result<()> {
-        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=$1)")
-            .bind(account.to_string())
-            .fetch_one(self.pool())
-            .await?;
-        anyhow::ensure!(exists, "account not found");
-        self.revoke_account(account).await?;
         Ok(())
     }
     fn router(

@@ -17,6 +17,9 @@ use tokio_tungstenite::{
     connect_async,
     tungstenite::{client::IntoClientRequest, Error, Message},
 };
+#[path = "private_account_admin_scenarios.rs"]
+#[allow(clippy::duplicate_mod)] // Shared by both storage engines.
+mod account_admin_scenarios;
 #[path = "private_bots_configuration_scenarios.rs"]
 #[allow(clippy::duplicate_mod)] // Shared by both storage engines.
 mod bots;
@@ -1266,4 +1269,28 @@ async fn private_external_computer_must_prove_its_key() {
 async fn private_older_computer_connects_without_a_proof() {
     let f = Fixture::start().await;
     devices::an_older_computer_connects_without_a_proof(f).await;
+}
+
+#[tokio::test]
+async fn administrators_are_named_by_the_operator_and_lose_it_at_once() {
+    account_admin_scenarios::administrators_are_named_by_the_operator_and_lose_it_at_once(
+        Fixture::start().await,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn an_administrator_removes_another_account() {
+    account_admin_scenarios::an_administrator_removes_another_account(Fixture::start().await).await;
+}
+
+#[tokio::test]
+async fn two_changes_cannot_leave_no_administrator() {
+    account_admin_scenarios::two_changes_cannot_leave_no_administrator(Fixture::start().await)
+        .await;
+}
+
+#[tokio::test]
+async fn a_password_account_repeats_its_password() {
+    account_admin_scenarios::a_password_account_repeats_its_password(Fixture::start().await).await;
 }

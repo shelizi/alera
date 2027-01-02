@@ -1,6 +1,7 @@
 //! Private HTTP and WebSocket boundary, independent of database storage.
 //! The backend MUST enforce private policy; hosted handlers are not adapters.
 use crate::{
+    account_admin::{AdminAccountList, ChangeAccountRequest},
     api_models::*,
     auth::{AuthContext, TokenService},
     configuration::{service::ConfigurationKind, PublishConfiguration},
@@ -66,6 +67,12 @@ pub(crate) trait PrivateBackend: Send + Sync {
     ) -> Result<TokenEnvelope, ApiError>;
     async fn revoke(&self, request: RefreshRequest) -> Result<(), ApiError>;
     async fn account(&self, auth: &AuthContext) -> Result<AccountDetail, ApiError>;
+    async fn admin_accounts(&self, auth: &AuthContext) -> Result<AdminAccountList, ApiError>;
+    async fn admin_change(
+        &self,
+        auth: &AuthContext,
+        request: ChangeAccountRequest,
+    ) -> Result<(), ApiError>;
     async fn register_identity(
         &self,
         auth: &AuthContext,
@@ -154,6 +161,8 @@ pub(crate) fn router(
         .route("/v1/auth/refresh", post(refresh))
         .route("/v1/auth/revoke", post(revoke))
         .route("/v1/account", get(account))
+        .route("/v1/account/admin/accounts", get(admin_accounts))
+        .route("/v1/account/admin/change", post(admin_change))
         .merge(configuration_routes(
             "/v1/configuration",
             ConfigurationKind::Settings,
@@ -292,6 +301,31 @@ async fn account(
 ) -> Result<Json<AccountDetail>, ApiError> {
     let auth = s.backend.authenticate(&headers, "account:read").await?;
     Ok(Json(s.backend.account(&auth).await?))
+}
+
+/// Managing accounts needs more than a password: an approved device too.
+async fn admin_access(s: &ApiState, headers: &HeaderMap) -> Result<AuthContext, ApiError> {
+    let auth = s.backend.authenticate(headers, "account:read").await?;
+    s.backend.require_approved(&auth).await?;
+    Ok(auth)
+}
+
+async fn admin_accounts(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<AdminAccountList>, ApiError> {
+    let auth = admin_access(&s, &headers).await?;
+    Ok(Json(s.backend.admin_accounts(&auth).await?))
+}
+
+async fn admin_change(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<ChangeAccountRequest>,
+) -> Result<StatusCode, ApiError> {
+    let auth = admin_access(&s, &headers).await?;
+    s.backend.admin_change(&auth, request).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn register_identity(

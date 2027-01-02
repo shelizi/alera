@@ -1,5 +1,6 @@
 //! Private server and operator CLI, independent of the database driver.
 //! No Cloudflare, FCM or KMS configuration is needed for this mode.
+use crate::account_admin::AdminAction;
 use crate::{
     api_models::ProviderKind,
     auth::TokenService,
@@ -125,6 +126,7 @@ alera-cloud private devices <account-uuid>
 alera-cloud private device-policy <account-uuid> <runtime|mobile> <device-id> <off|relay|read|full>
 alera-cloud private device-revoke <account-uuid> <runtime|mobile> <device-id>
 alera-cloud private account-revoke <account-uuid>
+alera-cloud private account-admin <account-uuid> <on|off> (who may manage accounts in the apps)
 alera-cloud private oauth-client-add <name> <redirect-uri> [<redirect-uri>...] (the secret is shown once)
 alera-cloud private oauth-client-list
 alera-cloud private oauth-client-revoke <client-id>
@@ -518,9 +520,11 @@ async fn admin<S: PrivateStore>(store: &S, args: &[String]) -> anyhow::Result<se
         }
         ["accounts"] => {
             let rows = store.accounts().await?;
+            let admins = store.admin_ids().await?;
             Ok(json!(rows
                 .into_iter()
-                .map(|(id, email, revoked)| json!({"id":id,"email":email,"revokedAt":revoked}))
+                .map(|(id, email, revoked)| json!({"id":id,"email":email,"revokedAt":revoked,
+                    "admin":admins.contains(&id)}))
                 .collect::<Vec<_>>()))
         }
         ["devices", account] => {
@@ -551,8 +555,20 @@ async fn admin<S: PrivateStore>(store: &S, args: &[String]) -> anyhow::Result<se
         }
         ["account-revoke", account] => {
             let account = account_id(account)?;
-            store.revoke_account_checked(account).await?;
+            store
+                .change_account(None, account, AdminAction::Remove)
+                .await?;
             Ok(json!({"revoked":true}))
+        }
+        ["account-admin", account, value] => {
+            let account = account_id(account)?;
+            let action = match *value {
+                "on" => AdminAction::GrantAdmin,
+                "off" => AdminAction::RevokeAdmin,
+                _ => anyhow::bail!("use on or off"),
+            };
+            store.change_account(None, account, action).await?;
+            Ok(json!({"admin":action == AdminAction::GrantAdmin}))
         }
         ["oauth-client-add", name, redirects @ ..] => {
             let redirects: Vec<String> = redirects.iter().map(|uri| (*uri).to_owned()).collect();

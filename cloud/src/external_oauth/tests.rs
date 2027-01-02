@@ -404,3 +404,23 @@ async fn postgres_sends_a_revocation_once() {
     let store = storage::postgres("alera_private_oauth_sender").await;
     revocations_are_sent_once(store).await;
 }
+
+#[tokio::test]
+async fn an_external_client_cannot_manage_accounts() {
+    use crate::account_admin::{AccountAdminRepository, AdminAction};
+    let (_dir, store) = sqlite().await;
+    let f = Fixture::new(store, true).await;
+    f.store
+        .change_account(None, f.account, AdminAction::GrantAdmin)
+        .await
+        .unwrap();
+    let (access, _) = f.grant("read").await;
+    let response = f
+        .http
+        .get(format!("{}/v1/account/admin/accounts", f.base))
+        .bearer_auth(&access)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 401);
+}
