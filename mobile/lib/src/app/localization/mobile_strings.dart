@@ -2941,6 +2941,11 @@ const mobileStrings = <String, List<String>>{
   ],
   'Error': ['錯誤', '错误', 'エラー'],
   'Estimate': ['推估', '推估', '推定'],
+  'Estimated from {count} previous periods': [
+    '依前 {count} 個週期估計',
+    '根据前 {count} 个周期估计',
+    '過去 {count} 回分の使用ペースから推定',
+  ],
   'Estimates went back to the defaults on {date}': [
     '{date} 推估已改回預設',
     '{date} 推估已改回默认',

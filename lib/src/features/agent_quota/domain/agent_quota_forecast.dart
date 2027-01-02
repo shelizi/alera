@@ -11,6 +11,7 @@ class const AgentQuotaForecast({
 
   /// The limit of the account that ends first.
   final bool soonest = false,
+  final int? previousPeriodCount,
 
   /// How far off the estimates of this limit were. Null with an earlier Host
   /// and for a limit without fixed periods.
@@ -42,6 +43,11 @@ class const AgentQuotaForecast({
       periodLabel: json['periodLabel'] as String? ?? '',
       short: json['short'] == true,
       soonest: json['soonest'] == true,
+      previousPeriodCount: switch (json['previousPeriodCount']) {
+        final int count when json['basis'] == 'previousPeriods' && count > 0 =>
+          count,
+        _ => null,
+      },
       accuracy: switch (json['accuracy']) {
         final Map value => AgentQuotaAccuracy.fromJson(
           Map<String, Object?>.from(value),

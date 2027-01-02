@@ -25,6 +25,11 @@ _version: 2
   zh-TW: "額度已用完"
   zh-CN: "额度已用完"
   ja: "割り当てを使い切りました"
+"Estimated from {count} previous periods":
+  en: "Estimated from {count} previous periods"
+  zh-TW: "依前 {count} 個週期估計"
+  zh-CN: "根据前 {count} 个周期估计"
+  ja: "過去 {count} 回分の使用ペースから推定"
 "Not enough data to estimate yet":
   en: "Not enough data to estimate yet"
   zh-TW: "資料還不夠，無法推估"

@@ -14,6 +14,8 @@ pub struct QuotaForecast {
     pub short: bool,
     /// The limit of the account that ends first.
     pub soonest: bool,
+    pub basis: Option<String>,
+    pub previous_period_count: Option<u32>,
     pub accuracy: Option<QuotaAccuracy>,
     pub resets_at: Option<i64>,
     pub runs_out_at: Option<i64>,
@@ -230,6 +232,17 @@ impl QuotaForecast {
         }
         if self.soonest {
             text = format!("{} · {text}", tr(locale, "Runs Out First"));
+        }
+        if let Some(count) = self
+            .previous_period_count
+            .filter(|count| *count > 0 && self.basis.as_deref() == Some("previousPeriods"))
+        {
+            let basis = filled(
+                locale,
+                "Estimated from {count} previous periods",
+                &[("count", count.to_string())],
+            );
+            text = format!("{text} · {basis}");
         }
         text
     }
@@ -468,6 +481,23 @@ mod tests {
             "Not enough data to estimate yet"
         );
         assert!(unknown.detail_lines(UiLocale::English).is_empty());
+    }
+
+    #[test]
+    fn previous_period_basis_is_optional_and_localized() {
+        let carried = forecast(serde_json::json!({
+            "conclusion": "enough",
+            "basis": "previousPeriods",
+            "previousPeriodCount": 3,
+        }));
+        assert!(carried
+            .line_text(UiLocale::TraditionalChinese, false)
+            .contains("依前 3 個週期估計"));
+        let older = forecast(serde_json::json!({"conclusion": "enough"}));
+        assert_eq!(
+            older.line_text(UiLocale::English, false),
+            "Enough at this pace"
+        );
     }
 
     #[test]
