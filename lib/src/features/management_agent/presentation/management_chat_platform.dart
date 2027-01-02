@@ -260,7 +260,9 @@ Future<bool> openManagementWorker(
             (choice) =>
                 choice.project.id == worker.projectId &&
                 choice.workspace.id == worker.workspaceId &&
-                choice.workspace.instanceId == worker.workspaceInstanceId,
+                // The Agent of a question card names no instance.
+                (worker.workspaceInstanceId.isEmpty ||
+                    choice.workspace.instanceId == worker.workspaceInstanceId),
           )
           .firstOrNull;
   if (tab == null || choice == null) return false;
