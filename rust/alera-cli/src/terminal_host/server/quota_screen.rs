@@ -302,6 +302,35 @@ pub(super) fn raw_has_quota_menu(raw: &str, dims: (u16, u16)) -> bool {
     render_visible_screen(raw, dims).is_some_and(|(_, plain)| has_quota_menu(&plain))
 }
 
+/// True only when an open quota menu explicitly advertises a free Esc/Escape
+/// dismiss/close shortcut. Menus without an explicit Esc cue are left alone and
+/// reported to the lead instead of guessing a key.
+pub(super) fn menu_has_explicit_esc_dismiss(raw: &str, dims: (u16, u16)) -> bool {
+    let Some((_, plain)) = render_visible_screen(raw, dims) else {
+        return false;
+    };
+    if !has_quota_menu(&plain) {
+        return false;
+    }
+    const ESC_DISMISS_CUES: &[&str] = &[
+        "esc to dismiss",
+        "esc to close",
+        "esc to cancel",
+        "esc to exit",
+        "esc cancel",
+        "esc close",
+        "esc dismiss",
+        "press esc",
+        "press escape",
+        "escape to close",
+        "escape to dismiss",
+        "escape to cancel",
+        "esc ·",
+        "· esc",
+    ];
+    ESC_DISMISS_CUES.iter().any(|cue| plain.contains(cue))
+}
+
 /// Extracts an explicit reset timestamp from quota/rate-limit wording.
 /// Returns `None` when no reset time is written; never guesses.
 pub(super) fn parse_reset_time(text: &str, now: DateTime<Utc>) -> Option<(DateTime<Utc>, String)> {

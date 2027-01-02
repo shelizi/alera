@@ -414,7 +414,13 @@ impl ServerActor {
         let sources = sources.map_err(stored)?;
         let controls = self.runtime_store.peer_controls(&ids).await;
         let controls = controls.map_err(stored)?;
+        let pauses = self.runtime_store.open_bot_quota_pauses_map().await;
+        let pauses = pauses.map_err(stored)?;
         for (value, item) in shown.iter_mut().zip(found) {
+            if let Some(pause) = pauses.get(&item.id) {
+                value["quotaPause"] = json!({"kind":pause.kind,"reason":pause.reason,
+                    "resetsAt":pause.resets_at,"menuOpen":pause.menu_open});
+            }
             if let Some(title) = titles.remove(&item.id) {
                 value["title"] = json!(title);
             }

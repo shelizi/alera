@@ -152,9 +152,10 @@ impl ServerActor {
             if item.background_until.is_some() {
                 row["waitsForBackgroundWork"] = json!(true);
             }
-            if let Some(pause) = pauses.get(&item.id) {
+            if let Some(pause) = pauses.get(&item.id).filter(|p| p.resumed_at.is_none()) {
                 row["quotaPause"] = json!({"kind":pause.kind,"reason":pause.reason,
-                    "resetsAt":pause.resets_at.map(time)});
+                    "resetsAt":pause.resets_at.map(time),"menuOpen":pause.menu_open,
+                    "waitingForQuota":true});
             }
             if let Some(reason) = reasons.get(&item.id) {
                 row["openReason"] = json!(reason);

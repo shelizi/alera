@@ -82,6 +82,7 @@ impl ServerActor {
         self.note_agent_identity_request();
         let store = self.runtime_store.clone();
         let bots = self.bots().await?;
+        let pauses = store.open_bot_quota_pauses_map().await.map_err(stored)?;
         let projects: HashMap<String, String> = store
             .list_projects()
             .await
@@ -131,6 +132,10 @@ impl ServerActor {
                 "resumed":resumed,"problem":problem});
             let work = self.work_of_terminal(handle, Some(&tab)).await?;
             link(&mut row, work.as_ref(), &bots);
+            if let Some(pause) = work.as_ref().and_then(|w| pauses.get(&w.id)) {
+                row["quotaPause"] = json!({"kind":pause.kind,"reason":pause.reason,
+                    "resetsAt":pause.resets_at,"menuOpen":pause.menu_open});
+            }
             rows.push(row);
         }
         // One that is closed can still be taken out again.
@@ -144,6 +149,10 @@ impl ServerActor {
                 "agentType":work.agent_type,"agentName":work.profile_name,"state":"closed",
                 "since":work.updated_at,"resumed":false,"problem":null});
             link(&mut row, Some(&work), &bots);
+            if let Some(pause) = pauses.get(&work.id) {
+                row["quotaPause"] = json!({"kind":pause.kind,"reason":pause.reason,
+                    "resetsAt":pause.resets_at,"menuOpen":pause.menu_open});
+            }
             rows.push(row);
         }
         rows.sort_by_key(|row| {

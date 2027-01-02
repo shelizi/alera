@@ -2,14 +2,20 @@
 //! keeps messages queued while a quota/upgrade menu is open, notifies the lead
 //! with the reason and explicit reset time, and sends one automatic resume when
 //! the reset time arrives and the Terminal is safe for input.
+use super::agent_key_screen::{classify_screen, render_terminal_screen, ScreenDecision};
+use super::agent_title_state::AgentTitleState;
+use super::background_agent_opening::is_temporary_bring_back_error;
 use super::bot_quota_recovered::{
     account_quota_state, resolve_worker_account_key, AccountQuotaState,
 };
 use super::quota_screen::{
-    classify_quota_text, inspect_terminal_quota, parse_osc_7501_latest, raw_has_quota_menu,
-    screen_is_safe_to_resume, Osc7501Status, QuotaScreenReading,
+    classify_quota_text, inspect_terminal_quota, menu_has_explicit_esc_dismiss,
+    parse_osc_7501_latest, raw_has_quota_menu, screen_is_safe_to_resume, Osc7501Status,
+    QuotaScreenReading,
 };
 use super::room_requests::parse;
+use super::terminal_model_picker::open_picker;
+use super::terminal_startup_commands::provider_resume_id;
 use super::ServerActor;
 use crate::agent_quota::{agent_quota_verdict, quota_can_be_read, QuotaVerdict};
 use crate::terminal_host::host_error::{HostError, HostResult};
@@ -18,12 +24,13 @@ use crate::terminal_host::session::Session;
 use alera_core::agent_descriptor::canonical_agent_id;
 use alera_core::runtime::{
     BotAssignment, BotAssignmentEvent, BotAssignmentState, BotQuotaPause, BotQuotaPauseKind,
-    BotWakeCause, NewBotQuotaPause,
+    BotWakeCause, NewBotQuotaPause, MAX_CONSECUTIVE_AUTO_RESUMES,
 };
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -36,6 +43,7 @@ pub(super) const QUOTA_WAIT_WORKER: &str = "Not sent yet: the Agent is paused be
 pub(super) const RESUME_PROMPT: &str =
     "Quota reset time has been reached. Continue your previous work from where it stopped.";
 const RECHECK_AFTER: Duration = Duration::seconds(15);
+const STAGGER_INTERVAL: Duration = Duration::seconds(30);
 const TAIL_BYTES: usize = 65536;
 
 fn session_tail(session: &Session) -> String {
@@ -62,7 +70,11 @@ pub(super) fn quota_pause_summary(pause: &BotQuotaPause) -> String {
     format!("{label} ({reset}{menu}): {}", pause.reason)
 }
 
-pub(super) fn quota_wake_detail(pause: &BotQuotaPause, menu_reminder: bool) -> String {
+pub(super) fn quota_wake_detail(
+    pause: &BotQuotaPause,
+    menu_reminder: bool,
+    auto_resume_enabled: bool,
+) -> String {
     let label = match pause.kind {
         BotQuotaPauseKind::QuotaExhausted => "quota exhausted",
         BotQuotaPauseKind::RateLimited => "rate limited",
@@ -81,15 +93,25 @@ pub(super) fn quota_wake_detail(pause: &BotQuotaPause, menu_reminder: bool) -> S
             pause.reason
         );
     }
-    let next = match (pause.resets_at, pause.menu_open) {
-        (Some(_), true) => {
-            "A quota menu is open. Alera will not send text or Enter or choose upgrade/model options. At reset time, if the menu is still open, Alera will ask you to have the user close it."
-        }
-        (Some(_), false) => {
-            "Alera will send one automatic resume prompt when reset time arrives and the Terminal is ready."
-        }
-        (None, _) => {
-            "Reset time is unknown, so Alera will NOT auto-retry. Wait for the user or inspect quota before continuing."
+    let next = if pause.limit_reached_at.is_some()
+        || pause.consecutive_auto_resumes >= MAX_CONSECUTIVE_AUTO_RESUMES
+    {
+        "Alera already auto-resumed this work 3 times in a row and it hit quota again. Auto-resume is stopped; please inspect quota or decide how to proceed."
+    } else if pause.unverified_notified_at.is_some() {
+        "Alera could not verify the same tab, Agent, and conversation (or reopen its closed tab), so nothing was sent. Please inspect or continue it manually."
+    } else if !auto_resume_enabled {
+        "Auto-resume after quota reset is turned off in settings, so Alera will NOT auto-retry."
+    } else {
+        match (pause.resets_at, pause.menu_open) {
+            (Some(_), true) => {
+                "A quota menu is open. Alera will not send text or Enter or choose upgrade/model options. When quota recovers, Alera will only send Esc if the menu explicitly allows dismissing with Esc; otherwise it will ask you to have the user close it."
+            }
+            (Some(_), false) => {
+                "Alera will send one automatic resume prompt when this account's quota recovers or reset time arrives and the Terminal is ready."
+            }
+            (None, _) => {
+                "Reset time is unknown. Alera will auto-resume only if a newer quota reading shows this account has recovered; otherwise it will NOT auto-retry."
+            }
         }
     };
     format!(
@@ -294,11 +316,19 @@ impl ServerActor {
                     session_instance: item.session_instance,
                     tab_id: item.tab_id.clone(),
                     conversation_id: item.conversation_id.clone(),
-                    account_key,
+                    account_key: account_key.clone(),
                 },
                 now,
             )
             .await?;
+        if is_new {
+            if let Some(agent) = canonical_agent_id(&item.agent_type) {
+                let acct_key = account_key.as_deref().unwrap_or("default");
+                store
+                    .halt_quota_account_resumes(agent, acct_key, &item.id, now)
+                    .await?;
+            }
+        }
         let summary = quota_pause_summary(&pause);
         let (stopped, _) = if item.state != BotAssignmentState::Stopped {
             store
@@ -384,6 +414,128 @@ impl ServerActor {
         }
     }
 
+    async fn verify_rebound_session(
+        &self,
+        item: &BotAssignment,
+        pause: &BotQuotaPause,
+        session_id: &str,
+    ) -> Result<bool> {
+        let Some(live) = self.sessions.get(session_id).filter(|s| s.running()) else {
+            return Ok(false);
+        };
+        let expected_tab = pause.tab_id.as_deref().or(item.tab_id.as_deref());
+        if let Some(tab_id) = expected_tab {
+            if live.tab_id != tab_id {
+                return Ok(false);
+            }
+        }
+        let tab = self.runtime_store.find_workspace_tab(&live.tab_id).await?;
+        if let Some(tab) = tab.as_ref() {
+            if tab.workspace_id != item.workspace_id {
+                return Ok(false);
+            }
+        }
+        let expected_agent = canonical_agent_id(&item.agent_type);
+        let live_agent = self.agent_in(session_id).or_else(|| {
+            tab.as_ref()
+                .and_then(|t| t.payload.get("agentType").and_then(Value::as_str))
+                .map(str::to_owned)
+        });
+        match (expected_agent, live_agent.as_deref()) {
+            (Some(exp), Some(found)) if canonical_agent_id(found) != Some(exp) => return Ok(false),
+            (Some(_), None) if !live.recovered => return Ok(false),
+            _ => {}
+        }
+        let expected_conv = pause
+            .conversation_id
+            .as_deref()
+            .or(item.conversation_id.as_deref());
+        let presence_conv = self
+            .agent_presence
+            .get(session_id)
+            .and_then(|p| p.conversation_id.as_deref())
+            .filter(|id| !id.is_empty());
+        let title_conv = tab
+            .as_ref()
+            .and_then(AgentTitleState::read)
+            .map(|s| s.conversation_id)
+            .filter(|id| !id.is_empty());
+        let resume_conv = tab
+            .as_ref()
+            .and_then(provider_resume_id)
+            .map(|(_, id)| id)
+            .filter(|id| !id.is_empty());
+        let seen_convs: Vec<&str> = [presence_conv, title_conv.as_deref(), resume_conv.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        match expected_conv {
+            Some(expected) => {
+                if seen_convs.iter().any(|found| *found != expected) {
+                    return Ok(false);
+                }
+                if !live.recovered && !seen_convs.contains(&expected) {
+                    return Ok(false);
+                }
+            }
+            None if !live.recovered => {
+                return Ok(false);
+            }
+            None => {}
+        }
+        Ok(true)
+    }
+
+    async fn notify_unverified_once(
+        &self,
+        item: &BotAssignment,
+        pause: &BotQuotaPause,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        if pause.unverified_notified_at.is_none()
+            && self
+                .runtime_store
+                .mark_quota_unverified_notified(&pause.assignment_id, pause.pause_epoch, now)
+                .await?
+        {
+            self.runtime_store
+                .enqueue_quota_pause_wake(
+                    item,
+                    BotWakeCause::QuotaPaused,
+                    pause.pause_epoch,
+                    now,
+                )
+                .await?;
+            self.notice_bot_work(&item.bot_id);
+        }
+        Ok(())
+    }
+
+    fn try_dismiss_quota_menu(&mut self, session_id: &str) -> bool {
+        let Some(session) = self.sessions.get(session_id) else {
+            return false;
+        };
+        let raw_bytes = session.exact_tail_bytes(TAIL_BYTES);
+        let raw_text = String::from_utf8_lossy(&raw_bytes);
+        let dims = session.current_dims;
+        let instance_id = session.instance_id();
+        if !menu_has_explicit_esc_dismiss(&raw_text, dims) {
+            return false;
+        }
+        let Ok(rendered) = render_terminal_screen(instance_id, &raw_bytes, dims) else {
+            return false;
+        };
+        // Never touch a Devin model picker or any prompt classified as Blocked.
+        if open_picker(&rendered.raw_lines).is_some() {
+            return false;
+        }
+        if !matches!(classify_screen(&rendered, &[]), ScreenDecision::DismissOnly { .. }) {
+            return false;
+        }
+        self.queue_orchestration_control(session_id, b"\x1b")
+            .is_ok()
+    }
+
     async fn drive_quota_pauses(&mut self, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
         let store = self.runtime_store.clone();
         let auto_resume_enabled = store.bot_quota_auto_resume().await?;
@@ -394,6 +546,9 @@ impl ServerActor {
         let mut sooner = |at: DateTime<Utc>| {
             next = Some(next.map_or(at, |known| known.min(at)));
         };
+        let mut resumed_accounts: HashSet<(String, String)> = HashSet::new();
+        let mut busy_accounts: HashSet<(String, String)> = HashSet::new();
+
         for pause in store.open_bot_quota_pauses().await? {
             let Some(item) = store.bot_assignment(&pause.assignment_id).await? else {
                 store.clear_bot_quota_pause(&pause.assignment_id).await?;
@@ -421,37 +576,83 @@ impl ServerActor {
                 store.clear_bot_quota_pause(&pause.assignment_id).await?;
                 continue;
             }
-            let Some(session_id) = item.session_id.as_deref() else {
-                continue;
-            };
-            let matches_live = self.sessions.get(session_id).is_some_and(|live| {
-                live.running() && Some(live.instance_id()) == pause.session_instance
-            });
-            if !matches_live {
-                continue;
-            }
-            let menu_open = self.session_has_quota_menu(session_id);
-            if menu_open != pause.menu_open {
-                store
-                    .set_quota_pause_menu_open(&pause.assignment_id, menu_open, now)
-                    .await?;
+            if let Some(session_id) = item.session_id.as_deref() {
+                let matches_live = self.sessions.get(session_id).is_some_and(|live| {
+                    live.running() && Some(live.instance_id()) == pause.session_instance
+                });
+                if matches_live {
+                    let menu_open = self.session_has_quota_menu(session_id);
+                    if menu_open != pause.menu_open {
+                        store
+                            .set_quota_pause_menu_open(&pause.assignment_id, menu_open, now)
+                            .await?;
+                    }
+                }
             }
             if !auto_resume_enabled {
                 continue;
             }
+            if pause.limit_reached_at.is_some()
+                || pause.consecutive_auto_resumes >= MAX_AUTO_RESUMES
+            {
+                continue;
+            }
+            if store
+                .bot_dispatch_state(&item.bot_id)
+                .await?
+                .paused_reason
+                .is_some()
+            {
+                continue;
+            }
             let canonical = canonical_agent_id(&item.agent_type);
-            let readable_provider =
-                canonical.is_some_and(|agent| quota_can_be_read(agent, &quota_settings.enabled_providers));
+            let agent_key = canonical.unwrap_or(&item.agent_type).to_owned();
+            let account_key = pause.account_key.as_deref().unwrap_or("default").to_owned();
+            let acct_pair = (agent_key.clone(), account_key.clone());
+            if resumed_accounts.contains(&acct_pair) || busy_accounts.contains(&acct_pair) {
+                sooner(now + STAGGER_INTERVAL);
+                continue;
+            }
+            let acct_state = store
+                .bot_quota_account_state(&agent_key, &account_key)
+                .await?;
+            let since = acct_state
+                .as_ref()
+                .and_then(|s| s.halted_at)
+                .map_or(pause.stopped_at, |h| h.max(pause.stopped_at));
+            let readable_provider = canonical
+                .is_some_and(|agent| quota_can_be_read(agent, &quota_settings.enabled_providers));
             let quota_state = match (readable_provider, canonical, cached_view.as_ref()) {
                 (true, Some(agent), Some(view)) => account_quota_state(
                     view,
                     agent,
                     pause.account_key.as_deref(),
-                    pause.stopped_at,
+                    since,
                     quota_read_at,
                 ),
                 _ => AccountQuotaState::Unreadable,
             };
+            if let Some(halted_at) = acct_state.as_ref().and_then(|s| s.halted_at) {
+                let cleared = match quota_state {
+                    AccountQuotaState::Recovered { read_at } if read_at > halted_at => {
+                        !matches!(
+                            (pause.kind, pause.resets_at),
+                            (BotQuotaPauseKind::RateLimited, Some(at)) if now < at
+                        )
+                    }
+                    _ if !readable_provider => {
+                        pause.resets_at.is_some_and(|at| now >= at && at > halted_at)
+                    }
+                    _ => false,
+                };
+                if !cleared {
+                    sooner(now + RECHECK_AFTER);
+                    continue;
+                }
+                store
+                    .clear_quota_account_halt(&agent_key, &account_key)
+                    .await?;
+            }
             let ready = match quota_state {
                 AccountQuotaState::StillExhausted => {
                     sooner(now + RECHECK_AFTER);
@@ -478,15 +679,128 @@ impl ServerActor {
             if !ready {
                 continue;
             }
-            if store
-                .bot_dispatch_state(&item.bot_id)
-                .await?
-                .paused_reason
-                .is_some()
-            {
+            if let Some(state) = &acct_state {
+                let earliest_next = state.last_resumed_at + STAGGER_INTERVAL;
+                if now < earliest_next {
+                    sooner(earliest_next);
+                    busy_accounts.insert(acct_pair);
+                    continue;
+                }
+            }
+            // Skip past entries that already notified the lead as unverified or
+            // stuck at a non-dismissable menu so they do not starve later workers.
+            if pause.unverified_notified_at.is_some() {
                 continue;
             }
+            let Some(orig_session_id) = item.session_id.clone() else {
+                self.notify_unverified_once(&item, &pause, now).await?;
+                continue;
+            };
+            let is_live = self
+                .sessions
+                .get(&orig_session_id)
+                .is_some_and(Session::running);
+            let session_id = if is_live {
+                let matches_instance = self
+                    .sessions
+                    .get(&orig_session_id)
+                    .is_some_and(|live| Some(live.instance_id()) == pause.session_instance);
+                if !self
+                    .verify_rebound_session(&item, &pause, &orig_session_id)
+                    .await?
+                {
+                    self.notify_unverified_once(&item, &pause, now).await?;
+                    continue;
+                }
+                if !matches_instance {
+                    let live = &self.sessions[&orig_session_id];
+                    let instance = live.instance_id();
+                    let tab_id = live.tab_id.clone();
+                    store
+                        .rebind_bot_quota_pause_session(
+                            &pause.assignment_id,
+                            &orig_session_id,
+                            instance,
+                            Some(&tab_id),
+                            now,
+                        )
+                        .await?;
+                    store
+                        .rebind_bot_assignment(&pause.assignment_id, instance)
+                        .await?;
+                }
+                orig_session_id
+            } else {
+                match self.bring_back_worker(item.clone()).await {
+                    Ok(reopened) => {
+                        let (Some(new_session), Some(new_instance)) =
+                            (reopened.session_id.clone(), reopened.session_instance)
+                        else {
+                            self.notify_unverified_once(&item, &pause, now).await?;
+                            continue;
+                        };
+                        store
+                            .rebind_bot_quota_pause_session(
+                                &pause.assignment_id,
+                                &new_session,
+                                new_instance,
+                                reopened.tab_id.as_deref(),
+                                now,
+                            )
+                            .await?;
+                        busy_accounts.insert(acct_pair);
+                        sooner(now + RECHECK_AFTER);
+                        continue;
+                    }
+                    Err(error) if is_temporary_bring_back_error(&error) => {
+                        busy_accounts.insert(acct_pair);
+                        sooner(now + RECHECK_AFTER);
+                        continue;
+                    }
+                    Err(_) => {
+                        self.notify_unverified_once(&item, &pause, now).await?;
+                        continue;
+                    }
+                }
+            };
+            if !self.is_ready_again(&session_id) {
+                busy_accounts.insert(acct_pair);
+                sooner(now + RECHECK_AFTER);
+                continue;
+            }
+            let menu_open = self.session_has_quota_menu(&session_id);
+            if menu_open != pause.menu_open {
+                store
+                    .set_quota_pause_menu_open(&pause.assignment_id, menu_open, now)
+                    .await?;
+            }
             if menu_open {
+                let can_try_dismiss = pause.menu_dismiss_epoch != Some(pause.pause_epoch)
+                    && !self.phone_is_writing(&session_id)
+                    && !self.is_being_typed_into(&session_id);
+                if can_try_dismiss {
+                    let tail = self
+                        .sessions
+                        .get(&session_id)
+                        .map(|s| (s.exact_tail_bytes(TAIL_BYTES), s.current_dims));
+                    let can_esc = tail.as_ref().is_some_and(|(bytes, dims)| {
+                        menu_has_explicit_esc_dismiss(&String::from_utf8_lossy(bytes), *dims)
+                    });
+                    if can_esc
+                        && store
+                            .mark_quota_menu_dismiss_attempted(
+                                &pause.assignment_id,
+                                pause.pause_epoch,
+                                now,
+                            )
+                            .await?
+                        && self.try_dismiss_quota_menu(&session_id)
+                    {
+                        busy_accounts.insert(acct_pair);
+                        sooner(now + RECHECK_AFTER);
+                        continue;
+                    }
+                }
                 if pause.menu_notified_at.is_none()
                     && store
                         .mark_quota_menu_notified(&pause.assignment_id, pause.pause_epoch, now)
@@ -505,16 +819,26 @@ impl ServerActor {
                 sooner(now + RECHECK_AFTER);
                 continue;
             }
-            let blocked = self.agent_presence.asks_the_user(session_id)
-                || self.phone_is_writing(session_id)
-                || self.is_being_typed_into(session_id)
-                || self.may_be_a_plain_shell(session_id)
-                || !self.session_screen_safe_to_resume(session_id)
+            let agent_busy = self
+                .agent_presence
+                .get(&session_id)
+                .is_some_and(|p| p.state != AgentPresenceState::Done);
+            let has_queued = store
+                .has_queued_room_messages_for_assignment(&item.id, None)
+                .await?;
+            let blocked = agent_busy
+                || has_queued
+                || self.agent_presence.asks_the_user(&session_id)
+                || self.phone_is_writing(&session_id)
+                || self.is_being_typed_into(&session_id)
+                || self.may_be_a_plain_shell(&session_id)
+                || !self.session_screen_safe_to_resume(&session_id)
                 || !self
                     .mutation_queue
                     .permits_workspace_execution(&store, &item.workspace_id, None)
                     .await;
             if blocked {
+                busy_accounts.insert(acct_pair);
                 sooner(now + RECHECK_AFTER);
                 continue;
             }
@@ -526,6 +850,11 @@ impl ServerActor {
             {
                 continue;
             }
+            store
+                .record_quota_account_resume(&agent_key, &account_key, &item.id, now)
+                .await?;
+            resumed_accounts.insert(acct_pair);
+            sooner(now + STAGGER_INTERVAL);
             let bots = self
                 .bots()
                 .await
@@ -551,10 +880,17 @@ impl ServerActor {
     }
 
     /// Rebinds open quota pauses when surviving/reopened Terminals come back
-    /// after a Host restart.
+    /// after a Host restart and identity matches the same tab, Agent, and conversation.
     pub(super) async fn rebind_recovered_quota_pauses(&self, now: DateTime<Utc>) -> Result<()> {
         for pause in self.runtime_store.open_bot_quota_pauses().await? {
             let Some(session_id) = pause.session_id.as_deref() else {
+                continue;
+            };
+            let Some(item) = self
+                .runtime_store
+                .bot_assignment(&pause.assignment_id)
+                .await?
+            else {
                 continue;
             };
             let Some(session) = self.sessions.get(session_id).filter(|live| {
@@ -562,11 +898,25 @@ impl ServerActor {
             }) else {
                 continue;
             };
+            if !self
+                .verify_rebound_session(&item, &pause, session_id)
+                .await?
+            {
+                continue;
+            }
+            let instance = session.instance_id();
+            let tab_id = session.tab_id.clone();
             self.runtime_store
-                .rebind_bot_quota_pause(&pause.assignment_id, session.instance_id(), now)
+                .rebind_bot_quota_pause_session(
+                    &pause.assignment_id,
+                    session_id,
+                    instance,
+                    Some(&tab_id),
+                    now,
+                )
                 .await?;
             self.runtime_store
-                .rebind_bot_assignment(&pause.assignment_id, session.instance_id())
+                .rebind_bot_assignment(&pause.assignment_id, instance)
                 .await?;
         }
         Ok(())

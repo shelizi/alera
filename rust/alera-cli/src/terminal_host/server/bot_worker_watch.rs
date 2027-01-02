@@ -310,8 +310,11 @@ impl ServerActor {
                     store.consume_bot_wake(&wake.id).await?;
                     return Ok(None);
                 }
+                let auto_resume = store.bot_quota_auto_resume().await.unwrap_or(true);
                 Ok(Some(super::bot_quota_recovery::quota_wake_detail(
-                    &pause, false,
+                    &pause,
+                    false,
+                    auto_resume,
                 )))
             }
             BotWakeCause::QuotaMenuOpen => {
@@ -324,7 +327,7 @@ impl ServerActor {
                     return Ok(None);
                 }
                 Ok(Some(super::bot_quota_recovery::quota_wake_detail(
-                    &pause, true,
+                    &pause, true, true,
                 )))
             }
             _ => Ok(Some(String::new())),
