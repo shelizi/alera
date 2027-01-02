@@ -653,3 +653,150 @@ impl RuntimeStore {
         Ok(found != 0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::NewBotAssignment;
+    use chrono::Duration;
+
+    async fn make_assignment(store: &RuntimeStore, id: &str, now: DateTime<Utc>) {
+        store
+            .create_bot_assignment(
+                NewBotAssignment {
+                    id: id.into(),
+                    bot_id: "bot".into(),
+                    chat_id: "chat".into(),
+                    title: Some(id.into()),
+                    task: "Work".into(),
+                    project_id: "project".into(),
+                    workspace_id: format!("ws-{id}"),
+                    workspace_instance_id: format!("wsi-{id}"),
+                    workspace_name: "Main".into(),
+                    profile_id: "codex".into(),
+                    profile_name: "Codex".into(),
+                    agent_type: "codex".into(),
+                },
+                now,
+            )
+            .await
+            .unwrap();
+    }
+
+    fn new_pause(id: &str) -> NewBotQuotaPause {
+        NewBotQuotaPause {
+            assignment_id: id.into(),
+            bot_id: "bot".into(),
+            chat_id: "chat".into(),
+            kind: BotQuotaPauseKind::QuotaExhausted,
+            reason: "Quota limit".into(),
+            resets_at: None,
+            reset_text: None,
+            menu_open: false,
+            session_id: Some(format!("s-{id}")),
+            session_instance: Some(1),
+            tab_id: Some(format!("tab-{id}")),
+            conversation_id: Some(format!("conv-{id}")),
+            account_key: Some("default".into()),
+        }
+    }
+
+    #[tokio::test]
+    async fn quota_auto_resume_defaults_true_and_persists() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        assert!(store.bot_quota_auto_resume().await.unwrap());
+        store.set_bot_quota_auto_resume(false).await.unwrap();
+        assert!(!store.bot_quota_auto_resume().await.unwrap());
+        store.set_bot_quota_auto_resume(true).await.unwrap();
+        assert!(store.bot_quota_auto_resume().await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn pause_preserves_streak_latches_limit_at_three_and_orders_by_stop_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        let t0 = Utc::now();
+        make_assignment(&store, "a", t0).await;
+        make_assignment(&store, "b", t0 + Duration::seconds(1)).await;
+
+        store
+            .record_bot_quota_pause(new_pause("b"), t0 + Duration::seconds(20))
+            .await
+            .unwrap();
+        store
+            .record_bot_quota_pause(new_pause("a"), t0 + Duration::seconds(10))
+            .await
+            .unwrap();
+        let open = store.open_bot_quota_pauses().await.unwrap();
+        assert_eq!(open[0].assignment_id, "a");
+        assert_eq!(open[1].assignment_id, "b");
+
+        for attempt in 1..=MAX_CONSECUTIVE_AUTO_RESUMES {
+            let at = t0 + Duration::minutes(attempt * 2);
+            let pause = store.bot_quota_pause("a").await.unwrap().unwrap();
+            assert!(store
+                .claim_quota_resume("a", pause.pause_epoch, at)
+                .await
+                .unwrap());
+            let (next, is_new) = store
+                .record_bot_quota_pause(new_pause("a"), at + Duration::seconds(10))
+                .await
+                .unwrap();
+            assert!(is_new);
+            assert_eq!(next.consecutive_auto_resumes, attempt);
+            if attempt < MAX_CONSECUTIVE_AUTO_RESUMES {
+                assert!(next.limit_reached_at.is_none());
+            } else {
+                assert!(next.limit_reached_at.is_some());
+            }
+        }
+        let locked = store.bot_quota_pause("a").await.unwrap().unwrap();
+        assert!(!store
+            .claim_quota_resume("a", locked.pause_epoch, t0 + Duration::hours(1))
+            .await
+            .unwrap());
+    }
+
+    #[tokio::test]
+    async fn account_resume_halt_and_clear_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        let t0 = Utc::now();
+        store
+            .record_quota_account_resume("codex", "default", "a", t0)
+            .await
+            .unwrap();
+        let state = store
+            .bot_quota_account_state("codex", "default")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(state.last_assignment_id, "a");
+        assert!(state.halted_at.is_none());
+
+        let t1 = t0 + Duration::seconds(5);
+        store
+            .halt_quota_account_resumes("codex", "default", "a", t1)
+            .await
+            .unwrap();
+        let halted = store
+            .bot_quota_account_state("codex", "default")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(halted.halted_at.is_some());
+        assert_eq!(halted.halted_by_assignment_id.as_deref(), Some("a"));
+
+        store
+            .clear_quota_account_halt("codex", "default")
+            .await
+            .unwrap();
+        let cleared = store
+            .bot_quota_account_state("codex", "default")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(cleared.halted_at.is_none());
+    }
+}

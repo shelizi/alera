@@ -577,3 +577,20 @@ fn management_bot_work_reads_remote_host_state_and_inbound_source() {
     assert_eq!(remote.stop_problem.as_deref(), Some("Could not stop"));
     assert_eq!(item.from.as_deref(), Some("Laptop"));
 }
+
+#[test]
+fn quota_pause_parses_and_formats_local_hh_mm() {
+    let parsed = QuotaPause::read(&json!({
+        "kind": "quotaExhausted",
+        "reason": "limit",
+        "resetsAt": "2027-01-02T09:30:00Z",
+        "menuOpen": true
+    }))
+    .unwrap();
+    assert_eq!(parsed.kind, "quotaExhausted");
+    assert!(parsed.menu_open);
+    let hh_mm = parsed.estimated_time_hh_mm().unwrap();
+    assert_eq!(hh_mm.len(), 5);
+    assert_eq!(&hh_mm[2..3], ":");
+    assert!(QuotaPause::read(&Value::Null).is_none());
+}

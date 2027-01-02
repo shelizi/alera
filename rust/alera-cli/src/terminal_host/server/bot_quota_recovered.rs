@@ -743,6 +743,73 @@ mod tests {
         let models = row(json!([period("model", 50.0), period("model", 0.0)]));
         assert!(!deciding_periods(&models).1);
     }
+
+    #[test]
+    fn account_quota_state_distinguishes_recovered_exhausted_stale_and_ambiguous_accounts() {
+        let stop = at(10);
+        let recovered_view = json!({
+            "agents": [{
+                "agent": "codex",
+                "status": "ok",
+                "verdict": "available",
+                "fetchedAt": ms(15),
+                "periods": [{"label": "5h", "scope": "blocking", "remainingPercent": 80.0, "exhausted": false}]
+            }]
+        });
+        assert_eq!(
+            account_quota_state(&recovered_view, "codex", Some("default"), stop, None),
+            AccountQuotaState::Recovered { read_at: at(15) }
+        );
+        // Pre-stop reading does not count as recovery.
+        let pre_stop_view = json!({
+            "agents": [{
+                "agent": "codex",
+                "status": "ok",
+                "verdict": "available",
+                "fetchedAt": ms(5),
+                "periods": [{"label": "5h", "scope": "blocking", "remainingPercent": 80.0, "exhausted": false}]
+            }]
+        });
+        assert_eq!(
+            account_quota_state(&pre_stop_view, "codex", Some("default"), stop, None),
+            AccountQuotaState::Unreadable
+        );
+        // Still exhausted even after reset time.
+        let exhausted_view = json!({
+            "agents": [{
+                "agent": "codex",
+                "status": "ok",
+                "verdict": "exhausted",
+                "fetchedAt": ms(70),
+                "periods": [{"label": "5h", "scope": "blocking", "remainingPercent": 0.0, "exhausted": true}]
+            }]
+        });
+        assert_eq!(
+            account_quota_state(&exhausted_view, "codex", Some("default"), stop, None),
+            AccountQuotaState::StillExhausted
+        );
+        // Multiple accounts with unknown key must stay Unreadable.
+        let multi = json!({
+            "agents": [
+                {"agent": "codex", "account": "a", "status": "ok", "verdict": "available", "fetchedAt": ms(15),
+                 "periods": [{"label": "5h", "scope": "blocking", "remainingPercent": 80.0, "exhausted": false}]},
+                {"agent": "codex", "account": "b", "status": "ok", "verdict": "exhausted", "fetchedAt": ms(15),
+                 "periods": [{"label": "5h", "scope": "blocking", "remainingPercent": 0.0, "exhausted": true}]}
+            ]
+        });
+        assert_eq!(
+            account_quota_state(&multi, "codex", None, stop, None),
+            AccountQuotaState::Unreadable
+        );
+        assert_eq!(
+            account_quota_state(&multi, "codex", Some("a"), stop, None),
+            AccountQuotaState::Recovered { read_at: at(15) }
+        );
+        assert_eq!(
+            account_quota_state(&multi, "codex", Some("b"), stop, None),
+            AccountQuotaState::StillExhausted
+        );
+    }
 }
 
 #[cfg(test)]

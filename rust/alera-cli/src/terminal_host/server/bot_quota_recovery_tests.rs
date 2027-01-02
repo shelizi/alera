@@ -753,3 +753,590 @@ async fn quota_menu_on_row_one_is_detected_and_never_receives_enter() {
         "must never send Enter into a row-one quota menu"
     );
 }
+
+fn cache_snapshot(provider: &str, used_percent: f64, updated_at: chrono::DateTime<Utc>) -> serde_json::Value {
+    json!({
+        "snapshots": [{
+            "provider": provider,
+            "accountId": "default",
+            "status": "ok",
+            "updatedAt": updated_at.timestamp_millis(),
+            "windows": [{
+                "label": "5 Hour",
+                "usedPercent": used_percent,
+                "resetsAt": (updated_at + Duration::hours(2)).timestamp_millis()
+            }]
+        }]
+    })
+}
+
+async fn add_extra_worker(
+    fixture: &mut Fixture,
+    id: &str,
+    session_id: &str,
+    agent: &str,
+    now: chrono::DateTime<Utc>,
+) -> Box<dyn FnMut() -> Option<(Vec<u8>, Vec<u8>)>> {
+    let mut session = Session::driver_test_stub(session_id, 80, 24);
+    session.append_output(b"> ");
+    let typed = session.capture_test_input();
+    let instance = session.instance_id();
+    let tab_id = session.tab_id.clone();
+    fixture.actor.sessions.insert(session_id.into(), session);
+    fixture.actor.agent_presence.update_full(
+        session_id,
+        AgentPresence {
+            agent_type: agent.into(),
+            state: AgentPresenceState::Done,
+            state_started_at: now,
+            updated_at: now,
+            prompt: String::new(),
+            tool_name: None,
+            tool_input: None,
+            last_assistant_message: None,
+            interrupted: None,
+            context: Default::default(),
+            conversation_id: Some(format!("conv-{id}")),
+        },
+    );
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .create_bot_assignment(
+            NewBotAssignment {
+                id: id.into(),
+                bot_id: fixture.bot.clone(),
+                chat_id: fixture.chat.clone(),
+                title: Some(id.into()),
+                task: "Keep working".into(),
+                project_id: "project".into(),
+                workspace_id: format!("ws-{id}"),
+                workspace_instance_id: format!("wsi-{id}"),
+                workspace_name: "Main".into(),
+                profile_id: agent.into(),
+                profile_name: agent.into(),
+                agent_type: agent.into(),
+            },
+            now,
+        )
+        .await
+        .unwrap();
+    store
+        .advance_bot_assignment(
+            id,
+            BotAssignmentEvent::Started {
+                tab_id,
+                session_id: session_id.into(),
+                session_instance: instance,
+            },
+            now,
+        )
+        .await
+        .unwrap();
+    typed
+}
+
+#[tokio::test]
+async fn unknown_reset_time_resumes_when_actual_quota_recovers() {
+    let (mut fixture, mut typed) = setup_waking_worker("codex").await;
+    let now = Utc::now();
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit.");
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+    let pause = fixture
+        .actor
+        .runtime_store
+        .bot_quota_pause("assignment")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(pause.resets_at.is_none());
+
+    // Newer quota reading shows available -> resumes without waiting for a reset timestamp.
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        cache_snapshot("codex", 10.0, now + Duration::seconds(30)),
+    ));
+    fixture
+        .actor
+        .process_quota_pauses(now + Duration::seconds(35))
+        .await;
+    fixture
+        .actor
+        .handle_room_tick(now + Duration::seconds(35))
+        .await;
+    let (written, _) = typed().expect("must resume once quota reading recovers");
+    assert!(String::from_utf8_lossy(&written).contains(RESUME_PROMPT));
+}
+
+#[tokio::test]
+async fn early_quota_recovery_resumes_before_stated_reset_time() {
+    let (mut fixture, mut typed) = setup_waking_worker("codex").await;
+    let now = Utc::now();
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 2 hours");
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+    let pause = fixture
+        .actor
+        .runtime_store
+        .bot_quota_pause("assignment")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(pause.resets_at.unwrap() > now + Duration::hours(1));
+
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        cache_snapshot("codex", 5.0, now + Duration::minutes(5)),
+    ));
+    fixture
+        .actor
+        .process_quota_pauses(now + Duration::minutes(6))
+        .await;
+    fixture
+        .actor
+        .handle_room_tick(now + Duration::minutes(6))
+        .await;
+    let (written, _) = typed().expect("must resume early when actual quota recovers");
+    assert!(String::from_utf8_lossy(&written).contains(RESUME_PROMPT));
+}
+
+#[tokio::test]
+async fn reset_time_reached_while_quota_still_exhausted_waits() {
+    let (mut fixture, mut typed) = setup_waking_worker("codex").await;
+    let now = Utc::now();
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 2 minutes");
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+    let reset_at = fixture
+        .actor
+        .runtime_store
+        .bot_quota_pause("assignment")
+        .await
+        .unwrap()
+        .unwrap()
+        .resets_at
+        .unwrap();
+
+    // Even after reset time arrives, reading still reports 100% used -> must NOT send.
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        cache_snapshot("codex", 100.0, reset_at + Duration::seconds(10)),
+    ));
+    fixture
+        .actor
+        .process_quota_pauses(reset_at + Duration::seconds(15))
+        .await;
+    fixture
+        .actor
+        .handle_room_tick(reset_at + Duration::seconds(15))
+        .await;
+    assert!(typed().is_none(), "must wait while quota is still exhausted");
+}
+
+#[tokio::test]
+async fn unverified_reopened_terminal_notifies_without_sending() {
+    let (mut fixture, _old_typed) = setup_waking_worker("codex").await;
+    let now = Utc::now();
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 1 minute");
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+
+    // Replace the live session with a different conversation on a new instance.
+    let mut replacement = Session::driver_test_stub("recipient", 80, 24);
+    let mut new_typed = replacement.capture_test_input();
+    fixture
+        .actor
+        .sessions
+        .insert("recipient".into(), replacement);
+    fixture.actor.agent_presence.update_full(
+        "recipient",
+        AgentPresence {
+            agent_type: "codex".into(),
+            state: AgentPresenceState::Done,
+            state_started_at: now,
+            updated_at: now,
+            prompt: String::new(),
+            tool_name: None,
+            tool_input: None,
+            last_assistant_message: None,
+            interrupted: None,
+            context: Default::default(),
+            conversation_id: Some("different-conversation".into()),
+        },
+    );
+    fixture
+        .actor
+        .process_quota_pauses(now + Duration::minutes(5))
+        .await;
+    fixture
+        .actor
+        .handle_room_tick(now + Duration::minutes(5))
+        .await;
+    assert!(
+        new_typed().is_none(),
+        "must never send into an unverified/different conversation"
+    );
+    let pause = fixture
+        .actor
+        .runtime_store
+        .bot_quota_pause("assignment")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(pause.unverified_notified_at.is_some());
+}
+
+#[tokio::test]
+async fn closed_tab_reopens_same_conversation_or_notifies_when_unavailable() {
+    let (mut fixture, _) = setup_waking_worker("codex").await;
+    let now = Utc::now();
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 1 minute");
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+
+    // Remove the live session without a recoverable closed tab snapshot -> notifies lead once.
+    fixture.actor.sessions.remove("recipient");
+    fixture
+        .actor
+        .process_quota_pauses(now + Duration::minutes(5))
+        .await;
+    let pause = fixture
+        .actor
+        .runtime_store
+        .bot_quota_pause("assignment")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(pause.unverified_notified_at.is_some());
+    assert!(pause.resumed_at.is_none());
+}
+
+#[tokio::test]
+async fn staggers_same_account_resumes_by_30s_and_halts_on_repause() {
+    let (mut fixture, _) = setup_waking_worker("codex").await;
+    let now = Utc::now();
+    let mut typed_a = add_extra_worker(&mut fixture, "worker-a", "sess-a", "codex", now).await;
+    let mut typed_b = add_extra_worker(&mut fixture, "worker-b", "sess-b", "codex", now).await;
+    let store = fixture.actor.runtime_store.clone();
+    let item_a = store.bot_assignment("worker-a").await.unwrap().unwrap();
+    let item_b = store.bot_assignment("worker-b").await.unwrap().unwrap();
+    fixture
+        .actor
+        .detect_and_record_quota_pause(
+            &item_a,
+            Some("You've reached your quota limit. Try again in 1 minute"),
+            now,
+        )
+        .await
+        .unwrap();
+    fixture
+        .actor
+        .detect_and_record_quota_pause(
+            &item_b,
+            Some("You've reached your quota limit. Try again in 1 minute"),
+            now + Duration::seconds(5),
+        )
+        .await
+        .unwrap();
+
+    let t_due = now + Duration::minutes(2);
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        cache_snapshot("codex", 10.0, t_due - Duration::seconds(1)),
+    ));
+    fixture.actor.process_quota_pauses(t_due).await;
+    fixture.actor.handle_room_tick(t_due).await;
+    assert!(typed_a().is_some(), "earlier worker must resume first");
+    assert!(typed_b().is_none(), "second worker must wait >= 30s");
+
+    // Before 30s elapses, second worker still waits.
+    fixture
+        .actor
+        .process_quota_pauses(t_due + Duration::seconds(20))
+        .await;
+    fixture
+        .actor
+        .handle_room_tick(t_due + Duration::seconds(20))
+        .await;
+    assert!(typed_b().is_none());
+
+    // Worker A pauses again for quota -> halts worker B even after 30s.
+    let item_a = store.bot_assignment("worker-a").await.unwrap().unwrap();
+    fixture
+        .actor
+        .detect_and_record_quota_pause(
+            &item_a,
+            Some("You've reached your quota limit. Try again in 10 minutes"),
+            t_due + Duration::seconds(25),
+        )
+        .await
+        .unwrap();
+    fixture
+        .actor
+        .process_quota_pauses(t_due + Duration::seconds(40))
+        .await;
+    fixture
+        .actor
+        .handle_room_tick(t_due + Duration::seconds(40))
+        .await;
+    assert!(
+        typed_b().is_none(),
+        "second worker must stay halted after first pauses again"
+    );
+}
+
+#[tokio::test]
+async fn three_consecutive_auto_resumes_then_repause_notifies_instead_of_retrying() {
+    let (mut fixture, mut typed) = setup_waking_worker("codex").await;
+    let now = Utc::now();
+    let store = fixture.actor.runtime_store.clone();
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 1 minute");
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+
+    for attempt in 1..=3 {
+        let t = now + Duration::minutes(attempt * 5);
+        fixture.actor.agent_quota_cache = Some((
+            Instant::now(),
+            0,
+            cache_snapshot("codex", 10.0, t - Duration::seconds(1)),
+        ));
+        fixture.actor.process_quota_pauses(t).await;
+        fixture.actor.handle_room_tick(t).await;
+        assert!(typed().is_some(), "attempt {attempt} should resume");
+        let _ = typed();
+        let item = store.bot_assignment("assignment").await.unwrap().unwrap();
+        fixture
+            .actor
+            .detect_and_record_quota_pause(
+                &item,
+                Some("You've reached your quota limit. Try again in 1 minute"),
+                t + Duration::seconds(10),
+            )
+            .await
+            .unwrap();
+    }
+
+    let pause = store.bot_quota_pause("assignment").await.unwrap().unwrap();
+    assert_eq!(pause.consecutive_auto_resumes, 3);
+    assert!(pause.limit_reached_at.is_some());
+
+    let t4 = now + Duration::minutes(30);
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        cache_snapshot("codex", 0.0, t4 - Duration::seconds(1)),
+    ));
+    fixture.actor.process_quota_pauses(t4).await;
+    fixture.actor.handle_room_tick(t4).await;
+    assert!(typed().is_none(), "must not auto-resume a fourth time");
+    wake_ticks(&mut fixture, t4).await;
+    let notices = told_messages(&fixture);
+    assert!(notices.iter().any(|text| text.contains("3 times in a row")));
+}
+
+#[tokio::test]
+async fn paid_menu_with_explicit_esc_sends_only_esc_once() {
+    let (mut fixture, mut typed) = setup_waking_worker("agy").await;
+    let menu = "You've reached your Google AI Pro quota limit. Try again in 1 minute\r\n\r\n> Upgrade to AI Ultra\r\n  Wait for reset\r\nEsc to dismiss";
+    hook(&mut fixture, "agy", NATIVE, "PreInvocation", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(menu.as_bytes());
+    hook(&mut fixture, "agy", NATIVE, "Stop", "").await;
+
+    let reset_at = fixture
+        .actor
+        .runtime_store
+        .bot_quota_pause("assignment")
+        .await
+        .unwrap()
+        .unwrap()
+        .resets_at
+        .unwrap();
+    fixture.actor.process_quota_pauses(reset_at).await;
+    let (bytes, _) = typed().expect("explicit Esc menu should receive Esc");
+    assert_eq!(bytes, b"\x1b", "must send only Esc, never Enter or arrows");
+
+    // Second tick while menu is still open must NOT send Esc again; it notifies lead.
+    fixture
+        .actor
+        .process_quota_pauses(reset_at + Duration::seconds(20))
+        .await;
+    assert!(typed().is_none(), "must attempt Esc at most once");
+    wake_ticks(&mut fixture, reset_at + Duration::seconds(20)).await;
+    assert!(told_messages(&fixture)
+        .iter()
+        .any(|text| text.contains("quota menu is still open")));
+}
+
+#[tokio::test]
+async fn user_continuing_in_terminal_clears_pause_and_resets_streak() {
+    let (mut fixture, mut typed) = setup_waking_worker("codex").await;
+    let now = Utc::now();
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 1 minute");
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+
+    // User continues directly in the Terminal.
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    assert!(fixture
+        .actor
+        .runtime_store
+        .bot_quota_pause("assignment")
+        .await
+        .unwrap()
+        .is_none());
+    fixture
+        .actor
+        .process_quota_pauses(now + Duration::minutes(10))
+        .await;
+    assert!(typed().is_none());
+}
+
+#[tokio::test]
+async fn auto_resume_setting_off_only_notifies_and_never_sends() {
+    let (mut fixture, mut typed) = setup_waking_worker("codex").await;
+    let now = Utc::now();
+    fixture
+        .actor
+        .runtime_store
+        .set_bot_quota_auto_resume(false)
+        .await
+        .unwrap();
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 1 minute");
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        cache_snapshot("codex", 0.0, now + Duration::minutes(2)),
+    ));
+    fixture
+        .actor
+        .process_quota_pauses(now + Duration::minutes(5))
+        .await;
+    fixture
+        .actor
+        .handle_room_tick(now + Duration::minutes(5))
+        .await;
+    assert!(typed().is_none(), "setting off must never auto-resume");
+    wake_ticks(&mut fixture, now + Duration::minutes(5)).await;
+    assert!(told_messages(&fixture)
+        .iter()
+        .any(|text| text.contains("turned off in settings")));
+}
+
+#[tokio::test]
+async fn queued_room_message_prevents_auto_resume() {
+    let (mut fixture, mut typed) = setup_waking_worker("codex").await;
+    let now = Utc::now();
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 1 minute");
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+
+    let store = fixture.actor.runtime_store.clone();
+    let item = store.bot_assignment("assignment").await.unwrap().unwrap();
+    store
+        .post_bot_instruction("Lead", &item, "Queued manual message", None, now)
+        .await
+        .unwrap();
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        cache_snapshot("codex", 0.0, now + Duration::minutes(2)),
+    ));
+    fixture
+        .actor
+        .process_quota_pauses(now + Duration::minutes(5))
+        .await;
+    assert!(
+        typed().is_none(),
+        "must not send auto-resume when another message is queued"
+    );
+}
+
+#[tokio::test]
+async fn overview_board_and_room_agents_expose_open_quota_pause() {
+    let (mut fixture, _) = setup_waking_worker("codex").await;
+    hook(&mut fixture, "codex", NATIVE, "UserPromptSubmit", "").await;
+    fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"You've reached your quota limit. Try again in 15 minutes");
+    hook(&mut fixture, "codex", NATIVE, "Stop", "").await;
+
+    let board = fixture.actor.room_board(None).await.unwrap();
+    let card = board["assignments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == "assignment")
+        .unwrap();
+    assert_eq!(card["quotaPause"]["kind"], "quotaExhausted");
+    assert!(card["quotaPause"]["resetsAt"].is_string());
+
+    let agents = fixture.actor.room_agents().await.unwrap();
+    let agent = agents["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["assignmentId"] == "assignment")
+        .unwrap();
+    assert_eq!(agent["quotaPause"]["kind"], "quotaExhausted");
+    assert!(agent["quotaPause"]["resetsAt"].is_string());
+}

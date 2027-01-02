@@ -860,4 +860,14 @@ mod tests {
         assert!(reading.menu_open);
         assert!(!screen_is_safe_to_resume(screen, (80, 24)));
     }
+
+    #[test]
+    fn menu_explicit_esc_dismiss_rejects_menus_without_esc_cue() {
+        let paid_without_esc = "You've reached your Google AI Pro quota limit. Resets 6:58 AM\r\n> Upgrade to AI Ultra\r\n  Exit\r\n↑/↓ Navigate · enter Confirm";
+        assert!(!menu_has_explicit_esc_dismiss(paid_without_esc, (80, 24)));
+        let paid_with_esc = "You've reached your Google AI Pro quota limit. Resets 6:58 AM\r\n> Upgrade to AI Ultra\r\n  Wait for reset\r\nEsc to dismiss";
+        assert!(menu_has_explicit_esc_dismiss(paid_with_esc, (80, 24)));
+        let plain_idle = "All tests passed.\r\nEsc to dismiss";
+        assert!(!menu_has_explicit_esc_dismiss(plain_idle, (80, 24)));
+    }
 }
