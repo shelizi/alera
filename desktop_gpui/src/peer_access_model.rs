@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 pub const MIN_PEER_CONCURRENT: u64 = 1;
 pub const MAX_PEER_CONCURRENT: u64 = 8;
 pub const MIN_PEER_DAILY_LIMIT: u64 = 1;
-pub const MAX_PEER_DAILY_LIMIT: u64 = 200;
+pub const MAX_PEER_DAILY_LIMIT: u64 = 1000;
 
 /// Returns true when every risk reported by a profile is present in `agreed`.
 pub fn profile_consent_complete(risks: &[String], agreed: Option<&BTreeSet<String>>) -> bool {
@@ -15,20 +15,62 @@ pub fn profile_consent_complete(risks: &[String], agreed: Option<&BTreeSet<Strin
     risks.iter().all(|risk| agreed.contains(risk))
 }
 
-/// Returns true when moving from `current` to `next` turns access off or
-/// removes the last allowed project while enabled.
+/// Returns true when moving from `current` to `next` turns access off.
 pub fn is_settings_closing(current: &Value, next: &Value) -> bool {
-    let current_enabled = current["enabled"] == true;
-    let next_enabled = next["enabled"] == true;
-    let current_open = current_enabled
-        && current["projectIds"]
+    current["enabled"] == true && next["enabled"] != true
+}
+
+/// As the Host decides it: an Agent that acts without asking needs its own
+/// confirmation, also when all Agents are allowed.
+pub fn allows_profile(all: bool, risks: &[String], agreed: Option<&BTreeSet<String>>) -> bool {
+    match agreed {
+        Some(agreed) => risks.iter().all(|risk| agreed.contains(risk)),
+        None => all && risks.is_empty(),
+    }
+}
+
+/// The risks the Host reports for one profile of its status.
+pub fn profile_risks(profile: &Value) -> Vec<String> {
+    let risks = profile["risks"].as_array().into_iter().flatten();
+    risks.filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+/// What is still missing before another computer can give this one work, from
+/// what the Host saved.
+pub fn missing_setup(snapshot: &Value) -> Vec<&'static str> {
+    let settings = &snapshot["settings"];
+    let items = |key: &str| snapshot[key].as_array().into_iter().flatten();
+    let chosen = |id: &Value| {
+        settings["projectIds"]
             .as_array()
-            .is_some_and(|items| !items.is_empty());
-    let next_open = next_enabled
-        && next["projectIds"]
-            .as_array()
-            .is_some_and(|items| !items.is_empty());
-    (current_enabled && !next_enabled) || (current_open && !next_open)
+            .is_some_and(|ids| ids.contains(id))
+    };
+    let mut missing = Vec::new();
+    if settings["enabled"] != true {
+        missing.push("Accepting work from other computers is off.");
+    }
+    if !items("projects").any(|p| settings["allProjects"] == true || chosen(&p["id"])) {
+        missing.push("No project is open to other computers.");
+    }
+    let allowed = items("profiles").any(|profile| {
+        let id = profile["id"].as_str().unwrap_or_default();
+        let agreed = settings["profiles"][id].as_array().map(|risks| {
+            risks
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect::<BTreeSet<_>>()
+        });
+        allows_profile(
+            settings["allAgents"] == true,
+            &profile_risks(profile),
+            agreed.as_ref(),
+        )
+    });
+    if !allowed {
+        missing.push("No Agent is allowed for other computers.");
+    }
+    missing
 }
 
 /// Clamp user-entered numeric limits to the Host-enforced bounds.
@@ -45,6 +87,7 @@ pub fn settings_with_changes(
     profiles: &std::collections::BTreeMap<String, BTreeSet<String>>,
     max_concurrent: u64,
     daily_limit: u64,
+    (all_projects, all_agents): (bool, bool),
 ) -> Value {
     let _ = base;
     let projects: Vec<Value> = project_ids.iter().cloned().map(Value::String).collect();
@@ -53,13 +96,20 @@ pub fn settings_with_changes(
         let list: Vec<Value> = risks.iter().cloned().map(Value::String).collect();
         profile_map.insert(id.clone(), Value::Array(list));
     }
-    json!({
+    let mut settings = json!({
         "enabled": enabled,
         "projectIds": projects,
         "profiles": Value::Object(profile_map),
         "maxConcurrent": max_concurrent,
         "dailyLimit": daily_limit,
-    })
+    });
+    // Left out when off, as the Host writes them.
+    for (key, on) in [("allProjects", all_projects), ("allAgents", all_agents)] {
+        if on {
+            settings[key] = Value::Bool(true);
+        }
+    }
+    settings
 }
 
 /// Human-readable localization key for a risk marker emitted by the Host.
@@ -88,6 +138,7 @@ pub fn risk_description_key(marker: &str) -> Option<&'static str> {
         "dangerous" => Some("Uses dangerous mode without permission prompts."),
         "smart" => Some("Uses smart auto-approval mode."),
         "smartApprove" => Some("Automatically approves actions classified as safe."),
+        "acceptEdits" => Some("Changes files without asking."),
         _ => None,
     }
 }
@@ -126,7 +177,10 @@ mod tests {
         let disabled = json!({"enabled": false, "projectIds": ["p1"]});
         let empty = json!({"enabled": true, "projectIds": []});
         assert!(is_settings_closing(&open, &disabled));
-        assert!(is_settings_closing(&open, &empty));
+        assert!(!is_settings_closing(&open, &empty));
+        assert!(allows_profile(true, &[], None));
+        assert!(!allows_profile(true, &risks, None));
+        assert!(allows_profile(false, &risks, Some(&complete)));
         assert!(!is_settings_closing(
             &open,
             &json!({"enabled": true, "projectIds": ["p2"]})
@@ -152,11 +206,11 @@ mod tests {
             None
         );
         assert_eq!(
-            parse_bounded_limit("200", MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT),
-            Some(200)
+            parse_bounded_limit("1000", MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT),
+            Some(1000)
         );
         assert_eq!(
-            parse_bounded_limit("201", MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT),
+            parse_bounded_limit("1001", MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT),
             None
         );
         assert_eq!(parse_bounded_limit("abc", 1, 8), None);

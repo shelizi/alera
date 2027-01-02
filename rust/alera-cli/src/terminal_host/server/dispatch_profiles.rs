@@ -89,7 +89,7 @@ pub(super) async fn dispatch_profiles(store: &RuntimeStore) -> HostResult<Vec<Ag
 }
 
 /// The list work is chosen from, which waits for an old look to be redone.
-pub(super) async fn dispatch_profiles_now(store: &RuntimeStore) -> HostResult<Vec<AgentProfile>> {
+pub(crate) async fn dispatch_profiles_now(store: &RuntimeStore) -> HostResult<Vec<AgentProfile>> {
     let saved = store.list_agent_profiles().await.map_err(unavailable)?;
     let owned = store.clone();
     let installed = INSTALLED_LOOK
@@ -230,7 +230,12 @@ mod tests {
         let found = ["codex", "agy", "claude"].map(installed).to_vec();
         assert_eq!(
             ids(with_installed(vec![saved], found.clone())),
-            ["prof_1", "installed:claude", "installed:codex", "installed:agy"]
+            [
+                "prof_1",
+                "installed:claude",
+                "installed:codex",
+                "installed:agy"
+            ]
         );
         assert_eq!(
             ids(with_installed(Vec::new(), found)),

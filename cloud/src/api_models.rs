@@ -301,6 +301,9 @@ pub struct SubscriptionResponse {
 pub struct RegisterRelayIdentityRequest {
     pub public_key: String,
     pub key_version: i32,
+    /// What the computer calls itself. Older clients leave it out.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]

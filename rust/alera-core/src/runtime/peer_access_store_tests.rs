@@ -10,25 +10,59 @@ async fn store() -> (tempfile::TempDir, RuntimeStore) {
 }
 
 #[tokio::test]
-async fn nothing_is_open_until_the_user_chose_a_project() {
+async fn nothing_is_open_until_the_user_turns_it_on() {
     let (_dir, store) = store().await;
     let mut settings = store.peer_access_settings().await.unwrap();
     assert_eq!(settings, PeerAccessSettings::default());
     assert!(!settings.is_open());
-    assert_eq!((settings.max_concurrent, settings.daily_limit), (2, 20));
+    assert_eq!((settings.max_concurrent, settings.daily_limit), (2, 100));
+    assert!(settings.all_projects && settings.all_agents);
     settings.enabled = true;
-    assert!(!settings.is_open());
-    settings.project_ids.insert("p".into());
+    assert!(settings.is_open());
     store.set_peer_access_settings(&settings).await.unwrap();
     assert!(store.peer_access_settings().await.unwrap().is_open());
+    settings.daily_limit = 1001;
+    assert!(store.set_peer_access_settings(&settings).await.is_err());
     settings.daily_limit = 0;
     assert!(store.set_peer_access_settings(&settings).await.is_err());
+    // What was saved before keeps meaning only what was chosen.
+    store
+        .set_metadata(
+            "peerAccess.settings",
+            r#"{"enabled":true,"projectIds":["p"],"profiles":{},"maxConcurrent":2,"dailyLimit":20}"#,
+        )
+        .await
+        .unwrap();
+    let before = store.peer_access_settings().await.unwrap();
+    assert!(!before.all_projects && !before.all_agents);
+    assert!(before.offers_project("p") && !before.offers_project("q"));
+    assert_eq!(before.daily_limit, 20);
     // Settings that cannot be read are an error and not the default.
     store
         .set_metadata("peerAccess.settings", "{\"enabled\":true}")
         .await
         .unwrap();
     assert!(store.peer_access_settings().await.is_err());
+}
+
+#[tokio::test]
+async fn an_older_host_reads_the_settings_and_what_it_changes_stays() {
+    let (_dir, store) = store().await;
+    let open = PeerAccessSettings {
+        enabled: true,
+        ..Default::default()
+    };
+    store.set_peer_access_settings(&open).await.unwrap();
+    assert_eq!(store.peer_access_settings().await.unwrap(), open);
+    // Up to 1.39 an unknown field made the settings unreadable.
+    let key = "peerAccess.settings";
+    let text = store.get_metadata(key).await.unwrap().unwrap();
+    assert!(!text.contains("allProjects") && !text.contains("allAgents"));
+    // What an older Host saved is not widened by what was open before it.
+    let narrowed = text.replace("\"dailyLimit\":100", "\"dailyLimit\":20");
+    store.set_metadata(key, &narrowed).await.unwrap();
+    let read = store.peer_access_settings().await.unwrap();
+    assert!(!read.all_projects && !read.all_agents);
 }
 
 #[tokio::test]

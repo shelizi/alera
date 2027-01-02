@@ -34,6 +34,7 @@ class const AleraCliRegistrationControl({super.key})
 
 class _AleraCliRegistrationControlState
     extends ConsumerState<AleraCliRegistrationControl> {
+  late final AppLifecycleListener _lifecycle;
   bool _busy = false;
   AleraCliRegistrationStatus? _status;
   String? _error;
@@ -41,7 +42,15 @@ class _AleraCliRegistrationControlState
   @override
   void initState() {
     super.initState();
+    // Registration can be changed outside the app.
+    _lifecycle = AppLifecycleListener(onResume: _refresh);
     Future<void>.microtask(_refresh);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   Future<void> _refresh() async {

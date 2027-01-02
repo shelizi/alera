@@ -127,9 +127,7 @@ impl ServerActor {
             .peer_access_settings()
             .await
             .map_err(|_| "unavailable")?;
-        if !super::dispatch_profiles::is_saved(&profile)
-            || !crate::terminal_host::peer_access::scope::profile_allowed(&settings, &profile)
-        {
+        if !crate::terminal_host::peer_access::scope::profile_allowed(&settings, &profile) {
             return Err("profile_denied");
         }
         let assignment_id = uuid::Uuid::new_v4().to_string();

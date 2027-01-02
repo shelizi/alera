@@ -211,7 +211,10 @@ impl ServerActor {
         (workspace, profile, text, choice): (&str, &str, &str, &WorkerChoice),
         attachments_from: Option<&str>,
     ) -> HostResult<Value> {
-        let (_, target, _) = self.remote_target(host).await?;
+        let (account, target, _) = self.remote_target(host).await?;
+        let stale = self
+            .peer_failed_lately(&account, host)
+            .then(|| old_list(target.catalog_at));
         let catalog = target.catalog.as_ref();
         let catalog: Catalog = catalog
             .and_then(|catalog| serde_json::from_value(catalog.clone()).ok())
@@ -259,11 +262,13 @@ impl ServerActor {
                     false => error,
                 }
             })?;
-        Ok(
-            json!({"kind":"workerStarted","assignmentId":message.id,"hostId":host,
+        let mut started = json!({"kind":"workerStarted","assignmentId":message.id,"hostId":host,
             "host":host_name,"delivery":message.delivery,
-            "note":"Sent to the other computer. Nothing waits in a queue: when it cannot be reached you are told. Alera tells you when the Agent reports or needs an answer, so end your turn."}),
-        )
+            "note":"Sent to the other computer. Nothing waits in a queue: when it cannot be reached you are told. Alera tells you when the Agent reports or needs an answer, so end your turn."});
+        if let Some(stale) = stale {
+            started["listNote"] = json!(stale);
+        }
+        Ok(started)
     }
 
     pub(super) async fn add_own_remote_work(
@@ -337,7 +342,11 @@ impl ServerActor {
             .find(|it| it["runtimeId"] == host)
             .cloned()
             .ok_or_else(|| HostError::state("No such computer is connected."))?;
-        let (_, target, _) = self.remote_target(host).await?;
+        let (account, target, _) = self.remote_target(host).await?;
+        // Old data says how old it is.
+        if self.peer_failed_lately(&account, host) {
+            found["note"] = json!(old_list(target.catalog_at));
+        }
         let able = target
             .features
             .iter()
@@ -345,4 +354,9 @@ impl ServerActor {
         found["supportsLeadWork"] = json!(able);
         Ok(json!({"kind":"hostProjects","host":found}))
     }
+}
+
+fn old_list(read_at: Option<chrono::DateTime<chrono::Utc>>) -> String {
+    let at = read_at.map_or_else(|| "an unknown time".to_owned(), |at| at.to_rfc3339());
+    format!("That computer did not answer just now. This uses its list read at {at}.")
 }

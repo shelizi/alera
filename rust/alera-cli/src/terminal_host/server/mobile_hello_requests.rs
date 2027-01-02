@@ -260,6 +260,7 @@ impl ServerActor {
         let mut response = json!({
             "protocolVersion": negotiated_version,
             "runtime": "alera",
+            "hostName": crate::mobile_access::host_name(),
             "runtimeCapabilities": mobile_hello_capabilities(crate::terminal_host::relay_connection::renewal_enabled()),
             "authenticated": true,
             "binaryFrames": binary_frames,

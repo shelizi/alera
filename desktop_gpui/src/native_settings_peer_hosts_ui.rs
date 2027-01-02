@@ -27,6 +27,15 @@ pub(crate) struct PeerHostsUi {
     asking: Option<PeerAsk>,
     busy: bool,
     error: String,
+    /// When the list was last read, to say how old it is after a failure.
+    updated: Option<String>,
+    /// Polls of the page since it was first opened.
+    ticks: u64,
+    /// Whether the running round reads the list, which is tried again.
+    listing: bool,
+    failures: u32,
+    /// Only the newest waiting retry runs.
+    retry: u64,
 }
 
 /// What one round with the Host brought back.
@@ -38,13 +47,12 @@ struct Round {
 fn list_and_look(bridge: &RuntimeCliBridge) -> std::io::Result<Round> {
     let list = bridge.peer_access_call("peerHosts.list", json!({}))?;
     let mut looks = Vec::new();
-    // Only those without an answer yet: a look ends a file transfer that runs
-    // to the same computer.
+    // The Host does not ask a computer that files are on their way to.
     for host in list["hosts"].as_array().into_iter().flatten() {
         let Some(host) = PeerHost::read(host) else {
             continue;
         };
-        if host.state == "confirmed" && host.online && host.offered.is_none() {
+        if host.state == "confirmed" && host.online {
             let payload = json!({ "runtimeId": host.runtime_id });
             let look = bridge.peer_access_call("peerHosts.refresh", payload)?;
             looks.push((host.runtime_id, look));
@@ -83,9 +91,18 @@ impl Workbench {
             let _ = owner.update(cx, |view, cx| {
                 let state = &mut view.peer_access_ui.hosts;
                 state.busy = false;
+                let listing = std::mem::take(&mut state.listing);
                 match result {
-                    Ok(value) => take(state, value),
-                    Err(error) => state.error = error.to_string(),
+                    Ok(value) => {
+                        take(state, value);
+                        state.failures = 0;
+                    }
+                    Err(error) => {
+                        state.error = error.to_string();
+                        if listing {
+                            view.retry_peer_hosts_later(cx);
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -93,7 +110,54 @@ impl Workbench {
         .detach();
     }
 
+    /// Keeps the open page up to date: at once while an approval is waited
+    /// for, otherwise every half minute.
+    pub(super) fn follow_peer_hosts(&mut self, cx: &mut Context<Self>) {
+        self.peer_access_ui.hosts.ticks = self.peer_access_ui.hosts.ticks.wrapping_add(1);
+        let tick = self.peer_access_ui.hosts.ticks;
+        let ready = self
+            .peer_access_ui
+            .snapshot
+            .as_ref()
+            .is_some_and(|value| value["cloudEnabled"] == true && value["signedIn"] == true);
+        let state = &self.peer_access_ui.hosts;
+        let waiting = state.looks.values().any(|look| look.state == "waiting");
+        if ready && state.failures == 0 && state.asking.is_none() && (waiting || tick % 3 == 0) {
+            self.refresh_peer_hosts(cx);
+        }
+    }
+
+    /// Longer after every failure, as the Classic page waits.
+    fn retry_peer_hosts_later(&mut self, cx: &mut Context<Self>) {
+        let state = &mut self.peer_access_ui.hosts;
+        state.failures = state.failures.saturating_add(1);
+        state.retry = state.retry.wrapping_add(1);
+        let retry = state.retry;
+        let seconds = (1_u64 << state.failures.min(6)).min(60);
+        cx.spawn(async move |owner, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(seconds))
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                let shown = view.settings_section.as_deref() == Some("peerAccess");
+                if view.peer_access_ui.hosts.retry != retry {
+                    return;
+                }
+                if shown {
+                    view.refresh_peer_hosts(cx);
+                } else {
+                    view.peer_access_ui.hosts.failures = 0;
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn refresh_peer_hosts(&mut self, cx: &mut Context<Self>) {
+        if self.peer_access_ui.hosts.busy {
+            return;
+        }
+        self.peer_access_ui.hosts.listing = true;
         self.run_peer_hosts(
             |bridge| list_and_look(&bridge),
             |state, round| state.take_round(round),
@@ -215,6 +279,14 @@ impl Workbench {
                     .into_any_element(),
             );
         }
+        if let Some(updated) = state.updated.as_ref().filter(|_| !state.error.is_empty()) {
+            let words = tr(locale, "Not updated since {time}. Trying again. {reason}")
+                .replace("{time}", updated)
+                .replace("{reason}", "")
+                .trim_end()
+                .to_owned();
+            rows.push(div().p_4().child(setting_note(words)).into_any_element());
+        }
         if !state.error.is_empty() {
             rows.push(
                 div()
@@ -333,6 +405,18 @@ impl Workbench {
             .or(host.offered)
             .unwrap_or(0);
         let detail = tr(locale, detail).replace("{count}", &offered.to_string());
+        let agents = look
+            .and_then(|look| look.offered_agents)
+            .or(host.offered_agents)
+            .unwrap_or(0);
+        let missing = (standing == PeerHostStanding::Paired && (offered == 0 || agents == 0))
+            .then(|| {
+                if offered == 0 {
+                    "That computer offers no project yet. Allow one there under Settings, Other Computers."
+                } else {
+                    "That computer allows no Agent yet. Allow one there under Settings, Other Computers."
+                }
+            });
         let idle = !state.busy;
         let mut buttons = div().flex().flex_wrap().gap_2();
         if let Some(connect) = connect_label(standing) {
@@ -418,6 +502,12 @@ impl Workbench {
                     )),
             )
             .child(setting_note(detail))
+            .children(missing.map(|words| {
+                div()
+                    .text_xs()
+                    .text_color(rgb(AGENT_WAITING))
+                    .child(tr(locale, words))
+            }))
             .child(buttons)
             .into_any_element()
     }
@@ -426,6 +516,7 @@ impl Workbench {
 impl PeerHostsUi {
     fn take_round(&mut self, round: Round) {
         if let Some(list) = round.list {
+            self.updated = Some(chrono::Local::now().format("%H:%M").to_string());
             self.server = Some(
                 list["server"]
                     .as_str()

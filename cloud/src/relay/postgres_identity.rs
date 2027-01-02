@@ -37,6 +37,14 @@ impl DeviceIdentityRepository for PostgresIdentity<'_> {
                 .bind(auth.account_id)
                 .execute(&mut *tx)
                 .await?;
+            if let Some(name) = &key.name {
+                sqlx::query("UPDATE runtimes SET name=$2 WHERE id=$1 AND account_id=$3")
+                    .bind(&auth.client_id)
+                    .bind(name)
+                    .bind(auth.account_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
         } else {
             sqlx::query("UPDATE mobile_devices SET last_seen_at=$3 WHERE account_id=$1 AND id=$2")
                 .bind(auth.account_id)

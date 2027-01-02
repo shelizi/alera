@@ -2,9 +2,9 @@
 //! Calls only the existing Host `peerAccess.*` RPCs through `native-rpc-bridge`.
 use super::*;
 use alera_gpui_desktop::peer_access_model::{
-    error_message_key, is_settings_closing, parse_bounded_limit, profile_consent_complete,
-    settings_with_changes, MAX_PEER_CONCURRENT, MAX_PEER_DAILY_LIMIT, MIN_PEER_CONCURRENT,
-    MIN_PEER_DAILY_LIMIT,
+    allows_profile, error_message_key, is_settings_closing, parse_bounded_limit,
+    profile_consent_complete, profile_risks, settings_with_changes, MAX_PEER_CONCURRENT,
+    MAX_PEER_DAILY_LIMIT, MIN_PEER_CONCURRENT, MIN_PEER_DAILY_LIMIT,
 };
 use alera_gpui_desktop::workbench_toast::ToastTone;
 use serde_json::{json, Value};
@@ -34,6 +34,8 @@ pub(super) struct PeerAccessDraft {
     pub(super) profiles: BTreeMap<String, BTreeSet<String>>,
     pub(super) max_concurrent: u64,
     pub(super) daily_limit: u64,
+    pub(super) all_projects: bool,
+    pub(super) all_agents: bool,
 }
 
 impl PeerAccessDraft {
@@ -63,7 +65,9 @@ impl PeerAccessDraft {
             project_ids,
             profiles,
             max_concurrent: value["maxConcurrent"].as_u64().unwrap_or(2),
-            daily_limit: value["dailyLimit"].as_u64().unwrap_or(20),
+            daily_limit: value["dailyLimit"].as_u64().unwrap_or(100),
+            all_projects: value["allProjects"] == true,
+            all_agents: value["allAgents"] == true,
         }
     }
 
@@ -75,6 +79,7 @@ impl PeerAccessDraft {
             &self.profiles,
             self.max_concurrent,
             self.daily_limit,
+            (self.all_projects, self.all_agents),
         )
     }
 }
@@ -109,6 +114,9 @@ pub(super) struct PeerAccessUi {
     pub(super) max_concurrent_input: Entity<QuickOpenInput>,
     pub(super) daily_limit_input: Entity<QuickOpenInput>,
     pub(super) hosts: hosts_ui::PeerHostsUi,
+    pub(super) name_input: Entity<QuickOpenInput>,
+    /// The chosen name that was last put into the field.
+    installed_name: Option<String>,
     /// Which opening of the page the running poll belongs to.
     watch: u64,
     /// Counts reads and changes, so that a poll never overwrites a newer one.
@@ -119,7 +127,7 @@ pub(super) struct PeerAccessUi {
 impl PeerAccessUi {
     pub(super) fn new(cx: &mut Context<Workbench>) -> Self {
         let max_concurrent_input = cx.new(|cx| QuickOpenInput::with_placeholder("1-8", cx));
-        let daily_limit_input = cx.new(|cx| QuickOpenInput::with_placeholder("1-200", cx));
+        let daily_limit_input = cx.new(|cx| QuickOpenInput::with_placeholder("1-1000", cx));
         cx.observe(&max_concurrent_input, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&daily_limit_input, |_, _, cx| cx.notify())
@@ -145,6 +153,8 @@ impl PeerAccessUi {
             max_concurrent_input,
             daily_limit_input,
             hosts: Default::default(),
+            name_input: cx.new(|cx| QuickOpenInput::with_placeholder("", cx)),
+            installed_name: None,
             watch: 0,
             generation: 0,
             polling: false,
@@ -171,6 +181,13 @@ impl PeerAccessUi {
             self.daily_limit_input
                 .update(cx, |input, cx| input.set_query(&daily, cx));
             self.draft = Some(next);
+        }
+        // Only when it changed, so that a poll does not undo what is typed.
+        let name = value["customName"].as_str().unwrap_or_default().to_owned();
+        if self.installed_name.as_deref() != Some(name.as_str()) {
+            self.name_input
+                .update(cx, |input, cx| input.set_query(&name, cx));
+            self.installed_name = Some(name);
         }
         self.snapshot = Some(value);
     }
@@ -248,6 +265,8 @@ impl Workbench {
                     && view.peer_access_ui.watch == watch;
                 if active {
                     view.poll_peer_access(cx);
+                    view.follow_peer_hosts(cx);
+                    view.follow_peer_audit(cx);
                 }
                 active
             });
@@ -340,6 +359,32 @@ impl Workbench {
         .detach();
     }
 
+    /// Keeps an open log up to date without showing that it is read.
+    fn follow_peer_audit(&mut self, cx: &mut Context<Self>) {
+        if !self.peer_access_ui.audit_expanded || self.peer_access_ui.audit_loading {
+            return;
+        }
+        let Some(bridge) = self.runtime_bridge.clone() else {
+            return;
+        };
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move { bridge.peer_access_audit() })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                let state = &mut view.peer_access_ui;
+                // A failed read keeps what is shown.
+                let Ok(value) = result else {
+                    return;
+                };
+                state.audit_items = value["items"].as_array().cloned().unwrap_or_default();
+                state.audit_error.clear();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn refresh_peer_audit(&mut self, cx: &mut Context<Self>) {
         if self.peer_access_ui.audit_loading {
             return;
@@ -405,7 +450,7 @@ impl Workbench {
             parse_bounded_limit(&daily_raw, MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT)
         else {
             self.peer_access_ui.error_message =
-                tr(locale, "Maximum remote tasks accepted per day (1 to 200).");
+                tr(locale, "Maximum remote tasks accepted per day (1 to 1000).");
             cx.notify();
             return false;
         };
@@ -532,6 +577,63 @@ impl Workbench {
             "agreed": agreed,
         });
         self.run_peer_mutation(bridge, "peerAccess.answer", payload, false, cx);
+        // The groups with the boxes are opened, so what is missing can be
+        // checked right there.
+        if agreed {
+            self.peer_access_ui.projects_open = true;
+            self.peer_access_ui.agents_open = true;
+        }
+    }
+
+    pub(super) fn save_computer_name(&mut self, cx: &mut Context<Self>) {
+        let Some(bridge) = self
+            .runtime_bridge
+            .clone()
+            .or_else(|| RuntimeCliBridge::discover().ok())
+        else {
+            return;
+        };
+        let input = self.peer_access_ui.name_input.read(cx);
+        let payload = json!({ "name": input.query().trim() });
+        self.run_peer_mutation(bridge, "peerAccess.setName", payload, false, cx);
+    }
+
+    /// Limiting starts from what is open now, so nothing changes before a box
+    /// is unticked.
+    pub(super) fn set_peer_all(&mut self, projects: bool, all: bool, cx: &mut Context<Self>) {
+        let state = &mut self.peer_access_ui;
+        let (Some(snapshot), Some(draft)) = (state.snapshot.as_ref(), state.draft.as_mut()) else {
+            return;
+        };
+        let items = |key: &str| snapshot[key].as_array().into_iter().flatten();
+        if projects {
+            if !all && draft.all_projects {
+                draft.project_ids = items("projects")
+                    .filter_map(|project| project["id"].as_str())
+                    .map(str::to_owned)
+                    .collect();
+                state.projects_open = true;
+            }
+            draft.all_projects = all;
+        } else {
+            if !all && draft.all_agents {
+                for profile in items("profiles") {
+                    let Some(id) = profile["id"].as_str() else {
+                        continue;
+                    };
+                    let risks = profile_risks(profile);
+                    if allows_profile(true, &risks, draft.profiles.get(id)) {
+                        draft
+                            .profiles
+                            .insert(id.to_owned(), risks.into_iter().collect());
+                    }
+                }
+                state.agents_open = true;
+            }
+            draft.all_agents = all;
+        }
+        state.error_message.clear();
+        cx.notify();
     }
 
     pub(super) fn save_peer_source_limits(&mut self, cx: &mut Context<Self>) {
@@ -686,6 +788,9 @@ impl Workbench {
         self.peer_access_ui
             .draft
             .as_ref()
-            .is_some_and(|draft| profile_consent_complete(risks, draft.profiles.get(id)))
+            .is_some_and(|draft| match draft.profiles.get(id) {
+                Some(agreed) => profile_consent_complete(risks, Some(agreed)),
+                None => allows_profile(draft.all_agents, risks, None),
+            })
     }
 }

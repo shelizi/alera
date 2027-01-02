@@ -254,6 +254,11 @@ impl ServerActor {
                 runtime_id,
                 state,
             } => self.remote_host_seen(account, runtime_id, state),
+            ServerCommand::HeldPeerListRequest {
+                client_id,
+                request_id,
+                payload,
+            } => Box::pin(self.answer_held_peer_list(client_id, request_id, payload)).await,
             ServerCommand::PeerAccessChanged => self.peer_access_changed(),
             ServerCommand::PeerHostAsked {
                 client_id,

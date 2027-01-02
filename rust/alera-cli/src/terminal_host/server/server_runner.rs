@@ -93,6 +93,7 @@ pub async fn run_terminal_host_server(
     crate::hosted_review_retention::reconcile(&runtime_store).await;
 
     crate::automation_autostart::reconcile_runtime_autostart(&runtime_store, &runtime_dir).await;
+    crate::computer_name::load(&runtime_store).await;
     let account_push =
         account_push_state::AccountPushState::new(runtime_dir.clone(), runtime_store.clone())
             .await?;

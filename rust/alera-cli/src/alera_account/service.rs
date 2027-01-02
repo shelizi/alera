@@ -391,6 +391,12 @@ impl AleraAccountService {
             .await
     }
 
+    /// Registers again, which carries the name this computer has now.
+    pub(crate) async fn publish_computer_name(&self) -> Result<()> {
+        *self.relay_identity_registration.lock().await = None;
+        self.relay_identity().await.map(drop)
+    }
+
     pub(crate) async fn relay_identity(&self) -> Result<IdentityKeyPair> {
         self.require_bound_cloud_account().await?;
         let mut registration = self.relay_identity_registration.lock().await;

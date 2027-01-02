@@ -53,6 +53,16 @@ impl DeviceIdentityRepository for PrivatePostgresIdentity<'_> {
         sqlx::query("UPDATE relay_devices SET public_key=$1,key_version=$2,updated_at=$3,relay_enabled=CASE WHEN $4 THEN TRUE WHEN $5 THEN FALSE ELSE relay_enabled END,mcp_access=CASE WHEN $6 THEN 'off' ELSE mcp_access END WHERE account_id=$7 AND kind=$8 AND id=$9")
             .bind(&key.bytes).bind(key.version).bind(Utc::now().timestamp()).bind(first_host).bind(changed).bind(changed)
             .bind(auth.account_id.to_string()).bind(auth.client_kind.as_str()).bind(&auth.client_id).execute(&mut *tx).await?;
+        if let (Some(name), ClientKind::Runtime) = (&key.name, auth.client_kind) {
+            sqlx::query(
+                "UPDATE relay_devices SET name=$1 WHERE account_id=$2 AND kind='runtime' AND id=$3",
+            )
+            .bind(name)
+            .bind(auth.account_id.to_string())
+            .bind(&auth.client_id)
+            .execute(&mut *tx)
+            .await?;
+        }
         tx.commit().await?;
         Ok(())
     }

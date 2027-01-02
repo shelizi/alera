@@ -9,14 +9,23 @@ The computer that gives out work asks for the connection. The accepting computer
 ## What Is Needed
 
 - A private server that knows `role: "peer"` and `GET /v1/runtime/peers`, with private cloud enabled and both Hosts signed in and approved in the account. An older server answers without a code, and `peerHosts.list` then reports `serverOutdated`.
-- On the accepting computer the switch is on and at least one project is chosen. Both are off by default, and this is separate from phone access. With phone access off the relay runs for other computers only and refuses every phone.
+- On the accepting computer the switch is on. It is off by default, and this is separate from phone access. With phone access off the relay runs for other computers only and refuses every phone.
+- Pairing needs no project and no Agent. Both can be changed at any time without pairing again, and a change counts at once. Work that already runs is not stopped by removing a project; new work is checked against the new settings.
+
+## What Is Open
+
+- A computer that was never set up offers all projects and all Agents (`allProjects`, `allAgents`), also those added later, as soon as the switch is on. Settings saved before keep their chosen lists and are never widened. The screens offer **Selected Projects Only** and **Selected Agents Only**.
+- Agents are the saved profiles and the installed Agents (`installed:` IDs), the same list as for work on this computer.
+- Turning the switch on shows, in one confirmation, every Agent that acts without asking and what it may do, and agreeing once covers them. An Agent added later, or one that gets a risk nobody agreed to, is not offered until the user agrees; the others go on.
+- `allProjects` and `allAgents` are stored apart from the other settings, so a Host up to 1.39 still reads those. It offers only the chosen projects and Agents, and after it saved something, the new Host does the same until the user opens all again.
+- The daily limit is 1 to 1000 and starts at 100. A saved value stays. An older Host that asks handles a higher limit as any number.
 - Both users compare six digits once. The accepting computer then stores the ID and the public key of the other, and the asking one does the same.
 
 ## Rules For The Accepting Host
 
 - The Host decides alone. A grant of the server only lets the frames through. The approval, the switch, the projects and the profiles are read from the runtime database again for every request, and settings that cannot be read allow nothing.
 - Requests of another Host end in `terminal_host/peer_access/requests.rs`. They MUST NOT reach the dispatcher of phones and apps, and a new kind of request has to be added there by name. Unknown requests and unknown fields are refused.
-- `peer.hello`, `peer.pair.start`, `peer.pair.reveal` and `peer.catalog` are the only requests besides those of [user work](#user-work). The catalog holds IDs and names of the chosen projects, their worktrees and the allowed profiles. It MUST NOT hold a path, branch, command or credential. It carries at most 500 projects, worktrees of a project and profiles each. When more projects are allowed than fit, it says `moreProjects`, and the apps tell the user that the rest are not listed. They cannot be searched for either, because what is not listed cannot be chosen.
+- `peer.hello`, `peer.pair.start`, `peer.pair.reveal` and `peer.catalog` are the only requests besides those of [user work](#user-work). The catalog holds IDs and names of the offered projects, their worktrees and the allowed profiles. It MUST NOT hold a path, branch, command or credential. It carries at most 500 projects, worktrees of a project and profiles each. When more projects are allowed than fit, it says `moreProjects`, and the apps tell the user that the rest are not listed. They cannot be searched for either, because what is not listed cannot be chosen.
 - A profile whose Agent acts without asking needs its own consent (`scope.rs`). The consent names the risks the user saw. When the profile gets another risk, or another command line, it is not allowed until the user agrees again. A free command line and an Agent without a known approval setting always need it. So does a mode that asks only in a part of the cases, such as `auto` or `acceptEdits` of Claude Code. Alera reads only the profile: what the Agent's own settings on this computer or a named agent allow is not seen.
 - The task text of another Host is stored like a message of the user, but a Bot is told that it came from another computer, also after that computer was removed (`name_other_computers`). It is never an instruction of the user to a Bot here.
 - A source can be limited to fewer projects and profiles than the settings allow, never to more.
@@ -40,7 +49,9 @@ Both users have to compare the digits. Without the check on the asking side, a f
 
 Both desktop apps have **Computers You Can Give Work To** under Settings, Other Computers. It lists the other computers of the account with how each one stands: not paired, waiting for approval, paired, needs update, not accepting work, access refused, new key, removed from the account, offline, busy or unreachable. **Connect** shows the six digits, which only an explicit **They Match** confirms. **Refresh** asks one computer again and **Forget** removes it here. Without private cloud, a sign in, an approved device or a new enough server, the screen says what to do instead.
 
-Opening the screen asks only the confirmed computers that never told what they offer, because a look ends a file transfer that runs to the same computer.
+The open screen asks the confirmed computers again by itself, every 8 seconds while an approval is waited for and otherwise about every 30 seconds, and after a failure it waits longer each time and shows how old the list is. The Host answers from what it stored for a computer that files are on their way to, because a look would end that transfer. Before the lead lists projects or gives out work with `hostId`, a list older than 30 seconds is read again, waiting at most 20 seconds. A computer that did not answer within the last minute is not waited for: the old list is used and the answer says when it was read. The accepting computer cannot tell the asking one about a change, because only a computer that accepts work listens on the relay; that would need a change of the cloud server.
+
+A paired computer is named as it calls itself. That is the name of the system, or the one typed under **Computer Name** (`peerAccess.setName`), which also goes to the private server, phones and browsers. An older server keeps the first name.
 
 While the group chat names no other computer, its project list and the completion after `#` offer **Pair Another Computer…**, which opens that screen. The floating window of the Classic app has no such entry. Phones and browsers have neither the screen nor the entry, and the Host refuses `peerHosts.*` from them.
 
@@ -60,7 +71,7 @@ The asking Host opens a connection for one purpose and closes it. It lives at mo
 
 ## Local Requests
 
-`peerAccess.status`, `update`, `answer`, `limitSource`, `revoke`, `forgetSource` and `audit` belong to the accepting side. `peerHosts.list`, `connect`, `confirm`, `refresh` and `forget` belong to the asking side. Only a client on the same computer may use them. `peerAccessChanged` tells the apps to read the status again.
+`peerAccess.status`, `setName`, `update`, `answer`, `limitSource`, `revoke`, `forgetSource` and `audit` belong to the accepting side. `peerHosts.list`, `connect`, `confirm`, `refresh` and `forget` belong to the asking side. Only a client on the same computer may use them. `peerAccessChanged` tells the apps to read the status again.
 
 ## User Work
 

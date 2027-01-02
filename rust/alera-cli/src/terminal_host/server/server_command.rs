@@ -53,6 +53,12 @@ pub enum ServerCommand {
     PeerPoll,
     /// Work of this user on another computer changed.
     RemoteWorkChanged,
+    /// A request of the lead that waited for the list of another computer.
+    HeldPeerListRequest {
+        client_id: u64,
+        request_id: i64,
+        payload: Value,
+    },
     RemoteHostSeen {
         account: String,
         runtime_id: String,

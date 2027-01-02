@@ -15,7 +15,16 @@ use chrono::{DateTime, Utc};
 pub(crate) struct DeviceKey {
     pub bytes: Vec<u8>,
     pub version: i32,
+    /// A new name of a computer, already cut to what is shown elsewhere.
+    pub name: Option<String>,
 }
+
+fn device_name(name: Option<String>) -> Option<String> {
+    let name: String = name?.chars().filter(|c| !c.is_control()).take(64).collect();
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 impl DeviceKey {
     fn parse(request: RegisterRelayIdentityRequest) -> Result<Self, ApiError> {
         if !(1..=1_000_000).contains(&request.key_version) {
@@ -37,6 +46,7 @@ impl DeviceKey {
         Ok(Self {
             bytes,
             version: request.key_version,
+            name: device_name(request.name),
         })
     }
     // Call within the adapter's write transaction, after serializing writers.
@@ -135,6 +145,7 @@ mod tests {
             DeviceKey::parse(RegisterRelayIdentityRequest {
                 public_key: URL_SAFE_NO_PAD.encode(bytes),
                 key_version: version,
+                name: None,
             })
         };
         assert!(make(vec![1; 31], 1).is_err());
@@ -149,7 +160,8 @@ mod tests {
         assert!(key.check_existing(Some(&[1; 32]), None).is_err());
         assert!(DeviceKey::parse(RegisterRelayIdentityRequest {
             public_key: format!("{}=", URL_SAFE_NO_PAD.encode([1; 32])),
-            key_version: 1
+            key_version: 1,
+            name: None
         })
         .is_err());
     }

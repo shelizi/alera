@@ -38,15 +38,54 @@ class _MobileLanguageApprovalDialogState
   bool _busy = true;
   bool _confirming = false;
   String? _error;
+  StreamSubscription<Object?>? _changes;
 
   @override
   void initState() {
     super.initState();
+    _changes = widget.port.client.runtimeEvents
+        .where(
+          (event) =>
+              event.name == 'projectsChanged' ||
+              event.name == 'workspacesChanged' ||
+              event.name == 'runtimeSettingsChanged',
+        )
+        .listen((_) => unawaited(_follow()));
     unawaited(_refresh());
+  }
+
+  /// Takes a change without undoing what is typed: the form is filled again
+  /// only when the approvals of the shown workspace changed.
+  Future<void> _follow() async {
+    if (_busy || _confirming) return;
+    try {
+      final workspaces = await widget.port.workspaces();
+      final id = _workspaceId;
+      final shown = _snapshot;
+      if (!mounted || _busy || _confirming) return;
+      if (shown == null || !workspaces.any((item) => item.id == id)) {
+        return _refresh();
+      }
+      setState(() => _workspaces = workspaces);
+      final now = await widget.port.snapshot(id!);
+      if (!mounted || _busy || _workspaceId != id) return;
+      if (now.revision != shown.revision || now.root != shown.root) {
+        setState(() {
+          _snapshot = now;
+          _language = now.catalog.containsKey(_language)
+              ? _language
+              : now.catalog.keys.first;
+          _fillProvider();
+        });
+      }
+    } on Object {
+      // The shown form stays; the button is there to read it again.
+    }
   }
 
   @override
   void dispose() {
+    unawaited(_changes?.cancel());
     _executable.dispose();
     _entry.dispose();
     super.dispose();

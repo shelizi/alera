@@ -82,10 +82,16 @@ final class RuntimeAleraAccountRepository(
     await _client.runtimeRequest('account.signOut');
   }
 
-  Future<void> setPrivateCloudOrigin(String? origin) async {
-    await _client.runtimeRequest('privateCloud.setOrigin', <String, Object?>{
-      'origin': origin,
-    });
+  /// The server in use afterwards, when the Host tells.
+  Future<String?> setPrivateCloudOrigin(String? origin) async {
+    final status = await _client.runtimeRequest(
+      'privateCloud.setOrigin',
+      <String, Object?>{'origin': origin},
+    );
+    final active = status is Map ? status['activeOrigin'] : null;
+    // A Host that still needs a restart is not connected to the new one.
+    final restart = status is Map && status['restartRequired'] == true;
+    return active is String && !restart ? active : null;
   }
 
   Future<void> setPrivateCloudEnabled(

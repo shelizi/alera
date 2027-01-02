@@ -135,11 +135,6 @@ _version: 2
   zh-TW: "每日任務上限"
   zh-CN: "每日任务上限"
   ja: "1 日のタスク上限"
-"Maximum remote tasks accepted per day (1 to 200).":
-  en: "Maximum remote tasks accepted per day (1 to 200)."
-  zh-TW: "每天最多接受的遠端任務數量（1 到 200）。"
-  zh-CN: "每天最多接受的远程任务数量（1 到 200）。"
-  ja: "1 日に受け入れるリモートタスクの上限（1 から 200）。"
 "Allowed Projects":
   en: "Allowed Projects"
   zh-TW: "允許的專案"
@@ -725,11 +720,6 @@ _version: 2
   zh-TW: "對方拒絕連線，或需要更新版本的 Alera。請更新那台電腦的 Alera 後重新整理。"
   zh-CN: "对方拒绝连接，或需要更新版本的 Alera。请更新那台电脑的 Alera 后刷新。"
   ja: "接続が拒否されたか、新しい Alera が必要です。そちらの Alera を更新して再読み込みしてください。"
-"Turn on Accept Work From Other Computers there and choose a project.":
-  en: "Turn on Accept Work From Other Computers there and choose a project."
-  zh-TW: "請在那台電腦開啟「接受來自其他電腦的派工」並勾選專案。"
-  zh-CN: "请在那台电脑开启“接受来自其他电脑的派工”并勾选项目。"
-  ja: "そちらで「ほかのコンピューターからの作業を受け入れる」をオンにし、プロジェクトを選んでください。"
 "It no longer accepts work from this computer. Remove this computer from its list there, then connect again.":
   en: "It no longer accepts work from this computer. Remove this computer from its list there, then connect again."
   zh-TW: "對方不再接受這台電腦派工。請在那台電腦的清單移除這台電腦後重新連線。"
@@ -885,3 +875,103 @@ _version: 2
   zh-TW: "對方沒有在時間內批准。請重新連線，並在那台電腦上批准。"
   zh-CN: "对方没有在时间内批准。请重新连接，并在那台电脑上批准。"
   ja: "時間内に承認されませんでした。もう一度接続し、相手のコンピューターで承認してください。"
+"Accepting work from other computers is off.":
+  en: "Accepting work from other computers is off."
+  zh-TW: "尚未開啟接受其他電腦派工。"
+  zh-CN: "尚未开启接受其他电脑派工。"
+  ja: "他のコンピュータからの作業の受け付けがオフです。"
+"All Agents":
+  en: "All Agents"
+  zh-TW: "全部 Agent"
+  zh-CN: "全部 Agent"
+  ja: "すべての Agent"
+"All Agents are currently allowed. You can limit them on this page.":
+  en: "All Agents are currently allowed. You can limit them on this page."
+  zh-TW: "目前允許全部 Agent，可以在這個頁面改成限制。"
+  zh-CN: "当前允许全部 Agent，可以在此页面改为限制。"
+  ja: "現在すべての Agent を許可しています。このページで制限できます。"
+"All projects are currently open, including those you add later.":
+  en: "All projects are currently open, including those you add later."
+  zh-TW: "目前開放全部專案，之後新增的專案也會包含在內。"
+  zh-CN: "当前开放全部项目，之后添加的项目也包括在内。"
+  ja: "現在すべてのプロジェクトを公開しています。後から追加するものも含まれます。"
+"All projects are currently open. You can limit them on this page.":
+  en: "All projects are currently open. You can limit them on this page."
+  zh-TW: "目前開放全部專案，可以在這個頁面改成限制。"
+  zh-CN: "当前开放全部项目，可以在此页面改为限制。"
+  ja: "現在すべてのプロジェクトを公開しています。このページで制限できます。"
+"Changes files without asking.":
+  en: "Changes files without asking."
+  zh-TW: "不經詢問就修改檔案。"
+  zh-CN: "不经询问就修改文件。"
+  ja: "確認せずにファイルを変更します。"
+"Computer Name":
+  en: "Computer Name"
+  zh-TW: "電腦名稱"
+  zh-CN: "电脑名称"
+  ja: "コンピュータ名"
+"Leave it empty to use the name of the system.":
+  en: "Leave it empty to use the name of the system."
+  zh-TW: "留空則使用系統的電腦名稱。"
+  zh-CN: "留空则使用系统的电脑名称。"
+  ja: "空欄にするとシステムの名前を使います。"
+"Maximum remote tasks accepted per day (1 to 1000).":
+  en: "Maximum remote tasks accepted per day (1 to 1000)."
+  zh-TW: "每天最多接受的遠端任務數量（1 到 1000）。"
+  zh-CN: "每天最多接受的远程任务数量（1 到 1000）。"
+  ja: "1日に受け付けるリモートタスクの上限（1～1000）。"
+"No Agent is allowed for other computers.":
+  en: "No Agent is allowed for other computers."
+  zh-TW: "沒有任何 Agent 允許給其他電腦使用。"
+  zh-CN: "没有任何 Agent 允许其他电脑使用。"
+  ja: "他のコンピュータに許可している Agent がありません。"
+"No project is open to other computers.":
+  en: "No project is open to other computers."
+  zh-TW: "沒有任何專案開放給其他電腦。"
+  zh-CN: "没有任何项目向其他电脑开放。"
+  ja: "他のコンピュータに公開しているプロジェクトがありません。"
+"Not updated since {time}. Trying again. {reason}":
+  en: "Not updated since {time}. Trying again. {reason}"
+  zh-TW: "{time} 之後沒有更新，正在重試。{reason}"
+  zh-CN: "自 {time} 起未更新，正在重试。{reason}"
+  ja: "{time} 以降更新されていません。再試行しています。{reason}"
+"Save And Connect":
+  en: "Save And Connect"
+  zh-TW: "儲存並連線"
+  zh-CN: "保存并连接"
+  ja: "保存して接続"
+"Save Name":
+  en: "Save Name"
+  zh-TW: "儲存名稱"
+  zh-CN: "保存名称"
+  ja: "名前を保存"
+"Selected Agents Only":
+  en: "Selected Agents Only"
+  zh-TW: "只開放選取的 Agent"
+  zh-CN: "仅开放选中的 Agent"
+  ja: "選択した Agent のみ"
+"Selected Projects Only":
+  en: "Selected Projects Only"
+  zh-TW: "只開放選取的專案"
+  zh-CN: "仅开放选中的项目"
+  ja: "選択したプロジェクトのみ"
+"That computer allows no Agent yet. Allow one there under Settings, Other Computers.":
+  en: "That computer allows no Agent yet. Allow one there under Settings, Other Computers."
+  zh-TW: "那台電腦還沒有允許任何 Agent。請在那台電腦的「設定」「其他電腦」中允許。"
+  zh-CN: "那台电脑尚未允许任何 Agent。请在那台电脑的“设置”“其他电脑”中允许。"
+  ja: "そのコンピュータはまだ Agent を許可していません。そちらの設定の「他のコンピュータ」で許可してください。"
+"That computer offers no project yet. Allow one there under Settings, Other Computers.":
+  en: "That computer offers no project yet. Allow one there under Settings, Other Computers."
+  zh-TW: "那台電腦還沒有開放任何專案。請在那台電腦的「設定」「其他電腦」中允許。"
+  zh-CN: "那台电脑尚未开放任何项目。请在那台电脑的“设置”“其他电脑”中允许。"
+  ja: "そのコンピュータはまだプロジェクトを公開していません。そちらの設定の「他のコンピュータ」で許可してください。"
+"These Agents act without asking for permission. Approved computers can run them on this computer without these safeguards:":
+  en: "These Agents act without asking for permission. Approved computers can run them on this computer without these safeguards:"
+  zh-TW: "以下 Agent 會略過權限詢問。已批准的電腦可以在沒有這些保護的情況下，在這台電腦執行它們："
+  zh-CN: "以下 Agent 会跳过权限询问。已批准的电脑可以在没有这些保护的情况下在本机运行它们："
+  ja: "次の Agent は許可を求めずに動作します。承認済みのコンピュータは、これらの保護なしでこのコンピュータ上で実行できます："
+"Turn on Accept Work From Other Computers there.":
+  en: "Turn on Accept Work From Other Computers there."
+  zh-TW: "請在那台電腦開啟「接受來自其他電腦的派工」。"
+  zh-CN: "请在那台电脑上开启“接受来自其他电脑的派工”。"
+  ja: "そのコンピュータで他のコンピュータからの作業の受け付けをオンにしてください。"

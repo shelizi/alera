@@ -11,6 +11,7 @@ pub struct PeerHost {
     pub state: String,
     /// How many projects it offered at the last look, `None` before one.
     pub offered: Option<u64>,
+    pub offered_agents: Option<u64>,
 }
 
 /// What `peerHosts.refresh` found out about a confirmed computer.
@@ -18,6 +19,7 @@ pub struct PeerHost {
 pub struct PeerHostLook {
     pub state: String,
     pub offered: Option<u64>,
+    pub offered_agents: Option<u64>,
 }
 
 impl PeerHost {
@@ -28,6 +30,7 @@ impl PeerHost {
             online: value["online"] == true,
             state: value["state"].as_str().unwrap_or("new").to_owned(),
             offered: value["offered"].as_u64(),
+            offered_agents: value["offeredAgents"].as_u64(),
         })
     }
 }
@@ -37,6 +40,7 @@ impl PeerHostLook {
         Self {
             state: value["state"].as_str().unwrap_or_default().to_owned(),
             offered: value["offered"].as_u64(),
+            offered_agents: value["offeredAgents"].as_u64(),
         }
     }
 }
@@ -118,7 +122,7 @@ pub fn standing_words(standing: PeerHostStanding) -> (&'static str, &'static str
         ),
         NotAccepting => (
             "Not Accepting Work",
-            "Turn on Accept Work From Other Computers there and choose a project.",
+            "Turn on Accept Work From Other Computers there.",
         ),
         Refused => (
             "Access Refused",

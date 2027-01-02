@@ -47,6 +47,8 @@ async fn fixture() -> (tempfile::TempDir, PeerAccess) {
         enabled: true,
         project_ids: set(["shared"]),
         profiles: BTreeMap::from([("shared".into(), set([]))]),
+        all_projects: false,
+        all_agents: false,
         ..Default::default()
     };
     store.set_peer_access_settings(&settings).await.unwrap();
@@ -280,10 +282,10 @@ async fn every_request_reads_the_permission_again() {
     assert_eq!(code_of(&reply), "not_approved");
 
     let mut settings = store.peer_access_settings().await.unwrap();
-    settings.project_ids.clear();
+    settings.enabled = false;
     store.set_peer_access_settings(&settings).await.unwrap();
     assert_eq!(code_of(&allowed().await), "not_accepting");
-    settings.project_ids = set(["shared"]);
+    settings.enabled = true;
     store.set_peer_access_settings(&settings).await.unwrap();
     store.revoke_peer_source("account", "laptop").await.unwrap();
     assert_eq!(code_of(&allowed().await), "revoked");
@@ -344,7 +346,9 @@ fn a_profile_that_asks_for_less_needs_its_own_consent() {
     let agreed = agree(profile_risks(&command("codex")));
     assert!(profile_allowed(&agreed, &command("codex")));
     assert!(!profile_allowed(&agreed, &command("codex --yolo")));
-    assert!(!profile_allowed(&PeerAccessSettings::default(), &safe));
+    // All Agents is the start, and one that acts without asking is left out.
+    assert!(profile_allowed(&PeerAccessSettings::default(), &safe));
+    assert!(!profile_allowed(&PeerAccessSettings::default(), &bypass));
 }
 
 #[test]

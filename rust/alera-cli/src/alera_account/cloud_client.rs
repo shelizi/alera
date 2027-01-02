@@ -409,6 +409,8 @@ impl CloudAccountClient {
             Some(serde_json::json!({
                 "publicKey": public_key,
                 "keyVersion": key_version,
+                // Older servers ignore it.
+                "name": crate::mobile_access::host_name(),
             })),
         )
         .await

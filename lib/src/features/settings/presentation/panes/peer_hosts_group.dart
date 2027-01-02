@@ -29,21 +29,100 @@ class _PeerHostsGroupState extends ConsumerState<PeerHostsGroup> {
   bool _busy = false;
   String? _error;
 
+  // The page keeps itself up to date while it is open. The button is a spare.
+  StreamSubscription<void>? _changes;
+  Timer? _next;
+  Duration _retry = const Duration(seconds: 2);
+  DateTime? _updatedAt;
+  String? _stale;
+  bool _updating = false;
+
   bool get _ready => widget.cloudEnabled && widget.signedIn;
 
   @override
   void initState() {
     super.initState();
+    _changes = ref
+        .read(peerAccessRepositoryProvider)
+        .changes
+        .listen((_) => _schedule(const Duration(seconds: 1)));
     if (_ready) {
-      unawaited(_reload());
+      unawaited(_update());
     }
+  }
+
+  @override
+  void dispose() {
+    _next?.cancel();
+    unawaited(_changes?.cancel());
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(PeerHostsGroup old) {
     super.didUpdateWidget(old);
     if (_ready && (!old.cloudEnabled || !old.signedIn)) {
-      unawaited(_reload());
+      unawaited(_update());
+    }
+  }
+
+  void _schedule(Duration after) {
+    _next?.cancel();
+    _next = Timer(after, () => unawaited(_update()));
+  }
+
+  /// Reads the list and asks the paired computers, keeping what is shown when
+  /// that fails.
+  Future<void> _update() async {
+    _next?.cancel();
+    if (!mounted || !_ready) {
+      return;
+    }
+    final hidden = switch (WidgetsBinding.instance.lifecycleState) {
+      AppLifecycleState.hidden || AppLifecycleState.paused => true,
+      _ => false,
+    };
+    if (_busy || _updating || hidden) {
+      _schedule(const Duration(seconds: 10));
+      return;
+    }
+    _updating = true;
+    try {
+      final repository = ref.read(peerAccessRepositoryProvider);
+      final list = await repository.hosts();
+      if (!mounted) {
+        return;
+      }
+      setState(() => _list = list);
+      for (final host in list.hosts) {
+        if (host.state == 'confirmed' && host.online) {
+          await _look(host.runtimeId);
+          if (!mounted) {
+            return;
+          }
+        }
+      }
+      setState(() {
+        _updatedAt = DateTime.now();
+        _stale = null;
+      });
+      _retry = const Duration(seconds: 2);
+      // An approval over there is waited for; the rest changes rarely.
+      final waiting = _looks.values.any(
+        (look) => look.state == 'new' || look.state == 'waiting',
+      );
+      _schedule(Duration(seconds: waiting ? 8 : 30));
+    } catch (error) {
+      if (mounted) {
+        setState(() => _stale = _words(error));
+        _schedule(_retry);
+        final next = _retry * 2;
+        _retry = next > const Duration(minutes: 1)
+            ? const Duration(minutes: 1)
+            : next;
+      }
+    } finally {
+      _updating = false;
     }
   }
 
@@ -73,28 +152,6 @@ class _PeerHostsGroupState extends ConsumerState<PeerHostsGroup> {
   String _words(Object error) => context.tr(
     error is TerminalHostConflictException ? error.message : error.toString(),
   );
-
-  Future<void> _reload() => _run(() async {
-    final repository = ref.read(peerAccessRepositoryProvider);
-    final list = await repository.hosts();
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _list = list;
-      _looks.clear();
-    });
-    // Only those without an answer yet: a look ends a file transfer that runs
-    // to the same computer.
-    for (final host in list.hosts) {
-      if (host.state == 'confirmed' && host.online && host.offered == null) {
-        await _look(host.runtimeId);
-        if (!mounted) {
-          return;
-        }
-      }
-    }
-  });
 
   Future<void> _look(String runtimeId) async {
     final look = await ref.read(peerAccessRepositoryProvider).look(runtimeId);
@@ -170,7 +227,7 @@ class _PeerHostsGroupState extends ConsumerState<PeerHostsGroup> {
     final hosts = _list?.hosts ?? const <PeerHost>[];
     return AleraSettingsGroup(
       title: 'Computers You Can Give Work To',
-      description: 'Other computers of your account. On each one, turn on Accept Work From Other Computers and choose a project first.',
+      description: 'Other computers of your account. On each one, turn on Accept Work From Other Computers first.',
       children: <Widget>[
         if (blocked != null)
           AleraSettingRow(
@@ -194,13 +251,32 @@ class _PeerHostsGroupState extends ConsumerState<PeerHostsGroup> {
             child: const SizedBox.shrink(),
           ),
         for (final host in hosts) _row(context, host),
+        if (_stale case final reason?)
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AleraTokens.space16,
+            ),
+            child: Text(
+              context.trTemplate(
+                'Not updated since {time}. Trying again. {reason}',
+                <String, String>{
+                  'time': _updatedAt == null
+                      ? '-'
+                      : TimeOfDay.fromDateTime(_updatedAt!).format(context),
+                  'reason': reason,
+                },
+              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: AleraTokens.warning),
+            ),
+          ),
         if (_ready)
           Padding(
             padding: const EdgeInsets.all(AleraTokens.space16),
             child: Align(
               alignment: .centerRight,
               child: OutlinedButton(
-                onPressed: _busy ? null : _reload,
+                onPressed: _busy ? null : _update,
                 child: Text(context.tr('Refresh List')),
               ),
             ),
@@ -224,6 +300,7 @@ class _PeerHostsGroupState extends ConsumerState<PeerHostsGroup> {
     };
     final looks = host.state == 'confirmed' && standing != .checking;
     final offered = look?.offered ?? host.offered ?? 0;
+    final agents = look?.offeredAgents ?? host.offeredAgents ?? 0;
     return Padding(
       padding: const EdgeInsets.all(AleraTokens.space16),
       child: Column(
@@ -244,6 +321,16 @@ class _PeerHostsGroupState extends ConsumerState<PeerHostsGroup> {
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: AleraTokens.foregroundMuted),
           ),
+          if (standing == .paired && (offered == 0 || agents == 0))
+            Text(
+              context.tr(
+                offered == 0
+                    ? 'That computer offers no project yet. Allow one there under Settings, Other Computers.'
+                    : 'That computer allows no Agent yet. Allow one there under Settings, Other Computers.',
+              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: AleraTokens.warning),
+            ),
           const SizedBox(height: AleraTokens.space8),
           Wrap(
             spacing: AleraTokens.space8,
@@ -275,69 +362,72 @@ class _PeerHostsGroupState extends ConsumerState<PeerHostsGroup> {
     );
   }
 
-  (String, String, Color) _standingWords(
-    PeerHostStanding standing,
-  ) => switch (standing) {
-    .unpaired => (
-      'Not Paired',
-      'Connect and compare six digits on both computers.',
-      AleraTokens.foregroundMuted,
-    ),
-    .checking => (
-      'Checking',
-      'Asking this computer how it stands.',
-      AleraTokens.foregroundMuted,
-    ),
-    .waiting => (
-      'Waiting For Approval',
-      'Approve the request on that computer under Settings, Other Computers. A request ends after five minutes.',
-      AleraTokens.warning,
-    ),
-    .expired => (
-      'Request Expired',
-      'It was not approved in time. Connect again and approve it on that computer.',
-      AleraTokens.warning,
-    ),
-    .paired => (
-      'Paired',
-      'Projects offered: {count}. Choose one in the group chat to give it work.',
-      AleraTokens.success,
-    ),
-    .needsUpdate => (
-      'Needs Update',
-      'It refused the connection or needs a newer Alera. Update Alera there and refresh.',
-      AleraTokens.warning,
-    ),
-    .notAccepting => (
-      'Not Accepting Work',
-      'Turn on Accept Work From Other Computers there and choose a project.',
-      AleraTokens.warning,
-    ),
-    .refused => (
-      'Access Refused',
-      'It no longer accepts work from this computer. Remove this computer from its list there, then connect again.',
-      AleraTokens.error,
-    ),
-    .keyChanged => (
-      'New Key',
-      'Its key changed. Connect again and compare the digits.',
-      AleraTokens.warning,
-    ),
-    .removed => (
-      'Removed From Account',
-      'It is no longer a computer of this account.',
-      AleraTokens.foregroundMuted,
-    ),
-    .offline => (
-      'Offline',
-      'Open Alera there and let it accept work from other computers.',
-      AleraTokens.foregroundMuted,
-    ),
-    .busy => ('Busy', 'It is busy. Refresh in a moment.', AleraTokens.warning),
-    .unreachable => (
-      'Unreachable',
-      'Its state could not be read. Refresh.',
-      AleraTokens.warning,
-    ),
-  };
+  (String, String, Color) _standingWords(PeerHostStanding standing) =>
+      switch (standing) {
+        .unpaired => (
+          'Not Paired',
+          'Connect and compare six digits on both computers.',
+          AleraTokens.foregroundMuted,
+        ),
+        .checking => (
+          'Checking',
+          'Asking this computer how it stands.',
+          AleraTokens.foregroundMuted,
+        ),
+        .waiting => (
+          'Waiting For Approval',
+          'Approve the request on that computer under Settings, Other Computers. A request ends after five minutes.',
+          AleraTokens.warning,
+        ),
+        .expired => (
+          'Request Expired',
+          'It was not approved in time. Connect again and approve it on that computer.',
+          AleraTokens.warning,
+        ),
+        .paired => (
+          'Paired',
+          'Projects offered: {count}. Choose one in the group chat to give it work.',
+          AleraTokens.success,
+        ),
+        .needsUpdate => (
+          'Needs Update',
+          'It refused the connection or needs a newer Alera. Update Alera there and refresh.',
+          AleraTokens.warning,
+        ),
+        .notAccepting => (
+          'Not Accepting Work',
+          'Turn on Accept Work From Other Computers there.',
+          AleraTokens.warning,
+        ),
+        .refused => (
+          'Access Refused',
+          'It no longer accepts work from this computer. Remove this computer from its list there, then connect again.',
+          AleraTokens.error,
+        ),
+        .keyChanged => (
+          'New Key',
+          'Its key changed. Connect again and compare the digits.',
+          AleraTokens.warning,
+        ),
+        .removed => (
+          'Removed From Account',
+          'It is no longer a computer of this account.',
+          AleraTokens.foregroundMuted,
+        ),
+        .offline => (
+          'Offline',
+          'Open Alera there and let it accept work from other computers.',
+          AleraTokens.foregroundMuted,
+        ),
+        .busy => (
+          'Busy',
+          'It is busy. Refresh in a moment.',
+          AleraTokens.warning,
+        ),
+        .unreachable => (
+          'Unreachable',
+          'Its state could not be read. Refresh.',
+          AleraTokens.warning,
+        ),
+      };
 }

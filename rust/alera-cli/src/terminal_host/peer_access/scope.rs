@@ -1,6 +1,7 @@
 //! Which projects and profiles another computer may use, and which profiles
 //! need a separate consent because their Agent asks for less.
 use super::{visible, PeerAccess};
+use crate::terminal_host::server::dispatch_profiles_now;
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{AgentProfile, AgentProfileLaunchMode, PeerAccessSettings, PeerSource};
 use serde::{Deserialize, Serialize};
@@ -64,8 +65,11 @@ pub(crate) fn profile_risks(profile: &AgentProfile) -> BTreeSet<String> {
 
 /// The user agreed to every risk the profile has now.
 pub(crate) fn profile_allowed(settings: &PeerAccessSettings, profile: &AgentProfile) -> bool {
-    let agreed = settings.profiles.get(&profile.id);
-    agreed.is_some_and(|agreed| profile_risks(profile).is_subset(agreed))
+    match settings.profiles.get(&profile.id) {
+        Some(agreed) => profile_risks(profile).is_subset(agreed),
+        // One that acts without asking always needs its own consent.
+        None => settings.all_agents && profile_risks(profile).is_empty(),
+    }
 }
 
 fn within(limit: Option<&BTreeSet<String>>, id: &str) -> bool {
@@ -164,7 +168,7 @@ impl PeerAccess {
         let mut projects = Vec::new();
         let mut more_projects = false;
         for project in self.store.list_projects().await? {
-            if !settings.project_ids.contains(&project.id)
+            if !settings.offers_project(&project.id)
                 || !within(source.project_ids.as_ref(), &project.id)
             {
                 continue;
@@ -187,7 +191,10 @@ impl PeerAccess {
                     .collect(),
             });
         }
-        let profiles = self.store.list_agent_profiles().await?;
+        // The installed CLIs can be allowed too, with the same consent.
+        let profiles = dispatch_profiles_now(&self.store)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
         Ok(Catalog {
             more_projects,
             projects,

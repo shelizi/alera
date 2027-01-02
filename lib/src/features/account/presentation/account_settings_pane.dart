@@ -298,8 +298,7 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
           ),
         _switchRow(
           title: 'Enable Private Relay',
-          description:
-              'State: ${cloud.relayState}${cloud.relayError == null ? '' : ' · ${cloud.relayError}'}',
+          description: _relayDescription(cloud),
           value: cloud.enabled,
           enabled:
               !busy &&
@@ -320,6 +319,18 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
     );
   }
 
+  String _relayDescription(PrivateCloudStatus cloud) {
+    final state = context.tr(switch (cloud.relayState) {
+      'connected' => 'Connected to the encrypted relay.',
+      'connecting' => 'Connecting to the relay.',
+      'retrying' => 'The relay is unavailable. Reconnecting automatically.',
+      'sign_in_required' => 'Sign in to your Alera account to connect.',
+      _ => 'The relay is not connected.',
+    });
+    final reason = cloud.relayState == 'connected' ? null : cloud.relayError;
+    return reason == null ? state : '$state $reason';
+  }
+
   Future<void> _signInLocal(PrivateCloudStatus cloud) async {
     final credentials = await showDialog<(String, String)>(
       context: context,
@@ -335,7 +346,7 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
 
   Future<void> _editPrivateOrigin(PrivateCloudStatus cloud) async {
     final controller = TextEditingController(text: cloud.nextStartOrigin);
-    final value = await showDialog<String>(
+    final value = await showDialog<(String, bool)>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Private Cloud Server'),
@@ -352,17 +363,37 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('Cancel'),
           ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text.trim()),
-            child: const Text('Save'),
-          ),
+          if (cloud.enabled) ...[
+            TextButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext)
+                      .pop((controller.text.trim(), false)),
+              child: const Text('Save'),
+            ),
+            // Enabling another server is agreed to here, never carried over.
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext)
+                      .pop((controller.text.trim(), true)),
+              child: Text(dialogContext.tr('Save And Connect')),
+            ),
+          ] else
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext)
+                      .pop((controller.text.trim(), false)),
+              child: const Text('Save'),
+            ),
         ],
       ),
     );
     controller.dispose();
     if (value != null && mounted) {
-      await _actions.setPrivateCloudOrigin(value.isEmpty ? null : value);
+      final (origin, connect) = value;
+      await _actions.setPrivateCloudOrigin(
+        origin.isEmpty ? null : origin,
+        connect: connect,
+      );
     }
   }
 

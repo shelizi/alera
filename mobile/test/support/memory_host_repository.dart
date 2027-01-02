@@ -37,4 +37,12 @@ class MemoryHostRepository implements HostRepository {
       _hosts[hostId] = host.withAlias(alias);
     }
   }
+
+  @override
+  Future<bool> updateHostName(String hostId, String name) async {
+    final host = _hosts[hostId];
+    if (host == null || host.displayName == name) return false;
+    _hosts[hostId] = host.withDisplayName(name);
+    return true;
+  }
 }

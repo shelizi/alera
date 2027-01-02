@@ -3,6 +3,7 @@
 pub(crate) use super::actor::TERMINAL_INPUT_BACKPRESSURE_CODE;
 pub(crate) use super::client_kind::ClientKind;
 pub(crate) use super::disconnect_reason::DisconnectReason;
+pub(crate) use super::dispatch_profiles::dispatch_profiles_now;
 pub(crate) use super::local_native_terminal_checkpoint::portable_grok_home_for_launcher;
 #[cfg(not(test))]
 pub(crate) use super::local_native_terminal_checkpoint::portable_grok_installation_root_for_launcher;

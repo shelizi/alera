@@ -98,6 +98,7 @@ impl RuntimeCliBridge {
                 | "peerAccess.audit"
                 | "peerAccess.update"
                 | "peerAccess.answer"
+                | "peerAccess.setName"
                 | "peerAccess.limitSource"
                 | "peerAccess.revoke"
                 | "peerAccess.forgetSource"

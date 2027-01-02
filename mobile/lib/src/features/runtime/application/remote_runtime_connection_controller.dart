@@ -136,10 +136,15 @@ class RemoteRuntimeConnectionController
       serverCertificateSha256: host.serverCertificateSha256,
     );
     try {
-      await client.authenticate(
+      final hello = await client.authenticate(
         deviceId: host.deviceId,
         deviceToken: token,
         cloudDeviceId: installationId,
+      );
+      unawaited(
+        ref
+            .read(pairedHostsControllerProvider.notifier)
+            .followHostName(host.id, hello['hostName']),
       );
       return client;
     } on Object {

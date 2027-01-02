@@ -6,6 +6,7 @@ import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/external_agents/presentation/external_agents_row.dart';
 import 'package:alera/src/features/peer_access/domain/peer_access_status.dart';
 import 'package:alera/src/features/settings/presentation/panes/peer_access_dialogs.dart';
+import 'package:alera/src/features/settings/presentation/panes/peer_access_setup.dart';
 import 'package:flutter/material.dart';
 
 /// The one line of a folded checklist. What still needs a confirmation is
@@ -50,6 +51,8 @@ class const PeerAllowedProjects({
   super.key,
   required final List<({String id, String name})> projects,
   required final Set<String> selected,
+  required final bool all,
+  required final ValueChanged<bool> onAllChanged,
   required final bool busy,
   required final bool open,
   required final VoidCallback onToggle,
@@ -64,7 +67,27 @@ class const PeerAllowedProjects({
     return Column(
       crossAxisAlignment: .stretch,
       children: <Widget>[
-        if (projects.isEmpty)
+        PeerScopeChoice(
+          key: const ValueKey('peer-projects-scope'),
+          allLabel: 'All Projects',
+          selectedLabel: 'Selected Projects Only',
+          all: all,
+          busy: busy,
+          onChanged: onAllChanged,
+        ),
+        if (all)
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AleraTokens.space16,
+            ),
+            child: Text(
+              context.tr(
+                'All projects are currently open, including those you add later.',
+              ),
+              style: theme.textTheme.bodyMedium,
+            ),
+          )
+        else if (projects.isEmpty)
           Padding(
             padding: const EdgeInsets.all(AleraTokens.space16),
             child: Text(context.tr('No projects found.'), style: muted),
@@ -89,7 +112,7 @@ class const PeerAllowedProjects({
             style: muted,
           ),
         ),
-        if (open)
+        if (open && !all)
           for (final project in projects)
             Padding(
               padding: const EdgeInsets.symmetric(
@@ -190,6 +213,7 @@ class const PeerAgentsGroup({
   required final bool busy,
   required final bool open,
   required final VoidCallback onToggle,
+  required final ValueChanged<bool> onAllChanged,
   required final ValueChanged<PeerAccessProfile> onToggleProfile,
   required final ValueChanged<PeerAccessProfile> onReviewProfileRisks,
 }) extends StatelessWidget {
@@ -198,8 +222,16 @@ class const PeerAgentsGroup({
     final theme = Theme.of(context);
     return AleraSettingsGroup(
       title: 'Allowed Agents',
-      description: 'Select which agent profiles other computers can run. Profiles that skip permission prompts require explicit confirmation for every listed risk.',
+      description: 'Installed Agents and your own profiles that other computers can run. One that skips permission prompts only runs after you confirm it.',
       children: <Widget>[
+        PeerScopeChoice(
+          key: const ValueKey('peer-agents-scope'),
+          allLabel: 'All Agents',
+          selectedLabel: 'Selected Agents Only',
+          all: draft.allAgents,
+          busy: busy,
+          onChanged: onAllChanged,
+        ),
         if (status.profiles.isEmpty)
           AleraSettingRow(
             title: 'Allowed Agents',
@@ -209,14 +241,12 @@ class const PeerAgentsGroup({
         else ...<Widget>[
           _PeerChoiceSummary(
             toggleKey: const ValueKey('peer-agents-toggle'),
-            selected: status.profiles
-                .where((profile) => draft.profiles.containsKey(profile.id))
-                .length,
+            selected: status.profiles.where(draft.allowsProfile).length,
             total: status.profiles.length,
             attention: <String>[
               for (final profile in status.profiles)
-                if (draft.profiles[profile.id] case final agreed?
-                    when !isPeerProfileConsentComplete(profile, agreed))
+                if (draft.choosesProfile(profile.id) &&
+                    !draft.allowsProfile(profile))
                   profile.name,
             ],
             open: open,
@@ -236,9 +266,12 @@ class const PeerAgentsGroup({
     PeerAccessProfile profile,
   ) {
     final agreedRisks = draft.profiles[profile.id];
-    final selected = agreedRisks != null;
+    final selected = draft.choosesProfile(profile.id);
     final consentComplete =
-        selected && isPeerProfileConsentComplete(profile, agreedRisks);
+        selected &&
+        (agreedRisks == null
+            ? !profile.hasRisks
+            : isPeerProfileConsentComplete(profile, agreedRisks));
     final badge = !profile.hasRisks
         ? AleraBadge(
             label: context.tr('No Risks Reported'),
@@ -265,7 +298,9 @@ class const PeerAgentsGroup({
             children: <Widget>[
               Checkbox(
                 value: selected,
-                onChanged: busy ? null : (_) => onToggleProfile(profile),
+                onChanged: busy || draft.allAgents
+                    ? null
+                    : (_) => onToggleProfile(profile),
               ),
               const SizedBox(width: AleraTokens.space8),
               Expanded(
