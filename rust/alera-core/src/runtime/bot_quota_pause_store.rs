@@ -701,6 +701,13 @@ impl RuntimeStore {
         .bind(new_assignment_id)
         .execute(&mut *tx)
         .await?;
+        sqlx::query(
+            "UPDATE botAssignments SET state='failed',updatedAt=? WHERE id=? AND state='preparing'",
+        )
+        .bind(&at)
+        .bind(new_assignment_id)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1328,5 +1335,298 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(cleared_orphan.halted_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn quota_handover_settings_and_dispatch_meta_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        let t0 = Utc::now();
+        assert_eq!(
+            store.bot_quota_handover_mode().await.unwrap(),
+            QuotaHandoverMode::Auto
+        );
+        assert_eq!(
+            store.bot_quota_handover_after_minutes().await.unwrap(),
+            DEFAULT_QUOTA_HANDOVER_AFTER_MINUTES
+        );
+        store
+            .set_bot_quota_handover_mode(QuotaHandoverMode::AskLead)
+            .await
+            .unwrap();
+        store
+            .set_bot_quota_handover_after_minutes(120)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.bot_quota_handover_mode().await.unwrap(),
+            QuotaHandoverMode::AskLead
+        );
+        assert_eq!(store.bot_quota_handover_after_minutes().await.unwrap(), 120);
+
+        make_assignment(&store, "a", t0).await;
+        assert_eq!(
+            store.bot_assignment_dispatch_meta("a").await.unwrap(),
+            (false, None)
+        );
+        store
+            .set_bot_assignment_dispatch_meta("a", true, Some("bugfix"))
+            .await
+            .unwrap();
+        assert_eq!(
+            store.bot_assignment_dispatch_meta("a").await.unwrap(),
+            (true, Some("bugfix".into()))
+        );
+    }
+
+    #[tokio::test]
+    async fn begin_handover_relinks_todos_batches_copies_requirements_and_rollback_reverts() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        let t0 = Utc::now();
+        let at = format_timestamp(t0);
+        make_assignment(&store, "old", t0).await;
+        sqlx::query("UPDATE botAssignments SET state='stopped' WHERE id='old'")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        store
+            .record_bot_quota_pause(
+                NewBotQuotaPause {
+                    assignment_id: "old".into(),
+                    bot_id: "bot".into(),
+                    chat_id: "chat".into(),
+                    kind: BotQuotaPauseKind::QuotaExhausted,
+                    reason: "limit".into(),
+                    resets_at: Some(t0 + Duration::hours(3)),
+                    reset_text: Some("3 hours".into()),
+                    menu_open: false,
+                    session_id: None,
+                    session_instance: None,
+                    tab_id: None,
+                    conversation_id: None,
+                    account_key: Some("default".into()),
+                },
+                t0,
+            )
+            .await
+            .unwrap();
+
+        sqlx::query(
+            "INSERT INTO botRequirements(id,assignmentId,position,text,messageId,state,note,createdAt,updatedAt) VALUES('req-1','old',0,'Keep uncommitted files',NULL,'pending',NULL,?,?)",
+        )
+        .bind(&at)
+        .bind(&at)
+        .execute(store.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO leadTodos(id,botId,sortOrder,title,content,status,assignmentId,waitForAssignmentId,version,createdAt,updatedAt) VALUES('todo-1','bot',0,'Fix','Fix bug','inProgress','old','old',1,?,?)",
+        )
+        .bind(&at)
+        .bind(&at)
+        .execute(store.pool())
+        .await
+        .unwrap();
+        let batch = store
+            .create_merge_batch("bot", "Batch 1", Some("project"), false, t0)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO mergeBatchBranches(batchId,branch,workspaceId,assignmentId,requireVerification,requireReview,requireTest,createdAt,updatedAt) VALUES(?,'feat/a','ws-old','old',0,0,0,?,?)",
+        )
+        .bind(&batch.id)
+        .bind(&at)
+        .bind(&at)
+        .execute(store.pool())
+        .await
+        .unwrap();
+
+        let handover = store
+            .begin_quota_handover(
+                NewQuotaHandover {
+                    old_assignment_id: "old".into(),
+                    new_assignment_id: "new".into(),
+                    new_task: "Continue".into(),
+                    profile_id: "claude".into(),
+                    profile_name: "Claude".into(),
+                    agent_type: "claude".into(),
+                    work_type: Some("bugfix".into()),
+                },
+                t0 + Duration::minutes(1),
+            )
+            .await
+            .unwrap()
+            .expect("handover should start");
+        assert_eq!(handover.state, "starting");
+        assert_eq!(handover.handover_number, 1);
+        assert!(store.open_bot_quota_pauses().await.unwrap().is_empty());
+
+        let (todo_assign, todo_wait): (String, String) = sqlx::query_as(
+            "SELECT assignmentId,waitForAssignmentId FROM leadTodos WHERE id='todo-1'",
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(todo_assign, "new");
+        assert_eq!(todo_wait, "new");
+        let batch_assign: String = sqlx::query_scalar(
+            "SELECT assignmentId FROM mergeBatchBranches WHERE batchId=? AND branch='feat/a'",
+        )
+        .bind(&batch.id)
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(batch_assign, "new");
+        let copied_reqs: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM botRequirements WHERE assignmentId='new'")
+                .fetch_one(store.pool())
+                .await
+                .unwrap();
+        assert_eq!(copied_reqs, 1);
+
+        let (outgoing, incoming) = store
+            .quota_handovers_for_assignments(&["old".into(), "new".into()])
+            .await
+            .unwrap();
+        assert_eq!(outgoing["old"].new_assignment_id, "new");
+        assert_eq!(incoming["new"], "old");
+
+        // Rollback reverts pause, todos, merge batch branch, and fails preparing replacement.
+        store
+            .rollback_quota_handover("old", "new", t0 + Duration::minutes(2))
+            .await
+            .unwrap();
+        let reopened = store.bot_quota_pause("old").await.unwrap().unwrap();
+        assert!(reopened.resumed_at.is_none());
+        assert!(reopened.handover_state.is_none());
+        assert!(reopened.handover_notified_at.is_some());
+        let (todo_assign, todo_wait): (String, String) = sqlx::query_as(
+            "SELECT assignmentId,waitForAssignmentId FROM leadTodos WHERE id='todo-1'",
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(todo_assign, "old");
+        assert_eq!(todo_wait, "old");
+        let batch_assign: String = sqlx::query_scalar(
+            "SELECT assignmentId FROM mergeBatchBranches WHERE batchId=? AND branch='feat/a'",
+        )
+        .bind(&batch.id)
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(batch_assign, "old");
+        let new_state: String =
+            sqlx::query_scalar("SELECT state FROM botAssignments WHERE id='new'")
+                .fetch_one(store.pool())
+                .await
+                .unwrap();
+        assert_eq!(new_state, "failed");
+    }
+
+    #[tokio::test]
+    async fn handover_cap_stops_after_two_handovers() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        let t0 = Utc::now();
+        make_assignment(&store, "a0", t0).await;
+
+        let pause_it = |store: &RuntimeStore, id: &str, at: DateTime<Utc>| async move {
+            sqlx::query("UPDATE botAssignments SET state='stopped' WHERE id=?")
+                .bind(id)
+                .execute(store.pool())
+                .await
+                .unwrap();
+            store
+                .record_bot_quota_pause(
+                    NewBotQuotaPause {
+                        assignment_id: id.into(),
+                        bot_id: "bot".into(),
+                        chat_id: "chat".into(),
+                        kind: BotQuotaPauseKind::QuotaExhausted,
+                        reason: "limit".into(),
+                        resets_at: Some(at + Duration::hours(3)),
+                        reset_text: None,
+                        menu_open: false,
+                        session_id: None,
+                        session_instance: None,
+                        tab_id: None,
+                        conversation_id: None,
+                        account_key: None,
+                    },
+                    at,
+                )
+                .await
+                .unwrap();
+        };
+
+        pause_it(&store, "a0", t0).await;
+        let h1 = store
+            .begin_quota_handover(
+                NewQuotaHandover {
+                    old_assignment_id: "a0".into(),
+                    new_assignment_id: "a1".into(),
+                    new_task: "Take 1".into(),
+                    profile_id: "claude".into(),
+                    profile_name: "Claude".into(),
+                    agent_type: "claude".into(),
+                    work_type: None,
+                },
+                t0 + Duration::minutes(1),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(h1.handover_number, 1);
+        store
+            .complete_quota_handover("a0", "a1", t0 + Duration::minutes(1))
+            .await
+            .unwrap();
+
+        pause_it(&store, "a1", t0 + Duration::minutes(2)).await;
+        let h2 = store
+            .begin_quota_handover(
+                NewQuotaHandover {
+                    old_assignment_id: "a1".into(),
+                    new_assignment_id: "a2".into(),
+                    new_task: "Take 2".into(),
+                    profile_id: "agy".into(),
+                    profile_name: "Agy".into(),
+                    agent_type: "agy".into(),
+                    work_type: None,
+                },
+                t0 + Duration::minutes(3),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(h2.handover_number, 2);
+        store
+            .complete_quota_handover("a1", "a2", t0 + Duration::minutes(3))
+            .await
+            .unwrap();
+        assert_eq!(
+            store.quota_handover_count_for("a2").await.unwrap(),
+            MAX_QUOTA_HANDOVERS
+        );
+
+        pause_it(&store, "a2", t0 + Duration::minutes(4)).await;
+        let h3 = store
+            .begin_quota_handover(
+                NewQuotaHandover {
+                    old_assignment_id: "a2".into(),
+                    new_assignment_id: "a3".into(),
+                    new_task: "Take 3".into(),
+                    profile_id: "codex".into(),
+                    profile_name: "Codex".into(),
+                    agent_type: "codex".into(),
+                    work_type: None,
+                },
+                t0 + Duration::minutes(5),
+            )
+            .await
+            .unwrap();
+        assert!(h3.is_none());
     }
 }

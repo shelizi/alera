@@ -1329,3 +1329,7 @@ impl ServerActor {
 #[cfg(test)]
 #[path = "bot_quota_recovery_tests.rs"]
 mod bot_quota_recovery_tests;
+
+#[cfg(test)]
+#[path = "bot_quota_handover_tests.rs"]
+mod bot_quota_handover_tests;

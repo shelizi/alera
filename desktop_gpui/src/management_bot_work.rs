@@ -658,3 +658,32 @@ fn quota_pause_parses_and_formats_local_hh_mm() {
     assert_eq!(&hh_mm[2..3], ":");
     assert!(QuotaPause::read(&Value::Null).is_none());
 }
+
+#[test]
+fn quota_handover_parses_on_assignment() {
+    let item = Assignment::read(&json!({
+        "id": "old",
+        "state": "stopped",
+        "handedOverTo": {
+            "assignmentId": "new",
+            "profileName": "Claude",
+            "agentType": "claude",
+            "state": "done"
+        }
+    }))
+    .unwrap();
+    let handover = item.handed_over_to.unwrap();
+    assert_eq!(handover.assignment_id, "new");
+    assert_eq!(handover.profile_name, "Claude");
+    assert_eq!(handover.agent_type, "claude");
+    assert_eq!(handover.state, "done");
+
+    let replacement = Assignment::read(&json!({
+        "id": "new",
+        "state": "running",
+        "handedOverFrom": "old"
+    }))
+    .unwrap();
+    assert_eq!(replacement.handed_over_from.as_deref(), Some("old"));
+    assert!(QuotaHandover::read(&json!({"assignmentId": ""})).is_none());
+}
