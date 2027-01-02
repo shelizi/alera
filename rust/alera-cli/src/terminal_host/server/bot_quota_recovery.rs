@@ -260,6 +260,9 @@ impl ServerActor {
                     menu_open: reading.menu_open,
                     session_id: item.session_id.clone(),
                     session_instance: item.session_instance,
+                    tab_id: item.tab_id.clone(),
+                    conversation_id: item.conversation_id.clone(),
+                    account_key: None,
                 },
                 now,
             )

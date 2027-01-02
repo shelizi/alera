@@ -14,6 +14,13 @@ use std::collections::HashMap;
 const MAX_REASON_CHARS: usize = 400;
 const MAX_RESET_TEXT_CHARS: usize = 120;
 
+/// Setting key controlling whether quota-paused Agents auto-resume when quota
+/// recovers or reset time passes. Defaults to `true`.
+pub const QUOTA_AUTO_RESUME_KEY: &str = "bots.quotaAutoResume";
+/// Stop auto-resuming after this many consecutive auto-resumes on one
+/// assignment without user intervention or a completed non-quota report.
+pub const MAX_CONSECUTIVE_AUTO_RESUMES: i64 = 3;
+
 pub(super) const BOT_QUOTA_PAUSE_SCHEMA: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS botQuotaPauses (
         assignmentId TEXT PRIMARY KEY REFERENCES botAssignments(id) ON DELETE CASCADE,
@@ -30,10 +37,26 @@ pub(super) const BOT_QUOTA_PAUSE_SCHEMA: &[&str] = &[
         resumeMessageId TEXT,
         sessionId TEXT,
         sessionInstance INTEGER,
+        tabId TEXT,
+        conversationId TEXT,
+        accountKey TEXT,
+        consecutiveAutoResumes INTEGER NOT NULL DEFAULT 0,
+        limitReachedAt TEXT,
+        menuDismissEpoch INTEGER,
+        unverifiedNotifiedAt TEXT,
         stoppedAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL
     );",
     "CREATE INDEX IF NOT EXISTS botQuotaPauseDueIdx ON botQuotaPauses(resumedAt,resetsAt);",
+    "CREATE TABLE IF NOT EXISTS botQuotaAccountResumes (
+        agent TEXT NOT NULL,
+        accountKey TEXT NOT NULL,
+        lastResumedAt TEXT NOT NULL,
+        lastAssignmentId TEXT NOT NULL,
+        haltedAt TEXT,
+        haltedByAssignmentId TEXT,
+        PRIMARY KEY(agent,accountKey)
+    );",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,8 +83,25 @@ pub struct BotQuotaPause {
     pub resume_message_id: Option<String>,
     pub session_id: Option<String>,
     pub session_instance: Option<u64>,
+    pub tab_id: Option<String>,
+    pub conversation_id: Option<String>,
+    pub account_key: Option<String>,
+    pub consecutive_auto_resumes: i64,
+    pub limit_reached_at: Option<DateTime<Utc>>,
+    pub menu_dismiss_epoch: Option<i64>,
+    pub unverified_notified_at: Option<DateTime<Utc>>,
     pub stopped_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BotQuotaAccountState {
+    pub agent: String,
+    pub account_key: String,
+    pub last_resumed_at: DateTime<Utc>,
+    pub last_assignment_id: String,
+    pub halted_at: Option<DateTime<Utc>>,
+    pub halted_by_assignment_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -76,6 +116,9 @@ pub struct NewBotQuotaPause {
     pub menu_open: bool,
     pub session_id: Option<String>,
     pub session_instance: Option<u64>,
+    pub tab_id: Option<String>,
+    pub conversation_id: Option<String>,
+    pub account_key: Option<String>,
 }
 
 fn short(text: &str, max: usize) -> String {
@@ -110,8 +153,28 @@ fn pause_from_row(row: &SqliteRow) -> Result<BotQuotaPause> {
         session_instance: row
             .try_get::<Option<i64>, _>("sessionInstance")?
             .map(|value| value as u64),
+        tab_id: row.try_get("tabId")?,
+        conversation_id: row.try_get("conversationId")?,
+        account_key: row.try_get("accountKey")?,
+        consecutive_auto_resumes: row.try_get("consecutiveAutoResumes")?,
+        limit_reached_at: time("limitReachedAt")?,
+        menu_dismiss_epoch: row.try_get("menuDismissEpoch")?,
+        unverified_notified_at: time("unverifiedNotifiedAt")?,
         stopped_at: parse_timestamp(&row.try_get::<String, _>("stoppedAt")?),
         updated_at: parse_timestamp(&row.try_get::<String, _>("updatedAt")?),
+    })
+}
+
+fn account_state_from_row(row: &SqliteRow) -> Result<BotQuotaAccountState> {
+    Ok(BotQuotaAccountState {
+        agent: row.try_get("agent")?,
+        account_key: row.try_get("accountKey")?,
+        last_resumed_at: parse_timestamp(&row.try_get::<String, _>("lastResumedAt")?),
+        last_assignment_id: row.try_get("lastAssignmentId")?,
+        halted_at: row
+            .try_get::<Option<String>, _>("haltedAt")?
+            .map(|value| parse_timestamp(&value)),
+        halted_by_assignment_id: row.try_get("haltedByAssignmentId")?,
     })
 }
 
@@ -129,9 +192,29 @@ pub(super) async fn has_open_quota_pause(
 }
 
 impl RuntimeStore {
+    pub async fn bot_quota_auto_resume(&self) -> Result<bool> {
+        let saved = self.get_metadata(QUOTA_AUTO_RESUME_KEY).await?;
+        Ok(match saved.as_deref().map(str::trim) {
+            Some("false" | "0") => false,
+            _ => true,
+        })
+    }
+
+    pub async fn set_bot_quota_auto_resume(&self, enabled: bool) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO runtimeMetadata(key,value,updatedAt) VALUES(?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updatedAt=excluded.updatedAt",
+        )
+        .bind(QUOTA_AUTO_RESUME_KEY)
+        .bind(if enabled { "true" } else { "false" })
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
     /// Stores a quota pause for `assignment_id`. Returns `(pause, is_new_episode)`.
     /// An already-open pause keeps its episode and does not re-notify when the
-    /// same stop is seen again.
+    /// same stop is seen again. A new episode after an auto-resume preserves
+    /// `consecutive_auto_resumes` and latches `limit_reached_at` after 3 tries.
     pub async fn record_bot_quota_pause(
         &self,
         new: NewBotQuotaPause,
@@ -160,8 +243,16 @@ impl RuntimeStore {
         if let Some(old) = existing {
             if is_new_episode {
                 let next_epoch = old.pause_epoch + 1;
+                let limit_reached_at = if old.consecutive_auto_resumes >= MAX_CONSECUTIVE_AUTO_RESUMES
+                {
+                    old.limit_reached_at
+                        .map(format_timestamp)
+                        .or_else(|| Some(at.clone()))
+                } else {
+                    old.limit_reached_at.map(format_timestamp)
+                };
                 sqlx::query(
-                    "UPDATE botQuotaPauses SET botId=?,chatId=?,kind=?,reason=?,resetsAt=?,resetText=?,menuOpen=?,pauseEpoch=?,menuNotifiedAt=NULL,resumedAt=NULL,resumeMessageId=NULL,sessionId=?,sessionInstance=?,stoppedAt=?,updatedAt=? WHERE assignmentId=?",
+                    "UPDATE botQuotaPauses SET botId=?,chatId=?,kind=?,reason=?,resetsAt=?,resetText=?,menuOpen=?,pauseEpoch=?,menuNotifiedAt=NULL,resumedAt=NULL,resumeMessageId=NULL,sessionId=?,sessionInstance=?,tabId=COALESCE(?,tabId),conversationId=COALESCE(?,conversationId),accountKey=COALESCE(?,accountKey),limitReachedAt=?,menuDismissEpoch=NULL,unverifiedNotifiedAt=NULL,stoppedAt=?,updatedAt=? WHERE assignmentId=?",
                 )
                 .bind(&new.bot_id)
                 .bind(&new.chat_id)
@@ -173,15 +264,19 @@ impl RuntimeStore {
                 .bind(next_epoch)
                 .bind(&new.session_id)
                 .bind(new.session_instance.map(|v| v as i64))
+                .bind(&new.tab_id)
+                .bind(&new.conversation_id)
+                .bind(&new.account_key)
+                .bind(&limit_reached_at)
                 .bind(&at)
                 .bind(&at)
                 .bind(&new.assignment_id)
                 .execute(&mut *tx)
                 .await?;
             } else {
-                // Keep any earlier explicit reset time when a follow-up signal lacks one.
+                // Keep any earlier explicit reset time and identity hints when a follow-up signal lacks them.
                 sqlx::query(
-                    "UPDATE botQuotaPauses SET kind=?,reason=?,resetsAt=COALESCE(?,resetsAt),resetText=COALESCE(?,resetText),menuOpen=?,sessionId=?,sessionInstance=?,updatedAt=? WHERE assignmentId=?",
+                    "UPDATE botQuotaPauses SET kind=?,reason=?,resetsAt=COALESCE(?,resetsAt),resetText=COALESCE(?,resetText),menuOpen=?,sessionId=?,sessionInstance=?,tabId=COALESCE(?,tabId),conversationId=COALESCE(?,conversationId),accountKey=COALESCE(?,accountKey),updatedAt=? WHERE assignmentId=?",
                 )
                 .bind(&kind)
                 .bind(&reason)
@@ -190,6 +285,9 @@ impl RuntimeStore {
                 .bind(i64::from(new.menu_open || old.menu_open))
                 .bind(&new.session_id)
                 .bind(new.session_instance.map(|v| v as i64))
+                .bind(&new.tab_id)
+                .bind(&new.conversation_id)
+                .bind(&new.account_key)
                 .bind(&at)
                 .bind(&new.assignment_id)
                 .execute(&mut *tx)
@@ -197,7 +295,7 @@ impl RuntimeStore {
             }
         } else {
             sqlx::query(
-                "INSERT INTO botQuotaPauses(assignmentId,botId,chatId,kind,reason,resetsAt,resetText,menuOpen,pauseEpoch,sessionId,sessionInstance,stoppedAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,1,?,?,?,?)",
+                "INSERT INTO botQuotaPauses(assignmentId,botId,chatId,kind,reason,resetsAt,resetText,menuOpen,pauseEpoch,sessionId,sessionInstance,tabId,conversationId,accountKey,consecutiveAutoResumes,stoppedAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,1,?,?,?,?,?,0,?,?)",
             )
             .bind(&new.assignment_id)
             .bind(&new.bot_id)
@@ -209,6 +307,9 @@ impl RuntimeStore {
             .bind(i64::from(new.menu_open))
             .bind(&new.session_id)
             .bind(new.session_instance.map(|v| v as i64))
+            .bind(&new.tab_id)
+            .bind(&new.conversation_id)
+            .bind(&new.account_key)
             .bind(&at)
             .bind(&at)
             .execute(&mut *tx)
@@ -247,12 +348,20 @@ impl RuntimeStore {
     }
 
     pub async fn open_bot_quota_pauses(&self) -> Result<Vec<BotQuotaPause>> {
-        sqlx::query("SELECT * FROM botQuotaPauses WHERE resumedAt IS NULL ORDER BY COALESCE(resetsAt,stoppedAt),rowid")
+        sqlx::query("SELECT * FROM botQuotaPauses WHERE resumedAt IS NULL ORDER BY stoppedAt,rowid")
             .fetch_all(self.pool())
             .await?
             .iter()
             .map(pause_from_row)
             .collect()
+    }
+
+    pub async fn open_bot_quota_pauses_map(&self) -> Result<HashMap<String, BotQuotaPause>> {
+        let open = self.open_bot_quota_pauses().await?;
+        Ok(open
+            .into_iter()
+            .map(|pause| (pause.assignment_id.clone(), pause))
+            .collect())
     }
 
     pub async fn set_quota_pause_menu_open(
@@ -294,6 +403,46 @@ impl RuntimeStore {
         Ok(changed == 1)
     }
 
+    pub async fn mark_quota_menu_dismiss_attempted(
+        &self,
+        assignment_id: &str,
+        pause_epoch: i64,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let changed = sqlx::query(
+            "UPDATE botQuotaPauses SET menuDismissEpoch=?,updatedAt=? WHERE assignmentId=? AND pauseEpoch=? AND resumedAt IS NULL AND (menuDismissEpoch IS NULL OR menuDismissEpoch<>?)",
+        )
+        .bind(pause_epoch)
+        .bind(format_timestamp(now))
+        .bind(assignment_id)
+        .bind(pause_epoch)
+        .bind(pause_epoch)
+        .execute(self.pool())
+        .await?
+        .rows_affected();
+        Ok(changed == 1)
+    }
+
+    pub async fn mark_quota_unverified_notified(
+        &self,
+        assignment_id: &str,
+        pause_epoch: i64,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let at = format_timestamp(now);
+        let changed = sqlx::query(
+            "UPDATE botQuotaPauses SET unverifiedNotifiedAt=?,updatedAt=? WHERE assignmentId=? AND pauseEpoch=? AND resumedAt IS NULL AND unverifiedNotifiedAt IS NULL",
+        )
+        .bind(&at)
+        .bind(&at)
+        .bind(assignment_id)
+        .bind(pause_epoch)
+        .execute(self.pool())
+        .await?
+        .rows_affected();
+        Ok(changed == 1)
+    }
+
     /// Atomically claims the single automatic resume allowed for this pause episode.
     pub async fn claim_quota_resume(
         &self,
@@ -303,12 +452,13 @@ impl RuntimeStore {
     ) -> Result<bool> {
         let at = format_timestamp(now);
         let changed = sqlx::query(
-            "UPDATE botQuotaPauses SET resumedAt=?,updatedAt=? WHERE assignmentId=? AND pauseEpoch=? AND resumedAt IS NULL",
+            "UPDATE botQuotaPauses SET resumedAt=?,consecutiveAutoResumes=consecutiveAutoResumes+1,updatedAt=? WHERE assignmentId=? AND pauseEpoch=? AND resumedAt IS NULL AND limitReachedAt IS NULL AND consecutiveAutoResumes<?",
         )
         .bind(&at)
         .bind(&at)
         .bind(assignment_id)
         .bind(pause_epoch)
+        .bind(MAX_CONSECUTIVE_AUTO_RESUMES)
         .execute(self.pool())
         .await?
         .rows_affected();
@@ -370,6 +520,113 @@ impl RuntimeStore {
             .execute(self.pool())
             .await?;
         Ok(())
+    }
+
+    pub async fn rebind_bot_quota_pause_session(
+        &self,
+        assignment_id: &str,
+        session_id: &str,
+        session_instance: u64,
+        tab_id: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE botQuotaPauses SET sessionId=?,sessionInstance=?,tabId=COALESCE(?,tabId),updatedAt=? WHERE assignmentId=?",
+        )
+        .bind(session_id)
+        .bind(session_instance as i64)
+        .bind(tab_id)
+        .bind(format_timestamp(now))
+        .bind(assignment_id)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn bot_quota_account_state(
+        &self,
+        agent: &str,
+        account_key: &str,
+    ) -> Result<Option<BotQuotaAccountState>> {
+        sqlx::query("SELECT * FROM botQuotaAccountResumes WHERE agent=? AND accountKey=?")
+            .bind(agent)
+            .bind(account_key)
+            .fetch_optional(self.pool())
+            .await?
+            .as_ref()
+            .map(account_state_from_row)
+            .transpose()
+    }
+
+    pub async fn record_quota_account_resume(
+        &self,
+        agent: &str,
+        account_key: &str,
+        assignment_id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let at = format_timestamp(now);
+        sqlx::query(
+            "INSERT INTO botQuotaAccountResumes(agent,accountKey,lastResumedAt,lastAssignmentId,haltedAt,haltedByAssignmentId) VALUES(?,?,?,?,NULL,NULL) ON CONFLICT(agent,accountKey) DO UPDATE SET lastResumedAt=excluded.lastResumedAt,lastAssignmentId=excluded.lastAssignmentId,haltedAt=NULL,haltedByAssignmentId=NULL",
+        )
+        .bind(agent)
+        .bind(account_key)
+        .bind(&at)
+        .bind(assignment_id)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Halts subsequent staggered resumes for `(agent, account_key)` when a
+    /// worker on the same account pauses for quota again.
+    pub async fn halt_quota_account_resumes(
+        &self,
+        agent: &str,
+        account_key: &str,
+        assignment_id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let at = format_timestamp(now);
+        sqlx::query(
+            "UPDATE botQuotaAccountResumes SET haltedAt=?,haltedByAssignmentId=? WHERE agent=? AND accountKey=?",
+        )
+        .bind(&at)
+        .bind(assignment_id)
+        .bind(agent)
+        .bind(account_key)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn clear_quota_account_halt(&self, agent: &str, account_key: &str) -> Result<()> {
+        sqlx::query(
+            "UPDATE botQuotaAccountResumes SET haltedAt=NULL,haltedByAssignmentId=NULL WHERE agent=? AND accountKey=?",
+        )
+        .bind(agent)
+        .bind(account_key)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// True if another room message is currently queued or sending to this
+    /// assignment (excluding an optional claimed resume message id).
+    pub async fn has_queued_room_messages_for_assignment(
+        &self,
+        assignment_id: &str,
+        excluding_message_id: Option<&str>,
+    ) -> Result<bool> {
+        let found: i64 = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery IN ('queued','sending') AND (? IS NULL OR id<>?))",
+        )
+        .bind(assignment_id)
+        .bind(excluding_message_id)
+        .bind(excluding_message_id)
+        .fetch_one(self.pool())
+        .await?;
+        Ok(found != 0)
     }
 
     /// True if another non-failed assignment for this Bot took over the same

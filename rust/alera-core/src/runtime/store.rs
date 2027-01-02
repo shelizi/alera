@@ -259,6 +259,24 @@ impl RuntimeStore {
         .await?;
         self.ensure_column("quotaRecoveryWatches", "lastRemaining", "REAL")
             .await?;
+        self.ensure_column("botQuotaPauses", "tabId", "TEXT")
+            .await?;
+        self.ensure_column("botQuotaPauses", "conversationId", "TEXT")
+            .await?;
+        self.ensure_column("botQuotaPauses", "accountKey", "TEXT")
+            .await?;
+        self.ensure_column(
+            "botQuotaPauses",
+            "consecutiveAutoResumes",
+            "INTEGER NOT NULL DEFAULT 0",
+        )
+        .await?;
+        self.ensure_column("botQuotaPauses", "limitReachedAt", "TEXT")
+            .await?;
+        self.ensure_column("botQuotaPauses", "menuDismissEpoch", "INTEGER")
+            .await?;
+        self.ensure_column("botQuotaPauses", "unverifiedNotifiedAt", "TEXT")
+            .await?;
         self.ensure_column("leadTodos", "title", "TEXT NOT NULL DEFAULT ''")
             .await?;
         self.ensure_column("leadTodos", "staleRemindedAt", "TEXT")

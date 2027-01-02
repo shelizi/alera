@@ -204,6 +204,9 @@ async fn an_unread_quota_is_told_as_not_confirmed_together_with_other_news() {
                 menu_open: false,
                 session_id: None,
                 session_instance: None,
+                tab_id: None,
+                conversation_id: None,
+                account_key: None,
             },
             start,
         )
