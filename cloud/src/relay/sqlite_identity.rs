@@ -53,6 +53,16 @@ impl DeviceIdentityRepository for SqliteIdentity<'_> {
         sqlx::query("UPDATE relay_devices SET public_key=?,key_version=?,updated_at=?,relay_enabled=CASE WHEN ? THEN 1 WHEN ? THEN 0 ELSE relay_enabled END,mcp_access=CASE WHEN ? THEN 'off' ELSE mcp_access END WHERE account_id=? AND kind=? AND id=?")
             .bind(&key.bytes).bind(key.version).bind(Utc::now().timestamp()).bind(first_host).bind(changed).bind(changed)
             .bind(auth.account_id.to_string()).bind(auth.client_kind.as_str()).bind(&auth.client_id).execute(&mut *tx).await?;
+        if let (Some(name), ClientKind::Runtime) = (&key.name, auth.client_kind) {
+            sqlx::query(
+                "UPDATE relay_devices SET name=? WHERE account_id=? AND kind='runtime' AND id=?",
+            )
+            .bind(name)
+            .bind(auth.account_id.to_string())
+            .bind(&auth.client_id)
+            .execute(&mut *tx)
+            .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
