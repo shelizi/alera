@@ -114,11 +114,28 @@ impl ServerActor {
     pub(super) async fn finish_work_usage(&mut self, read: WorkUseRead, now: DateTime<Utc>) {
         self.bot_wakes.measures_work = false;
         let WorkUseRead { work, used, effort } = read;
+        let ran_build_or_test = used.as_ref().is_some_and(|u| u.ran_build_or_test);
         let used = work_use(used, effort);
         if let Err(error) = self.runtime_store.save_work_use(work.id, &used, now).await {
             // The next tick of the queue tries again.
             tracing::warn!("the use of finished work was not stored: {error}");
             return;
+        }
+        let changed_files = self
+            .runtime_store
+            .changed_file_count_for_assignment(&work.assignment_id)
+            .await
+            .ok()
+            .flatten();
+        let refined_type = alera_core::runtime::refine_work_type_from_behavior(
+            work.work_type.as_deref(),
+            ran_build_or_test,
+            changed_files,
+        );
+        if refined_type.as_deref() != work.work_type.as_deref() {
+            if let Some(ref wt) = refined_type {
+                let _ = self.runtime_store.update_work_usage_type(work.id, wt).await;
+            }
         }
         if used.tokens.is_some() {
             if let (Some(est), Some(actual)) = (work.estimated_week_percent, used.week_percent) {
@@ -134,7 +151,7 @@ impl ServerActor {
                 agent: work.agent,
                 started_at: work.started_at,
                 ended_at: work.ended_at,
-                work_type: work.work_type,
+                work_type: refined_type,
                 estimated_week_percent: work.estimated_week_percent,
                 estimated_p80_week_percent: work.estimated_p80_week_percent,
                 used,
@@ -213,6 +230,7 @@ mod tests {
                 week_percent: Some(1.5),
                 session_percent: None,
                 shared: false,
+                ran_build_or_test: false,
             }),
             effort: Some("high".into()),
         };

@@ -83,32 +83,29 @@ pub struct WorkUse {
 pub const LEAD_USAGE_PREFIX: &str = "lead:";
 
 /// Conservative Host-side classifier used only for `workUsage` cost buckets
-/// (never for `restrictDispatch` allowlist checks). Explicit `workType` always
-/// wins; ambiguous tasks return `None` and fall back to model-level stats.
-pub fn infer_usage_work_type(
-    explicit: Option<&str>,
-    title: Option<&str>,
-    task: &str,
-) -> Option<String> {
+/// (never for `restrictDispatch` allowlist checks). Looks ONLY at explicit
+/// `workType` and title (never full task bodies that may contain negations such
+/// as "do not compile or run tests"). Ambiguous titles return `None` and fall
+/// back to model-level overall stats.
+pub fn infer_usage_work_type(explicit: Option<&str>, title: Option<&str>) -> Option<String> {
     if let Some(raw) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
         return Some(raw.to_ascii_lowercase());
     }
-    let text = match title.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(t) => format!("{t} {task}").to_ascii_lowercase(),
-        None => task.to_ascii_lowercase(),
-    };
+    let text = title?.trim().to_ascii_lowercase();
+    if text.is_empty() {
+        return None;
+    }
     let has = |terms: &[&str]| terms.iter().any(|term| text.contains(term));
     if has(&[
         "cargo test",
         "cargo build",
         "flutter test",
+        "flutter build",
         "make test",
         "full test",
         "compile",
         "編譯",
         "完整測試",
-        "跑測試",
-        "run tests",
     ]) {
         Some("buildTest".to_string())
     } else if has(&[
@@ -116,32 +113,39 @@ pub fn infer_usage_work_type(
         "audit",
         "inventory",
         "inspect",
-        "investigate",
         "盤點",
         "審查",
-        "檢視",
         "調查",
     ]) {
         Some("review".to_string())
-    } else if has(&["refactor", "cleanup", "重構", "拆分", "清理"]) {
+    } else if has(&["refactor", "重構", "拆分"]) {
         Some("refactor".to_string())
-    } else if has(&["docs", "readme", "documentation", "文件", "說明"]) {
+    } else if has(&["docs", "readme", "documentation", "文件"]) {
         Some("docs".to_string())
-    } else if has(&["fix", "bug", "hotfix", "crash", "regression", "修", "錯誤"]) {
+    } else if has(&["bugfix", "hotfix", "crash", "regression", "修正", "錯誤"]) {
         Some("fix".to_string())
-    } else if has(&[
-        "feat",
-        "implement",
-        "add ",
-        "create ",
-        "新增",
-        "實作",
-        "加入",
-    ]) {
+    } else if has(&["feature", "implement", "實作"]) {
         Some("feature".to_string())
     } else {
         None
     }
+}
+
+/// Refines a finished turn's `workUsage.workType` using actual Host behavior
+/// records. When no behavior record is available, the existing classification
+/// is preserved unchanged.
+pub fn refine_work_type_from_behavior(
+    current: Option<&str>,
+    ran_build_or_test: bool,
+    changed_file_count: Option<usize>,
+) -> Option<String> {
+    if ran_build_or_test {
+        return Some("buildTest".to_string());
+    }
+    if changed_file_count == Some(0) {
+        return Some("review".to_string());
+    }
+    current.map(str::to_owned)
 }
 
 impl WorkUse {
@@ -324,6 +328,44 @@ impl RuntimeStore {
         Ok(())
     }
 
+    /// Updates the refined usage category on a single `workUsage` row.
+    pub async fn update_work_usage_type(&self, id: i64, work_type: &str) -> Result<()> {
+        sqlx::query("UPDATE workUsage SET workType=? WHERE id=?")
+            .bind(work_type)
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    /// Returns the number of changed files recorded in `roomChanges` for the
+    /// latest report of an assignment, or `None` if no behavior record exists.
+    pub async fn changed_file_count_for_assignment(
+        &self,
+        assignment_id: &str,
+    ) -> Result<Option<usize>> {
+        let raw: Option<String> = sqlx::query_scalar(
+            "SELECT rc.changes FROM roomChanges rc JOIN roomMessages rm ON rm.id=rc.messageId WHERE rm.assignmentId=? ORDER BY rm.sequence DESC LIMIT 1",
+        )
+        .bind(assignment_id)
+        .fetch_optional(self.pool())
+        .await?;
+        let Some(raw) = raw else {
+            return Ok(None);
+        };
+        let parsed: serde_json::Value = serde_json::from_str(&raw)?;
+        let count = parsed
+            .get("files")
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0)
+            + parsed
+                .get("more")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0) as usize;
+        Ok(Some(count))
+    }
+
     /// Turns with a figure, oldest first.
     pub async fn measured_work_since(&self, since: i64) -> Result<Vec<MeasuredWork>> {
         sqlx::query("SELECT * FROM workUsage WHERE measuredAt IS NOT NULL AND inputTokens IS NOT NULL AND endedAt>=? ORDER BY endedAt,id")
@@ -463,20 +505,96 @@ mod tests {
     #[test]
     fn infers_usage_work_type_without_overriding_explicit_values() {
         assert_eq!(
-            infer_usage_work_type(Some("BugFix"), Some("Review"), "cargo test").as_deref(),
+            infer_usage_work_type(Some("BugFix"), Some("Review")).as_deref(),
             Some("bugfix")
         );
+        // Title "修正" must not become buildTest even when body says "不編譯、不執行測試".
         assert_eq!(
-            infer_usage_work_type(None, Some("1.38 編譯和完整測試"), "").as_deref(),
+            infer_usage_work_type(None, Some("修正")).as_deref(),
+            Some("fix")
+        );
+        assert_eq!(
+            infer_usage_work_type(None, Some("1.38 編譯和完整測試")).as_deref(),
             Some("buildTest")
         );
         assert_eq!(
-            infer_usage_work_type(None, Some("盤點審查"), "check quota files").as_deref(),
+            infer_usage_work_type(None, Some("盤點審查")).as_deref(),
+            Some("review")
+        );
+        // Overly broad words fall back to None (overall model stats).
+        assert_eq!(infer_usage_work_type(None, Some("補充說明")), None);
+        assert_eq!(infer_usage_work_type(None, Some("加入按鈕")), None);
+        assert_eq!(infer_usage_work_type(None, Some("General update")), None);
+
+        // Post-completion behavior refinement.
+        assert_eq!(
+            refine_work_type_from_behavior(Some("fix"), true, Some(2)).as_deref(),
+            Some("buildTest")
+        );
+        assert_eq!(
+            refine_work_type_from_behavior(Some("fix"), false, Some(0)).as_deref(),
             Some("review")
         );
         assert_eq!(
-            infer_usage_work_type(None, Some("General update"), "adjust spacing"),
-            None
+            refine_work_type_from_behavior(Some("fix"), false, None).as_deref(),
+            Some("fix")
         );
+    }
+
+    #[tokio::test]
+    async fn upgrades_legacy_work_usage_table_with_new_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("runtime.sqlite");
+        let legacy_url = format!("sqlite://{}?mode=rwc", db_path.display());
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .connect(&legacy_url)
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TABLE workUsage (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                assignmentId TEXT NOT NULL,
+                agent TEXT NOT NULL,
+                startedAt INTEGER NOT NULL,
+                endedAt INTEGER,
+                measuredAt INTEGER,
+                accountKey TEXT,
+                model TEXT,
+                effort TEXT,
+                inputTokens INTEGER,
+                cachedInputTokens INTEGER,
+                cacheCreationTokens INTEGER,
+                outputTokens INTEGER,
+                weekPercent REAL,
+                sessionPercent REAL,
+                shared INTEGER NOT NULL DEFAULT 0,
+                algorithmVersion INTEGER NOT NULL DEFAULT 0
+            );",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO workUsage(assignmentId,agent,startedAt,endedAt,measuredAt,inputTokens,weekPercent,algorithmVersion) VALUES('legacy-1','claude',10,20,25,100,0.2,1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool.close().await;
+
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        let cols: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info('workUsage')")
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
+        assert!(cols.contains(&"workType".to_string()));
+        assert!(cols.contains(&"estimatedWeekPercent".to_string()));
+        assert!(cols.contains(&"estimatedP80WeekPercent".to_string()));
+
+        store.update_work_usage_type(1, "review").await.unwrap();
+        let rows = store.measured_work_since(0).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].assignment_id, "legacy-1");
+        assert_eq!(rows[0].work_type.as_deref(), Some("review"));
     }
 }

@@ -31,6 +31,74 @@ pub(crate) struct SessionUse {
     pub(crate) week_percent: Option<f64>,
     pub(crate) session_percent: Option<f64>,
     pub(crate) shared: bool,
+    pub(crate) ran_build_or_test: bool,
+}
+
+fn line_ran_build_or_test(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    let has_cmd_token = [
+        "cargo test",
+        "cargo build",
+        "cargo check",
+        "flutter test",
+        "flutter build",
+        "make test",
+    ]
+    .iter()
+    .any(|cmd| lower.contains(cmd));
+    if !has_cmd_token {
+        return false;
+    }
+    let Ok(val) = serde_json::from_str::<Value>(line) else {
+        return false;
+    };
+    let is_command = |v: &Value| {
+        v.as_str().is_some_and(|s| {
+            let s = s.to_ascii_lowercase();
+            [
+                "cargo test",
+                "cargo build",
+                "cargo check",
+                "flutter test",
+                "flutter build",
+                "make test",
+            ]
+            .iter()
+            .any(|cmd| s.contains(cmd))
+        })
+    };
+    // Only inspect structured tool-command fields, never prompt or reply prose.
+    if val.get("command").is_some_and(is_command)
+        || val.pointer("/input/command").is_some_and(is_command)
+        || val.pointer("/payload/command").is_some_and(is_command)
+        || val.pointer("/input/CommandLine").is_some_and(is_command)
+    {
+        return true;
+    }
+    val.pointer("/message/content")
+        .and_then(Value::as_array)
+        .is_some_and(|items| {
+            items.iter().any(|item| {
+                item.get("type").and_then(Value::as_str) == Some("tool_use")
+                    && (item.pointer("/input/command").is_some_and(is_command)
+                        || item.pointer("/input/cmd").is_some_and(is_command))
+            })
+        })
+}
+
+fn files_ran_build_or_test(paths: &[PathBuf]) -> bool {
+    use std::io::BufRead;
+    for path in paths {
+        let Ok(file) = std::fs::File::open(path) else {
+            continue;
+        };
+        for line in std::io::BufReader::new(file).lines().map_while(Result::ok) {
+            if line_ran_build_or_test(&line) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Quotas do not count every token alike. These are the usual proportions of
@@ -164,6 +232,7 @@ fn session_use(
         .zip(rise.and_then(|rise| rise.week_per_session))
         .map(|(session, per_session)| session * per_session / 100.0)
         .or_else(|| part(week, week_all));
+    let ran_build_or_test = files_ran_build_or_test(&own_files);
     Some(SessionUse {
         account_key,
         model,
@@ -174,6 +243,7 @@ fn session_use(
         week_percent,
         session_percent,
         shared: week_all.max(five_hours_all) > own_weight * 1.001,
+        ran_build_or_test,
     })
 }
 

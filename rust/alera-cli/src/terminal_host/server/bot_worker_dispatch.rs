@@ -227,7 +227,6 @@ impl ServerActor {
                 .as_ref()
                 .and_then(|d| d.work_type.as_deref()),
             title.as_deref(),
-            &text,
         );
         let work_estimate = self.agent_quota_pace.estimate_work(
             &target.provider,
@@ -521,7 +520,6 @@ impl ServerActor {
                         .as_ref()
                         .and_then(|d| d.work_type.as_deref()),
                     Some(&item.title),
-                    &item.task,
                 );
                 let percents = self
                     .agent_quota_pace
