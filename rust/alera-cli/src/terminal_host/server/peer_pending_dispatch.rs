@@ -133,8 +133,8 @@ impl ServerActor {
         // The list of this computer is asked before a place or room for files
         // is taken, and again when the files are there.
         let body = serde_json::from_str(raw_body).map_err(|_| "unavailable")?;
-        let mut choice = crate::management_actions::WorkerChoice::of(&body)
-            .map_err(|_| "profile_denied")?;
+        let mut choice =
+            crate::management_actions::WorkerChoice::of(&body).map_err(|_| "profile_denied")?;
         self.enforce_dispatch(None, &profile.agent_type, &mut choice, &Default::default())
             .await
             .map_err(|_| "profile_denied")?;

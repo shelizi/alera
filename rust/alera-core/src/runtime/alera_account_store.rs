@@ -70,13 +70,12 @@ impl RuntimeStore {
     ) -> Result<bool> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         if let Some(expected) = expected {
-            let stored: Option<(String, String)> = sqlx::query_as(
-                "SELECT accountId, cloudBaseUrl FROM aleraAccount WHERE id = 1",
-            )
-            .fetch_optional(&mut *tx)
-            .await?;
-            let same = stored
-                .is_some_and(|(id, url)| id == expected && url == account.cloud_base_url);
+            let stored: Option<(String, String)> =
+                sqlx::query_as("SELECT accountId, cloudBaseUrl FROM aleraAccount WHERE id = 1")
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            let same =
+                stored.is_some_and(|(id, url)| id == expected && url == account.cloud_base_url);
             if !same {
                 return Ok(false);
             }

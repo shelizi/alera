@@ -252,8 +252,15 @@ async fn an_older_host_that_saves_the_same_text_keeps_only_the_chosen_ones() {
     store.set_peer_access_settings(&open).await.unwrap();
     assert!(store.peer_access_settings().await.unwrap().all_projects);
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    let text = store.get_metadata("peerAccess.settings").await.unwrap().unwrap();
-    store.set_metadata("peerAccess.settings", &text).await.unwrap();
+    let text = store
+        .get_metadata("peerAccess.settings")
+        .await
+        .unwrap()
+        .unwrap();
+    store
+        .set_metadata("peerAccess.settings", &text)
+        .await
+        .unwrap();
     let saved = store.peer_access_settings().await.unwrap();
     assert!(!saved.all_projects && !saved.all_agents);
 }
@@ -278,6 +285,12 @@ async fn an_expiry_counts_only_for_its_own_confirmation_and_names_need_the_key()
     assert!(store.peer_targets("me").await.unwrap()[0]
         .pairing_expires_at
         .is_none());
-    assert!(!store.rename_peer_target("me", "b", "k2", "X").await.unwrap());
-    assert!(store.rename_peer_target("me", "b", "k1", "X").await.unwrap());
+    assert!(!store
+        .rename_peer_target("me", "b", "k2", "X")
+        .await
+        .unwrap());
+    assert!(store
+        .rename_peer_target("me", "b", "k1", "X")
+        .await
+        .unwrap());
 }

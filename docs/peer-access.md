@@ -18,6 +18,7 @@ The computer that gives out work asks for the connection. The accepting computer
 - Agents are the saved profiles and the installed Agents (`installed:` IDs), the same list as for work on this computer.
 - Turning the switch on shows, in one confirmation, every Agent that acts without asking and what it may do, and agreeing once covers them. An Agent added later, or one that gets a risk nobody agreed to, is not offered until the user agrees; the others go on.
 - `allProjects` and `allAgents` are stored apart from the other settings, so a Host up to 1.39 still reads those. It offers only the chosen projects and Agents, and after it saved something, the new Host does the same until the user opens all again.
+- The open choices count only for the very write of the other settings they belong to. Any later save by a Host that does not know them leaves the chosen lists, also when it wrote the same text.
 - The daily limit is 1 to 1000 and starts at 100. A saved value stays. An older Host that asks handles a higher limit as any number.
 - Both users compare six digits once. The accepting computer then stores the ID and the public key of the other, and the asking one does the same.
 
@@ -60,6 +61,8 @@ The GPUI app reaches the Host through `native-rpc-bridge`, which passes only how
 ## Connection
 
 The asking Host opens a connection for one purpose and closes it. It lives at most as long as its grant of 120 seconds. The handshake is that of phones, with a transcript label of its own that also names the account, so a session of one kind never fits the other. The route `~host/<id>` and the signed role have to agree. See `docs/remote-access-relay.md`.
+
+Changing the server or turning private cloud off ends every connection, file transfer, credential update and pairing question begun before. Saving the same server again changes nothing. A task with files is checked against the dispatch order before room is taken for its files and again before it becomes an assignment.
 
 ## Limits Of The Protection
 

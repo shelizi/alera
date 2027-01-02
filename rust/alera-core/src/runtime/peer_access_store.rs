@@ -252,13 +252,12 @@ impl RuntimeStore {
     /// An error when they cannot be read. The caller then allows nothing.
     pub async fn peer_access_settings(&self) -> Result<PeerAccessSettings> {
         // One statement, so that both rows are of the same moment.
-        let rows: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT key, value, updatedAt FROM runtimeMetadata WHERE key IN (?, ?)",
-        )
-        .bind(SETTINGS_KEY)
-        .bind(OPEN_KEY)
-        .fetch_all(self.pool())
-        .await?;
+        let rows: Vec<(String, String, String)> =
+            sqlx::query_as("SELECT key, value, updatedAt FROM runtimeMetadata WHERE key IN (?, ?)")
+                .bind(SETTINGS_KEY)
+                .bind(OPEN_KEY)
+                .fetch_all(self.pool())
+                .await?;
         let row = |key: &str| rows.iter().find(|row| row.0 == key);
         let Some((_, text, written)) = row(SETTINGS_KEY) else {
             return Ok(PeerAccessSettings::default());

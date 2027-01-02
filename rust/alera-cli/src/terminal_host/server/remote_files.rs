@@ -569,7 +569,15 @@ async fn upload_one_file(
         // changed or turned off.
         if !peer.relay_current() {
             let error = PeerError::RelayChanged;
-            fail(store, target_key, message, Some((file, *offset)), &error, inbox).await;
+            fail(
+                store,
+                target_key,
+                message,
+                Some((file, *offset)),
+                &error,
+                inbox,
+            )
+            .await;
             return false;
         }
         // Stop streaming promptly if the user cancelled locally.

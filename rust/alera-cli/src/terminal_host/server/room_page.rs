@@ -223,9 +223,8 @@ impl ServerActor {
             if message.problem.as_deref() == Some(super::lead_rotation::CONTINUATION) {
                 value["problem"] = Value::Null;
             }
-            let notice = |item| {
-                shown_problem(item).and_then(crate::terminal_host::host_notices::notice_of)
-            };
+            let notice =
+                |item| shown_problem(item).and_then(crate::terminal_host::host_notices::notice_of);
             if let Some(notice) = notice(message) {
                 value["problemNotice"] = notice;
             }

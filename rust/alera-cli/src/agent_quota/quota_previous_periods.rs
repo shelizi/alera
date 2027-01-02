@@ -145,7 +145,8 @@ fn estimate_burn_rate(
         .previous_period_half_life
         .filter(|value| value.is_finite() && *value > 0.0)
         .unwrap_or(DEFAULT_PREVIOUS_PERIOD_HALF_LIFE);
-    let Some((prior, count, identified)) = previous_period_rate(points, current, length, half_life) else {
+    let Some((prior, count, identified)) = previous_period_rate(points, current, length, half_life)
+    else {
         return observed;
     };
     let evidence_span = tuning.min_span_ms.unwrap_or(if length == WEEK_MS {
