@@ -4,7 +4,6 @@ use super::{model_menu_parts::menu_caption, *};
 use alera_gpui_desktop::management_fresh_chat::FreshChat;
 
 const NOT_RENEWED: &str = "The conversation of the lead could not be renewed. Try again.";
-const NOT_DISABLED: &str = "The rule could not be disabled. Try again.";
 
 const MODES: [(&str, &str); 3] = [
     ("remind", "Ask First"),
@@ -34,12 +33,7 @@ impl NativeManagementPanel {
 
     fn set_fresh_chat(&mut self, what: &str, value: String, cx: &mut Context<Self>) {
         let payload = json!({"configId":format!("freshChat.{what}"),"value":value});
-        let failure = if what == "retireRule" {
-            NOT_DISABLED
-        } else {
-            NOT_RENEWED
-        };
-        self.change_room("setRoomLeadOption", payload, failure, |_, _, _| {}, cx);
+        self.change_room("setRoomLeadOption", payload, NOT_RENEWED, |_, _, _| {}, cx);
     }
 
     fn why_due(&self, fresh: &FreshChat) -> Option<String> {
@@ -197,70 +191,24 @@ impl NativeManagementPanel {
     }
 
     /// A source message covers the settings, so typed changes are not dropped.
-    fn open_rule_source(&mut self, message: &str, cx: &mut Context<Self>) {
+    pub(super) fn open_rule_source(&mut self, message: &str, cx: &mut Context<Self>) {
         let typed = self.rooms.lead_form.as_ref().is_some_and(|form| {
-            let saved = self.known_lead().map(|lead| lead.instructions.as_str());
-            saved != Some(form.instructions.read(cx).query())
-        });
+            self.known_lead().is_none_or(|lead| {
+                lead.instructions != form.instructions.read(cx).query()
+                    || lead.asks_first != form.asks_first
+            })
+        }) || self.limit_request().is_some()
+            || self.report_format_request().is_some()
+            || !matches!(self.dispatch_order_request(cx), Ok(None));
         if typed {
             self.rooms.error = Some("Save or cancel your changes before you open the message.");
             cx.notify();
             return;
         }
+        self.rooms.standing_rules = None;
         self.rooms.lead_form = None;
         self.open_message_link(message, cx);
         cx.notify();
-    }
-
-    fn rule_rows(&self, fresh: &FreshChat, cx: &mut Context<Self>) -> gpui::Div {
-        let mut rows = div().flex().flex_col().gap_2().child(
-            div()
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .child(self.t("Standing Rules")),
-        );
-        if fresh.rules.is_empty() {
-            rows = rows.child(menu_caption(self.t("The lead has recorded no rules yet.")));
-        }
-        for (index, rule) in fresh.rules.iter().enumerate() {
-            let date = rule.created_at.get(..10).unwrap_or_default();
-            let about = format!("{} · {date}", rule.topic);
-            let (source, id) = (rule.source_message_id.clone(), rule.id.clone());
-            let buttons = div()
-                .flex()
-                .gap_2()
-                .child(
-                    action(
-                        gpui::SharedString::from(format!("management-lead-rule-source-{index}")),
-                        self.t("Source Message"),
-                        true,
-                    )
-                    .xsmall()
-                    .on_click(
-                        cx.listener(move |panel, _, _, cx| panel.open_rule_source(&source, cx)),
-                    ),
-                )
-                .child(
-                    action(
-                        gpui::SharedString::from(format!("management-lead-rule-off-{index}")),
-                        self.t("Disable"),
-                        !self.rooms.busy,
-                    )
-                    .xsmall()
-                    .on_click(cx.listener(move |panel, _, _, cx| {
-                        panel.set_fresh_chat("retireRule", id.clone(), cx)
-                    })),
-                );
-            rows = rows.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().child(rule.text.clone()))
-                    .child(menu_caption(about))
-                    .child(buttons),
-            );
-        }
-        rows
     }
 
     /// Part of the lead's settings. Each choice is saved at once.
@@ -363,7 +311,7 @@ impl NativeManagementPanel {
                 .children(self.failure_lines(&fresh))
                 .children(problem)
                 .child(self.renew_button("management-fresh-chat-renew", &fresh, cx))
-                .child(self.rule_rows(&fresh, cx)),
+                .child(self.standing_rules_row(fresh.rules.len(), cx)),
         )
     }
 }

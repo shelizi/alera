@@ -145,6 +145,7 @@ impl NativeManagementPanel {
         }
         self.rooms.error = None;
         self.rooms.lead_menu = false;
+        self.rooms.standing_rules = None;
         cx.notify();
         if self.rooms.lead_form.take().is_some() || !self.can_set_lead() {
             return;

@@ -56,7 +56,6 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   late final _instructions = TextEditingController(
     text: _original?.instructions,
   );
-  bool _sourceBlocked = false;
   late bool _asksFirst = _original?.asksFirst ?? false;
   late final int? _knownLimit = widget.rooms.workerLimit;
   late int? _limit = _knownLimit;
@@ -130,6 +129,22 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
       rows.removeAt(index).dispose();
       _invalidOrder = false;
     });
+  }
+
+  /// Whether something entered here is not saved.
+  bool _changed() {
+    bool reordered(
+      List<ManagementDispatchOrderEntry>? known,
+      List<ManagementDispatchOrderRowDraft> rows,
+    ) =>
+        known != null &&
+        !sameDispatchOrder([for (final row in rows) row.toEntry()], known);
+    return _instructions.text != (_original?.instructions ?? '') ||
+        _asksFirst != (_original?.asksFirst ?? false) ||
+        _limit != _knownLimit ||
+        _reportFormat != _knownReportFormat ||
+        reordered(_knownOrder, _orderRows) ||
+        reordered(_knownLeadOrder, _leadRows);
   }
 
   void _close() {
@@ -332,21 +347,10 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
               ),
             ManagementFreshChatSettings(
               rooms: widget.rooms,
-              onSource: (message) {
-                // What was typed must not be lost to a link.
-                if (_instructions.text == (_original?.instructions ?? '') &&
-                    _asksFirst == (_original?.asksFirst ?? false) &&
-                    _limit == _knownLimit) {
-                  Navigator.of(context).pop(message);
-                } else {
-                  setState(() => _sourceBlocked = true);
-                }
-              },
+              sourceBlocked: _changed,
+              // What was typed must not be lost to a link.
+              onSource: (message) => Navigator.of(context).pop(message),
             ),
-            if (_sourceBlocked)
-              const ManagementText(
-                'Save or cancel your changes before you open the message.',
-              ),
             if (widget.rooms.wakesADay != null || widget.rooms.keepWarm != null)
               Align(
                 alignment: AlignmentDirectional.centerStart,

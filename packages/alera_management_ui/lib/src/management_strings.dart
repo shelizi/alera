@@ -906,7 +906,15 @@ const managementStrings = <String, List<String>>{
   'Diagram': ['圖表', '图表', '図'],
   'Did Not Start': ['未能啟動', '未能启动', '起動失敗'],
   'Disable': ['停用', '停用', '無効にする'],
+  'Disable This Rule?': ['停用這條規則？', '停用这条规则？', 'このルールを無効にしますか？'],
   'Disabled': ['停用', '禁用', '無効'],
+  'Disabled "{name}".': ['已停用「{name}」。', '已停用“{name}”。', '「{name}」を無効にしました。'],
+  'Disabling takes effect at once. Saving or cancelling the settings does not change it.':
+      [
+        '停用會立即生效，不受設定的「儲存」或「取消」影響。',
+        '停用会立即生效，不受设置的“保存”或“取消”影响。',
+        '無効化はすぐに反映されます。設定の保存やキャンセルの影響は受けません。',
+      ],
   'Discard': ['捨棄', '放弃', '破棄'],
   'Discard All': ['全部捨棄', '全部舍弃', 'すべて破棄'],
   'Discard pending creation': ['捨棄待建立對話', '放弃待创建会话', '保留中の作成を破棄'],
@@ -1609,6 +1617,7 @@ const managementStrings = <String, List<String>>{
     '没有空间保存等待中消息的文件，重新加载后会丢失。',
     '送信待ちのファイルを保存する容量がありません。再読み込みすると失われます。',
   ],
+  'No rule matches your search.': ['沒有符合的規則。', '没有符合的规则。', '一致するルールはありません。'],
   'No saved receipt found in this session.': [
     '此對話沒有符合的已儲存回執。',
     '此会话没有匹配的已保存回执。',
@@ -2214,6 +2223,7 @@ const managementStrings = <String, List<String>>{
   'Search': ['搜尋', '搜索', '検索'],
   'Search Messages': ['搜尋訊息', '搜索消息', 'メッセージを検索'],
   'Search Older Messages': ['搜尋更早的訊息', '搜索更早的消息', 'さらに古いメッセージを検索'],
+  'Search Rules': ['搜尋規則', '搜索规则', 'ルールを検索'],
   'Search models…': ['搜尋模型…', '搜索模型…', 'モデルを検索…'],
   'Search or write a model…': ['搜尋或輸入模型…', '搜索或输入模型…', 'モデルを検索または入力…'],
   'Search projects…': ['搜尋專案…', '搜索项目…', 'プロジェクトを検索…'],
@@ -3046,6 +3056,12 @@ const managementStrings = <String, List<String>>{
     '组长已换新对话',
     'リーダーが新しい会話を始めました',
   ],
+  'The lead stops following "{name}" at once. Cancelling the settings does not bring it back.':
+      [
+        '組長會立即不再遵守「{name}」，在設定按「取消」也不會恢復。',
+        '组长会立即不再遵守“{name}”，在设置按“取消”也不会恢复。',
+        'リーダーは「{name}」にすぐ従わなくなります。設定をキャンセルしても元に戻りません。',
+      ],
   'The lead switched because its quota ran out.': [
     '組長額度已用完，已切換 Agent。',
     '组长额度已用完，已切换 Agent。',
@@ -4655,6 +4671,7 @@ const managementStrings = <String, List<String>>{
     '完了したツール呼び出し {count} 件',
   ],
   '{count} failed': ['{count} 個失敗', '{count} 个失败', '{count} 件失敗'],
+  '{count} in Force': ['{count} 條', '{count} 条', '{count} 件'],
   '{count} min': ['{count} 分鐘', '{count} 分钟', '{count} 分'],
   '{count} more files are not listed.': [
     '還有 {count} 個檔案沒有列出。',

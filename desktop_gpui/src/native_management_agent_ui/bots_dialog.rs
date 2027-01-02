@@ -33,7 +33,10 @@ impl crate::Workbench {
     pub(crate) fn sync_bot_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let has_form = |panel: &Entity<NativeManagementPanel>| panel.read(cx).bot_form_open();
         let shown = self.bot_tabs.dialog.clone();
-        let page = self.bot_chat_shown().then(|| self.bot_chat_page()).flatten();
+        let page = self
+            .bot_chat_shown()
+            .then(|| self.bot_chat_page())
+            .flatten();
         let mut panels = self.management_panel.clone().into_iter().chain(page);
         let next = panels.find(has_form);
         if next == shown {
@@ -144,8 +147,18 @@ impl NativeManagementPanel {
             || self.detailed_bot().is_some()
     }
 
+    /// The standing rules cover the lead's settings, which stay as typed.
+    fn rules_on_top(&self) -> bool {
+        self.rooms.checks.is_none()
+            && self.rooms.lead_form.is_some()
+            && self.rooms.standing_rules.is_some()
+    }
+
     fn bot_form_width(&self) -> f32 {
         if self.peek_on_top() {
+            return PEEK_WIDTH;
+        }
+        if self.rules_on_top() {
             return PEEK_WIDTH;
         }
         let room = self.rooms.checks.is_some() || self.rooms.lead_form.is_some();
@@ -161,6 +174,9 @@ impl NativeManagementPanel {
         if self.rooms.checks.is_some() || self.peek_on_top() {
             return None;
         }
+        if let (true, Some(view)) = (self.rules_on_top(), &self.rooms.standing_rules) {
+            return Some(view.search.clone());
+        }
         if let Some(form) = &self.rooms.lead_form {
             return Some(form.instructions.clone());
         }
@@ -174,7 +190,7 @@ impl NativeManagementPanel {
 
     /// Looking up what can be chosen may be abandoned, a change may not.
     fn bot_form_locked(&self) -> bool {
-        if self.rooms.checks.is_some() || self.peek_on_top() {
+        if self.rooms.checks.is_some() || self.peek_on_top() || self.rules_on_top() {
             return false;
         }
         if self.rooms.lead_form.is_some() {
@@ -205,6 +221,9 @@ impl NativeManagementPanel {
         if self.rooms.checks.is_some() {
             return self.close_checks(cx);
         }
+        if self.rules_on_top() {
+            return self.close_standing_rules(cx);
+        }
         if self.rooms.lead_form.is_some() {
             return self.toggle_lead_form(cx);
         }
@@ -223,6 +242,9 @@ impl NativeManagementPanel {
         }
         if self.rooms.checks.is_some() {
             return self.t("Automatic Checks");
+        }
+        if self.rules_on_top() {
+            return self.t("Standing Rules");
         }
         if self.rooms.lead_form.is_some() {
             return self.t("Lead Settings");
@@ -274,6 +296,12 @@ impl NativeManagementPanel {
         if self.rooms.checks.is_some() {
             let close = bot_button("management-checks-close", self.t("Close"), false).primary();
             return Some(row.child(close.on_click(cx.listener(|view, _, _, cx| {
+                view.dismiss_bot_form(cx);
+            }))));
+        }
+        if self.rules_on_top() {
+            let back = bot_button("management-rules-back", self.t("Back"), false);
+            return Some(row.child(back.on_click(cx.listener(|view, _, _, cx| {
                 view.dismiss_bot_form(cx);
             }))));
         }
@@ -344,6 +372,8 @@ impl NativeManagementPanel {
             self.peek_view(cx)
         } else if let Some(form) = &self.rooms.checks {
             self.checks_view(form, cx).into_any_element()
+        } else if let (true, Some(view)) = (self.rules_on_top(), &self.rooms.standing_rules) {
+            self.standing_rules_view(view, cx).into_any_element()
         } else if let Some(form) = &self.rooms.lead_form {
             self.lead_form_view(form, cx).into_any_element()
         } else if let Some(question) = &bots.confirm {

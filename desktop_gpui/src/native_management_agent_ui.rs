@@ -157,6 +157,7 @@ mod rooms_select_smoke;
 mod rooms_sent_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_smoke;
+mod rooms_standing_rules;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_steady_smoke;
 mod rooms_terminal;
