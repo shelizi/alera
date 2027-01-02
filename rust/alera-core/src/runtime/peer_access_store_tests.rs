@@ -46,6 +46,26 @@ async fn nothing_is_open_until_the_user_turns_it_on() {
 }
 
 #[tokio::test]
+async fn an_older_host_reads_the_settings_and_what_it_changes_stays() {
+    let (_dir, store) = store().await;
+    let open = PeerAccessSettings {
+        enabled: true,
+        ..Default::default()
+    };
+    store.set_peer_access_settings(&open).await.unwrap();
+    assert_eq!(store.peer_access_settings().await.unwrap(), open);
+    // Up to 1.39 an unknown field made the settings unreadable.
+    let key = "peerAccess.settings";
+    let text = store.get_metadata(key).await.unwrap().unwrap();
+    assert!(!text.contains("allProjects") && !text.contains("allAgents"));
+    // What an older Host saved is not widened by what was open before it.
+    let narrowed = text.replace("\"dailyLimit\":100", "\"dailyLimit\":20");
+    store.set_metadata(key, &narrowed).await.unwrap();
+    let read = store.peer_access_settings().await.unwrap();
+    assert!(!read.all_projects && !read.all_agents);
+}
+
+#[tokio::test]
 async fn an_approval_is_for_one_key_of_one_account() {
     let (_dir, store) = store().await;
     let look = |account: &'static str, key: &'static str| {

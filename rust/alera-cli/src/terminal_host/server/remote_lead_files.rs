@@ -174,3 +174,7 @@ impl ServerActor {
         Ok((held.message_id, files, held.prepared?))
     }
 }
+
+#[cfg(test)]
+#[path = "remote_lead_hold_tests.rs"]
+mod tests;

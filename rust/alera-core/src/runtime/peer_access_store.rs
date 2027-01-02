@@ -47,6 +47,9 @@ pub(super) const PEER_ACCESS_SCHEMA: &[&str] = &[
 ];
 
 const SETTINGS_KEY: &str = "peerAccess.settings";
+/// `allProjects` and `allAgents`, apart from the settings so that a Host up to
+/// 1.39, which refuses unknown fields, can still read those.
+const OPEN_KEY: &str = "peerAccess.open";
 const AUDIT_DAYS: i64 = 90;
 /// Per computer, so that one cannot push the traces of another out.
 const AUDIT_PER_KIND: i64 = 2000;
@@ -54,6 +57,15 @@ const AUDIT_PER_KIND: i64 = 2000;
 const AUDIT_REPEAT_SECONDS: i64 = 60;
 pub const MAX_PEER_CONCURRENT: u32 = 8;
 pub const MAX_PEER_DAILY: u32 = 1000;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenScope {
+    /// The stored settings these belong to.
+    settings: String,
+    all_projects: bool,
+    all_agents: bool,
+}
 
 /// Off, and without a project, until the user of this computer changes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,10 +239,19 @@ impl RuntimeStore {
 
     /// An error when they cannot be read. The caller then allows nothing.
     pub async fn peer_access_settings(&self) -> Result<PeerAccessSettings> {
-        Ok(match self.get_metadata(SETTINGS_KEY).await? {
-            Some(text) => serde_json::from_str(&text)?,
-            None => PeerAccessSettings::default(),
-        })
+        let Some(text) = self.get_metadata(SETTINGS_KEY).await? else {
+            return Ok(PeerAccessSettings::default());
+        };
+        let mut settings: PeerAccessSettings = serde_json::from_str(&text)?;
+        if let Some(open) = self.get_metadata(OPEN_KEY).await? {
+            let open: OpenScope = serde_json::from_str(&open)?;
+            // Settings that an older Host changed since are only what it wrote.
+            if open.settings == text {
+                settings.all_projects = open.all_projects;
+                settings.all_agents = open.all_agents;
+            }
+        }
+        Ok(settings)
     }
 
     pub async fn set_peer_access_settings(&self, settings: &PeerAccessSettings) -> Result<()> {
@@ -239,8 +260,29 @@ impl RuntimeStore {
                 && (1..=MAX_PEER_DAILY).contains(&settings.daily_limit),
             "The limit for other computers is out of range"
         );
-        let text = serde_json::to_string(settings)?;
-        self.set_metadata(SETTINGS_KEY, &text).await
+        let mut chosen = settings.clone();
+        chosen.all_projects = false;
+        chosen.all_agents = false;
+        let text = serde_json::to_string(&chosen)?;
+        let open = serde_json::to_string(&OpenScope {
+            settings: text.clone(),
+            all_projects: settings.all_projects,
+            all_agents: settings.all_agents,
+        })?;
+        // One statement, so that nobody reads one without the other.
+        sqlx::query(
+            "INSERT INTO runtimeMetadata (key, value, updatedAt) VALUES (?, ?, ?), (?, ?, ?) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt",
+        )
+        .bind(SETTINGS_KEY)
+        .bind(&text)
+        .bind(format_timestamp(Utc::now()))
+        .bind(OPEN_KEY)
+        .bind(&open)
+        .bind(format_timestamp(Utc::now()))
+        .execute(self.pool())
+        .await?;
+        Ok(())
     }
 
     pub async fn peer_sources(&self, account: &str) -> Result<Vec<PeerSource>> {
