@@ -6,9 +6,8 @@ use super::peer_files::{
     delete_peer_message_dir, is_canonical_uuid, PEER_FILES_PENDING_TTL_HOURS,
     PEER_FILES_SOURCE_QUOTA_BYTES,
 };
-use super::peer_work::{
-    authorize, build_incoming_entries, check_manifests, files_told, task, AttachmentManifest,
-};
+use super::peer_pending_dispatch::{build_incoming_entries, files_told};
+use super::peer_task::{authorize, check_manifests, task, AttachmentManifest};
 use super::room_questions::Answer;
 use super::room_requests::{can_be_told, check_text, stored, MAX_WORKER_TEXT_BYTES};
 use super::ServerActor;

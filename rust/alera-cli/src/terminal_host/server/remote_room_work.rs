@@ -698,7 +698,7 @@ impl ServerActor {
             let chosen = [&choice.model, &choice.effort].into_iter().flatten();
             if !chosen
                 .into_iter()
-                .all(|value| super::peer_work::is_choice(value))
+                .all(|value| super::peer_task::is_choice(value))
             {
                 return Err(HostError::format(
                     "Expected the name of a model or a thinking level.",

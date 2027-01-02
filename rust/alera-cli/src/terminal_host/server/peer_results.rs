@@ -5,7 +5,7 @@
 //! can be asked for.
 use super::peer_files::PEER_FILES_DIR_NAME;
 use super::peer_result_list::{listing, part, told, Guard, Listing, Sources};
-use super::peer_work::{authorize, task};
+use super::peer_task::{authorize, task};
 use super::secret_content::Prints;
 use super::{ServerActor, ServerCommand};
 use crate::terminal_host::peer_access::{PeerIdentity, Standing};

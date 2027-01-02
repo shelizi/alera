@@ -5,7 +5,7 @@ use super::peer_files::{
     prepare_outgoing_peer_file, read_outgoing_peer_chunk, sanitize_peer_filename,
     PEER_FILES_MAX_PER_MESSAGE,
 };
-use super::peer_work::AttachmentManifest;
+use super::peer_task::AttachmentManifest;
 use super::remote_work::{checked_page, key, never_came};
 use super::ServerCommand;
 use crate::mobile_access::host_name;
