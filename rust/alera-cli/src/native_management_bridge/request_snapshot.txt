@@ -20,7 +20,7 @@ deleteBotSchedule	managementAgent.deleteBotSchedule	15000	id	-
 deleteLeadTodo	managementAgent.deleteLeadTodo	15000	botId,id	-
 dismissRoomQuestion	managementAgent.dismissRoomQuestion	15000	messageId,questionId,text	-
 dispatchExternalNow	external.dispatchNow	15000	assignmentId	-
-editorAssistant	managementAgent.editorAssistant	15000	managementSessionId,workspaceId,file,release	-
+editorAssistant	managementAgent.editorAssistant	15000	managementSessionId,workspaceId,file,release,model	-
 ensureRoomLead	managementAgent.ensureRoomLead	15000	name,instructions,recheck	-
 events	managementAgent.events	15000	managementSessionId,generation,afterCursor,limit	managementSessionId,generation
 executionPlans	orchestration.nativeExecutionPlans	15000	workspace,includeStages,includeReview	workspace
