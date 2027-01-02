@@ -5363,4 +5363,9 @@ const managementStrings = <String, List<String>>{
     '目前无法发送消息。',
     '今はメッセージを送信できません。',
   ],
+  'The server was changed or turned off, so it is not known whether this arrived.': [
+    '伺服器已更換或停用，無法得知這項內容是否送達。',
+    '服务器已更换或停用，无法得知这项内容是否送达。',
+    'サーバーが変更または無効化されたため、届いたかどうかは分かりません。',
+  ],
 };

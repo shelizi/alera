@@ -8,7 +8,7 @@ use super::dispatch_profiles::{dispatch_profiles, dispatch_profiles_now, is_save
 use super::request_payloads::parse_payload;
 use super::{ClientKind, ServerActor, ServerCommand};
 use crate::mobile_access::host_name;
-use crate::terminal_host::alera_account::AleraAccountService;
+use crate::terminal_host::alera_account::{AleraAccountService, RelayLease};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::peer_access::{
     connection::{cloud_error, PeerConnection, PeerError},
@@ -40,6 +40,15 @@ pub struct OutgoingQuestion {
     request_id: String,
     code: String,
     expires_at: DateTime<Utc>,
+    /// The relay it was asked over. None only in tests.
+    #[serde(skip)]
+    lease: Option<RelayLease>,
+}
+
+impl OutgoingQuestion {
+    fn relay_current(&self) -> bool {
+        self.lease.as_ref().is_none_or(RelayLease::is_current)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -118,6 +127,9 @@ pub(super) fn peer_failure(error: &PeerError) -> HostError {
         PeerError::ServerOutdated => "The server needs an update for this.",
         PeerError::ServerUnavailable => "The server cannot be reached.",
         PeerError::InvalidAnswer => "The other computer sent an invalid answer.",
+        PeerError::RelayChanged => {
+            "The server was changed or turned off, so it is not known whether this arrived."
+        }
         PeerError::Told(code) => match code.as_str() {
             "revoked" => "The other computer does not accept work from this one any more.",
             "pairing_refused" => "The other computer refused the request.",
@@ -166,6 +178,7 @@ pub(super) fn peer_failure(error: &PeerError) -> HostError {
 
 /// Asks the other computer to show its user the same number.
 async fn ask(service: &AleraAccountService, target: &str) -> Result<OutgoingQuestion, PeerError> {
+    let lease = service.relay.lease();
     let hosts = service.peer_hosts().await.map_err(cloud_error)?;
     let host = hosts.into_iter().find(|host| host.id == target);
     let host = host.ok_or(PeerError::Refused)?;
@@ -187,6 +200,7 @@ async fn ask(service: &AleraAccountService, target: &str) -> Result<OutgoingQues
     let body = json!({"requestId":request_id,"nonce":encode(nonce)});
     let revealed = peer.request("peer.pair.reveal", body).await?;
     let question = OutgoingQuestion {
+        lease: Some(lease),
         code: pairing::code(
             &peer.account_id,
             (service.runtime_id(), &encode(own_key)),
@@ -892,6 +906,7 @@ impl ServerActor {
                         && asked.code == reply.code
                         && asked.account_id == account
                         && asked.expires_at > Utc::now()
+                        && asked.relay_current()
                 });
                 let Some(asked) = asked else {
                     return Err(refused(
@@ -959,6 +974,11 @@ impl ServerActor {
         request_id: i64,
         result: HostResult<OutgoingQuestion>,
     ) {
+        // An answer from a server that is not used any more puts no card back.
+        let result = result.and_then(|question| match question.relay_current() {
+            true => Ok(question),
+            false => Err(peer_failure(&PeerError::RelayChanged)),
+        });
         let response = match result {
             Ok(question) => {
                 let response = ok_response(request_id, json!(question));
@@ -987,6 +1007,7 @@ mod confirm_audit_tests {
 
     fn question(expires_at: DateTime<Utc>) -> OutgoingQuestion {
         OutgoingQuestion {
+            lease: None,
             account_id: "account".into(),
             public_key: "key".into(),
             runtime_id: "other".into(),

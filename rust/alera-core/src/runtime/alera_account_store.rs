@@ -58,6 +58,58 @@ impl RuntimeStore {
         Ok(account.clone())
     }
 
+    /// Writes the account in one transaction, and only if `still_current`
+    /// says so there. With `expected` the stored account also has to be that
+    /// one on the same server, so that a late answer of an earlier server
+    /// never replaces a newer sign-in. False when nothing was written.
+    pub async fn replace_alera_account(
+        &self,
+        account: &LocalAleraAccount,
+        expected: Option<&str>,
+        still_current: impl Fn() -> bool + Send,
+    ) -> Result<bool> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        if let Some(expected) = expected {
+            let stored: Option<(String, String)> = sqlx::query_as(
+                "SELECT accountId, cloudBaseUrl FROM aleraAccount WHERE id = 1",
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            let same = stored
+                .is_some_and(|(id, url)| id == expected && url == account.cloud_base_url);
+            if !same {
+                return Ok(false);
+            }
+        }
+        if !still_current() {
+            return Ok(false);
+        }
+        sqlx::query(
+            "INSERT INTO aleraAccount \
+             (id, accountId, email, providersJson, runtimeId, cloudBaseUrl, signedInAt, \
+              accessTokenExpiresAt, pushSubscriptionCount) \
+             VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?) \
+             ON CONFLICT(id) DO UPDATE SET \
+             accountId = excluded.accountId, email = excluded.email, \
+             providersJson = excluded.providersJson, runtimeId = excluded.runtimeId, \
+             cloudBaseUrl = excluded.cloudBaseUrl, signedInAt = excluded.signedInAt, \
+             accessTokenExpiresAt = excluded.accessTokenExpiresAt, \
+             pushSubscriptionCount = excluded.pushSubscriptionCount",
+        )
+        .bind(&account.account_id)
+        .bind(&account.email)
+        .bind(serde_json::to_string(&account.providers)?)
+        .bind(&account.runtime_id)
+        .bind(&account.cloud_base_url)
+        .bind(account.signed_in_at.to_rfc3339())
+        .bind(account.access_token_expires_at.to_rfc3339())
+        .bind(account.push_subscription_count)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     pub async fn clear_alera_account(&self) -> Result<()> {
         sqlx::query("DELETE FROM aleraAccount WHERE id = 1")
             .execute(self.pool())

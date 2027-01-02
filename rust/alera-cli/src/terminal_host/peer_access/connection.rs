@@ -3,6 +3,7 @@
 //! to be renewed.
 use super::{scope::Catalog, PEER_FILES_FEATURE, PEER_PROTOCOL_VERSION};
 use crate::terminal_host::{
+    alera_account::RelayLease,
     alera_account::{AleraAccountService, CloudRequestError, RelayGrant},
     relay_connection::relay_request,
     relay_crypto::{IdentityKeyPair, RelaySession},
@@ -48,6 +49,9 @@ pub(crate) enum PeerError {
     ServerUnavailable,
     #[error("invalidAnswer")]
     InvalidAnswer,
+    /// The server was changed or turned off on this computer meanwhile.
+    #[error("relayChanged")]
+    RelayChanged,
     /// The other computer said why.
     #[error("{0}")]
     Told(String),
@@ -95,6 +99,8 @@ pub(crate) struct PeerConnection {
     pub features: Vec<String>,
     /// What the other computer calls itself, when it says so there.
     pub told_name: Option<String>,
+    /// The generation it was opened under.
+    lease: Option<RelayLease>,
 }
 
 fn check(grant: &RelayGrant, own_id: &str, own_key: &str, target: &str) -> Option<String> {
@@ -143,7 +149,13 @@ impl PeerConnection {
             public_key: pinned.to_owned(),
             features: Vec::new(),
             told_name: None,
+            lease: None,
         })
+    }
+
+    /// Whether this computer still uses the relay it was opened over.
+    pub(crate) fn relay_current(&self) -> bool {
+        self.lease.as_ref().is_none_or(RelayLease::is_current)
     }
 
     /// With a pinned key nothing is sent to a computer that has another one.
@@ -152,13 +164,23 @@ impl PeerConnection {
         target: &str,
         pinned: Option<&str>,
     ) -> Result<Self, PeerError> {
+        let lease = service.relay.lease();
+        if !lease.is_current() {
+            return Err(PeerError::RelayChanged);
+        }
         #[cfg(test)]
-        if let Some(fake) = pinned.and_then(Self::faked) {
+        if let Some(mut fake) = pinned.and_then(Self::faked) {
+            fake.lease = Some(lease);
             return Ok(fake);
         }
-        tokio::time::timeout(OPEN_WITHIN, Self::connect(service, target, pinned))
-            .await
-            .map_err(|_| PeerError::Offline)?
+        let mut peer = tokio::select! {
+            () = lease.ended() => return Err(PeerError::RelayChanged),
+            opened = tokio::time::timeout(OPEN_WITHIN, Self::connect(service, target, pinned)) => {
+                opened.map_err(|_| PeerError::Offline)??
+            }
+        };
+        peer.lease = Some(lease);
+        Ok(peer)
     }
 
     async fn connect(
@@ -265,6 +287,7 @@ impl PeerConnection {
             public_key: key,
             features: Vec::new(),
             told_name: None,
+            lease: None,
         })
     }
 
@@ -277,9 +300,18 @@ impl PeerConnection {
         } else {
             ANSWER_WITHIN
         };
-        tokio::time::timeout(wait, self.exchange(kind, payload))
-            .await
-            .map_err(|_| PeerError::Offline)?
+        let lease = self.lease.clone();
+        if !self.relay_current() {
+            return Err(PeerError::RelayChanged);
+        }
+        let answered = tokio::time::timeout(wait, self.exchange(kind, payload));
+        let Some(lease) = lease else {
+            return answered.await.map_err(|_| PeerError::Offline)?;
+        };
+        tokio::select! {
+            () = lease.ended() => Err(PeerError::RelayChanged),
+            answered = answered => answered.map_err(|_| PeerError::Offline)?,
+        }
     }
 
     async fn exchange(&mut self, kind: &str, payload: Value) -> Result<Value, PeerError> {
@@ -431,3 +463,7 @@ async fn receive(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "connection_generation_tests.rs"]
+mod generation_tests;

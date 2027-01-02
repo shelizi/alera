@@ -91,9 +91,19 @@ impl ServerActor {
                         "Finish or cancel the current account operation first.",
                     ));
                 }
+                // The same server keeps its service, whose lock serializes
+                // the credential updates that may be on their way.
+                if self.account_push.service.same_server(&next) {
+                    self.runtime_store
+                        .set_metadata(SERVER_ORIGIN_KEY, &next)
+                        .await
+                        .map_err(state_error)?;
+                    return self.private_cloud_status().await;
+                }
                 // Revoke consent first. If the second write fails, the old
                 // origin remains disabled rather than gaining new authority.
                 self.disable_private_cloud().await?;
+                self.account_push.service.relay.retire();
                 self.runtime_store
                     .set_metadata(SERVER_ORIGIN_KEY, &next)
                     .await
@@ -105,7 +115,6 @@ impl ServerActor {
                         .await
                         .map_err(state_error)?;
                 self.account_push.service = std::sync::Arc::new(service);
-                self.account_push.peer_question = None;
                 self.broadcast_authenticated(event("aleraAccountChanged", json!({})));
                 self.peer_access_changed();
             }
@@ -129,6 +138,7 @@ impl ServerActor {
                         .await
                         .map_err(state_error)?;
                     self.account_push.private_cloud_enabled = true;
+                    self.account_push.service.relay.reopen();
                     self.restart_remote_relay().await;
                 } else {
                     self.disable_private_cloud().await?;
@@ -144,6 +154,10 @@ impl ServerActor {
     async fn disable_private_cloud(&mut self) -> HostResult<()> {
         // Shut the live gate even if persistent storage fails.
         self.account_push.private_cloud_enabled = false;
+        // Transfers and pairing under way stop with the generation.
+        self.account_push.service.relay.end();
+        self.account_push.peer_question = None;
+        self.account_push.peer_access.forget_question();
         self.cancel_account_sign_in();
         self.stop_remote_relay().await;
         self.runtime_store
@@ -287,6 +301,13 @@ mod tests {
                 client_id: "phone".into(),
             })
             .await;
+        assert!(actor.clients.contains_key(&90));
+        // Saving the same server again changes nothing.
+        let same = actor
+            .handle_private_cloud_request(1, "privateCloud.setOrigin", &json!({"origin":origin}))
+            .await
+            .unwrap();
+        assert_eq!(same["cloudEnabled"], true);
         assert!(actor.clients.contains_key(&90));
         let status = actor
             .handle_private_cloud_request(

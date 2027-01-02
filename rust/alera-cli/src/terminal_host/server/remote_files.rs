@@ -565,6 +565,13 @@ async fn upload_one_file(
     notify(inbox);
 
     while *offset < file.expected_size {
+        // Nothing more leaves, and nothing reconnects, once the server was
+        // changed or turned off.
+        if !peer.relay_current() {
+            let error = PeerError::RelayChanged;
+            fail(store, target_key, message, Some((file, *offset)), &error, inbox).await;
+            return false;
+        }
         // Stop streaming promptly if the user cancelled locally.
         let stopped = store
             .remote_room_work(work)

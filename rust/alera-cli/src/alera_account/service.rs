@@ -39,6 +39,8 @@ struct AccessSession {
     expires_at: chrono::DateTime<Utc>,
 }
 
+const SERVER_CHANGED: &str = "The server was changed or turned off meanwhile.";
+
 struct RelayIdentityRegistration {
     account_id: String,
     public_key: String,
@@ -54,6 +56,7 @@ pub(crate) struct AleraAccountService {
     credentials: AccountCredentialStore,
     session: Arc<Mutex<Option<AccessSession>>>,
     relay_identity_registration: Arc<Mutex<Option<RelayIdentityRegistration>>>,
+    pub(crate) relay: super::RelayGeneration,
 }
 
 impl AleraAccountService {
@@ -82,7 +85,20 @@ impl AleraAccountService {
             cloud,
             session: Arc::new(Mutex::new(None)),
             relay_identity_registration: Arc::new(Mutex::new(None)),
+            relay: Default::default(),
         })
+    }
+
+    /// Whether a service for the saved `origin` would talk to the same server.
+    pub(crate) fn same_server(&self, origin: &str) -> bool {
+        let environment = std::env::var("ALERA_CLOUD_URL").ok();
+        let next = configured_cloud_origin(
+            Some(origin).filter(|origin| !origin.is_empty()),
+            environment.as_deref(),
+        )
+        .unwrap_or_else(|_| DEFAULT_ORIGIN.to_owned());
+        let next = Some(next).filter(|next| is_private_cloud_origin(next));
+        next.as_deref() == self.cloud.base_url()
     }
 
     pub(crate) fn base_url(&self) -> &str {
@@ -200,10 +216,12 @@ impl AleraAccountService {
         code: &str,
         verifier: &str,
     ) -> Result<LocalAleraAccount> {
+        let lease = self.relay.lease();
         let envelope = self
             .cloud
             .exchange(transaction_id, state, code, verifier)
             .await?;
+        anyhow::ensure!(lease.is_unchanged(), SERVER_CHANGED);
         self.complete_auth(envelope).await
     }
 
@@ -244,8 +262,10 @@ impl AleraAccountService {
                 "cloud returned a credential for a different runtime"
             ));
         }
+        let lease = self.relay.lease();
         let mut registration = self.relay_identity_registration.lock().await;
         let mut session = self.session.lock().await;
+        anyhow::ensure!(lease.is_unchanged(), SERVER_CHANGED);
         let now = Utc::now();
         let expires_at = now + Duration::seconds(envelope.expires_in);
         let existing = self.store.alera_account().await?.filter(|account| {
@@ -299,10 +319,27 @@ impl AleraAccountService {
                 .map(|account| account.push_subscription_count)
                 .unwrap_or_default(),
         };
-        self.store.set_alera_account(&account).await
+        self.store_account(&account, None, &lease).await?;
+        Ok(account)
+    }
+
+    /// Writes the account only while what it was read under still holds.
+    async fn store_account(
+        &self,
+        account: &LocalAleraAccount,
+        expected: Option<&str>,
+        lease: &super::RelayLease,
+    ) -> Result<()> {
+        let written = self
+            .store
+            .replace_alera_account(account, expected, || lease.is_unchanged())
+            .await?;
+        anyhow::ensure!(written, SERVER_CHANGED);
+        Ok(())
     }
 
     pub(crate) async fn access_token(&self) -> Result<String> {
+        let lease = self.relay.lease();
         self.require_bound_cloud_account().await?;
         let mut session = self.session.lock().await;
         if let Some(current) = session.as_ref() {
@@ -358,7 +395,8 @@ impl AleraAccountService {
             access_token_expires_at: expires_at,
             push_subscription_count: account.push_subscription_count,
         };
-        self.store.set_alera_account(&local).await?;
+        self.store_account(&local, Some(&account.account_id), &lease)
+            .await?;
         *session = Some(AccessSession {
             token: envelope.access_token.clone(),
             expires_at,
@@ -574,9 +612,11 @@ impl AleraAccountService {
 
     async fn persist_subscription_count(&self, count: i64) -> Result<usize> {
         let active_subscriptions = count.max(0) as usize;
+        let lease = self.relay.lease();
         if let Some(mut account) = self.local_account().await? {
             account.push_subscription_count = active_subscriptions as i64;
-            self.store.set_alera_account(&account).await?;
+            let id = account.account_id.clone();
+            self.store_account(&account, Some(&id), &lease).await?;
         }
         Ok(active_subscriptions)
     }

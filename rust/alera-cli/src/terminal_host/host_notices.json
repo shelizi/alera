@@ -125,5 +125,6 @@
   "file_not_verified": "{name} could not be verified after transfer.",
   "file_not_regular": "{name} is not a regular file that can be sent.",
   "file_not_read": "{name} could not be read.",
-  "file_not_sent": "{name} could not be sent."
+  "file_not_sent": "{name} could not be sent.",
+  "relay_changed": "The server was changed or turned off, so it is not known whether this arrived."
 }

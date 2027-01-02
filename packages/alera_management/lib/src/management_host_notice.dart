@@ -164,6 +164,8 @@ const managementHostNotices = <String, String>{
   'file_not_regular': '{name} is not a regular file that can be sent.',
   'file_not_read': '{name} could not be read.',
   'file_not_sent': '{name} could not be sent.',
+  'relay_changed':
+      'The server was changed or turned off, so it is not known whether this arrived.',
 };
 
 /// What to show for a text of the Host that carries `notice`. [sent] is what

@@ -5,10 +5,12 @@ mod cloud_client;
 mod credential_store;
 mod loopback_callback;
 mod pkce;
+mod relay_generation;
 #[allow(dead_code)]
 mod service;
 
 pub(crate) use cloud_base_url::validate_cloud_base_url;
+pub(crate) use relay_generation::{RelayGeneration, RelayLease};
 pub(crate) use cloud_client::{parse_retry_after, CloudRequestError};
 pub(crate) use cloud_client::{
     AuthProvider, AuthTransaction, PeerHost, PushEventRequest, RelayGrant,
