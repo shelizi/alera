@@ -40,6 +40,7 @@ const FEATURES: &[&str] = &[
     "leadOrder",
     "reportFormat",
     "quotaAutoResume",
+    "quotaHandover",
     "keepWarm",
     "ensureLead",
     "recheckLead",
@@ -322,6 +323,15 @@ impl ServerActor {
                             json!(store.bot_report_format().await.map_err(stored)?);
                         room["quotaAutoResume"] =
                             json!(store.bot_quota_auto_resume().await.map_err(stored)?);
+                        room["quotaHandover"] = json!(store
+                            .bot_quota_handover_mode()
+                            .await
+                            .map_err(stored)?
+                            .as_str());
+                        room["quotaHandoverAfterMinutes"] = json!(store
+                            .bot_quota_handover_after_minutes()
+                            .await
+                            .map_err(stored)?);
                         room["fuzzySearch"] =
                             json!(store.room_search_fuzzy().await.map_err(stored)?);
                         Ok::<_, HostError>(())

@@ -57,7 +57,10 @@ async fn a_bot_gets_files_like_in_its_own_chat_and_in_a_turn_of_their_own() {
         .unwrap();
     // The program takes both at once, and in this order.
     for waiting in [&first, &second, &third] {
-        assert_eq!(state(&fixture, waiting).await, Some(RoomDelivery::Answering));
+        assert_eq!(
+            state(&fixture, waiting).await,
+            Some(RoomDelivery::Answering)
+        );
     }
     fixture
         .actor
@@ -163,6 +166,8 @@ async fn files_must_be_there_and_a_phone_names_no_place() {
             "dispatchOrder",
             "leadOrder",
             "reportFormat",
+            "quotaAutoResume",
+            "quotaHandover",
             "keepWarm",
             "ensureLead",
             "recheckLead",
