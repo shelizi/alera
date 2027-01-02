@@ -504,6 +504,79 @@ checksum = "bbb"
             self.assertEqual(findings[0].rule, "unverified")
             self.assertIn("無法確認", findings[0].message)
 
+    def test_changed_manifest_rejects_new_or_relaxed_ranges_but_allows_existing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_repo(root)
+            exc_path = root / "exceptions.json"
+            exc_path.write_text('{"exceptions": []}', encoding="utf-8")
+            pkg_dir = root / "packages" / "helper"
+            pkg_dir.mkdir(parents=True)
+            pubspec = pkg_dir / "pubspec.yaml"
+            pubspec.write_text(
+                "name: helper\ndependencies:\n  existing_pkg: ^1.0.0\n  pinned_pkg: 2.0.0\n",
+                encoding="utf-8",
+            )
+            cargo_toml = root / "Cargo.toml"
+            cargo_toml.write_text(
+                '[package]\nname = "demo"\nversion = "0.1.0"\n[dependencies]\nold_crate = "1.0.0"\n',
+                encoding="utf-8",
+            )
+            package_json = root / "package.json"
+            package_json.write_text(
+                json.dumps({"name": "web", "dependencies": {"keep": "^1.0.0", "stay": "1.2.3"}}),
+                encoding="utf-8",
+            )
+            _git(root, "add", ".")
+            _git(root, "commit", "-m", "base")
+
+            # Existing caret/bare specs stay untouched; only new/changed ones fail.
+            pubspec.write_text(
+                "name: helper\ndependencies:\n  existing_pkg: ^1.0.0\n  pinned_pkg: ^2.0.0\n  added_pkg: ^3.0.0\n",
+                encoding="utf-8",
+            )
+            cargo_toml.write_text(
+                '[package]\nname = "demo"\nversion = "0.1.0"\n[dependencies]\nold_crate = "1.0.0"\nnew_crate = "0.5.0"\n',
+                encoding="utf-8",
+            )
+            package_json.write_text(
+                json.dumps({"name": "web", "dependencies": {"keep": "^1.0.0", "stay": "^1.2.3"}}),
+                encoding="utf-8",
+            )
+
+            code, findings, errors = run_guard(root, "main", "WORKTREE", exc_path, now=NOW, offline=True)
+            self.assertEqual(errors, [])
+            self.assertEqual(code, 1)
+            flagged = {(f.ecosystem, f.name, f.rule) for f in findings if f.status == "fail"}
+            self.assertEqual(
+                flagged,
+                {
+                    ("pub", "pinned_pkg", "unpinned"),
+                    ("pub", "added_pkg", "unpinned"),
+                    ("cargo", "new_crate", "unpinned"),
+                    ("npm", "stay", "unpinned"),
+                },
+            )
+
+    def test_changed_manifest_allows_existing_unpinned_when_exact_dep_is_added(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_repo(root)
+            exc_path = root / "exceptions.json"
+            exc_path.write_text('{"exceptions": []}', encoding="utf-8")
+            pubspec = root / "packages" / "helper" / "pubspec.yaml"
+            pubspec.parent.mkdir(parents=True)
+            pubspec.write_text("name: helper\ndependencies:\n  legacy: ^1.0.0\n", encoding="utf-8")
+            _git(root, "add", ".")
+            _git(root, "commit", "-m", "base")
+
+            pubspec.write_text(
+                "name: helper\ndependencies:\n  legacy: ^1.0.0\n  fresh: 1.2.3\n",
+                encoding="utf-8",
+            )
+            code, findings, errors = run_guard(root, "main", "WORKTREE", exc_path, now=NOW, offline=True)
+            self.assertEqual((code, findings, errors), (0, [], []))
+
 
 if __name__ == "__main__":
     unittest.main()

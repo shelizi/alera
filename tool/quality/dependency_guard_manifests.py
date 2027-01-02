@@ -227,3 +227,54 @@ def collect_npm_manifest_pins(
                 ManifestPin(manifest, target_name, spec, ok, reason)
             )
     return pins
+
+
+def ecosystem_for_manifest(rel_path: str) -> str | None:
+    name = PurePosixPath(rel_path.replace("\\", "/")).name
+    if name == "Cargo.toml":
+        return "cargo"
+    if name == "pubspec.yaml":
+        return "pub"
+    if name == "package.json":
+        return "npm"
+    return None
+
+
+def collect_single_manifest_pins(
+    manifest_path: str,
+    ecosystem: str,
+    text: str,
+) -> dict[str, list[ManifestPin]]:
+    normalized = manifest_path.replace("\\", "/")
+    reader: Callable[[str], str | None] = lambda p: text if p == normalized else None
+    if ecosystem == "cargo":
+        data = tomllib.loads(text)
+        pins: dict[str, list[ManifestPin]] = {}
+
+        def add_section(table: dict) -> None:
+            for key, spec in table.items():
+                pkg_name = str(spec.get("package", key)) if isinstance(spec, dict) else key
+                pin = _check_cargo_dep_spec(normalized, pkg_name, spec)
+                if pin is not None:
+                    pins.setdefault(pkg_name, []).append(pin)
+
+        for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+            if isinstance(data.get(section), dict):
+                add_section(data[section])
+        ws_deps = data.get("workspace", {}).get("dependencies")
+        if isinstance(ws_deps, dict):
+            add_section(ws_deps)
+        targets = data.get("target", {})
+        if isinstance(targets, dict):
+            for target_table in targets.values():
+                if not isinstance(target_table, dict):
+                    continue
+                for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+                    if isinstance(target_table.get(section), dict):
+                        add_section(target_table[section])
+        return pins
+    if ecosystem == "pub":
+        return collect_pubspec_manifest_pins(normalized, reader)
+    if ecosystem == "npm":
+        return collect_npm_manifest_pins(normalized, reader)
+    return {}

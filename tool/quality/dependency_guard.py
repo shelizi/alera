@@ -44,6 +44,8 @@ from dependency_guard_manifests import (
     collect_cargo_manifest_pins,
     collect_npm_manifest_pins,
     collect_pubspec_manifest_pins,
+    collect_single_manifest_pins,
+    ecosystem_for_manifest,
 )
 from dependency_guard_registry import (
     ExceptionEntry,
@@ -246,6 +248,88 @@ def _changed_lockfiles(repo_root: Path, base_commit: str, head_ref: str) -> list
     return sorted(found)
 
 
+def _changed_manifests(repo_root: Path, base_commit: str, head_ref: str) -> list[str]:
+    diff_args = ["diff", "--name-only", base_commit]
+    if head_ref != "WORKTREE":
+        diff_args.append(head_ref)
+    tracked = _git(repo_root, diff_args).stdout.splitlines()
+    untracked = _git(repo_root, ["ls-files", "--others", "--exclude-standard"]).stdout.splitlines() if head_ref == "WORKTREE" else []
+    found: list[str] = []
+    for raw in [*tracked, *untracked]:
+        rel = raw.replace("\\", "/").strip()
+        if rel and not is_ignored_path(rel) and ecosystem_for_manifest(rel) is not None and rel not in found:
+            found.append(rel)
+    return sorted(found)
+
+
+def _check_changed_manifests(
+    manifests: list[str],
+    read_base: Callable[[str], str | None],
+    read_head: Callable[[str], str | None],
+    exceptions: list[ExceptionEntry],
+    existing_findings: list[Finding],
+) -> list[Finding]:
+    seen_unpinned = {
+        (f.ecosystem, f.name, f.message)
+        for f in existing_findings
+        if f.rule == "unpinned"
+    }
+    findings: list[Finding] = []
+    for manifest in manifests:
+        ecosystem = ecosystem_for_manifest(manifest)
+        if ecosystem is None:
+            continue
+        head_text = read_head(manifest)
+        if head_text is None:
+            continue
+        base_text = read_base(manifest)
+        try:
+            head_pins = collect_single_manifest_pins(manifest, ecosystem, head_text)
+            base_pins = collect_single_manifest_pins(manifest, ecosystem, base_text) if base_text is not None else {}
+        except (ValueError, json.JSONDecodeError) as error:
+            findings.append(Finding("fail", "unverified", ecosystem, manifest, manifest, "", f"無法確認: failed to parse manifest: {error}"))
+            continue
+        base_pairs = {
+            (pin.name, pin.raw_spec)
+            for pin_list in base_pins.values()
+            for pin in pin_list
+        }
+        for pin_list in head_pins.values():
+            for pin in pin_list:
+                if (pin.name, pin.raw_spec) in base_pairs or pin.is_exact:
+                    continue
+                message = f"{pin.manifest}: {pin.reason}"
+                if (ecosystem, pin.name, message) in seen_unpinned:
+                    continue
+                seen_unpinned.add((ecosystem, pin.name, message))
+                exc = next(
+                    (
+                        entry
+                        for entry in exceptions
+                        if entry.ecosystem == ecosystem
+                        and entry.name == pin.name
+                        and entry.version == pin.raw_spec
+                        and "unpinned" in entry.allow
+                    ),
+                    None,
+                )
+                if exc is not None:
+                    findings.append(
+                        Finding(
+                            "excepted",
+                            "unpinned",
+                            ecosystem,
+                            manifest,
+                            pin.name,
+                            pin.raw_spec,
+                            f"{message} (exception until {exc.expires.isoformat()}: {exc.reason})",
+                        )
+                    )
+                else:
+                    findings.append(Finding("fail", "unpinned", ecosystem, manifest, pin.name, pin.raw_spec, message))
+    return findings
+
+
 def _collect_manifest_pins(lockfile: str, ecosystem: str, reader: Callable[[str], str | None]) -> dict[str, list[ManifestPin]]:
     if ecosystem == "cargo":
         return collect_cargo_manifest_pins(lockfile, reader)
@@ -273,6 +357,7 @@ def run_guard(
     try:
         base_commit = _resolve_base_commit(repo_root, base_ref, head_ref)
         lockfiles = _changed_lockfiles(repo_root, base_commit, head_ref)
+        manifests = _changed_manifests(repo_root, base_commit, head_ref)
     except RuntimeError as error:
         return (1, [], [str(error)])
 
@@ -311,6 +396,15 @@ def run_guard(
             findings.append(Finding("fail", "unverified", ecosystem, lockfile, lockfile, "", f"無法確認: failed to parse manifest for {lockfile}: {error}"))
 
     findings.extend(check_packages(changed_packages, manifest_pins, exceptions, current_time, min_age_days, offline, fetcher))
+    findings.extend(
+        _check_changed_manifests(
+            manifests,
+            lambda rel: _read_git_blob(repo_root, base_commit, rel),
+            read_head,
+            exceptions,
+            findings,
+        )
+    )
     return (1 if any(f.status == "fail" for f in findings) else 0, findings, [])
 
 
