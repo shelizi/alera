@@ -133,6 +133,8 @@ impl HostError {
         if let HostError::Conflict { code, details, .. } = self {
             response["errorCode"] = json!(code);
             response["errorDetails"] = details.clone();
+        } else if let Some(notice) = super::host_notices::notice_of(&self.wire_message()) {
+            response["notice"] = notice;
         }
         response
     }

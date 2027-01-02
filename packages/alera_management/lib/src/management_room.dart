@@ -6,6 +6,7 @@ import 'management_assignment.dart';
 import 'management_cache.dart';
 import 'management_editor_context.dart';
 import 'management_handoff.dart';
+import 'management_host_notice.dart';
 import 'management_lead_approval.dart';
 import 'management_lead_todo.dart';
 import 'management_remote_work.dart';
@@ -92,7 +93,7 @@ ManagementAgentModels managementAgentModels(ManagementJson answer) {
     complete: answer['complete'] == true,
     choosesModel: answer['choosesModel'] == true,
     efforts: _texts(answer['efforts']),
-    problem: answer['problem'] as String?,
+    problem: _problem(answer),
   );
 }
 
@@ -405,6 +406,12 @@ typedef ManagementRoomSent = ({
   ManagementRoomTakeBack? takenBack,
 });
 
+/// The problem of a message in this app's own sentence for its code.
+String? _problem(Map<Object?, Object?> json) => switch (json['problem']) {
+  final String sent => managementHostSentence(json['problemNotice'], sent),
+  _ => null,
+};
+
 class ManagementRoomMessage {
   const ManagementRoomMessage({
     required this.sequence,
@@ -505,7 +512,7 @@ class ManagementRoomMessage {
             (
               target: _target(each),
               delivery: _delivery(each['delivery']),
-              problem: each['problem'] as String?,
+              problem: _problem(each),
               takenBack: _takenBack(each['recall']),
             ),
         ],
@@ -518,7 +525,7 @@ class ManagementRoomMessage {
           ),
           _ => null,
         },
-        problem: json['problem'] as String?,
+        problem: _problem(json),
         createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
         quote: quote is Map
             ? (

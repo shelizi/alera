@@ -132,5 +132,5 @@ Object _terminalHostRequestError(Map<String, Object?> response) {
           : const <String, Object?>{},
     );
   }
-  return StateError(message);
+  return StateError(managementHostSentence(response['notice'], message));
 }

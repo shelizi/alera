@@ -223,6 +223,12 @@ impl ServerActor {
             if message.problem.as_deref() == Some(super::lead_rotation::CONTINUATION) {
                 value["problem"] = Value::Null;
             }
+            let notice = |item| {
+                shown_problem(item).and_then(crate::terminal_host::host_notices::notice_of)
+            };
+            if let Some(notice) = notice(message) {
+                value["problemNotice"] = notice;
+            }
             // A later message to that work is stored without a project.
             let sent_to = message.target.as_ref().map(|it| it.id.as_str());
             if let Some(work) = remote
@@ -249,6 +255,9 @@ impl ServerActor {
                     let mut shown = json!(message.target);
                     shown["delivery"] = json!(message.delivery);
                     shown["problem"] = json!(shown_problem(message));
+                    if let Some(notice) = notice(message) {
+                        shown["problemNotice"] = notice;
+                    }
                     shown["recall"] = json!(recalls.get(&message.id));
                     shown
                 };

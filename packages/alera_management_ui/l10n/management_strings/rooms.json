@@ -1533,5 +1533,235 @@
     "已撤銷「{name}」，但仍有 {count} 項派出的工作在執行。要停止還是保留？",
     "已撤销“{name}”，但仍有 {count} 项派出的工作在执行。要停止还是保留？",
     "「{name}」を取り消しましたが、実行中のタスクが {count} 件残っています。停止しますか、それとも継続しますか？"
+  ],
+  "Sign in to Alera first.": [
+    "請先登入 Alera。",
+    "请先登录 Alera。",
+    "先に Alera にサインインしてください。"
+  ],
+  "This computer is not in the list.": [
+    "清單中沒有這台電腦。",
+    "列表中没有这台电脑。",
+    "このコンピューターは一覧にありません。"
+  ],
+  "Private cloud is disabled. Explicitly enable your own server first.": [
+    "私有雲已停用。請先自行啟用你的伺服器。",
+    "私有云已停用。请先自行启用你的服务器。",
+    "プライベートクラウドは無効です。先にご自身のサーバーを有効にしてください。"
+  ],
+  "This Agent cannot receive work from another computer as terminal input, so it was not started.": [
+    "這個 Agent 無法以終端機輸入接收其他電腦派來的工作，因此未啟動。",
+    "这个 Agent 无法以终端输入接收其他电脑派来的工作，因此未启动。",
+    "この Agent は別のコンピューターの作業をターミナル入力で受け取れないため、開始しませんでした。"
+  ],
+  "Its files are still on their way from the other computer.": [
+    "它的檔案仍在從另一台電腦傳送中。",
+    "它的文件仍在从另一台电脑传送中。",
+    "ファイルはまだ別のコンピューターから転送中です。"
+  ],
+  "The other computer may not give this work out any more.": [
+    "另一台電腦已不能再派出這項工作。",
+    "另一台电脑已不能再派出这项工作。",
+    "別のコンピューターはこの作業を依頼できなくなりました。"
+  ],
+  "Alera on the other computer cannot send files back yet. Update it there.": [
+    "另一台電腦的 Alera 還不能回傳檔案，請在那台更新。",
+    "另一台电脑的 Alera 还不能回传文件，请在那台更新。",
+    "別のコンピューターの Alera はまだファイルを返送できません。そちらで更新してください。"
+  ],
+  "This work was given to the Agent in the group chat, so it stays there.": [
+    "這項工作是在群組聊天派給 Agent 的，因此留在那裡。",
+    "这项工作是在群聊中派给 Agent 的，因此留在那里。",
+    "この作業はグループチャットで Agent に依頼されたため、そこに残ります。"
+  ],
+  "A message to a worker can have 4096 bytes.": [
+    "給 Worker 的訊息最多 4096 位元組。",
+    "给 Worker 的消息最多 4096 字节。",
+    "Worker へのメッセージは 4096 バイトまでです。"
+  ],
+  "Attachments could not be read.": [
+    "無法讀取附件。",
+    "无法读取附件。",
+    "添付ファイルを読み込めませんでした。"
+  ],
+  "This difference is no longer kept.": [
+    "這份差異已不再保留。",
+    "这份差异已不再保留。",
+    "この差分は保持されていません。"
+  ],
+  "This Terminal is not running there.": [
+    "那裡沒有正在執行的這個終端機。",
+    "那里没有正在运行的这个终端。",
+    "このターミナルはそこでは実行されていません。"
+  ],
+  "This Terminal has not reported an Agent, so it is not closed.": [
+    "這個終端機沒有回報 Agent，因此未關閉。",
+    "这个终端没有汇报 Agent，因此未关闭。",
+    "このターミナルは Agent を報告していないため、閉じていません。"
+  ],
+  "Bot not found": [
+    "找不到 Bot",
+    "找不到 Bot",
+    "Bot が見つかりません"
+  ],
+  "The Terminal of the Agent did not open.": [
+    "Agent 的終端機沒有開啟。",
+    "Agent 的终端没有打开。",
+    "Agent のターミナルが開きませんでした。"
+  ],
+  "Waits until the Bot has finished what it does now.": [
+    "等 Bot 完成目前的工作後再送出。",
+    "等 Bot 完成当前的工作后再发送。",
+    "Bot が現在の作業を終えるまで待ちます。"
+  ],
+  "Waits until the reopened Agent says that it is ready.": [
+    "等重新開啟的 Agent 回報就緒後再送出。",
+    "等重新打开的 Agent 汇报就绪后再发送。",
+    "開き直した Agent の準備完了を待ちます。"
+  ],
+  "Wait for the current response, or cancel it, before changing the model.": [
+    "請等目前的回應完成或取消後，再更換模型。",
+    "请等当前的回复完成或取消后，再更换模型。",
+    "モデルを変える前に、現在の応答を待つか中止してください。"
+  ],
+  "The Agent does not offer this choice.": [
+    "Agent 沒有提供這個選項。",
+    "Agent 没有提供这个选项。",
+    "Agent はこの選択肢を提供していません。"
+  ],
+  "The choice could not be saved.": [
+    "無法儲存這個選擇。",
+    "无法保存这个选择。",
+    "選択を保存できませんでした。"
+  ],
+  "This Bot preview needs the confirmation control in a supported app.": [
+    "這個 Bot 預覽需要在支援的 App 中使用確認按鈕。",
+    "这个 Bot 预览需要在支持的应用中使用确认按钮。",
+    "この Bot プレビューは対応アプリの確認ボタンが必要です。"
+  ],
+  "This card sends words to an Agent. Use its send button in a current app.": [
+    "這張卡片會傳送文字給 Agent，請用新版 App 的傳送按鈕。",
+    "这张卡片会向 Agent 发送文字，请用新版应用的发送按钮。",
+    "このカードは Agent に文章を送ります。最新アプリの送信ボタンを使ってください。"
+  ],
+  "This question has fixed choices.": [
+    "這個問題只能從固定選項中選。",
+    "这个问题只能从固定选项中选择。",
+    "この質問は決まった選択肢から選びます。"
+  ],
+  "Question not found": [
+    "找不到問題",
+    "找不到问题",
+    "質問が見つかりません"
+  ],
+  "Bot preview not found.": [
+    "找不到 Bot 預覽。",
+    "找不到 Bot 预览。",
+    "Bot プレビューが見つかりません。"
+  ],
+  "The selected Agent is no longer valid.": [
+    "選取的 Agent 已失效。",
+    "所选 Agent 已失效。",
+    "選択した Agent は無効になりました。"
+  ],
+  "Agent availability could not be checked.": [
+    "無法確認 Agent 是否可用。",
+    "无法确认 Agent 是否可用。",
+    "Agent が利用できるか確認できませんでした。"
+  ],
+  "The selected Agent is no longer available on this computer.": [
+    "選取的 Agent 在這台電腦上已無法使用。",
+    "所选 Agent 在这台电脑上已无法使用。",
+    "選択した Agent はこのコンピューターで利用できなくなりました。"
+  ],
+  "The Agent's model is no longer available. Nothing was created.": [
+    "Agent 的模型已無法使用，沒有建立任何項目。",
+    "Agent 的模型已无法使用，没有创建任何内容。",
+    "Agent のモデルが利用できないため、何も作成していません。"
+  ],
+  "The Agent's thinking level is no longer available. Nothing was created.": [
+    "Agent 的思考層級已無法使用，沒有建立任何項目。",
+    "Agent 的思考级别已无法使用，没有创建任何内容。",
+    "Agent の思考レベルが利用できないため、何も作成していません。"
+  ],
+  "Only Bots can get a message together.": [
+    "只有 Bot 可以一起收到同一則訊息。",
+    "只有 Bot 可以一起收到同一条消息。",
+    "同じメッセージをまとめて受け取れるのは Bot だけです。"
+  ],
+  "Workspace not found in this project.": [
+    "這個專案中找不到 Workspace。",
+    "这个项目中找不到工作区。",
+    "このプロジェクトに Workspace が見つかりません。"
+  ],
+  "A message can go to 10 Bots at most.": [
+    "一則訊息最多傳給 10 個 Bot。",
+    "一条消息最多发给 10 个 Bot。",
+    "メッセージは最大 10 個の Bot に送れます。"
+  ],
+  "A note is for nobody.": [
+    "備註不指定收件對象。",
+    "备注不指定接收者。",
+    "メモには宛先がありません。"
+  ],
+  "This Bot is no longer available.": [
+    "這個 Bot 已無法使用。",
+    "这个 Bot 已无法使用。",
+    "この Bot は利用できなくなりました。"
+  ],
+  "Only your own message to an Agent can be taken back.": [
+    "只能收回自己傳給 Agent 的訊息。",
+    "只能撤回自己发给 Agent 的消息。",
+    "取り消せるのは自分が Agent に送ったメッセージだけです。"
+  ],
+  "This message never arrived, so there is nothing to take back.": [
+    "這則訊息沒有送達，因此沒有可收回的內容。",
+    "这条消息没有送达，因此没有可撤回的内容。",
+    "このメッセージは届いていないため、取り消すものがありません。"
+  ],
+  "The Agent has finished, so it cannot be asked any more.": [
+    "Agent 已結束，無法再向它提出要求。",
+    "Agent 已结束，无法再向它提出请求。",
+    "Agent は終了したため、もう依頼できません。"
+  ],
+  "The Agent was already asked to ignore this message.": [
+    "已經請 Agent 忽略這則訊息。",
+    "已经请 Agent 忽略这条消息。",
+    "このメッセージを無視するよう Agent に依頼済みです。"
+  ],
+  "The Agent still shows this question in its Terminal. Answer it there or here.": [
+    "Agent 的終端機仍顯示這個問題，請在那裡或這裡回答。",
+    "Agent 的终端仍显示这个问题，请在那里或这里回答。",
+    "Agent のターミナルにこの質問が表示されています。そちらかここで答えてください。"
+  ],
+  "Only the lead can withdraw what others asked.": [
+    "只有 Lead 可以撤回其他人提出的問題。",
+    "只有 Lead 可以撤回其他人提出的问题。",
+    "他の人の質問を取り下げられるのは Lead だけです。"
+  ],
+  "An Agent shows this question in its Terminal and waits for it, so it cannot be withdrawn. Only the user answers it.": [
+    "有 Agent 在終端機顯示這個問題並等待回答，因此不能撤回，只能由使用者回答。",
+    "有 Agent 在终端显示这个问题并等待回答，因此不能撤回，只能由用户回答。",
+    "Agent がターミナルでこの質問の回答を待っているため、取り下げられません。回答できるのはユーザーだけです。"
+  ],
+  "Profile not allowed.": [
+    "不允許使用這個 Profile。",
+    "不允许使用这个 Profile。",
+    "この Profile は許可されていません。"
+  ],
+  "Only a worker can be interrupted.": [
+    "只有 Worker 可以中斷。",
+    "只有 Worker 可以中断。",
+    "中断できるのは Worker だけです。"
+  ],
+  "Only an Agent in a Terminal can be interrupted. The Bot gets the message by itself.": [
+    "只有終端機中的 Agent 可以中斷，Bot 會自行收到訊息。",
+    "只有终端中的 Agent 可以中断，Bot 会自行收到消息。",
+    "中断できるのはターミナルの Agent だけです。Bot にはそのままメッセージが届きます。"
+  ],
+  "The message cannot be sent now.": [
+    "目前無法傳送訊息。",
+    "目前无法发送消息。",
+    "今はメッセージを送信できません。"
   ]
 }

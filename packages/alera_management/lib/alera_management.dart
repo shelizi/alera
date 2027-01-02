@@ -11,6 +11,7 @@ export 'src/management_editor_context.dart';
 export 'src/management_external_work.dart';
 export 'src/management_file_link.dart';
 export 'src/management_handoff.dart';
+export 'src/management_host_notice.dart';
 export 'src/management_lead_approval.dart';
 export 'src/management_lead_todo.dart';
 export 'src/management_places.dart';

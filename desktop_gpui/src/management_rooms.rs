@@ -821,6 +821,32 @@ fn known(value: &Value, key: &str) -> Option<String> {
     text.map(str::to_owned)
 }
 
+/// The problem of a message in this app's own sentence for its code, so that a
+/// Host that words it differently is still translated.
+fn problem_of(value: &Value) -> Option<String> {
+    let sent = known(value, "problem")?;
+    let notice = &value["problemNotice"];
+    let words = notice["code"].as_str().and_then(host_sentence);
+    let Some(words) = words else {
+        return Some(sent);
+    };
+    match notice["params"]["name"].as_str() {
+        Some(name) => Some(words.replace("{name}", name)),
+        None if words.contains("{name}") => Some(sent),
+        None => Some(words.to_owned()),
+    }
+}
+
+fn host_sentence(code: &str) -> Option<&'static str> {
+    static CATALOG: std::sync::OnceLock<std::collections::BTreeMap<String, String>> =
+        std::sync::OnceLock::new();
+    let catalog = CATALOG.get_or_init(|| {
+        let text = include_str!("../../rust/alera-cli/src/terminal_host/host_notices.json");
+        serde_json::from_str(text).unwrap_or_default()
+    });
+    catalog.get(code).map(String::as_str)
+}
+
 fn target_of(target: &Value) -> Option<RoomTarget> {
     known(target, "id").map(|id| RoomTarget {
         bot: target["kind"] == "bot",
@@ -841,7 +867,7 @@ fn sent_to(value: &Value) -> Option<RoomSent> {
     Some(RoomSent {
         target: target_of(value)?,
         delivery: known(value, "delivery"),
-        problem: known(value, "problem"),
+        problem: problem_of(value),
         taken_back: taken_back(&value["recall"]),
     })
 }
@@ -945,7 +971,7 @@ impl RoomMessage {
                 .filter_map(sent_to)
                 .collect(),
             delivery: known(value, "delivery"),
-            problem: known(value, "problem"),
+            problem: problem_of(value),
             created_at: known(value, "createdAt"),
             question: RoomQuestions::read(&value["question"]),
             quote: known(&value["quote"], "text").map(|text| {
