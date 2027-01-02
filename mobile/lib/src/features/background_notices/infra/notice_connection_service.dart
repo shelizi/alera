@@ -4,10 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 
-/// The Android service that keeps the app running without a screen.
+/// What the phone offers to tell its user about the group chats.
 abstract interface class NoticeConnectionService {
-  /// Only Android offers it.
+  /// Android and iOS offer notices.
   bool get isSupported;
+
+  /// Only Android keeps the app and its connections alive after it was left.
+  bool get staysConnected;
 
   /// The phone asks to look at the connections. Timers stand still while it
   /// dozes.
@@ -56,6 +59,8 @@ class AndroidNoticeConnectionService implements NoticeConnectionService {
 
   @override
   bool get isSupported => defaultTargetPlatform == TargetPlatform.android;
+  @override
+  bool get staysConnected => isSupported;
   @override
   Stream<void> get looks => _looks.stream;
   @override

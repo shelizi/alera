@@ -5,9 +5,12 @@ import 'package:alera_mobile/src/features/background_notices/infra/background_no
 import 'package:alera_mobile/src/features/background_notices/infra/notice_connection_service.dart';
 import 'package:alera_mobile/src/features/background_notices/infra/room_notice_board.dart';
 
-/// An Android phone as far as background notices need one.
+/// A phone as far as background notices need one, an Android one unless
+/// [staysConnected] is turned off.
 class FakeNoticePhone
     implements NoticeConnectionService, RoomNoticeBoard, BackgroundNoticeStore {
+  @override
+  bool staysConnected = true;
   bool permits = true;
   bool starts = true;
   bool locked = false;

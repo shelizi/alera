@@ -1,4 +1,5 @@
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+import 'package:alera_mobile/src/app/share_sheet_anchor.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/core/logging/mobile_logger.dart';
 import 'package:flutter/material.dart';
@@ -37,6 +38,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
         ShareParams(
           files: <XFile>[for (final file in files) XFile(file.path)],
           subject: 'Alera Mobile Logs',
+          sharePositionOrigin: shareSheetAnchor(),
         ),
       );
     } on Object catch (error) {

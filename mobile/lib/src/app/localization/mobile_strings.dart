@@ -293,6 +293,12 @@ const mobileStrings = <String, List<String>>{
     'Alera 会继续尝试连接你的电脑。',
     'Alera はコンピューターへの接続を試し続けます。',
   ],
+  'Alera tells you what happened in the group chat while it is open, and what you missed when you come back.':
+      [
+        'Alera 開啟時會告訴你群聊發生的事，回到 Alera 時也會補上錯過的。',
+        'Alera 打开时会告诉你群聊发生的事，回到 Alera 时也会补上错过的。',
+        'Alera を開いている間はグループチャットの出来事を知らせ、戻ったときには見逃した分も知らせます。',
+      ],
   'Alera {version} is available. Downloading opens the APK in your device\'s browser, and Android asks to install it.':
       [
         'Alera {version} 已推出。下載會在裝置瀏覽器開啟 APK，Android 將詢問是否安裝。',
@@ -3574,6 +3580,11 @@ const mobileStrings = <String, List<String>>{
     'Hard — 追跡ファイルを置換',
   ],
   'Has not finished signing in': ['尚未完成登入', '尚未完成登录', 'サインインが完了していません'],
+  'Hear from the group chat while Alera is open': [
+    'Alera 開啟時接收群聊消息',
+    'Alera 打开时接收群聊消息',
+    'Alera を開いている間、グループチャットの知らせを受け取ります',
+  ],
   'Heartbeat Interval (Seconds)': ['心跳間隔（秒）', '心跳间隔（秒）', 'ハートビート間隔（秒）'],
   'Hidden': ['已隱藏', '已隐藏', '非表示'],
   'Hidden ({count})': ['已隱藏（{count}）', '已隐藏（{count}）', '非表示（{count}）'],
@@ -4018,6 +4029,11 @@ const mobileStrings = <String, List<String>>{
   'Keep All Local': ['全部保留本機', '全部保留本地', 'すべてローカルを保持'],
   'Keep All Remote': ['全部保留遠端', '全部保留远程', 'すべてリモートを保持'],
   'Keep Local': ['保留本機', '保留本地', 'ローカルを保持'],
+  'Keep Message Text After Leaving': [
+    '離開後保留訊息內容',
+    '离开后保留消息内容',
+    '離れた後もメッセージ本文を残す',
+  ],
   'Keep Remote': ['保留遠端', '保留远程', 'リモートを保持'],
   'Keep editing': ['繼續編輯', '继续编辑', '編集を続ける'],
   'Keep file extensions': ['保留副檔名', '保留副文件名', '拡張子を保持'],
@@ -5072,7 +5088,9 @@ const mobileStrings = <String, List<String>>{
     '適用が必要な内容はありません。',
   ],
   'Notification permission is off': ['通知權限已關閉', '通知权限已关闭', '通知権限がオフです'],
+  'Notifications': ['通知', '通知', '通知'],
   'Notify About': ['通知項目', '通知项目', '通知する内容'],
+  'Notify Me': ['通知我', '通知我', '通知する'],
   'Notify On Success': ['成功時通知', '成功时通知', '成功時に通知'],
   'Now': ['現在', '现在', '現在'],
   'Numbering': ['編號', '编号', '連番'],
@@ -8725,6 +8743,12 @@ const mobileStrings = <String, List<String>>{
     '关闭时，锁定的手机只显示谁有新消息。',
     'オフの場合、ロック中は誰からの新着かだけを表示します。',
   ],
+  'When off, notifications show only who has news once you leave Alera or lock the phone.':
+      [
+        '關閉時，離開 Alera 或鎖定手機後，通知只顯示誰有消息。',
+        '关闭时，离开 Alera 或锁定手机后，通知只显示谁有消息。',
+        'オフの場合、Alera を離れるか端末をロックすると、通知には誰からの知らせかだけが表示されます。',
+      ],
   'Whole word': ['完整單字', '全词匹配', '単語全体'],
   'Without the desktop app, use the offer from the alera mobile --json pairing create command.':
       [
@@ -8922,6 +8946,12 @@ const mobileStrings = <String, List<String>>{
   'fx Status': ['fx 狀態', 'fx 状态', 'fx ステータス'],
   'heading': ['標題', '标题', '見出し'],
   'high': ['高', '高', '高'],
+  'iOS suspends Alera shortly after you leave it, so nothing arrives while it stays closed. Push notifications need a paid Apple developer account, which this build does not have.':
+      [
+        '離開 Alera 不久後 iOS 就會暫停它，所以沒開著時收不到任何通知。推播通知需要付費的 Apple 開發者帳號，這個版本沒有。',
+        '离开 Alera 不久后 iOS 就会暂停它，所以没打开时收不到任何通知。推送通知需要付费的 Apple 开发者账号，这个版本没有。',
+        'Alera を離れるとまもなく iOS が停止させるため、閉じている間は何も届きません。プッシュ通知には有料の Apple 開発者アカウントが必要で、このビルドにはありません。',
+      ],
   'low': ['低', '低', '低'],
   'medium': ['中', '中', '中'],
   'modified': ['已修改', '已修改', '変更'],
