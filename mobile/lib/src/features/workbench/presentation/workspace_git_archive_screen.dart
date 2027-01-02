@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_archive.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_archive_download.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_file_size_label.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
@@ -216,12 +217,6 @@ class _WorkspaceGitArchiveScreenState
     }
   }
 
-  String _size(int bytes) => bytes < 1024
-      ? '$bytes B'
-      : bytes < 1024 * 1024
-      ? '${(bytes / 1024).toStringAsFixed(1)} KiB'
-      : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
-
   @override
   Widget build(BuildContext context) {
     final total = _total;
@@ -281,7 +276,9 @@ class _WorkspaceGitArchiveScreenState
                   value: total == null ? null : _received / total,
                 ),
                 if (total != null)
-                  Text('${_size(_received)} / ${_size(total)}'),
+                  Text(
+                    '${mobileBinarySizeLabel(_received)} / ${mobileBinarySizeLabel(total)}',
+                  ),
                 OutlinedButton(
                   onPressed: _cancel
                       ? null
@@ -306,7 +303,7 @@ class _WorkspaceGitArchiveScreenState
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.archive_outlined),
                   title: Text(_ready!.uri.pathSegments.last),
-                  subtitle: Text(_size(total ?? 0)),
+                  subtitle: Text(mobileBinarySizeLabel(total ?? 0)),
                 ),
                 FilledButton.icon(
                   onPressed: _sharing ? null : _share,

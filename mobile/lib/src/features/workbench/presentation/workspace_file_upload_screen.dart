@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 import 'package:alera_mobile/src/features/workbench/application/prompt_attachment_providers.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_file_size_label.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
 import 'package:alera_mobile/src/features/workbench/infra/prompt_file_picker.dart';
 import 'package:alera_mobile/src/features/workbench/infra/workspace_batch_file_picker.dart';
@@ -315,12 +316,6 @@ class _WorkspaceFileUploadScreenState
     });
   }
 
-  String _size(int bytes) => bytes < 1024
-      ? '$bytes B'
-      : bytes < 1024 * 1024
-      ? '${(bytes / 1024).toStringAsFixed(1)} KiB'
-      : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
-
   @override
   Widget build(BuildContext context) {
     ref.listen(
@@ -362,7 +357,7 @@ class _WorkspaceFileUploadScreenState
                 ),
               if (source != null) ...[
                 Text(source.name),
-                Text(_size(source.sizeBytes)),
+                Text(mobileBinarySizeLabel(source.sizeBytes)),
                 const SizedBox(height: 12),
                 TextField(
                   key: const ValueKey('workspace-upload-name'),
@@ -397,7 +392,7 @@ class _WorkspaceFileUploadScreenState
                             context,
                             'Verifying SHA-256 and publishing…',
                           )
-                        : '${_size(_received)} / ${_size(source.sizeBytes)}',
+                        : '${mobileBinarySizeLabel(_received)} / ${mobileBinarySizeLabel(source.sizeBytes)}',
                   ),
                   TextButton(
                     onPressed: _committing ? null : _cancel,

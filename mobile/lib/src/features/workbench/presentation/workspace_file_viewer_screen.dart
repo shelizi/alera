@@ -13,6 +13,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_preview_reader.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_image_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_markdown_preview.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_file_size_label.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_markdown_document.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_file_export.dart';
@@ -1454,7 +1455,7 @@ class _WorkspaceFileViewerScreenState
                               child: Tooltip(
                                 message: preview.relativePath,
                                 child: Text(
-                                  '${preview.relativePath} · ${_fileSize(preview.totalBytes)}',
+                                  '${preview.relativePath} · ${mobileBinarySizeLabel(preview.totalBytes)}',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: Theme.of(context).textTheme.bodySmall
@@ -1647,10 +1648,4 @@ class _WorkspaceFileViewerScreenState
       },
     );
   }
-
-  String _fileSize(int bytes) => bytes < 1024
-      ? '$bytes B'
-      : bytes < 1024 * 1024
-      ? '${(bytes / 1024).toStringAsFixed(1)} KiB'
-      : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
 }

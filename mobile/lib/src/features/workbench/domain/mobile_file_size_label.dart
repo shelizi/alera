@@ -14,3 +14,11 @@ String mobileFileSizeLabel(int bytes) {
       : value.toStringAsFixed(1);
   return '$text ${units[unit]}';
 }
+
+/// The size of a file in a transfer or a preview, such as `13.4 KiB`. It stops
+/// at MiB, which is what those screens have always shown.
+String mobileBinarySizeLabel(int bytes) => bytes < 1024
+    ? '$bytes B'
+    : bytes < 1024 * 1024
+    ? '${(bytes / 1024).toStringAsFixed(1)} KiB'
+    : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
