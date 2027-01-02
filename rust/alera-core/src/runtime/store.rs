@@ -294,6 +294,12 @@ impl RuntimeStore {
         {
             sqlx::query(*statement).execute(&self.pool).await?;
         }
+        self.ensure_column(
+            "mergeBatches",
+            "requireHandsOn",
+            "INTEGER NOT NULL DEFAULT 0",
+        )
+        .await?;
         for statement in super::project_clone_job_store::PROJECT_CLONE_JOB_SCHEMA {
             sqlx::query(*statement).execute(&self.pool).await?;
         }

@@ -497,7 +497,7 @@ fn restore_head_checkout(repo: &Repository, head: &git2::Commit<'_>) {
 
 fn batch_json(batch: &MergeBatch, branches: Option<usize>) -> Value {
     json!({"batchId":&batch.id,"title":&batch.title,"projectId":&batch.project_id,
-        "createdAt":batch.created_at,"updatedAt":batch.updated_at,"branches":branches})
+        "requireHandsOn":batch.require_hands_on,"createdAt":batch.created_at,"updatedAt":batch.updated_at,"branches":branches})
 }
 
 fn check_json(check: &MergeCheck) -> Value {
@@ -650,6 +650,7 @@ impl ServerActor {
         generation: &str,
         title: String,
         project_id: Option<String>,
+        require_hands_on: bool,
     ) -> HostResult<Value> {
         let bot = self
             .merge_lead(generation, tokio::time::Instant::now())
@@ -668,7 +669,13 @@ impl ServerActor {
         }
         let batch = self
             .runtime_store
-            .create_merge_batch(&bot, &title, project_id.as_deref(), Utc::now())
+            .create_merge_batch(
+                &bot,
+                &title,
+                project_id.as_deref(),
+                require_hands_on,
+                Utc::now(),
+            )
             .await
             .map_err(stored)?;
         Ok(
@@ -969,7 +976,7 @@ impl MergeLead {
         }
         Ok(
             json!({"kind":"mergeBatch","batchId":&batch.id,"title":&batch.title,
-            "projectId":&batch.project_id,"total":branches.len(),"mergeable":mergeable,
+            "projectId":&batch.project_id,"requireHandsOn":batch.require_hands_on,"total":branches.len(),"mergeable":mergeable,
             "branches":items,"next":next}),
         )
     }

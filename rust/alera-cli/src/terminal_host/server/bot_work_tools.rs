@@ -162,8 +162,13 @@ impl ServerActor {
             WorkRequest::ProposeBotCreation(draft) => {
                 self.propose_bot_creation(generation, draft).await
             }
-            WorkRequest::CreateMergeBatch { title, project_id } => {
-                self.create_merge_batch(generation, title, project_id).await
+            WorkRequest::CreateMergeBatch {
+                title,
+                project_id,
+                require_hands_on,
+            } => {
+                self.create_merge_batch(generation, title, project_id, require_hands_on)
+                    .await
             }
             WorkRequest::ListMergeBatches => self.list_merge_batches(generation).await,
             // Their repository work is done beside the server.
