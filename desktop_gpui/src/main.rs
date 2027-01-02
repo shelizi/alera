@@ -210,6 +210,7 @@ mod native_workspace_switch_smoke;
 mod native_workspace_unsaved_files_ui;
 mod native_worktree_progress_ui;
 mod native_worktree_removal_dialog_ui;
+mod native_delete_question;
 mod pasted_picture;
 mod quick_open_ui;
 mod win_ime;

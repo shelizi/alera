@@ -655,16 +655,10 @@ impl Workbench {
                 .iter()
                 .find(|tag| workspace.tag_ids.contains(&tag.id))
             {
-                let key = format!("tag:{}", tag.id);
-                let confirmed = self.sidebar_pending_action.as_deref() == Some(key.as_str());
                 rows.push(
                     SidebarModalRow::new(
                         "Danger zone",
-                        if confirmed {
-                            "Confirm delete assigned tag globally"
-                        } else {
-                            "Delete assigned tag globally (confirm)"
-                        },
+                        "Delete assigned tag globally…",
                         SidebarModalAction::Workspace(SidebarWorkspaceAction::DeleteTag {
                             id: tag.id.clone(),
                         }),
@@ -673,16 +667,10 @@ impl Workbench {
                 );
             }
             if let Some(section) = &workspace.section_id {
-                let key = format!("section:{section}");
-                let confirmed = self.sidebar_pending_action.as_deref() == Some(key.as_str());
                 rows.push(
                     SidebarModalRow::new(
                         "Danger zone",
-                        if confirmed {
-                            "Confirm delete current section"
-                        } else {
-                            "Delete current section (confirm)"
-                        },
+                        "Delete current section…",
                         SidebarModalAction::Workspace(SidebarWorkspaceAction::DeleteSection {
                             id: section.clone(),
                         }),
