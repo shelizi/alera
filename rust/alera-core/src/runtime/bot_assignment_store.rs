@@ -33,7 +33,7 @@ pub const BOT_PAUSED_BY_USER: &str = "user";
 pub const BOT_WORKTREE_BUSY: &str = "bot_worktree_already_assigned";
 
 const MAX_TITLE: usize = 80;
-const MAX_TASK_BYTES: usize = 32 * 1024;
+pub const MAX_TASK_BYTES: usize = 32 * 1024;
 const MAX_REPORT_BYTES: usize = 4096;
 const MAX_ERROR_CHARS: usize = 1000;
 const MAX_EVIDENCE_CHARS: usize = 2000;
@@ -224,6 +224,16 @@ async fn count_failure(connection: &mut SqliteConnection, bot: &str) -> Result<(
         .bind(bot).execute(&mut *connection).await?;
     sqlx::query("UPDATE botDispatchState SET pausedReason='consecutiveFailures' WHERE botId=? AND consecutiveFailures>=? AND pausedReason IS NULL")
         .bind(bot).bind(MAX_BOT_FAILURES_IN_A_ROW).execute(connection).await?;
+    Ok(())
+}
+
+/// Takes back the count of a start that was Alera's own attempt, not the Bot's.
+pub(super) async fn forget_one_failure(connection: &mut SqliteConnection, bot: &str) -> Result<()> {
+    sqlx::query("UPDATE botDispatchState SET consecutiveFailures=MAX(consecutiveFailures-1,0),pausedReason=CASE WHEN pausedReason='consecutiveFailures' AND consecutiveFailures-1<? THEN NULL ELSE pausedReason END WHERE botId=?")
+        .bind(MAX_BOT_FAILURES_IN_A_ROW)
+        .bind(bot)
+        .execute(connection)
+        .await?;
     Ok(())
 }
 

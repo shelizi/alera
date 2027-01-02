@@ -542,6 +542,64 @@ async fn propose_agent_message_follows_idle_unfollowed_agent_on_delivery_once() 
     assert_eq!(wakes(&fixture).await, 1);
 }
 
+#[tokio::test]
+async fn a_restricted_bot_cannot_give_an_idle_agent_new_work() {
+    let native = id();
+    let mut fixture = own(&native).await;
+    fixture.actor.rooms.enabled = true;
+    hook(&mut fixture, "claude", &native, "Stop", "Ready").await;
+    let followed = tool(&mut fixture, "alera.follow_agent", target())
+        .await
+        .unwrap();
+    fixture
+        .actor
+        .runtime_store
+        .set_metadata("agents.restrictDispatch", "1")
+        .await
+        .unwrap();
+    let mut typed = fixture
+        .actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .capture_test_input();
+
+    // By its Terminal, and by its assignment also without a title.
+    let mut request = target();
+    request["text"] = json!("Run the checks");
+    let by_terminal = tool(&mut fixture, "alera.propose_agent_message", request).await;
+    assert!(by_terminal.is_err(), "{by_terminal:?}");
+    let by_assignment = tool(
+        &mut fixture,
+        "alera.message_worker",
+        json!({"assignmentId":followed["assignmentId"],"text":"Run the checks"}),
+    )
+    .await;
+    assert!(by_assignment.is_err(), "{by_assignment:?}");
+    assert!(typed().is_none());
+}
+
+#[tokio::test]
+async fn naming_an_agent_is_recorded_also_when_nothing_is_restricted() {
+    let native = id();
+    let mut fixture = own(&native).await;
+    fixture.actor.rooms.enabled = true;
+    let followed = tool(&mut fixture, "alera.follow_agent", target())
+        .await
+        .unwrap();
+    let work_id = followed["assignmentId"].as_str().unwrap().to_owned();
+    tool(
+        &mut fixture,
+        "alera.message_worker",
+        json!({"assignmentId":work_id,"text":"Go on","userNamedAgentMessageId":id()}),
+    )
+    .await
+    .unwrap();
+    let store = &fixture.actor.runtime_store;
+    let (user_named, _) = store.bot_assignment_dispatch_meta(&work_id).await.unwrap();
+    assert!(user_named);
+}
+
 #[path = "agent_child_hook_tests.rs"]
 mod child_hooks;
 

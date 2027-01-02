@@ -329,6 +329,7 @@ impl ServerActor {
                 {
                     let target =
                         self.capture_management_agent_input(target.workspace, &tab_id, &handle)?;
+                    self.check_new_terminal_work(generation, &handle).await?;
                     ManagementAction::AgentMessage {
                         target,
                         title: None,
@@ -1147,6 +1148,7 @@ impl ServerActor {
                     .await
                     .map(Some);
             }
+            self.check_new_terminal_work(generation, handle).await?;
             return Ok(None);
         }
         if !session.running() {
@@ -1164,6 +1166,7 @@ impl ServerActor {
             .capture_management_agent_input(workspace, tab_id, handle)
             .is_ok()
         {
+            self.check_new_terminal_work(generation, handle).await?;
             return Ok(None);
         }
         let is_agent = self.agent_presence.get(handle).is_some()

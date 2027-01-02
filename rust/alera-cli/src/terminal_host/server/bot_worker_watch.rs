@@ -306,9 +306,8 @@ impl ServerActor {
                     store.consume_bot_wake(&wake.id).await?;
                     return Ok(None);
                 };
-                if pause.resumed_at.is_some()
-                    && pause.handover_state.as_deref() != Some("handedOver")
-                {
+                let handover = store.quota_handover_of(&item.id).await?;
+                if pause.resumed_at.is_some() && handover.is_none() {
                     store.consume_bot_wake(&wake.id).await?;
                     return Ok(None);
                 }
@@ -317,6 +316,7 @@ impl ServerActor {
                     &pause,
                     false,
                     auto_resume,
+                    handover.as_ref(),
                 )))
             }
             BotWakeCause::QuotaMenuOpen => {
@@ -329,7 +329,7 @@ impl ServerActor {
                     return Ok(None);
                 }
                 Ok(Some(super::bot_quota_recovery::quota_wake_detail(
-                    &pause, true, true,
+                    &pause, true, true, None,
                 )))
             }
             _ => Ok(Some(String::new())),

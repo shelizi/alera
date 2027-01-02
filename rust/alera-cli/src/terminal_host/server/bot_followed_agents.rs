@@ -14,8 +14,8 @@ use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentState, FollowedActivity, FollowedTerminal, NewBotAssignment, RoomDelivery, RoomTargetKind, TitledWork, Workspace,
-    FOLLOWED_AGENT,
+    BotAssignment, BotAssignmentState, FollowedActivity, FollowedTerminal, NewBotAssignment,
+    RoomDelivery, RoomTargetKind, TitledWork, Workspace, FOLLOWED_AGENT,
 };
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
@@ -196,7 +196,11 @@ impl ServerActor {
             .map_err(action_error)?
             .ok_or_else(|| HostError::state("Only a chat of a Bot can follow an Agent."))?;
         if self.agent_presence.get(handle).is_none()
-            && self.sessions.get(handle).and_then(|live| live.unreported_agent()).is_none()
+            && self
+                .sessions
+                .get(handle)
+                .and_then(|live| live.unreported_agent())
+                .is_none()
         {
             return Err(HostError::state(
                 "This Terminal has not reported an Agent, so it cannot be followed.",
@@ -243,7 +247,9 @@ impl ServerActor {
                     && session.tab_id == tab_id
             })
             .ok_or_else(|| HostError::state("This Terminal is not running there."))?;
-        let agent = session.unreported_agent().map(str::to_owned)
+        let agent = session
+            .unreported_agent()
+            .map(str::to_owned)
             .or_else(|| self.agent_in(handle))
             .ok_or_else(|| HostError::state("There is no Agent in this Terminal."))?;
         let presence = self.agent_presence.get(handle);
@@ -357,15 +363,30 @@ impl ServerActor {
     ) -> HostResult<Value> {
         let store = self.runtime_store.clone();
         self.own_assignment(generation, id).await?;
-        // Accepted work may go on under another ID.
-        let id = &store.newest_continuation(id).await.map_err(stored)?;
+        // Accepted work may go on under another ID, and handed over work does.
+        let forwarded = store
+            .quota_handover_of(id)
+            .await
+            .map_err(stored)?
+            .is_some()
+            .then_some(id);
+        let id = &store.latest_successor(id).await.map_err(stored)?;
         let item = self.own_assignment(generation, id).await?;
         let accepted = item.state == BotAssignmentState::Accepted;
         let idle_followed = item.profile_id == FOLLOWED_AGENT
-            && item.session_id.as_deref().and_then(|handle| self.agent_presence.get(handle))
+            && item
+                .session_id
+                .as_deref()
+                .and_then(|handle| self.agent_presence.get(handle))
                 .is_none_or(|presence| presence.state == AgentPresenceState::Done);
-        let new_work = accepted || idle_followed
-            || (item.state == BotAssignmentState::Reported && title.is_some());
+        // What Alera dispatched was checked then, and what goes on from accepted
+        // work is that work. Only an idle Agent of the user gets new work here.
+        let continuation = !store
+            .continued_assignments(&[id.as_str()])
+            .await
+            .map_err(stored)?
+            .is_empty();
+        let new_work = idle_followed && !accepted && !continuation;
         let exception = if new_work && !item.is_of_a_bot() {
             let chat = self
                 .management_agent
@@ -443,7 +464,8 @@ impl ServerActor {
         if let Some(title) = title {
             match (&item.tab_id, &item.session_id) {
                 (Some(tab), Some(session)) if !item.is_of_a_bot() => {
-                    self.await_title((tab, session), Some(&message.id), text, title).await;
+                    self.await_title((tab, session), Some(&message.id), text, title)
+                        .await;
                 }
                 _ => {
                     let work = TitledWork::OfBot(&item.id);
@@ -520,6 +542,18 @@ impl ServerActor {
         };
         let mut receipt = json!({"kind":kind,"assignmentId":id,"messageId":message.id,"link":message_link(&message.id),
             "deliveryStatus":delivery,"note":format!("{note}{next} Alera sends you a message when the Agent has answered, also while its own work still runs in the background, and when it has finished. So end your turn.")});
+        // Named by the user, also when nothing limits the Agents: a handover
+        // must leave this work with that one.
+        if dispatch.user_message_id.is_some() {
+            let (_, work_type) = store
+                .bot_assignment_dispatch_meta(id)
+                .await
+                .map_err(stored)?;
+            store
+                .set_bot_assignment_dispatch_meta(id, true, work_type.as_deref())
+                .await
+                .map_err(stored)?;
+        }
         if let Some(id) = exception {
             receipt["userNamedAgentMessageId"] = json!(id);
         }
@@ -527,6 +561,13 @@ impl ServerActor {
             receipt["reason"] = json!(reason);
         } else if delivery == Some(RoomDelivery::Queued) && !item.is_of_a_bot() {
             receipt["reason"] = json!("An earlier message goes first.");
+        }
+        if let Some(old) = forwarded {
+            receipt["forwardedFrom"] = json!(old);
+            receipt["note"] = json!(format!(
+                "The work of {old} was handed over, so this went to assignment {id}, which continues it. {}",
+                receipt["note"].as_str().unwrap_or_default()
+            ));
         }
         Ok(receipt)
     }

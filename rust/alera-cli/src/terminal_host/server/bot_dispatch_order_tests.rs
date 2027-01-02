@@ -748,3 +748,42 @@ async fn quota_pacing_reorders_dispatch_honors_toggle_and_never_blocks_sole_over
         .unwrap()
         .contains("over today's target"));
 }
+
+#[tokio::test]
+async fn naming_an_agent_allows_a_model_the_list_does_not_have() {
+    use super::super::room_delivery_tests::post;
+    let mut fixture = room().await;
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .set_bot_dispatch_order(
+            serde_json::from_value(json!([{"agent":"claude","model":"sonnet"}])).unwrap(),
+        )
+        .await
+        .unwrap();
+    store
+        .set_metadata("agents.restrictDispatch", "1")
+        .await
+        .unwrap();
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    let asked = post(&mut fixture, "Use claude with opus", bot)
+        .await
+        .unwrap();
+    let chat = fixture.chat.clone();
+    let mut choice = crate::management_actions::WorkerChoice {
+        model: Some("opus".into()),
+        effort: None,
+    };
+    let mut request = crate::management_actions::DispatchRequest::default();
+    let refused = fixture
+        .actor
+        .enforce_dispatch(Some(&chat), "claude", &mut choice, &request)
+        .await;
+    assert!(refused.is_err());
+    request.user_message_id = asked["id"].as_str().map(str::to_owned);
+    let allowed = fixture
+        .actor
+        .enforce_dispatch(Some(&chat), "claude", &mut choice, &request)
+        .await
+        .unwrap();
+    assert_eq!(allowed, request.user_message_id);
+}

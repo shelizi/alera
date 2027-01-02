@@ -167,6 +167,15 @@ impl ServerActor {
             (None, Some(new)) => store.bind_bot_assignment(&item.id, new).await?,
             _ => {}
         }
+        // Handed over work is ended. Its reopened conversation is no longer
+        // that work, but the lead has to hear that two may be at it.
+        if store.quota_handover_of(&item.id).await?.is_some() {
+            if status.state != AgentPresenceState::Done || status.report.is_some() {
+                store.note_handed_over_resumed(&item, now).await?;
+                self.notice_bot_work(&item.bot_id);
+            }
+            return Ok(());
+        }
         use BotAssignmentState as State;
         if item.state == State::Accepted {
             return self.follow_accepted_work(&item, &status, now).await;

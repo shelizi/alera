@@ -123,6 +123,9 @@ fn section(update: &Update) -> String {
         BotWakeCause::QuotaMenuOpen => {
             "reset time arrived, but a quota menu is still open in its Terminal"
         }
+        BotWakeCause::HandedOverResumed => {
+            "this work was handed over to another Agent, but its old conversation works again, so two Agents may change one worktree; tell the user and do not give this one more work"
+        }
     };
     let mut text = format!(
         "\n{ABOUT}{}\nTitle: {}\nStatus: {status}\n{}: {}\n",

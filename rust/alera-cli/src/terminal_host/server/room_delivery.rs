@@ -979,6 +979,14 @@ impl ServerActor {
                 )
                 .await;
         };
+        // The work moved on, and the next look sends it there.
+        if store
+            .retarget_handed_over_message(&message.id, assignment)
+            .await?
+        {
+            self.notice_room(message.project_id.as_deref());
+            return Ok(());
+        }
         // Before its Terminal is opened again.
         if !self.peer_message_may_go(message).await? {
             return Ok(());
@@ -1062,10 +1070,7 @@ impl ServerActor {
                 .unwrap_or(UNHEARD_WORKER);
             return self.explain_room_message(message, why).await;
         }
-        if let Some(why) = self
-            .quota_block_reason(session, &item, Some(&message.id))
-            .await
-        {
+        if let Some(why) = self.quota_block_reason(session, &item).await {
             return self.explain_room_message(message, why).await;
         }
         let is_resume = self.is_claimed_quota_resume(&item.id, &message.id).await;
