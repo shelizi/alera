@@ -1,3 +1,4 @@
+import 'package:alera/src/features/pull_requests/application/forge_exception.dart';
 import 'package:alera/src/features/pull_requests/domain/hosted_review.dart';
 import 'package:alera/src/features/pull_requests/domain/review_check.dart';
 import 'package:alera/src/features/pull_requests/infra/github_forge_provider.dart';
@@ -60,5 +61,66 @@ void main() {
     expect(batch.byNumber[123], same(feature));
     expect(batch.byNumber[77]!.review.state, HostedReviewState.merged);
     expect(batch.byBranch['old-feature']!.review.number, 77);
+  });
+
+  test('splits by command length and keeps the batches that answer', () async {
+    final branches = <String>{
+      for (var index = 0; index < 80; index++)
+        'feat/${'long-' * (index.isEven ? 30 : 1)}$index',
+    };
+    final runner = FakeRecordingProcessRunner(<Object>[
+      const ProcessRunOutput(exitCode: 1, stdout: '', stderr: 'timeout'),
+      for (var index = 0; index < 20; index++)
+        _ok(
+          '{"data":{"repository":{"branch0":{"nodes":[{"number":${index + 1},'
+          '"title":"t","state":"OPEN","url":"https://github.com/leynier/alera/'
+          'pull/${index + 1}","isDraft":false,"headRefName":"x"}]}}}}',
+        ),
+    ]);
+
+    final batch = await GitHubForgeProvider(runner).getReviewBatch(
+      identity: _identity,
+      repoPath: '/repo',
+      branches: branches,
+      reviewNumbers: const <int>{},
+    );
+
+    expect(runner.calls.length, greaterThan(2));
+    final asked = <String>[];
+    for (final call in runner.calls) {
+      // As `cmd.exe` gets it: quoted and separated.
+      final line = call.arguments
+          .map((argument) => '"${argument.replaceAll('"', r'\"')}"')
+          .join(' ');
+      expect(line.length, lessThanOrEqualTo(8000 - 300));
+      asked.addAll(<String>[
+        for (final argument in call.arguments)
+          if (argument.startsWith('branch'))
+            argument.substring(argument.indexOf('=') + 1),
+      ]);
+    }
+    expect(asked, branches.toList()..sort());
+    final first = runner.calls.first.arguments
+        .where((argument) => argument.startsWith('branch'))
+        .length;
+    expect(batch.failedBranches, hasLength(first));
+    expect(batch.failure, isA<ForgeRequestFailed>());
+    expect(batch.byBranch, hasLength(runner.calls.length - 1));
+  });
+
+  test('throws when no batch answers', () async {
+    final runner = FakeRecordingProcessRunner(<Object>[
+      const ProcessRunOutput(exitCode: 1, stdout: '', stderr: 'timeout'),
+    ]);
+
+    await expectLater(
+      GitHubForgeProvider(runner).getReviewBatch(
+        identity: _identity,
+        repoPath: '/repo',
+        branches: const <String>{'feature'},
+        reviewNumbers: const <int>{},
+      ),
+      throwsA(isA<ForgeRequestFailed>()),
+    );
   });
 }

@@ -11,6 +11,7 @@ class const WorkspacePullRequestSummary({
   this.pendingCheckCount = 0,
   this.failedCheckCount = 0,
   this.failingCheckNames = const <String>[],
+  this.stale = false,
 }) {
   factory WorkspacePullRequestSummary.fromChecks({
     required HostedReview review,
@@ -57,6 +58,18 @@ class const WorkspacePullRequestSummary({
   final int failedCheckCount;
   final List<String> failingCheckNames;
 
+  /// The last refresh failed, so this is what was known before it.
+  final bool stale;
+
+  WorkspacePullRequestSummary asStale() => WorkspacePullRequestSummary(
+    review: review,
+    checksRollup: checksRollup,
+    pendingCheckCount: pendingCheckCount,
+    failedCheckCount: failedCheckCount,
+    failingCheckNames: failingCheckNames,
+    stale: true,
+  );
+
   bool get checksPending => checksRollup == ReviewChecksRollup.pending;
   bool get checksFailed => checksRollup == ReviewChecksRollup.failure;
   bool get hasMergeConflict =>
@@ -76,6 +89,7 @@ class const WorkspacePullRequestSummary({
     pendingCheckCount,
     failedCheckCount,
     failingCheckNames.join('|'),
+    stale,
   ].join(':');
 
   @override

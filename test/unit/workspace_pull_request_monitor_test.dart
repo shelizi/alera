@@ -1,3 +1,4 @@
+import 'package:alera/src/features/pull_requests/application/forge_exception.dart';
 import 'package:alera/src/features/pull_requests/application/forge_provider.dart';
 import 'package:alera/src/features/pull_requests/application/forge_provider_registry.dart';
 import 'package:alera/src/features/pull_requests/application/forge_review_batch_provider.dart';
@@ -8,6 +9,7 @@ import 'package:alera/src/features/pull_requests/domain/hosted_review.dart';
 import 'package:alera/src/features/pull_requests/domain/linked_review.dart';
 import 'package:alera/src/features/pull_requests/domain/review_check.dart';
 import 'package:alera/src/features/pull_requests/domain/workspace_pull_request_summary.dart';
+import 'package:alera/src/features/pull_requests/presentation/workspace_pull_request_status_indicator.dart';
 import 'package:alera/src/shared/git_hosting/domain/git_hosting_provider.dart';
 import 'package:alera/src/shared/git_hosting/domain/git_remote_identity.dart';
 import 'package:alera/src/shared/infra/git/git_backend.dart';
@@ -226,10 +228,63 @@ void main() {
       );
 
       expect(result.hadErrors, isTrue);
-      expect(result.summaries['workspace'], previous['workspace']);
+      expect(result.summaries['workspace']!.stale, isTrue);
+      expect(result.summaries['workspace'], previous['workspace']!.asStale());
+      expect(
+        workspacePullRequestStatusTooltip(result.summaries['workspace']!),
+        contains('out of date'),
+      );
       expect(forge.batchCalls, 1);
     },
   );
+
+  test('updates what came back and marks the rest as old', () async {
+    final previous = <String, WorkspacePullRequestSummary>{
+      for (final (id, number, branch) in <(String, int, String)>[
+        ('one', 1, 'feat/one'),
+        ('two', 2, 'feat/two'),
+      ])
+        id: WorkspacePullRequestSummary.fromChecks(
+          review: _review(number: number, branch: branch),
+          checks: const <ReviewCheck>[_pendingCheck],
+        ),
+    };
+    final forge = _FakeBatchForge(
+      batch: ForgeReviewBatch(
+        byBranch: <String, ForgeReviewSnapshot>{
+          'feat/one': _snapshot(number: 1, branch: 'feat/one'),
+        },
+        failedBranches: const <String>{'feat/two', 'feat/new'},
+        failure: const ForgeRequestFailed('too long'),
+      ),
+    );
+    final loader = WorkspacePullRequestMonitorLoader(
+      _FakeGitBackend(),
+      ForgeProviderRegistry(<ForgeProvider>[forge]),
+      _FakeLinkedReviewRepository(),
+    );
+
+    final result = await loader.load(
+      targets: <WorkspacePullRequestMonitorTarget>[
+        for (final id in <String>['one', 'two', 'new'])
+          WorkspacePullRequestMonitorTarget(
+            projectId: 'project',
+            projectName: 'Alera',
+            workspaceId: id,
+            workspaceName: id,
+            repoPath: '/repo',
+            branch: 'feat/$id',
+          ),
+      ],
+      previous: previous,
+    );
+
+    expect(result.hadErrors, isTrue);
+    expect(result.summaries['one']!.stale, isFalse);
+    expect(result.summaries['one']!.checksPending, isFalse);
+    expect(result.summaries['two']!.stale, isTrue);
+    expect(result.summaries.containsKey('new'), isFalse);
+  });
 }
 
 const ReviewCheck _pendingCheck = ReviewCheck(
