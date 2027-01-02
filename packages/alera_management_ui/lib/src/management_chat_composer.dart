@@ -394,7 +394,7 @@ Widget buildManagementPrimaryAction({
 class ManagementOfflineSendNote extends StatelessWidget {
   const ManagementOfflineSendNote({
     super.key,
-    this.text = 'Offline. You can send after reconnecting.',
+    this.text = 'Offline. Send after reconnecting.',
   });
   final String text;
 

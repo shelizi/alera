@@ -1761,12 +1761,12 @@ const managementStrings = <String, List<String>>{
     'このプロジェクトに関するメッセージはまだありません。',
   ],
   'OK': ['正常', '正常', '正常'],
-  'Offline. It is sent once the connection is back.': [
+  'Offline. Sends when reconnected.': [
     '離線，送出後會在恢復連線時自動送出',
     '离线，发送后会在恢复连接时自动发出',
     'オフラインです。再接続すると自動で送信します',
   ],
-  'Offline. Starting an Agent waits for the connection.': [
+  'Offline. Agent starts on reconnect.': [
     '離線，開新 Agent 要等恢復連線',
     '离线，启动新 Agent 要等恢复连接',
     'オフラインです。Agent の開始は再接続後に行えます',
@@ -1781,7 +1781,7 @@ const managementStrings = <String, List<String>>{
     '离线中。这些消息会等到能连上电脑时发送。',
     'オフラインです。これらのメッセージはコンピューターに接続できるまで待機します。',
   ],
-  'Offline. You can send after reconnecting.': [
+  'Offline. Send after reconnecting.': [
     '離線，恢復連線後可以送出',
     '离线，恢复连接后可以发送',
     'オフラインです。再接続すると送信できます',
