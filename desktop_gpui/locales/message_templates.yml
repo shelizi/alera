@@ -1242,11 +1242,16 @@ _version: 2
   zh-TW: "工作區樹只更新了一部分（已儲存 {updated} 個）：{error}"
   zh-CN: "工作区树只更新了一部分（已保存 {updated} 个）：{error}"
   ja: "ワークスペースツリーは一部のみ更新しました（{updated} 件を保存）：{error}"
-"Project removal impact: {0} workspaces, {1} tabs, {2} live sessions. Config override {3}.":
-  en: "Project removal impact: {0} workspaces, {1} tabs, {2} live sessions. Config override {3}."
-  zh-TW: "移除專案的影響：{0} 個工作區、{1} 個分頁、{2} 個執行中的工作階段。設定覆寫{3}。"
-  zh-CN: "移除项目的影响：{0} 个工作区、{1} 个标签页、{2} 个运行中的会话。设置覆盖{3}。"
-  ja: "プロジェクトの削除による影響：ワークスペース {0} 件、タブ {1} 件、実行中のセッション {2} 件。設定の上書き{3}。"
+"Project removal impact: {0} workspaces, {1} tabs, {2} live sessions. It has a config override.":
+  en: "Project removal impact: {0} workspaces, {1} tabs, {2} live sessions. It has a config override."
+  zh-TW: "移除專案的影響：{0} 個工作區、{1} 個分頁、{2} 個執行中的工作階段。有設定覆寫。"
+  zh-CN: "移除项目的影响：{0} 个工作区、{1} 个标签页、{2} 个运行中的会话。有设置覆盖。"
+  ja: "プロジェクトの削除による影響：ワークスペース {0} 件、タブ {1} 件、実行中のセッション {2} 件。設定の上書きがあります。"
+"Project removal impact: {0} workspaces, {1} tabs, {2} live sessions. It has no config override.":
+  en: "Project removal impact: {0} workspaces, {1} tabs, {2} live sessions. It has no config override."
+  zh-TW: "移除專案的影響：{0} 個工作區、{1} 個分頁、{2} 個執行中的工作階段。沒有設定覆寫。"
+  zh-CN: "移除项目的影响：{0} 个工作区、{1} 个标签页、{2} 个运行中的会话。没有设置覆盖。"
+  ja: "プロジェクトの削除による影響：ワークスペース {0} 件、タブ {1} 件、実行中のセッション {2} 件。設定の上書きはありません。"
 "Project removal refused: {error}":
   en: "Project removal refused: {error}"
   zh-TW: "無法移除專案：{error}"

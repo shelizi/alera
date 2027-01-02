@@ -89,13 +89,25 @@ fn checkbox_row(
 }
 
 impl Workbench {
-    /// A folded list also opens when the settings search jumps to its group.
-    fn peer_search_jumps_to(&self, group: usize, cx: &App) -> bool {
-        let query = self.settings_menu_search.read(cx).query().to_owned();
-        !query.trim().is_empty()
-            && catalog_section("peerAccess").and_then(|entry| {
-                first_matching_group_index_localized(entry, &query, self.settings_menu_locale)
-            }) == Some(group)
+    /// A search that newly points into a folded group opens it once, so the
+    /// user can still fold it while the words stay.
+    pub(crate) fn open_searched_folds(&mut self, previous: &str, query: &str) {
+        let locale = self.settings_menu_locale;
+        let newly = |section: &str, title: &str| {
+            search_points_at(query, locale, section, title)
+                && !search_points_at(previous, locale, section, title)
+        };
+        let group = |index: usize| {
+            catalog_section("peerAccess")
+                .and_then(|entry| entry.groups.get(index))
+                .map(|group| group.title)
+        };
+        let projects = group(1).is_some_and(|title| newly("peerAccess", title));
+        let agents = group(2).is_some_and(|title| newly("peerAccess", title));
+        let link = newly("mobileDevices", "Link A Device");
+        self.peer_access_ui.projects_open |= projects;
+        self.peer_access_ui.agents_open |= agents;
+        self.account_mobile_ui.link_open |= link;
     }
 
     /// Where a group of a page is shown. A pairing request expires, so its
@@ -460,7 +472,7 @@ impl Workbench {
                 })
                 .collect()
         };
-        let projects_open = state.projects_open || self.peer_search_jumps_to(1, cx);
+        let projects_open = state.projects_open;
         let chosen = snapshot["projects"].as_array().map(|all| {
             let chosen = all
                 .iter()
@@ -655,7 +667,7 @@ impl Workbench {
                 )
             })
             .collect();
-        let open = state.agents_open || self.peer_search_jumps_to(2, cx);
+        let open = state.agents_open;
         let mut all =
             vec![div()
                 .p_4()
@@ -1282,5 +1294,28 @@ impl Workbench {
             }
         }
         divided_rows(rows).into_any_element()
+    }
+}
+
+/// Whether the first group that the words of a search match is this one.
+fn search_points_at(query: &str, locale: UiLocale, section: &str, title: &str) -> bool {
+    catalog_section(section).is_some_and(|entry| {
+        first_matching_group_index_localized(entry, query, locale)
+            .is_some_and(|index| entry.groups[index].title == title)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_search_for_the_group_points_into_it() {
+        let points = |query| {
+            search_points_at(query, UiLocale::English, "mobileDevices", "Link A Device")
+        };
+        assert!(points("Link A Device"));
+        assert!(!points(""));
+        assert!(!points("no such setting"));
     }
 }

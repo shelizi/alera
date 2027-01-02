@@ -64,6 +64,11 @@
     "同意",
     "同意する"
   ],
+  "Alera cannot tell whether the Agent got these words. Open its Terminal and look before you send anything again.": [
+    "Alera 無法確認 Agent 是否收到這些文字。重新傳送前，請先開啟它的 Terminal 查看。",
+    "Alera 无法确认 Agent 是否收到这些文字。重新发送前，请先打开它的 Terminal 查看。",
+    "Agent が内容を受け取ったか確認できません。再送する前に Terminal を開いて確認してください。"
+  ],
   "All": [
     "全部",
     "全部",
@@ -654,6 +659,11 @@
     "已选“其他”，但还没输入内容",
     "「その他」を選びましたが、まだ入力がありません"
   ],
+  "Pasted, not sent yet.": [
+    "已貼上，尚未送出。",
+    "已粘贴，尚未发送。",
+    "貼り付けましたが、まだ送信されていません。"
+  ],
   "Pin Message": [
     "釘選訊息",
     "置顶消息",
@@ -814,6 +824,11 @@
     "有待办在等时立刻发送",
     "Todo が待っているときはすぐ送る"
   ],
+  "Send to Agent": [
+    "傳給 Agent",
+    "发给 Agent",
+    "Agent に送る"
+  ],
   "Sending…": [
     "傳送中…",
     "发送中…",
@@ -943,6 +958,11 @@
     "無法啟動 agent，worktree 可能正在使用中。",
     "无法启动 agent，worktree 可能正在使用中。",
     "エージェントを起動できませんでした。worktree が使用中の可能性があります。"
+  ],
+  "The Agent in this Terminal is no longer the one this card was written for, so nothing was sent. Open its Terminal, or ask for a new card and confirm again.": [
+    "這個 Terminal 裡的 Agent 已不是這張卡片原本的對象，沒有送出任何內容。請開啟它的 Terminal，或要一張新卡片後重新確認。",
+    "这个 Terminal 里的 Agent 已不是这张卡片原本的对象，没有发送任何内容。请打开它的 Terminal，或要一张新卡片后重新确认。",
+    "この Terminal の Agent はこのカードの対象とは変わったため、何も送信していません。Terminal を開くか、新しいカードを依頼して確認し直してください。"
   ],
   "The Agent is still starting. Try again in a moment.": [
     "Agent 還在啟動，請稍後再試。",
@@ -1123,6 +1143,16 @@
     "文字沒有送出。",
     "文字未发送。",
     "内容は送信されませんでした。"
+  ],
+  "The words were not written into the Terminal.": [
+    "文字沒有寫入 Terminal。",
+    "文字未写入 Terminal。",
+    "内容は Terminal に書き込まれませんでした。"
+  ],
+  "The words were pasted into the Terminal but not submitted. Open it to submit or remove them.": [
+    "文字已貼到 Terminal 但沒有送出。請開啟後送出或刪除。",
+    "文字已粘贴到 Terminal 但未提交。请打开后提交或删除。",
+    "内容は Terminal に貼り付けられましたが、送信されていません。開いて送信するか削除してください。"
   ],
   "The work could not be accepted on the other computer. Try again.": [
     "無法在另一台電腦驗收，請再試一次。",

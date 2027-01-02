@@ -1,4 +1,5 @@
 import 'package:alera/src/features/account/domain/account_device.dart';
+import 'package:alera/src/features/account/domain/admin_account.dart';
 import 'package:alera/src/features/account/domain/alera_account_status.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_change_coalescer.dart';
@@ -104,6 +105,27 @@ final class RuntimeAleraAccountRepository(
         'account devices',
       ),
     );
+  }
+
+  Future<AdminAccountReport> adminAccounts() async {
+    return AdminAccountReport.fromRuntime(
+      _map(
+        await _client.runtimeRequest('account.admin.list'),
+        'account management',
+      ),
+    );
+  }
+
+  Future<void> changeAdminAccount(
+    String accountId,
+    AdminAccountAction action,
+    String? password,
+  ) async {
+    await _client.runtimeRequest('account.admin.change', <String, Object?>{
+      'accountId': accountId,
+      'action': action.name,
+      'password': ?password,
+    });
   }
 
   Stream<void> watchDeviceChanges() {

@@ -138,6 +138,22 @@ class WebAccountSession._(
 
   Future<List<CloudDevice>> listDevices() => _authorized(_api.listDevices);
 
+  Future<CloudAdminAccounts?> listAdminAccounts() =>
+      _authorized(_api.listAdminAccounts);
+
+  Future<void> changeAdminAccount(
+    String accountId,
+    CloudAdminAction action,
+    String? password,
+  ) => _authorized(
+    (session) => _api.changeAdminAccount(
+      session: session,
+      accountId: accountId,
+      action: action,
+      password: password,
+    ),
+  );
+
   /// The server accepts a change only from an approved device that proves it
   /// holds its key, so knowing the password is not enough.
   Future<void> changeDevice(

@@ -91,7 +91,7 @@ void main() {
       };
     await pumpPane(tester, client: client);
 
-    await tester.tap(find.text('Tailscale'));
+    await _tapBelowFold(tester, find.text('Tailscale'));
     await tester.pumpAndSettle();
 
     expect(client.requestsOfType('mobile.settings.update').single, {
@@ -113,7 +113,7 @@ void main() {
       };
     await pumpPane(tester, client: client);
 
-    await tester.tap(find.text('NetBird'));
+    await _tapBelowFold(tester, find.text('NetBird'));
     await tester.pumpAndSettle();
 
     expect(client.requestsOfType('mobile.settings.update').single, {
@@ -136,9 +136,9 @@ void main() {
       };
     await pumpPane(tester, client: client);
 
-    await tester.tap(find.text('NetBird'));
+    await _tapBelowFold(tester, find.text('NetBird'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('DNS Hostname'));
+    await _tapBelowFold(tester, find.text('DNS Hostname'));
     await tester.pumpAndSettle();
 
     expect(client.requestsOfType('mobile.settings.update').last, {
@@ -170,7 +170,7 @@ void main() {
     final client = _FakeMobileRuntimeHostClient()..failSettingsUpdate = true;
     await pumpPane(tester, client: client);
 
-    await tester.tap(find.text('Tailscale'));
+    await _tapBelowFold(tester, find.text('Tailscale'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('not running'), findsOneWidget);
@@ -315,6 +315,13 @@ void main() {
     expect(client.requestsOfType('mobile.pairing.cancel'), hasLength(1));
     expect(find.text('No active offers'), findsOneWidget);
   });
+}
+
+/// The gateway settings sit below the devices, outside the first view.
+Future<void> _tapBelowFold(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pump();
+  await tester.tap(finder);
 }
 
 final class _FakeMobileRuntimeHostClient implements RuntimeHostClient {

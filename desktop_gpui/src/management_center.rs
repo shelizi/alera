@@ -2,6 +2,7 @@
 //! of sessions, native ACP processes, permissions and mutations.
 use crate::management_reminder::Reminder;
 use crate::management_runtime_bridge::ManagementRelay;
+use alera_core::room_prompt_words::room_prompt_words;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
@@ -250,7 +251,7 @@ pub struct ManagementMessage {
 }
 
 /// Where a message of a Bot chat came from.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RoomOrigin {
     /// None for the user.
     pub lead: Option<String>,

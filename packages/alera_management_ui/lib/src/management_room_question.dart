@@ -215,7 +215,7 @@ class _ManagementRoomQuestionCardState
         ? ManagementConfirmButtons(
             sending: _sending,
             touch: widget.touch,
-            agreeLabel: sends ? 'Send' : 'Agree',
+            agreeLabel: sends ? 'Send to Agent' : 'Agree',
             refuseLabel: sends ? "Don't Send" : null,
             onAgree: open && !held
                 ? sends
@@ -401,7 +401,7 @@ class _ManagementRoomQuestionCardState
                 options: widget.asked.agent?.send == null
                     ? item.options
                     : const [
-                        (label: 'Send', description: ''),
+                        (label: 'Send to Agent', description: ''),
                         (label: "Don't Send", description: ''),
                       ],
                 chosen: widget.asked.answers?[at] ?? const {},

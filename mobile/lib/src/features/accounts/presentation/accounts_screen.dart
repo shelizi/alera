@@ -12,6 +12,7 @@ import 'package:alera_mobile/src/features/accounts/application/relay_identity_co
 import 'package:alera_mobile/src/features/accounts/presentation/cloud_server_dialog.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
 import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferences.dart';
+import 'package:alera_mobile/src/features/accounts/presentation/account_admin_screen.dart';
 import 'package:alera_mobile/src/features/accounts/presentation/account_devices_screen.dart';
 import 'package:alera_mobile/src/features/accounts/presentation/cloud_account_card.dart';
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
@@ -110,6 +111,29 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
               child: Text(host.effectiveName),
             ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _manageAccounts(
+    BuildContext context,
+    WidgetRef ref,
+    String accountId,
+  ) {
+    final accounts = ref.read(cloudAccountsControllerProvider.notifier);
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => AccountAdminScreen(
+          load: () => accounts.listAdminAccounts(accountId),
+          change: (targetId, action, password) => accounts.changeAdminAccount(
+            accountId,
+            targetId: targetId,
+            action: action,
+            password: password,
+          ),
+          text: (source, [values = const {}]) =>
+              mobileText(context, source, values),
+        ),
       ),
     );
   }
@@ -255,7 +279,8 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
                   index < sessions.length;
                   index++
                 ) ...<Widget>[
-                  CloudAccountCard(
+                  _AccountCard(
+                    key: ValueKey(sessions[index].account.id),
                     session: sessions[index],
                     hosts: hosts,
                     onPreferencesChanged: (runtimeId, preferences) =>
@@ -277,6 +302,14 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
                                   email: session.account.email,
                                 ),
                               ),
+                            ),
+                          );
+                        case CloudAccountAction.admin:
+                          unawaited(
+                            _manageAccounts(
+                              context,
+                              ref,
+                              sessions[index].account.id,
                             ),
                           );
                         case CloudAccountAction.refresh:
@@ -377,6 +410,52 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
       connection.close();
     }
   }
+}
+
+/// Asks the server once whether this account manages accounts.
+class const _AccountCard({
+  super.key,
+  required final CloudAccountSession session,
+  required final List<PairedHostProfile> hosts,
+  required final Future<void> Function(
+    String runtimeId,
+    RuntimePushPreferences preferences,
+  )
+  onPreferencesChanged,
+  required final ValueChanged<CloudAccountAction> onAction,
+}) extends ConsumerStatefulWidget {
+  @override
+  ConsumerState<_AccountCard> createState() => _AccountCardState();
+}
+
+class _AccountCardState extends ConsumerState<_AccountCard> {
+  bool _manages = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_ask());
+  }
+
+  Future<void> _ask() async {
+    try {
+      final accounts = await ref
+          .read(cloudAccountsControllerProvider.notifier)
+          .listAdminAccounts(widget.session.account.id);
+      if (mounted) setState(() => _manages = accounts != null);
+    } on Object {
+      // Without an answer there is no entry. Opening the screen asks again.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => CloudAccountCard(
+    session: widget.session,
+    hosts: widget.hosts,
+    manages: _manages,
+    onPreferencesChanged: widget.onPreferencesChanged,
+    onAction: widget.onAction,
+  );
 }
 
 class const _PushStateBanner({required final PushCoordinationState? state})

@@ -163,6 +163,7 @@ mod rooms_standing_rules;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_steady_smoke;
 mod rooms_terminal;
+mod rooms_todo_delete;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_tools_smoke;
 mod rooms_undo;
@@ -594,6 +595,22 @@ impl NativeManagementPanel {
             .detach();
         }
         cx.observe_self(Self::show_room_hint).detach();
+        cx.observe_self(Self::send_left_todo_deletes).detach();
+        cx.on_release(|panel, cx| {
+            for request in panel.flush_todo_deletes(cx) {
+                request.detach();
+            }
+        })
+        .detach();
+        cx.on_app_quit(|panel, cx| {
+            let requests = panel.flush_todo_deletes(cx);
+            async move {
+                for request in requests {
+                    request.await;
+                }
+            }
+        })
+        .detach();
         let motion = busy_motion::RoomMotion::new(cx);
         Self {
             cache_due: Default::default(),

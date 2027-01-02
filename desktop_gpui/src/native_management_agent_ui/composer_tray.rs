@@ -221,11 +221,16 @@ impl NativeManagementPanel {
     }
 
     pub(super) fn room_todo_section(&self, cx: &mut Context<Self>) -> Option<(String, gpui::Div)> {
-        let todos = &self.rooms.state.as_ref()?.todos;
+        let all = &self.rooms.state.as_ref()?.todos;
+        // One that was sent is gone for the user, also before the next look.
+        let todos: Vec<_> = all
+            .iter()
+            .filter(|todo| !matches!(self.rooms.deleting_todos.get(&todo.id), Some(None)))
+            .collect();
         if todos.is_empty() {
             return None;
         }
-        let items: Vec<Task> = todos.iter().map(Task::from).collect();
+        let items: Vec<Task> = todos.iter().map(|todo| Task::from(*todo)).collect();
         let done = items
             .iter()
             .filter(|task| task.status == "completed")
@@ -255,14 +260,13 @@ impl NativeManagementPanel {
             let id_toggle = todo.id.clone();
             let id_delete = todo.id.clone();
             let is_done = todo.status == "completed";
-            let undo = deleting.map(|waiting| {
+            let undo = deleting.map(|_| {
                 let id = todo.id.clone();
                 gpui_kit::component::button::Button::new(gpui::SharedString::from(format!(
                     "room-todo-undo-{}",
                     todo.id
                 )))
                 .label(self.t("Undo"))
-                .disabled(waiting.is_none())
                 .on_click(cx.listener(move |panel, _, _, cx| {
                     panel.undo_delete_room_todo(&id, cx);
                 }))

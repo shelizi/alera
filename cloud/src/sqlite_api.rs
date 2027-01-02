@@ -205,6 +205,19 @@ impl PrivateBackend for SqliteBackend {
     async fn revoke(&self, request: RefreshRequest) -> Result<(), ApiError> {
         self.auth.revoke_refresh(&request.refresh_token).await
     }
+    async fn admin_accounts(
+        &self,
+        auth: &AuthContext,
+    ) -> Result<crate::account_admin::AdminAccountList, ApiError> {
+        crate::account_admin::list(&self.store, auth).await
+    }
+    async fn admin_change(
+        &self,
+        auth: &AuthContext,
+        request: crate::account_admin::ChangeAccountRequest,
+    ) -> Result<(), ApiError> {
+        crate::account_admin::change(&self.store, auth, request).await
+    }
     async fn account(&self, auth: &AuthContext) -> Result<AccountDetail, ApiError> {
         AccountService(SqliteAccounts(&self.store))
             .detail(auth)

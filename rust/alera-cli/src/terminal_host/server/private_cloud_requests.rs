@@ -245,7 +245,12 @@ mod tests {
             .try_start_account_request(2, 44, "mobile.cloudSubscriptions.refresh", &json!({}))
             .await
             .is_err());
-        for request in ["account.devices.list", "account.devices.change"] {
+        for request in [
+            "account.devices.list",
+            "account.devices.change",
+            "account.admin.list",
+            "account.admin.change",
+        ] {
             let change = json!({"action":"approve","kind":"mobile","id":"web-1","value":"key"});
             assert!(
                 actor.try_start_account_request(2, 48, request, &change).await.is_err(),

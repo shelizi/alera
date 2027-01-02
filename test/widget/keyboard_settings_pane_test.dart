@@ -104,6 +104,9 @@ void main() {
   testWidgets('changing the terminal policy persists', (tester) async {
     final container = await pumpPane(tester);
 
+    // Opening the groups scrolled the selector out of view.
+    await tester.ensureVisible(find.text('Terminal First'));
+    await tester.pump();
     await tester.tap(find.text('Terminal First'));
     await tester.pump();
 

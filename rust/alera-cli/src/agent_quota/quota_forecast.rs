@@ -218,9 +218,11 @@ fn keep_once_read_accounts_in_sight(snapshot: &mut Value, history: &QuotaPaceHis
     let was_read = snapshot["notSetUp"] == true
         && snapshot["provider"]
             .as_str()
-            .and_then(quota_agent)
             .zip(snapshot["accountId"].as_str())
-            .is_some_and(|(agent, account)| history.was_read(agent, account));
+            .is_some_and(|(provider, account)| {
+                history.was_set_up(provider, account)
+                    || quota_agent(provider).is_some_and(|agent| history.was_read(agent, account))
+            });
     if was_read {
         if let Some(object) = snapshot.as_object_mut() {
             object.remove("notSetUp");
@@ -380,6 +382,31 @@ mod quota_forecast_tests {
         attach_quota_forecasts(&mut reply, &history, NOW);
         assert!(reply["snapshots"][0].get("notSetUp").is_none());
         assert_eq!(reply["snapshots"][1]["notSetUp"], true);
+    }
+
+    #[test]
+    fn providers_without_periods_stay_in_sight_after_one_reading() {
+        for provider in ["kimi", "minimax", "zai"] {
+            let mut history = QuotaPaceHistory::default();
+            history.record_payload(&json!({"snapshots": [{
+                "provider": provider, "accountId": "default", "status": "ok",
+                "updatedAt": NOW, "windows": [], "buckets": []
+            }]}));
+            let stored = history.take_unsaved_read_accounts().unwrap();
+            assert!(history.take_unsaved_read_accounts().is_none());
+            let mut next = QuotaPaceHistory::default();
+            next.load_read_accounts(&stored);
+            let mut reply = json!({"snapshots": [
+                {"provider": provider, "accountId": "default", "notSetUp": true},
+                {"provider": provider, "accountId": "work", "notSetUp": true},
+            ]});
+            attach_quota_forecasts(&mut reply, &next, NOW);
+            assert!(
+                reply["snapshots"][0].get("notSetUp").is_none(),
+                "{provider}"
+            );
+            assert_eq!(reply["snapshots"][1]["notSetUp"], true);
+        }
     }
 
     #[test]

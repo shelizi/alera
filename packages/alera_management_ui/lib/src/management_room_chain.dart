@@ -12,6 +12,9 @@ class ManagementRoomQuestionChain {
   String? current;
   bool _waited = false;
 
+  /// How often it went on by itself.
+  int advances = 0;
+
   /// Shows [id], or closes the card when it is shown already.
   void toggle(String id, List<String> waiting) {
     if (current == id) return close();
@@ -52,6 +55,7 @@ class ManagementRoomQuestionChain {
       return false;
     }
     current = next;
+    advances++;
     return true;
   }
 
@@ -72,6 +76,7 @@ class ManagementRoomChainCard extends StatefulWidget {
     required this.current,
     required this.onShow,
     required this.child,
+    this.advances = 0,
     this.touch = false,
   });
   static const hold = Duration(milliseconds: 600);
@@ -80,6 +85,10 @@ class ManagementRoomChainCard extends StatefulWidget {
   final String current;
   final ValueChanged<String> onShow;
   final Widget child;
+
+  /// [ManagementRoomQuestionChain.advances], which tells a card that came by
+  /// itself from one the user picked.
+  final int advances;
   final bool touch;
 
   @override
@@ -93,16 +102,12 @@ class _ManagementRoomChainCardState extends State<ManagementRoomChainCard> {
   /// Set when the card went on because the one before was settled.
   bool _held = false;
 
-  /// Set by a press on the arrows, which needs no hold.
-  bool _paged = false;
-
   @override
   void didUpdateWidget(ManagementRoomChainCard old) {
     super.didUpdateWidget(old);
     if (old.current == widget.current) return;
     _timer?.cancel();
-    _held = !_paged;
-    _paged = false;
+    _held = old.advances != widget.advances;
     if (_held) {
       _timer = Timer(ManagementRoomChainCard.hold, () {
         if (mounted) setState(() => _held = false);
@@ -114,11 +119,6 @@ class _ManagementRoomChainCardState extends State<ManagementRoomChainCard> {
   void dispose() {
     _timer?.cancel();
     super.dispose();
-  }
-
-  void _page(String id) {
-    _paged = true;
-    widget.onShow(id);
   }
 
   @override
@@ -133,7 +133,7 @@ class _ManagementRoomChainCardState extends State<ManagementRoomChainCard> {
       iconSize: 18,
       onPressed: to < 0 || to >= widget.ids.length
           ? null
-          : () => _page(widget.ids[to]),
+          : () => widget.onShow(widget.ids[to]),
       icon: Icon(icon),
     );
     return Column(

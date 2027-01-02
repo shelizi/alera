@@ -11,9 +11,11 @@ export 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 export 'package:alera_mobile/src/design_system/feedback/alera_status_dot.dart';
 export 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 export 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
+export 'package:alera_mobile/src/features/accounts/domain/cloud_admin_account.dart';
 export 'package:alera_mobile/src/features/accounts/domain/cloud_device.dart';
 export 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 export 'package:alera_mobile/src/features/accounts/infra/device_key_proof.dart';
+export 'package:alera_mobile/src/features/accounts/presentation/account_admin_screen.dart';
 export 'package:alera_mobile/src/features/projects/domain/project_management_models.dart';
 export 'package:alera_mobile/src/features/quotas/domain/quota_forecast.dart';
 export 'package:alera_mobile/src/features/quotas/domain/quota_settings.dart'

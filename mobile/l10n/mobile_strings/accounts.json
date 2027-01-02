@@ -4,6 +4,16 @@
     "（已移除）",
     "（削除済み）"
   ],
+  "Account Actions": [
+    "帳號動作",
+    "账号操作",
+    "アカウント操作"
+  ],
+  "Account Management": [
+    "帳號管理",
+    "账号管理",
+    "アカウント管理"
+  ],
   "Account added": [
     "已新增帳號",
     "已添加账号",
@@ -43,6 +53,11 @@
     "從已配對 Runtime 新增",
     "从已配对 Runtime 添加",
     "ペアリング済み Runtime から追加"
+  ],
+  "Administrator": [
+    "管理者",
+    "管理员",
+    "管理者"
   ],
   "Alera Account": [
     "Alera 帳號",
@@ -124,6 +139,11 @@
     "无法保存服务器设置。",
     "サーバー設定を保存できませんでした。"
   ],
+  "Created: {time}": [
+    "建立時間：{time}",
+    "创建时间：{time}",
+    "作成日時：{time}"
+  ],
   "Desktop": [
     "桌面",
     "桌面",
@@ -133,6 +153,11 @@
     "裝置",
     "设备",
     "デバイス"
+  ],
+  "Devices: {count}": [
+    "裝置數：{count}",
+    "设备数：{count}",
+    "デバイス数：{count}"
   ],
   "Disable Cloud": [
     "停用雲端",
@@ -189,6 +214,11 @@
     "保留远程",
     "リモートを保持"
   ],
+  "Last sign-in: {time}": [
+    "最後登入：{time}",
+    "最后登录：{time}",
+    "最終サインイン：{time}"
+  ],
   "Leaving this screen without applying keeps your configuration unchanged. If upload fails after applying, local changes remain pending.": [
     "未套用即離開此畫面，設定保持不變。若套用後上傳失敗，本機異動將保留為待處理。",
     "未应用即离开此界面，设置保持不变。若应用后上传失败，本地变更将保留为待处理。",
@@ -198,6 +228,16 @@
     "本機：{value}",
     "本地：{value}",
     "ローカル: {value}"
+  ],
+  "Make Administrator": [
+    "設為管理者",
+    "设为管理员",
+    "管理者にする"
+  ],
+  "Make {email} an administrator?": [
+    "要將 {email} 設為管理者嗎？",
+    "要将 {email} 设为管理员吗？",
+    "{email} を管理者にしますか？"
   ],
   "No accounts": [
     "沒有帳號",
@@ -209,6 +249,11 @@
     "没有启用的订阅",
     "有効な購読がありません"
   ],
+  "No devices": [
+    "沒有裝置",
+    "没有设备",
+    "デバイスはありません"
+  ],
   "No devices found.": [
     "找不到任何裝置。",
     "找不到任何设备。",
@@ -218,6 +263,11 @@
     "沒有已註冊的 Runtime",
     "没有已注册的 Runtime",
     "登録済み Runtime がありません"
+  ],
+  "Only an administrator of this server can manage accounts.": [
+    "只有此伺服器的管理者能管理帳號。",
+    "只有此服务器的管理员可以管理账号。",
+    "アカウントを管理できるのは、このサーバーの管理者だけです。"
   ],
   "Pair a host before adding its account": [
     "新增帳號前請先配對主機",
@@ -254,15 +304,30 @@
     "移除账号",
     "アカウントを削除"
   ],
+  "Remove Administrator": [
+    "取消管理者",
+    "取消管理员",
+    "管理者を解除"
+  ],
   "Remove From This Phone": [
     "從此手機移除",
     "从此手机移除",
     "このスマートフォンから削除"
   ],
+  "Remove administrator rights of {email}?": [
+    "要取消 {email} 的管理者身分嗎？",
+    "要取消 {email} 的管理员身份吗？",
+    "{email} の管理者権限を解除しますか？"
+  ],
   "Remove {email} and its push subscriptions from this phone?": [
     "從此手機移除 {email} 及其推播訂閱？",
     "从此手机移除 {email} 及其推送订阅？",
     "このスマートフォンから {email} とそのプッシュ通知購読を削除しますか？"
+  ],
+  "Remove {email}?": [
+    "要移除 {email} 嗎？",
+    "要移除 {email} 吗？",
+    "{email} を削除しますか？"
   ],
   "Result: {value}": [
     "結果：{value}",
@@ -283,6 +348,11 @@
     "儲存後完全重新啟動 Alera Mobile 以切換伺服器。各伺服器使用獨立帳號與 Relay 金鑰。現有本機主機配對不受影響。",
     "保存后完全重启 Alera Mobile 以切换服务器。各服务器使用独立账号与 Relay 密钥。现有本地主机配对不受影响。",
     "保存して Alera Mobile を完全に再起動するとサーバーが切り替わります。サーバーごとにアカウントと Relay キーは独立しています。既存のローカルホストのペアリングは変更されません。"
+  ],
+  "Saved settings: {settings}, saved Bot settings: {bots}": [
+    "已儲存的設定版本：{settings}，Bot 設定版本：{bots}",
+    "已保存的设置版本：{settings}，Bot 设置版本：{bots}",
+    "保存済みの設定バージョン：{settings}、Bot 設定バージョン：{bots}"
   ],
   "Server URL": [
     "伺服器網址",
@@ -319,6 +389,11 @@
     "请从 Alera 账号登录以同步设置。",
     "Alera アカウントからサインインして設定を同期してください。"
   ],
+  "Sign out, sign in again and repeat this within ten minutes.": [
+    "請登出後重新登入，並在十分鐘內再做一次。",
+    "请退出后重新登录，并在十分钟内再操作一次。",
+    "サインアウトして再度サインインし、10分以内にやり直してください。"
+  ],
   "Syncing push settings": [
     "正在同步推播設定",
     "正在同步推送设置",
@@ -339,15 +414,35 @@
     "终端退出",
     "ターミナル終了"
   ],
+  "The password is wrong.": [
+    "密碼錯誤。",
+    "密码错误。",
+    "パスワードが違います。"
+  ],
   "These changes apply only to {target}.": [
     "這些異動僅套用至 {target}。",
     "这些变更仅应用至 {target}。",
     "これらの変更は {target} にのみ適用されます。"
   ],
+  "This Account": [
+    "目前帳號",
+    "当前账号",
+    "このアカウント"
+  ],
   "This Phone": [
     "此手機",
     "此手机",
     "このスマートフォン"
+  ],
+  "This cannot be undone. The account can no longer sign in, and these are lost with it:": [
+    "此操作無法復原。這個帳號將無法再登入，下列項目會一起失去：",
+    "此操作无法撤销。该账号将无法再登录，以下内容会一起失去：",
+    "この操作は元に戻せません。このアカウントはサインインできなくなり、次のものも失われます："
+  ],
+  "This is the last administrator. Make another account an administrator first.": [
+    "這是最後一位管理者。請先將另一個帳號設為管理者。",
+    "这是最后一位管理员。请先将另一个账号设为管理员。",
+    "これは最後の管理者です。先に別のアカウントを管理者にしてください。"
   ],
   "Unpaired runtime": [
     "未配對的 Runtime",
@@ -373,6 +468,11 @@
     "等待核准",
     "等待批准",
     "承認待ち"
+  ],
+  "Your Password": [
+    "你的密碼",
+    "你的密码",
+    "あなたのパスワード"
   ],
   "{count} differences • {unresolved} unresolved": [
     "{count} 筆差異 • {unresolved} 筆未解決",

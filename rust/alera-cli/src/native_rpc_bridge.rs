@@ -88,6 +88,18 @@ fn valid_account_device_change(payload: &Value) -> bool {
         && valid_id(&payload["id"], 256)
 }
 
+/// The password is optional: a provider account has none.
+fn valid_account_admin_change(payload: &Value) -> bool {
+    valid_id(&payload["accountId"], 64)
+        && matches!(
+            payload["action"].as_str(),
+            Some("grantAdmin" | "revokeAdmin" | "remove")
+        )
+        && payload
+            .get("password")
+            .is_none_or(|value| value.as_str().is_some_and(|text| text.len() <= 1024))
+}
+
 /// Whether the private cloud is on and signed in, without saying who signed in.
 fn project_account_status(data: &Value) -> Option<Value> {
     Some(json!({
@@ -428,6 +440,7 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "agentQuota.snapshot" => &["forceRefresh", "provider", "accountId"],
         "agentQuota.history" => &["provider", "accountId", "periodLabel"],
         "agentQuota.restoreForecast" => &["provider", "periodLabel"],
+        "agentQuota.consumeCodexResetCredit" => &["offerRevision", "clientMutationId"],
         "gitFavorites.forWorkspace" => &["rootPath"],
         "gitFavorites.forDirectory" => &["rootPath", "directory"],
         "tab.pin.list" => &["workspaceId", "includeTitles", "includeTitleGeneration"],
@@ -448,7 +461,8 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "project.rename" => &["id", "name"],
         "projectConfig.effective" | "projectConfig.remove" => &["projectId"],
         "projectConfig.upsert" => &["projectId", "config"],
-        "account.status" | "account.devices.list" => &[],
+        "account.status" | "account.devices.list" | "account.admin.list" => &[],
+        "account.admin.change" => &["accountId", "action", "password"],
         "account.devices.change" => &["action", "kind", "id", "value"],
         "peerAccess.status" | "peerAccess.audit" => &[],
         "peerAccess.update" => &["expected", "settings", "activeWork"],
@@ -488,6 +502,13 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 || !valid_display_name(&payload["periodLabel"], 128)
             {
                 return Err(anyhow!("Invalid quota forecast"));
+            }
+        }
+        "agentQuota.consumeCodexResetCredit" => {
+            if !valid_id(&payload["offerRevision"], 128)
+                || !valid_id(&payload["clientMutationId"], 128)
+            {
+                return Err(anyhow!("Invalid Codex reset request"));
             }
         }
         "agentQuota.snapshot" => {
@@ -727,6 +748,11 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 return Err(anyhow!("Invalid project config upsert payload"));
             }
         }
+        "account.admin.change" => {
+            if !valid_account_admin_change(payload) {
+                return Err(anyhow!("Invalid account change"));
+            }
+        }
         "account.devices.change" => {
             if !valid_account_device_change(payload) {
                 return Err(anyhow!("Invalid account device change"));
@@ -820,6 +846,7 @@ fn translate_method(method: &str) -> &'static str {
         "agentQuota.snapshot" => "agentQuota.snapshot",
         "agentQuota.history" => "agentQuota.history",
         "agentQuota.restoreForecast" => "agentQuota.restoreForecast",
+        "agentQuota.consumeCodexResetCredit" => "agentQuota.consumeCodexResetCredit",
         "gitFavorites.forWorkspace" => "gitFavorites.forWorkspace",
         "gitFavorites.forDirectory" => "gitFavorites.forDirectory",
         "tab.pin.list" => "tab.pin.list",
@@ -848,6 +875,8 @@ fn translate_method(method: &str) -> &'static str {
         "account.status" => "account.status",
         "account.devices.list" => "account.devices.list",
         "account.devices.change" => "account.devices.change",
+        "account.admin.list" => "account.admin.list",
+        "account.admin.change" => "account.admin.change",
         "peerAccess.status" => "peerAccess.status",
         "peerAccess.audit" => "peerAccess.audit",
         "peerAccess.update" => "peerAccess.update",
@@ -900,6 +929,8 @@ async fn host_data(
 fn request_timeout(method: &str) -> Duration {
     match method {
         "agentQuota.snapshot" => Duration::from_millis(QUOTA_DEADLINE_MS),
+        // The Host reads the account again before it uses the credit.
+        "agentQuota.consumeCodexResetCredit" => Duration::from_secs(45),
         // These cross the relay to another computer.
         "peerHosts.list" | "peerHosts.connect" | "peerHosts.refresh" => PEER_TIMEOUT,
         _ => external_agent_methods::request_timeout(method).unwrap_or(REQUEST_TIMEOUT),
@@ -1342,6 +1373,14 @@ mod tests {
         let key = "A".repeat(43);
         assert!(accepts("account.status", json!({})));
         assert!(accepts("account.devices.list", json!({})));
+        assert!(accepts(
+            "account.admin.change",
+            json!({"accountId":"a","action":"remove","password":"twelve chars long"})
+        ));
+        assert!(!accepts(
+            "account.admin.change",
+            json!({"accountId":"a","action":"delete"})
+        ));
         assert!(accepts(
             "account.devices.change",
             json!({"action":"approve","kind":"mobile","id":"web-1","value":key}),

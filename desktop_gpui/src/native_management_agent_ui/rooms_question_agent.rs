@@ -4,7 +4,7 @@ use super::{selectable_text::selectable, *};
 use alera_gpui_desktop::{
     management_room_question_agent::{RoomQuestionAgent, RoomSentState},
     management_rooms::RoomMessage,
-    native_i18n::tr,
+    native_i18n::{management_tr, tr},
 };
 use gpui_kit::component::button::Button;
 
@@ -56,7 +56,9 @@ impl NativeManagementPanel {
         }
         if let Some(sent) = &agent.sent {
             let color = match sent.state {
-                RoomSentState::Failed | RoomSentState::Unknown => AGENT_WAITING,
+                RoomSentState::Pasted | RoomSentState::Failed | RoomSentState::Unknown => {
+                    AGENT_WAITING
+                }
                 RoomSentState::Sending | RoomSentState::Sent => MUTED,
             };
             let state = tr(self.locale, sent.state.sentence());
@@ -64,7 +66,7 @@ impl NativeManagementPanel {
             block = block.child(line("state", state)).children(
                 sent.problem
                     .as_ref()
-                    .map(|problem| line("problem", tr(self.locale, problem))),
+                    .map(|problem| line("problem", management_tr(self.locale, problem))),
             );
         }
         let (workspace, tab) = (agent.workspace_id.clone(), agent.tab_id.clone());

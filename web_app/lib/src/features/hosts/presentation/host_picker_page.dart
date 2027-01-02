@@ -7,6 +7,7 @@ import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/application/web_account_session.dart';
+import 'package:alera_web/src/features/account/presentation/account_admin_button.dart';
 import 'package:alera_web/src/features/devices/presentation/devices_page.dart';
 import 'package:alera_web/src/features/hosts/domain/host_labels.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
@@ -152,6 +153,7 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
                 child: const Icon(LucideIcons.settings2),
               ),
             ),
+          if (approved) const AccountAdminButton(),
           IconButton(
             tooltip: context.tr('Refresh'),
             onPressed: _refresh,

@@ -9,6 +9,7 @@ part 'alera_localizations_code_review.dart';
 part 'alera_localizations_git_history.dart';
 part 'alera_localizations_device_access.dart';
 part 'alera_localizations_external_agents.dart';
+part 'alera_localizations_account_admin.dart';
 part 'alera_localizations_agent_board.dart';
 part 'alera_localizations_agent_history.dart';
 part 'alera_localizations_agent_context.dart';
@@ -163,6 +164,7 @@ class AleraLocalizations {
             _traditionalChineseSettingsFold[source] ??
             _traditionalChineseLeadSettings[source] ??
             _traditionalChinesePeerAccess[source] ??
+            _traditionalChineseAccountAdmin[source] ??
             _traditionalChineseExternalAgents[source] ??
             _traditionalChineseNotifications[source] ??
             _translateDynamicTraditionalChinese(source) ??
@@ -182,6 +184,7 @@ class AleraLocalizations {
             _simplifiedChineseSettingsFold[source] ??
             _simplifiedChineseLeadSettings[source] ??
             _simplifiedChinesePeerAccess[source] ??
+            _simplifiedChineseAccountAdmin[source] ??
             _simplifiedChineseExternalAgents[source] ??
             _simplifiedChineseNotifications[source] ??
             _translateDynamicSimplifiedChinese(source) ??
@@ -201,6 +204,7 @@ class AleraLocalizations {
             _japaneseSettingsFold[source] ??
             _japaneseLeadSettings[source] ??
             _japanesePeerAccess[source] ??
+            _japaneseAccountAdmin[source] ??
             _japaneseExternalAgents[source] ??
             _japaneseNotifications[source] ??
             _translateDynamicJapanese(source) ??

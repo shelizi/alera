@@ -188,7 +188,12 @@ void main() {
 
   testWidgets('a phone that may only read adds nothing', (tester) async {
     await open(tester, readOnly: true);
-    await tester.tap(_button);
+    // Its header is narrow, so the Agents are in the menu.
+    await tester.tap(find.byKey(const Key('management-room-more')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('management-room-panel-agents')),
+    );
     await settle(tester);
     expect(_row('one'), findsOneWidget);
     expect(find.text('Add to Chat'), findsNothing);

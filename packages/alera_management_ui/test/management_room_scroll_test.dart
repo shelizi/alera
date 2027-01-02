@@ -67,7 +67,11 @@ Future<void> open(
   Rooms rooms, {
   bool phone = false,
 }) async {
-  await tester.pumpWidget(rooms.panel(phone: phone, expanded: !phone));
+  await tester.pumpWidget(
+    // The header of a phone takes 16 px more than the row its height was
+    // first chosen for, so its panel gets them back.
+    rooms.panel(phone: phone, expanded: !phone, height: phone ? 604 : null),
+  );
   await settle(tester);
 }
 

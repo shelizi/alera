@@ -97,7 +97,7 @@ class ManagementConfirmButtons extends StatelessWidget {
           key: const Key('management-room-refuse'),
           style: _refuseStyle(touch),
           onPressed: onRefuse,
-          child: const ManagementText("Don't"),
+          child: ManagementText(refuseLabel ?? "Don't"),
         ),
         if (onWrite case final write?)
           TextButton(

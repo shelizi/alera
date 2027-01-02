@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'management_colors.dart';
 import 'management_localizations.dart';
-import 'management_markdown.dart';
+import 'management_web_links.dart';
 
 /// Where a message of a Bot chat came from: the group chat, or its lead.
 class const ManagementRoomOrigin({

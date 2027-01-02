@@ -89,11 +89,23 @@ class ManagementRoomTodos {
     }
   }
 
+  /// Sends what can still be undone, once the list is out of sight. A delete
+  /// that fails leaves the item in the list.
+  void sendWaiting() {
+    for (final id in _waiting.keys.toList()) {
+      // This may be called while the page builds.
+      scheduleMicrotask(() => unawaited(_send(id)));
+    }
+  }
+
   /// Leaving the chat does not bring back what the user deleted.
   void close() {
     for (final MapEntry(key: id, value: waiting) in _waiting.entries) {
       waiting.$2.cancel();
-      unawaited(waiting.$1.deleteLeadTodo(id).catchError((Object _) {}));
+      // A delete that fails leaves the item to be seen at the next open.
+      unawaited(
+        waiting.$1.deleteLeadTodo(id).then((_) {}, onError: (Object _) {}),
+      );
     }
     _waiting.clear();
   }

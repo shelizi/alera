@@ -426,7 +426,13 @@ extension _RoomViewPanels on _ManagementRoomViewState {
         iconSize: 18,
         padding: EdgeInsets.zero,
         style: IconButton.styleFrom(
-          minimumSize: const Size(40, 40),
+          // A finger's size, lower above a keyboard, where the messages need
+          // the room.
+          minimumSize: Size(
+            40,
+            View.of(anchor).viewInsets.bottom > 0 ? 32 : 40,
+          ),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           foregroundColor: covered
               ? ManagementColors.working
               : Theme.of(context).colorScheme.onSurfaceVariant,

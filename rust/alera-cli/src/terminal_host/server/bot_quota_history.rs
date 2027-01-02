@@ -4,12 +4,20 @@ use super::ServerActor;
 use crate::agent_quota::QUOTA_HISTORY_MS;
 use chrono::{DateTime, Utc};
 
+/// In the metadata of the runtime store.
+const READ_ACCOUNTS: &str = "agentQuota.readAccounts";
+
 impl ServerActor {
     pub(super) async fn load_quota_history(&mut self, now: DateTime<Utc>) {
         let since = now.timestamp_millis() - QUOTA_HISTORY_MS;
         match self.runtime_store.quota_readings_since(since).await {
             Ok(readings) => self.agent_quota_pace.load(readings),
             Err(error) => tracing::warn!("earlier quota readings were not loaded: {error}"),
+        }
+        match self.runtime_store.get_metadata(READ_ACCOUNTS).await {
+            Ok(Some(stored)) => self.agent_quota_pace.load_read_accounts(&stored),
+            Ok(None) => {}
+            Err(error) => tracing::warn!("accounts read before were not loaded: {error}"),
         }
         match self.runtime_store.latest_quota_calibrations().await {
             Ok(rows) => self.agent_quota_pace.calibration.apply(rows),
@@ -26,6 +34,12 @@ impl ServerActor {
         if let Err(error) = self.runtime_store.save_quota_readings(&changes).await {
             tracing::warn!("quota readings were not stored: {error}");
             self.agent_quota_pace.keep_unsaved(changes);
+        }
+        if let Some(read) = self.agent_quota_pace.take_unsaved_read_accounts() {
+            if let Err(error) = self.runtime_store.set_metadata(READ_ACCOUNTS, &read).await {
+                tracing::warn!("accounts read before were not stored: {error}");
+                self.agent_quota_pace.keep_read_accounts_unsaved();
+            }
         }
     }
 }

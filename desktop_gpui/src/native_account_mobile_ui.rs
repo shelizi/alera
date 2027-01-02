@@ -13,7 +13,7 @@ pub(super) struct AccountMobileUi {
     mobile: Option<Value>,
     busy: bool,
     status: String,
-    link_open: bool,
+    pub(super) link_open: bool,
     revoked_open: bool,
     rename_id: Option<String>,
     rename_input: Entity<QuickOpenInput>,

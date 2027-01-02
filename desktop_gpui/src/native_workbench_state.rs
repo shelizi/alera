@@ -184,7 +184,8 @@ pub(super) fn workbench_state(
             cx.notify();
             return;
         }
-        view.settings_menu_last_query = query.clone();
+        let previous = std::mem::replace(&mut view.settings_menu_last_query, query.clone());
+        view.open_searched_folds(&previous, &query);
         let visible = alera_gpui_desktop::settings_menu_catalog::matching_sections_localized(
             &query,
             view.settings_menu_locale,

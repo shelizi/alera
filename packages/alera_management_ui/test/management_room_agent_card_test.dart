@@ -74,11 +74,14 @@ void main() {
       ),
     );
     expect(find.text('Yes, go on with the second plan.'), findsOneWidget);
+    expect(find.text('Send to Agent'), findsOneWidget);
+    expect(find.text("Don't Send"), findsOneWidget);
     await tester.tap(find.byKey(const Key('management-room-open-terminal')));
     expect((opened, sends), (1, 0));
     await tester.tap(find.byKey(const Key('management-room-agree')));
     await tester.pump();
-    expect((sends, answers), (1, isEmpty));
+    expect(sends, 1);
+    expect(answers, isEmpty);
     await tester.tap(find.byKey(const Key('management-room-refuse')));
     await tester.pump();
     expect(sends, 1);
@@ -92,6 +95,14 @@ void main() {
     expect(find.text('Sent'), findsWidgets);
     expect(find.textContaining('Succe'), findsNothing);
     expect(find.textContaining('Done'), findsNothing);
+  });
+
+  test('empty words make no card that sends', () {
+    final asked = ManagementRoomQuestions.fromJson({
+      'items': <Object?>[],
+      'agent': {'projectId': 'p', 'workspaceId': 'w', 'tabId': 't', 'send': ''},
+    });
+    expect(asked?.agent?.send, isNull);
   });
 
   test('a card whose Agent cannot be shown is not offered', () {

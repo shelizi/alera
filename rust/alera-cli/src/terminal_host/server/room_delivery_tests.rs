@@ -22,6 +22,11 @@ pub(super) async fn room() -> Fixture {
 
 pub(super) async fn room_with(auto_approve: bool) -> Fixture {
     let mut fixture = Fixture::new(auto_approve).await;
+    make_group_chat(&mut fixture).await;
+    fixture
+}
+
+pub(super) async fn make_group_chat(fixture: &mut Fixture) {
     fixture.actor.rooms.enabled = true;
     let chat = fixture.chat.clone();
     let store = fixture.actor.runtime_store.clone();
@@ -38,7 +43,6 @@ pub(super) async fn room_with(auto_approve: bool) -> Fixture {
         .actor
         .management_agent
         .test_end_turn(&fixture.generation);
-    fixture
 }
 
 pub(super) async fn call(

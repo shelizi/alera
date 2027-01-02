@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:alera/src/app/localization/alera_localizations.dart';
-import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/layout/alera_disclosure_row.dart';
 import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/ai_assist/application/ai_assist_providers.dart';

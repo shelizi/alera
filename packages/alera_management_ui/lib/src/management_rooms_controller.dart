@@ -1617,6 +1617,7 @@ class ManagementRoomsController extends ChangeNotifier {
   bool deletingTodo(String id) => _todoActions.deleting(id);
   void deleteTodo(String id) => _todoActions.delete(id);
   void undoDeleteTodo(String id) => _todoActions.undo(id);
+  void sendDeletedTodos() => _todoActions.sendWaiting();
 
   /// Ends what the Agent of a Bot is doing for the group chat.
   Future<bool> stopAnswer(String bot) async {

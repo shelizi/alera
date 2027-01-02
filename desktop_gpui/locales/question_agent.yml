@@ -6,13 +6,13 @@ _version: 2
   zh-CN: "待确认"
   ja: "確認待ち"
 "Send to Agent":
-  en: "Send"
-  zh-TW: "傳送"
-  zh-CN: "发送"
-  ja: "送信"
+  en: "Send to Agent"
+  zh-TW: "傳給 Agent"
+  zh-CN: "发给 Agent"
+  ja: "Agent に送る"
 "Don't Send":
   en: "Don't Send"
-  zh-TW: "不傳送"
+  zh-TW: "不要送出"
   zh-CN: "不发送"
   ja: "送信しない"
 "Words to Send":
@@ -110,3 +110,8 @@ _version: 2
   zh-TW: "第 {number} 題，共 {total} 題"
   zh-CN: "第 {number} 题，共 {total} 题"
   ja: "{total} 件中 {number} 件目"
+"Pasted, not sent yet.":
+  en: "Pasted, not sent yet."
+  zh-TW: "已貼上，尚未送出。"
+  zh-CN: "已粘贴，尚未发送。"
+  ja: "貼り付けましたが、まだ送信されていません。"

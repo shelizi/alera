@@ -10,7 +10,7 @@ import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferenc
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:flutter/material.dart';
 
-enum CloudAccountAction { devices, refresh, remove }
+enum CloudAccountAction { devices, admin, refresh, remove }
 
 class const CloudAccountCard({
   super.key,
@@ -22,6 +22,9 @@ class const CloudAccountCard({
   )
   onPreferencesChanged,
   required final ValueChanged<CloudAccountAction> onAction,
+
+  /// Only an administrator of the server gets the entry.
+  final bool manages = false,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -67,21 +70,25 @@ class const CloudAccountCard({
                 ),
                 PopupMenuButton<CloudAccountAction>(
                   onSelected: onAction,
-                  itemBuilder: (_) =>
-                      const <PopupMenuEntry<CloudAccountAction>>[
-                        PopupMenuItem<CloudAccountAction>(
-                          value: .devices,
-                          child: MobileText('Devices'),
-                        ),
-                        PopupMenuItem<CloudAccountAction>(
-                          value: .refresh,
-                          child: MobileText('Refresh Account'),
-                        ),
-                        PopupMenuItem<CloudAccountAction>(
-                          value: .remove,
-                          child: MobileText('Remove From This Phone'),
-                        ),
-                      ],
+                  itemBuilder: (_) => <PopupMenuEntry<CloudAccountAction>>[
+                    const PopupMenuItem<CloudAccountAction>(
+                      value: .devices,
+                      child: MobileText('Devices'),
+                    ),
+                    if (manages)
+                      const PopupMenuItem<CloudAccountAction>(
+                        value: .admin,
+                        child: MobileText('Account Management'),
+                      ),
+                    const PopupMenuItem<CloudAccountAction>(
+                      value: .refresh,
+                      child: MobileText('Refresh Account'),
+                    ),
+                    const PopupMenuItem<CloudAccountAction>(
+                      value: .remove,
+                      child: MobileText('Remove From This Phone'),
+                    ),
+                  ],
                 ),
               ],
             ),

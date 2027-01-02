@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 
 pub const MAX_AGENT_WORDS_CHARS: usize = 4000;
+pub const AGENT_WORDS_UNKNOWN: &str =
+    "Alera cannot tell whether the Agent got these words. Open its Terminal and look before you send anything again.";
 
 /// Frozen when it is asked, so the user reads what a press will do.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,9 +31,28 @@ pub struct RoomQuestionAgent {
     /// Typed as it is when the user presses the button.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send: Option<String>,
+    /// Which run of the Agent the Host saw when it was asked. Words go to no
+    /// other one. Never taken from the caller of a tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<RoomAgentRun>,
     /// Set by that press, once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent: Option<RoomSentWords>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomAgentRun {
+    /// The Host that saw it, because its numbers start again with each one.
+    pub host: String,
+    pub instance: u64,
+    /// How often an Agent program had left this Terminal.
+    pub departures: u64,
+    pub agent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,7 +74,9 @@ pub enum RoomSendState {
     Sent,
     /// Not written.
     Failed,
-    /// Alera ended while it was written.
+    /// In the input of the Agent, but Enter was never pressed.
+    Pasted,
+    /// Nobody can tell what arrived. Never sent again.
     Unknown,
 }
 
@@ -161,7 +184,8 @@ impl RuntimeStore {
 
     /// A Host that ended cannot say whether it wrote them.
     pub async fn forget_unfinished_sends(&self) -> Result<()> {
-        sqlx::query("UPDATE roomQuestions SET agent=json_set(agent,'$.sent.state','unknown') WHERE json_extract(agent,'$.sent.state')='sending'")
+        sqlx::query("UPDATE roomQuestions SET agent=json_set(agent,'$.sent.state','unknown','$.sent.problem',?) WHERE json_extract(agent,'$.sent.state')='sending'")
+            .bind(AGENT_WORDS_UNKNOWN)
             .execute(self.pool())
             .await?;
         Ok(())

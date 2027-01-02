@@ -121,6 +121,10 @@ struct BurnRate {
 pub(crate) struct QuotaPaceHistory {
     series: std::collections::BTreeMap<QuotaPaceKey, Vec<QuotaPacePoint>>,
     unsaved: Vec<QuotaReadingChange>,
+    /// Provider and account of every successful reading, also of those that
+    /// have no periods to keep.
+    read_accounts: std::collections::BTreeSet<(String, Option<String>)>,
+    read_accounts_unsaved: bool,
     agy_weekly: std::collections::BTreeMap<String, AgyWeeklyReading>,
     /// Oldest first.
     work: Vec<MeasuredWork>,
@@ -186,6 +190,29 @@ impl QuotaPaceHistory {
         self.series
             .keys()
             .any(|key| key.agent == agent && key.account == account)
+    }
+
+    /// The same for any provider, by the name its snapshots carry.
+    pub(crate) fn was_set_up(&self, provider: &str, account_id: &str) -> bool {
+        let account = (provider.to_string(), history_account(account_id));
+        self.read_accounts.contains(&account)
+    }
+
+    pub(crate) fn load_read_accounts(&mut self, stored: &str) {
+        let stored: Vec<(String, Option<String>)> =
+            serde_json::from_str(stored).unwrap_or_default();
+        self.read_accounts.extend(stored);
+    }
+
+    /// The whole list when it grew since the last call.
+    pub(crate) fn take_unsaved_read_accounts(&mut self) -> Option<String> {
+        std::mem::take(&mut self.read_accounts_unsaved)
+            .then(|| serde_json::to_string(&self.read_accounts).ok())
+            .flatten()
+    }
+
+    pub(crate) fn keep_read_accounts_unsaved(&mut self) {
+        self.read_accounts_unsaved = true;
     }
 
     /// What has to be stored since the last call.
@@ -295,6 +322,9 @@ impl QuotaPaceHistory {
             let Some(provider) = snapshot.get("provider").and_then(Value::as_str) else {
                 continue;
             };
+            let account_id = snapshot.get("accountId").and_then(Value::as_str);
+            let read = (provider.to_string(), account_id.and_then(history_account));
+            self.read_accounts_unsaved |= self.read_accounts.insert(read);
             let Some(agent) = quota_agent(provider) else {
                 continue;
             };

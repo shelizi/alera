@@ -148,6 +148,21 @@ async fn what_a_computer_offered_belongs_to_its_key() {
         .unwrap();
     let target = &store.peer_targets("me").await.unwrap()[0];
     assert_eq!((&target.catalog, target.public_key.as_str()), (&None, "k2"));
+    let until = chrono::DateTime::parse_from_rfc3339("2027-01-02T10:00:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    store
+        .save_peer_pairing_expiry("me", "b", until)
+        .await
+        .unwrap();
+    let kept = store.peer_targets("me").await.unwrap();
+    assert_eq!(kept[0].pairing_expires_at, Some(until));
+    store
+        .confirm_peer_target("me", "b", "B", "k2")
+        .await
+        .unwrap();
+    let again = store.peer_targets("me").await.unwrap();
+    assert_eq!(again[0].pairing_expires_at, None);
     assert!(store.forget_peer_target("me", "b").await.unwrap());
 }
 

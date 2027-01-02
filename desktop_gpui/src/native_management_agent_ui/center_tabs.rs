@@ -136,6 +136,8 @@ impl NativeManagementPanel {
         // dock, looking at another tab does not cancel it.
         if !open {
             self.rest_chat();
+            // The page may stay open for a message that still waits.
+            self.send_todo_deletes(cx);
         }
         self.open = open || self.has_unsent_messages();
         if open {

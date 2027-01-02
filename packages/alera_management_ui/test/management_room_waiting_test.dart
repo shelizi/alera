@@ -333,6 +333,9 @@ void main() {
         expect(find.text('Thinking Level: high'), findsOne);
         expect(find.text('Avatar: Review'), findsOne);
         expect(find.byKey(dismiss), findsNothing);
+        // The card is below every row, where a phone scrolls to it.
+        await tester.ensureVisible(find.byKey(agree));
+        await tester.pump();
         await tester.tap(find.byKey(agree));
         await settle(tester);
         expect(rooms.resolved.single['questionId'], 'bot-preview');

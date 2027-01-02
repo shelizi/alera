@@ -32,7 +32,7 @@ The sending Host removes control, invisible and direction characters from the na
 
 ## The Six Digits
 
-The server hands out the public keys, so it could place its own key between two computers. The digits are a hash over the account, both IDs, both public keys as each side sees them and one random part of each side. The asking computer sends a commitment to its random part first and reveals it after it has the other one. Nobody can therefore search for a key that leads to the same digits, and every try is one guess in a million. One question is open at a time, it expires after five minutes, a source has five tries in ten minutes, and a refused one waits as long. An answer names the question and the digits that were shown, so it never counts for another question.
+The server hands out the public keys, so it could place its own key between two computers. The digits are a hash over the account, both IDs, both public keys as each side sees them and one random part of each side. The asking computer sends a commitment to its random part first and reveals it after it has the other one. Nobody can therefore search for a key that leads to the same digits, and every try is one guess in a million. One question is open at a time, it expires after five minutes (the asking computer keeps the `expiresAt` of the other one and shows the request as expired from then on), a source has five tries in ten minutes, and a refused one waits as long. An answer names the question and the digits that were shown, so it never counts for another question.
 
 Both users have to compare the digits. Without the check on the asking side, a false Host could tell it that the approval was given and would receive the work.
 

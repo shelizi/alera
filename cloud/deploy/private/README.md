@@ -410,6 +410,24 @@ A computer with `read` or `full` access gets no grant, no relay connection and n
 
 The server remembers in memory which logins proved their key. After a restart, configuration requests of a computer with `read` or `full` access are refused until its Host has renewed its relay connection.
 
+## Account administrators
+
+An administrator is a signed-in account that may list the accounts of this server, make other accounts administrators or take that away, and remove accounts, without the operator key. No account is one until the operator says so, also after an upgrade. Name the first one on the server, or with the form of the account in Web Admin:
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private accounts
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private account-admin ACCOUNT_UUID on
+```
+
+Use the same `-f` files as for the running service. After signing in on an approved device, the administrator finds **Account Management** in the browser client (the button above the computers), in the account settings of both desktop apps, and in the menu of the account on the phone.
+
+- Each request asks the database again, so taking the role away or removing the account has effect at once.
+- A change asks for the password again. An account that signs in with Google or GitHub only has to have signed in within the last ten minutes.
+- Nobody removes their own account, and the last administrator can be neither removed nor changed, also by the operator commands.
+- Removing an account revokes it and its devices for good. Its email cannot be used for a new local account.
+- An administrator sees the email, dates, device names and the number of saved configuration versions, never what an account holds. External applications (`/mcp`, OAuth) cannot reach these requests.
+- Changes are written to `account_admin_audit`.
+
 ## Local operator console
 
 ### Optional Web Admin (RWD / PWA)
@@ -1254,6 +1272,16 @@ samples without these fields remain unknown. The history retention and
 diagnostics directory if downgrading to a reader without these fields.
 
 ## Stop, upgrade, backup
+
+### Upgrade that adds account administrators
+
+SQLite migration `0011` and private PostgreSQL migration `0005` add the column `accounts.is_admin`, false for every account, and the table `account_admin_audit`. Build the cloud image **and the proxy image** again: the two new paths are in `alera-api.caddy`, and an old proxy answers 404 to them.
+
+1. With the **old** binary, create and verify a backup as described below.
+2. Stop the service and any Web Admin, replace all of them, and start again.
+3. `GET /health` answers, the schema version is `11` (SQLite) or `5` (PostgreSQL), and `GET /v1/account/admin/accounts` without a token answers 401 instead of 404.
+
+Going back needs the backup of step 1, because the old binary refuses a database with a migration it does not know. Restoring it loses everything that changed afterwards, including removed accounts coming back, and devices have to sign in and be approved again.
 
 ### Upgrade that adds the synchronized Bots
 

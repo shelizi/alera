@@ -21,6 +21,20 @@ impl RuntimeCliBridge {
             .map(drop)
     }
 
+    /// Accounts of the private server, for its administrators.
+    pub fn admin_accounts(&self) -> io::Result<Option<Value>> {
+        let status = self.account_call("account.status", json!({}))?;
+        if status["connected"] != true || status["privateCloudEnabled"] != true {
+            return Ok(None);
+        }
+        self.account_call("account.admin.list", json!({}))
+            .map(Some)
+    }
+
+    pub fn change_admin_account(&self, change: Value) -> io::Result<()> {
+        self.account_call("account.admin.change", change).map(drop)
+    }
+
     fn account_call(&self, method: &str, payload: Value) -> io::Result<Value> {
         if !self.has_control_file() {
             return Err(io::Error::new(

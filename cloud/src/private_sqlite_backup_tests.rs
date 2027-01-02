@@ -59,7 +59,7 @@ async fn mixed_line_ending_backup_and_restore_preserve_original_ledger_and_exact
         .filename(&source)
         .create_if_missing(true);
     let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
-    crate::private_sqlite_migrations::legacy_fixture(&[6, 7], 10)
+    crate::private_sqlite_migrations::legacy_fixture(&[6, 7], 11)
         .run_direct(None, &mut connection, false)
         .await
         .unwrap();
@@ -76,7 +76,7 @@ async fn mixed_line_ending_backup_and_restore_preserve_original_ledger_and_exact
             .unwrap();
     connection.close().await.unwrap();
     assert_eq!(backup(&source, &saved).await.unwrap().accounts, 1);
-    assert_eq!(verify(&saved).await.unwrap().schema_version, 10);
+    assert_eq!(verify(&saved).await.unwrap().schema_version, 11);
     assert_eq!(restore(&saved, &restored).await.unwrap().accounts, 1);
     for path in [&source, &saved, &restored] {
         let mut connection = open(path, true).await.unwrap();
