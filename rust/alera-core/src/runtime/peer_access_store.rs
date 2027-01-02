@@ -133,6 +133,8 @@ pub struct PeerTarget {
     pub catalog: Option<serde_json::Value>,
     pub catalog_at: Option<DateTime<Utc>>,
     pub confirmed_at: DateTime<Utc>,
+    /// Until when the other computer keeps the request of that confirmation.
+    pub pairing_expires_at: Option<DateTime<Utc>>,
     pub features: Vec<String>,
 }
 
@@ -189,6 +191,7 @@ fn target(row: &SqliteRow) -> Result<PeerTarget> {
         catalog: catalog.and_then(|text| serde_json::from_str(&text).ok()),
         catalog_at: time(row, "catalogAt")?,
         confirmed_at: time(row, "confirmedAt")?.unwrap_or_default(),
+        pairing_expires_at: time(row, "pairingExpiresAt")?,
         features: features
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default(),
@@ -201,6 +204,8 @@ impl RuntimeStore {
             sqlx::query(*statement).execute(self.pool()).await?;
         }
         self.ensure_column("peerTargets", "features", "TEXT")
+            .await?;
+        self.ensure_column("peerTargets", "pairingExpiresAt", "TEXT")
             .await?;
         Ok(())
     }
@@ -398,7 +403,7 @@ impl RuntimeStore {
         key: &str,
     ) -> Result<()> {
         sqlx::query("INSERT INTO peerTargets(accountId,runtimeId,name,publicKey,confirmedAt) VALUES(?,?,?,?,?)
-             ON CONFLICT(accountId,runtimeId) DO UPDATE SET name=excluded.name,confirmedAt=excluded.confirmedAt,
+             ON CONFLICT(accountId,runtimeId) DO UPDATE SET name=excluded.name,confirmedAt=excluded.confirmedAt,pairingExpiresAt=NULL,
                  catalog=CASE WHEN publicKey=excluded.publicKey THEN catalog END,
                  catalogAt=CASE WHEN publicKey=excluded.publicKey THEN catalogAt END,
                  features=CASE WHEN publicKey=excluded.publicKey THEN features END,
@@ -406,6 +411,22 @@ impl RuntimeStore {
             .bind(account).bind(runtime).bind(name).bind(key)
             .bind(format_timestamp(Utc::now()))
             .execute(self.pool()).await?;
+        Ok(())
+    }
+
+    /// After `confirm_peer_target`, which forgets the one of an earlier pairing.
+    pub async fn save_peer_pairing_expiry(
+        &self,
+        account: &str,
+        runtime: &str,
+        expires_at: DateTime<Utc>,
+    ) -> Result<()> {
+        sqlx::query("UPDATE peerTargets SET pairingExpiresAt=? WHERE accountId=? AND runtimeId=?")
+            .bind(format_timestamp(expires_at))
+            .bind(account)
+            .bind(runtime)
+            .execute(self.pool())
+            .await?;
         Ok(())
     }
 
