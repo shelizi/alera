@@ -1324,6 +1324,7 @@ const managementStrings = <String, List<String>>{
   'Jump to This Message': ['跳到這則訊息', '跳到这条消息', 'このメッセージへ移動'],
   'Jump to latest message': ['跳至最新訊息', '跳至最新消息', '最新メッセージへ移動'],
   'Keep': ['保留', '保留', '閉じない'],
+  'Keep Open on Acceptance': ['驗收後不完成', '验收后不完成', '承認後も未完了のままにする'],
   'Keep Private': ['不提供', '不提供', '渡さない'],
   'Keep Schedule': ['保留排程', '保留计划', '残す'],
   'Keep on Top': ['保持在最上層', '保持在最上层', '常に手前に表示'],

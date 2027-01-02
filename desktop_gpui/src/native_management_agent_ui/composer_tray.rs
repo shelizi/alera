@@ -309,6 +309,28 @@ impl NativeManagementPanel {
                             panel.delete_room_todo(id_delete.clone(), cx);
                         })),
                     )
+                    .children(
+                        todo.keep_open_on_acceptance
+                            .filter(|_| todo.assignment_id.is_some())
+                            .map(|enabled| {
+                                let id = todo.id.clone();
+                                todo_button(
+                                    gpui::SharedString::from(format!("room-todo-keep-open-{id}")),
+                                    if enabled {
+                                        UiIcon::Check
+                                    } else {
+                                        UiIcon::TaskOpen
+                                    },
+                                    self.t("Keep Open on Acceptance"),
+                                    busy,
+                                )
+                                .on_click(cx.listener(
+                                    move |panel, _, _, cx| {
+                                        panel.keep_room_todo_open(id.clone(), !enabled, cx);
+                                    },
+                                ))
+                            }),
+                    )
                     .into_any_element()
             });
             let expanded = self.rooms.expanded_todo.as_deref() == Some(todo.id.as_str());

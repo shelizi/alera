@@ -29,6 +29,11 @@ class ManagementRoomTodos {
     refresh();
   }, _failed);
 
+  Future<bool> keepOpen(ManagementLeadTodo todo, bool enabled) => act(() async {
+    await client().saveLeadTodo(id: todo.id, keepOpenOnAcceptance: enabled);
+    refresh();
+  }, _failed);
+
   Future<bool> delete(String id) => act(() async {
     await client().deleteLeadTodo(id);
     refresh();

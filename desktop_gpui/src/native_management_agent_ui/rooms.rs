@@ -1094,6 +1094,21 @@ impl NativeManagementPanel {
         );
     }
 
+    pub(super) fn keep_room_todo_open(
+        &mut self,
+        id: String,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.change_room(
+            "saveLeadTodo",
+            json!({"id":id,"keepOpenOnAcceptance":enabled}),
+            "Could not update the todo list. Try again.",
+            |_, _, _| {},
+            cx,
+        );
+    }
+
     pub(super) fn delete_room_todo(&mut self, id: String, cx: &mut Context<Self>) {
         self.change_room(
             "deleteLeadTodo",

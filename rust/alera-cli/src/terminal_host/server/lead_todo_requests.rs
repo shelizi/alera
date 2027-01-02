@@ -52,7 +52,12 @@ pub(super) fn parse_todo_patch(
     for key in object.keys() {
         let allowed = matches!(
             key.as_str(),
-            "id" | "content" | "status" | "order" | "assignmentId" | "waitForAssignmentId"
+            "id" | "content"
+                | "status"
+                | "order"
+                | "assignmentId"
+                | "waitForAssignmentId"
+                | "keepOpenOnAcceptance"
         ) || (allow_bot_id && key == "botId");
         if !allowed {
             return Err(HostError::format("Invalid todo request field."));
@@ -97,6 +102,14 @@ pub(super) fn parse_todo_patch(
             order,
             assignment_id: parse_optional_id(object, "assignmentId")?,
             wait_for_assignment_id: parse_optional_id(object, "waitForAssignmentId")?,
+            keep_open_on_acceptance: object
+                .get("keepOpenOnAcceptance")
+                .map(|value| {
+                    value
+                        .as_bool()
+                        .ok_or_else(|| HostError::format("Invalid keepOpenOnAcceptance."))
+                })
+                .transpose()?,
         },
     ))
 }
@@ -119,6 +132,7 @@ fn todo_json(item: &LeadTodo, assignments: &HashMap<String, BotAssignment>) -> V
         "details": item.content,
         "content": legacy_todo_content(item),
         "status": item.status,
+        "keepOpenOnAcceptance": item.keep_open_on_acceptance,
         "standing": lead_todo_standing(item, assignments),
         "updatedAt": item.updated_at,
     });
@@ -156,6 +170,7 @@ fn compact_todo_json(item: &LeadTodo) -> Value {
         "title": item.title,
         "content": item.content,
         "status": item.status,
+        "keepOpenOnAcceptance": item.keep_open_on_acceptance,
     });
     if let Some(aid) = &item.assignment_id {
         value["assignmentId"] = json!(aid);
@@ -648,6 +663,7 @@ mod tests {
             status: LeadTodoStatus::Pending,
             assignment_id: None,
             wait_for_assignment_id: None,
+            keep_open_on_acceptance: false,
             version: 1,
             reminded_key: None,
             last_reminded_at: None,

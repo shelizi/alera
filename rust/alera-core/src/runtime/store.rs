@@ -263,6 +263,12 @@ impl RuntimeStore {
             .await?;
         self.ensure_column("leadTodos", "staleRemindedAt", "TEXT")
             .await?;
+        self.ensure_column(
+            "leadTodos",
+            "keepOpenOnAcceptance",
+            "INTEGER NOT NULL DEFAULT 0",
+        )
+        .await?;
         super::lead_todo_store::migrate_legacy_titles(&self.pool).await?;
         self.migrate_background_work().await?;
         self.migrate_bot_work().await?;

@@ -172,6 +172,7 @@ class ManagementAgentClient {
     String? content,
     ManagementLeadTodoStatus? status,
     int? order,
+    bool? keepOpenOnAcceptance,
   }) async {
     final result = await request('saveLeadTodo', {
       'botId': ?botId,
@@ -179,6 +180,7 @@ class ManagementAgentClient {
       'content': ?content,
       if (status != null) 'status': status.wire,
       'order': ?order,
+      'keepOpenOnAcceptance': ?keepOpenOnAcceptance,
     });
     return [
       for (final row in managementItems(result['items'] ?? const []))

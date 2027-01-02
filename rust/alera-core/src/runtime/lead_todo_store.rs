@@ -81,6 +81,8 @@ pub struct LeadTodo {
     pub assignment_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_for_assignment_id: Option<String>,
+    #[serde(default)]
+    pub keep_open_on_acceptance: bool,
     pub version: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reminded_key: Option<String>,
@@ -104,6 +106,7 @@ pub struct LeadTodoPatch {
     pub order: Option<i64>,
     pub assignment_id: Option<Option<String>>,
     pub wait_for_assignment_id: Option<Option<String>>,
+    pub keep_open_on_acceptance: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,6 +125,7 @@ fn todo_from_row(row: &SqliteRow) -> Result<LeadTodo> {
         status: LeadTodoStatus::from_str(&row.try_get::<String, _>("status")?)?,
         assignment_id: row.try_get("assignmentId")?,
         wait_for_assignment_id: row.try_get("waitForAssignmentId")?,
+        keep_open_on_acceptance: row.try_get("keepOpenOnAcceptance")?,
         version: row.try_get("version")?,
         reminded_key: row.try_get("remindedKey")?,
         last_reminded_at: row
@@ -269,6 +273,35 @@ async fn write_sort_orders(
             .bind(id)
             .execute(&mut *connection)
             .await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn update_linked_todos(
+    connection: &mut SqliteConnection,
+    assignment: &BotAssignment,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    use super::bot_assignment_models::BotAssignmentState;
+    let sql = match assignment.state {
+        BotAssignmentState::Accepted => {
+            "UPDATE leadTodos SET status='completed',version=version+1,updatedAt=?,remindedKey=NULL
+             WHERE botId=? AND assignmentId=? AND status<>'completed' AND keepOpenOnAcceptance=0"
+        }
+        BotAssignmentState::Reported => {
+            "UPDATE leadTodos SET status='pending',version=version+1,updatedAt=?,remindedKey=NULL
+             WHERE botId=? AND waitForAssignmentId=? AND status='inProgress'"
+        }
+        _ => return Ok(()),
+    };
+    let updated = sqlx::query(sql)
+        .bind(format_timestamp(now))
+        .bind(&assignment.bot_id)
+        .bind(&assignment.id)
+        .execute(&mut *connection)
+        .await?;
+    if updated.rows_affected() > 0 {
+        drop_queued_reminder(connection, &assignment.bot_id).await?;
     }
     Ok(())
 }
@@ -516,7 +549,11 @@ impl RuntimeStore {
                 Some(value) => value,
                 None => current.wait_for_assignment_id.clone(),
             };
-            let changed = title != current.title
+            let keep_open = patch
+                .keep_open_on_acceptance
+                .unwrap_or(current.keep_open_on_acceptance);
+            let changed = keep_open != current.keep_open_on_acceptance
+                || title != current.title
                 || content != current.content
                 || status != current.status
                 || assignment_id != current.assignment_id
@@ -530,13 +567,14 @@ impl RuntimeStore {
             let reminded_key = if changed { None } else { current.reminded_key };
             if changed {
                 sqlx::query(
-                    "UPDATE leadTodos SET title=?,content=?,status=?,assignmentId=?,waitForAssignmentId=?,version=?,remindedKey=?,updatedAt=? WHERE id=? AND botId=?",
+                    "UPDATE leadTodos SET title=?,content=?,status=?,assignmentId=?,waitForAssignmentId=?,keepOpenOnAcceptance=?,version=?,remindedKey=?,updatedAt=? WHERE id=? AND botId=?",
                 )
                 .bind(&title)
                 .bind(&content)
                 .bind(status.as_str())
                 .bind(&assignment_id)
                 .bind(&wait_for_assignment_id)
+                .bind(keep_open)
                 .bind(version)
                 .bind(&reminded_key)
                 .bind(&timestamp)
@@ -583,7 +621,7 @@ impl RuntimeStore {
             let wait_for_assignment_id = patch.wait_for_assignment_id.flatten();
             let sort_order = items.len() as i64;
             sqlx::query(
-                "INSERT INTO leadTodos(id,botId,sortOrder,title,content,status,assignmentId,waitForAssignmentId,version,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,1,?,?)",
+                "INSERT INTO leadTodos(id,botId,sortOrder,title,content,status,assignmentId,waitForAssignmentId,keepOpenOnAcceptance,version,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)",
             )
             .bind(&id)
             .bind(bot_id)
@@ -593,6 +631,7 @@ impl RuntimeStore {
             .bind(status.as_str())
             .bind(&assignment_id)
             .bind(&wait_for_assignment_id)
+            .bind(patch.keep_open_on_acceptance.unwrap_or(false))
             .bind(&timestamp)
             .bind(&timestamp)
             .execute(&mut *tx)
@@ -1323,5 +1362,88 @@ mod tests {
         let todos = store.lead_todos(&bot).await.unwrap();
         assert!(plan_lead_todo_reminders(&todos, &assignments, false, now).is_none());
         assert!(plan_lead_todo_reminders(&todos, &assignments, true, now).is_none());
+    }
+    #[tokio::test]
+    async fn linked_todos_follow_report_and_acceptance_and_can_reopen() {
+        let (_dir, store) = store().await;
+        let bot = id(1);
+        let now = Utc::now();
+        let worker = reach(&store, 1, 10, &[State::Running]).await;
+        let mut ids = Vec::new();
+        for keep_open in [false, true] {
+            let (todo, _) = store
+                .upsert_lead_todo(
+                    &bot,
+                    LeadTodoPatch {
+                        title: Some("Check worker output".into()),
+                        status: Some(LeadTodoStatus::InProgress),
+                        assignment_id: Some(Some(worker.id.clone())),
+                        wait_for_assignment_id: Some(Some(worker.id.clone())),
+                        keep_open_on_acceptance: Some(keep_open),
+                        ..Default::default()
+                    },
+                    now,
+                )
+                .await
+                .unwrap();
+            ids.push(todo.id);
+        }
+        use super::super::bot_assignment_models::{BotAssignmentAccepter, BotAssignmentEvent};
+        store
+            .advance_bot_assignment(
+                &worker.id,
+                BotAssignmentEvent::Reported {
+                    report: Some("Done".into()),
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        for item in store.lead_todos(&bot).await.unwrap() {
+            assert_eq!(item.status, LeadTodoStatus::Pending);
+        }
+        store
+            .advance_bot_assignment(
+                &worker.id,
+                BotAssignmentEvent::Accepted {
+                    by: BotAssignmentAccepter::User,
+                    evidence: "Reviewed the result".into(),
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .lead_todo(&bot, &ids[0])
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            LeadTodoStatus::Completed
+        );
+        assert_eq!(
+            store
+                .lead_todo(&bot, &ids[1])
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            LeadTodoStatus::Pending
+        );
+        let (reopened, _) = store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    id: Some(ids[0].clone()),
+                    status: Some(LeadTodoStatus::Pending),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        assert_eq!(reopened.assignment_id.as_deref(), Some(worker.id.as_str()));
+        assert_eq!(reopened.status, LeadTodoStatus::Pending);
     }
 }

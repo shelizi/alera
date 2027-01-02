@@ -70,6 +70,21 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                   final todo = todos[index];
                   final done = todo.status == .completed;
                   final others = <_TodoAction>[
+                    if (todo.assignmentId != null &&
+                        todo.keepOpenOnAcceptance != null)
+                      (
+                        key: 'management-todo-keep-open-${todo.id}',
+                        icon: todo.keepOpenOnAcceptance!
+                            ? Icons.check_box
+                            : Icons.check_box_outline_blank,
+                        label: 'Keep Open on Acceptance',
+                        run: () => unawaited(
+                          _rooms.keepTodoOpen(
+                            todo,
+                            !todo.keepOpenOnAcceptance!,
+                          ),
+                        ),
+                      ),
                     (
                       key: 'management-todo-up-${todo.id}',
                       icon: Icons.arrow_upward,

@@ -518,6 +518,7 @@ async fn advance_leaving(
         enqueue_interrupted(connection, &item, now).await?;
     }
     post_assignment_event(connection, &item, before, unanswered, now).await?;
+    super::lead_todo_store::update_linked_todos(connection, &item, now).await?;
     // Stored times keep milliseconds, so return what a later read shows.
     let stored = find(connection, id)
         .await?

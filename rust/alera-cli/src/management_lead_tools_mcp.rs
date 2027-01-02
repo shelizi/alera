@@ -96,7 +96,7 @@ pub(crate) fn catalog() -> Vec<Value> {
         ),
         tool(
             UPSERT_TODO,
-            "Add or update an item in this Bot's ordered todo list. Omit id to add; pass id to edit, change status, reorder (0-based order), or link assignmentId or waitForAssignmentId (null clears). Keep title short and put all remaining information in optional content details. The order is only a reference. At turn end or when waited-for work reports a result, Alera sends one reminder when at least one todo can start; waiting and in-progress items are included with their state. An unchanged list is not repeated, except that a todo unchanged for 24 hours is asked about once a day. An add that waits for the same work as another open todo lists those in the answer.",
+            "Add or update an item in this Bot's ordered todo list. Omit id to add; pass id to edit, change status, reorder (0-based order), or link assignmentId or waitForAssignmentId (null clears). Keep title short and put all remaining information in optional content details. Linked work completes the todo at acceptance unless keepOpenOnAcceptance is true. A report makes its waiting todo pending. To reopen a completed todo, set status to pending. The order is only a reference. At turn end or when waited-for work reports a result, Alera sends one reminder when at least one todo can start; waiting and in-progress items are included with their state. An unchanged list is not repeated, except that a todo unchanged for 24 hours is asked about once a day. An add that waits for the same work as another open todo lists those in the answer.",
             json!({
                 "id": id(),
                 "title": {
@@ -113,6 +113,7 @@ pub(crate) fn catalog() -> Vec<Value> {
                 "status": {"type":"string","enum":["pending","inProgress","completed"]},
                 "order": {"type":"integer","minimum":0},
                 "assignmentId": nullable_id(),
+                "keepOpenOnAcceptance": {"type":"boolean"},
                 "waitForAssignmentId": nullable_id()
             }),
             &[],
@@ -179,6 +180,7 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
             "order",
             "assignmentId",
             "waitForAssignmentId",
+            "keepOpenOnAcceptance",
         ],
         _ => return None,
     })
@@ -371,6 +373,14 @@ impl LeadToolRequest {
                     order,
                     assignment_id: nullable_uuid(args, "assignmentId")?,
                     wait_for_assignment_id: nullable_uuid(args, "waitForAssignmentId")?,
+                    keep_open_on_acceptance: args
+                        .get("keepOpenOnAcceptance")
+                        .map(|value| {
+                            value
+                                .as_bool()
+                                .ok_or("keepOpenOnAcceptance must be boolean")
+                        })
+                        .transpose()?,
                 })
             }
             _ => return Err("Unknown management tool"),

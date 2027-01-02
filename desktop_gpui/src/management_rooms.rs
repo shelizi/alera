@@ -34,6 +34,8 @@ pub struct LeadTodo {
     pub content: String,
     pub status: String,
     pub wait_for_assignment_id: Option<String>,
+    pub assignment_id: Option<String>,
+    pub keep_open_on_acceptance: Option<bool>,
     pub wait_title: Option<String>,
     pub wait_state: Option<String>,
     /// As the Host tells it, and None from an older one.
@@ -62,6 +64,8 @@ impl LeadTodo {
             content,
             status: known(value, "status").unwrap_or_else(|| "pending".into()),
             wait_for_assignment_id: known(value, "waitForAssignmentId"),
+            assignment_id: known(value, "assignmentId"),
+            keep_open_on_acceptance: value["keepOpenOnAcceptance"].as_bool(),
             wait_title: known(value, "waitTitle"),
             wait_state: known(value, "waitState"),
             standing: known(value, "standing"),

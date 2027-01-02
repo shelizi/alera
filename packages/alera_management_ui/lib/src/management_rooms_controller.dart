@@ -1572,6 +1572,9 @@ class ManagementRoomsController extends ChangeNotifier {
     refresh: refresh,
   );
   Future<bool> moveTodo(String id, int order) => _todoActions.move(id, order);
+  Future<bool> keepTodoOpen(ManagementLeadTodo todo, bool enabled) =>
+      _todoActions.keepOpen(todo, enabled);
+
   Future<bool> toggleTodoStatus(ManagementLeadTodo todo) =>
       _todoActions.toggle(todo);
   Future<bool> deleteTodo(String id) => _todoActions.delete(id);
