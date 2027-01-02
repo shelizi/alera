@@ -1033,6 +1033,8 @@ struct Workbench {
     private_cloud_busy: bool,
     private_cloud_status: String,
     private_cloud_request: u64,
+    /// Which opening of the account page the relay watch belongs to.
+    private_cloud_watch: u64,
     private_cloud_input: Entity<QuickOpenInput>,
     private_cloud_preferences: native_private_cloud_ui::PrivatePreferenceState,
     lead_settings: native_lead_settings_ui::LeadSettingsPanel,

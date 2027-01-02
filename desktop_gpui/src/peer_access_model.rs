@@ -35,6 +35,35 @@ pub fn profile_risks(profile: &Value) -> Vec<String> {
     risks.filter_map(Value::as_str).map(str::to_owned).collect()
 }
 
+/// The profiles that act without asking and have no consent that covers what
+/// they do now: their ID, name and risks.
+pub fn unconsented_profiles(
+    snapshot: &Value,
+    agreed: &std::collections::BTreeMap<String, BTreeSet<String>>,
+) -> Vec<(String, String, Vec<String>)> {
+    let profiles = snapshot["profiles"].as_array().into_iter().flatten();
+    profiles
+        .filter_map(|profile| {
+            let id = profile["id"].as_str()?;
+            let risks = profile_risks(profile);
+            if risks.is_empty() || profile_consent_complete(&risks, agreed.get(id)) {
+                return None;
+            }
+            let name = profile["name"].as_str().unwrap_or(id);
+            Some((id.to_owned(), name.to_owned(), risks))
+        })
+        .collect()
+}
+
+/// Whether the computer name the Host tells goes into the field. What the user
+/// typed and did not save stays.
+pub fn takes_host_name(typed: &str, installed: Option<&str>, host: &str) -> bool {
+    match installed {
+        None => true,
+        Some(installed) => installed != host && (typed == installed || typed == host),
+    }
+}
+
 /// What is still missing before another computer can give this one work, from
 /// what the Host saved.
 pub fn missing_setup(snapshot: &Value) -> Vec<&'static str> {
@@ -185,6 +214,31 @@ mod tests {
             &open,
             &json!({"enabled": true, "projectIds": ["p2"]})
         ));
+    }
+
+    #[test]
+    fn switching_to_all_agents_asks_about_the_unconfirmed_ones() {
+        let snapshot = json!({"profiles":[
+            {"id":"safe","name":"Safe","risks":[]},
+            {"id":"agreed","name":"Agreed","risks":["force"]},
+            {"id":"new","name":"New","risks":["force"]},
+        ]});
+        let agreed = std::collections::BTreeMap::from([(
+            "agreed".to_owned(),
+            BTreeSet::from(["force".to_owned()]),
+        )]);
+        let asked = unconsented_profiles(&snapshot, &agreed);
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].0, "new");
+    }
+
+    #[test]
+    fn a_typed_computer_name_is_not_overwritten() {
+        assert!(takes_host_name("", None, "Studio"));
+        assert!(takes_host_name("Studio", Some("Studio"), "Laptop"));
+        assert!(takes_host_name("Laptop", Some("Studio"), "Laptop"));
+        assert!(!takes_host_name("Half typ", Some("Studio"), "Laptop"));
+        assert!(!takes_host_name("Half typ", Some("Studio"), "Studio"));
     }
 
     #[test]

@@ -47,6 +47,15 @@ fn risk_label(locale: UiLocale, marker: &str) -> String {
         .unwrap_or_else(|| marker.to_owned())
 }
 
+/// An Agent and what it does without asking.
+pub(super) fn risk_lines(locale: UiLocale, name: &str, risks: &[String]) -> String {
+    let lines: Vec<String> = risks
+        .iter()
+        .map(|marker| format!("- {}", risk_label(locale, marker)))
+        .collect();
+    format!("{name}\n{}", lines.join("\n"))
+}
+
 fn selected_label(locale: UiLocale, selected: usize, total: usize) -> String {
     tr(locale, "Selected: {selected}/{total}")
         .replace("{selected}", &selected.to_string())
@@ -86,14 +95,16 @@ fn scope_choice(
         .child(
             native_components::action_button(format!("{id}-all"), tr(locale, every), all, false)
                 .disabled(!ready)
-                .on_click(cx.listener(move |view, _, _, cx| view.set_peer_all(projects, true, cx))),
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.choose_peer_all(projects, true, window, cx)
+                })),
         )
         .child(
             native_components::action_button(format!("{id}-some"), tr(locale, some), !all, false)
                 .disabled(!ready)
-                .on_click(
-                    cx.listener(move |view, _, _, cx| view.set_peer_all(projects, false, cx)),
-                ),
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.choose_peer_all(projects, false, window, cx)
+                })),
         )
         .into_any_element()
 }
@@ -662,11 +673,7 @@ impl Workbench {
                 continue;
             }
             let name = profile["name"].as_str().unwrap_or(id);
-            let lines: Vec<String> = risks
-                .iter()
-                .map(|marker| format!("- {}", risk_label(locale, marker)))
-                .collect();
-            listed.push(format!("{name}\n{}", lines.join("\n")));
+            listed.push(risk_lines(locale, name, &risks));
             risky.insert(id.to_owned(), risks.into_iter().collect());
         }
         if !listed.is_empty() {

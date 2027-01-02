@@ -680,6 +680,7 @@ pub(super) fn workbench_state(
         private_cloud_busy: false,
         private_cloud_status: String::new(),
         private_cloud_request: 0,
+            private_cloud_watch: 0,
         private_cloud_input: cx
             .new(|cx| QuickOpenInput::with_placeholder("https://alera.example.com", cx)),
         private_cloud_preferences: native_private_cloud_ui::PrivatePreferenceState::default(),

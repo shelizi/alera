@@ -139,7 +139,8 @@ impl Workbench {
                 .timer(std::time::Duration::from_secs(seconds))
                 .await;
             let _ = owner.update(cx, |view, cx| {
-                let shown = view.settings_section.as_deref() == Some("peerAccess");
+                let shown = view.settings_section.as_deref() == Some("peerAccess")
+                    && crate::native_account_devices_ui::window_shown();
                 if view.peer_access_ui.hosts.retry != retry {
                     return;
                 }
@@ -279,24 +280,19 @@ impl Workbench {
                     .into_any_element(),
             );
         }
-        if let Some(updated) = state.updated.as_ref().filter(|_| !state.error.is_empty()) {
-            let words = tr(locale, "Not updated since {time}. Trying again. {reason}")
-                .replace("{time}", updated)
-                .replace("{reason}", "")
-                .trim_end()
-                .to_owned();
-            rows.push(div().p_4().child(setting_note(words)).into_any_element());
-        }
         if !state.error.is_empty() {
+            let reason = self.peer_access_ui.format_error(locale, &state.error);
+            // One sentence with the reason, as Classic says it.
+            let words = match state.updated.as_ref() {
+                Some(updated) => tr(locale, "Not updated since {time}. Trying again. {reason}")
+                    .replace("{time}", updated)
+                    .replace("{reason}", &reason),
+                None => reason,
+            };
             rows.push(
                 div()
                     .p_4()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(AGENT_WAITING))
-                            .child(self.peer_access_ui.format_error(locale, &state.error)),
-                    )
+                    .child(div().text_xs().text_color(rgb(AGENT_WAITING)).child(words))
                     .into_any_element(),
             );
         }

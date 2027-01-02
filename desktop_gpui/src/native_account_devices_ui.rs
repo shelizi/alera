@@ -34,7 +34,7 @@ pub(super) struct AccountDevicesUi {
     pub(super) admin: crate::native_account_admin_ui::AccountAdminUi,
 }
 
-fn window_shown() -> bool {
+pub(super) fn window_shown() -> bool {
     #[cfg(windows)]
     {
         crate::native_tray::main_window_visible()

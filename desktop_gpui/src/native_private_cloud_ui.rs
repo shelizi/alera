@@ -1,7 +1,6 @@
 //! Local private cloud settings shared with Classic through the authenticated
 //! no-start Runtime Host CLI. No credentials enter the GPUI state.
 use super::*;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "private_cloud_credentials.rs"]
 mod credentials;
@@ -118,37 +117,49 @@ impl Workbench {
     /// Keeps the relay line of the open account page up to date without
     /// touching what else is shown or typed there.
     pub(super) fn watch_private_cloud_relay(&mut self, cx: &mut Context<Self>) {
-        static OPENING: AtomicU64 = AtomicU64::new(0);
-        let opening = OPENING.fetch_add(1, Ordering::Relaxed) + 1;
-        cx.spawn(async move |view, cx| loop {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(5))
-                .await;
-            let Ok(Some((bridge, request))) = view.update(cx, |view, _| {
-                let shown = view.settings_section.as_deref() == Some("account")
-                    && OPENING.load(Ordering::Relaxed) == opening;
-                shown.then(|| (view.runtime_bridge.clone(), view.private_cloud_request))
-            }) else {
-                break;
-            };
-            let Some(bridge) = bridge else {
-                continue;
-            };
-            let status = cx
-                .background_spawn(async move { bridge.private_cloud_status() })
-                .await;
-            let Ok(status) = status else {
-                continue;
-            };
-            let _ = view.update(cx, |view, cx| {
-                if view.private_cloud_request != request || view.private_cloud_busy {
-                    return;
-                }
-                if let Some(snapshot) = view.private_cloud_snapshot.as_mut() {
-                    snapshot["relayStatus"] = status["relayStatus"].clone();
-                    cx.notify();
-                }
-            });
+        self.private_cloud_watch = self.private_cloud_watch.wrapping_add(1);
+        let watch = self.private_cloud_watch;
+        cx.spawn(async move |view, cx| {
+            let mut wait = 5;
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(wait))
+                    .await;
+                let Ok(Some((bridge, request))) = view.update(cx, |view, _| {
+                    let open = view.settings_section.as_deref() == Some("account")
+                        && view.private_cloud_watch == watch;
+                    open.then(|| {
+                        let bridge = view
+                            .runtime_bridge
+                            .clone()
+                            .filter(|_| crate::native_account_devices_ui::window_shown());
+                        (bridge, view.private_cloud_request)
+                    })
+                }) else {
+                    break;
+                };
+                // Nobody sees a hidden window.
+                let Some(bridge) = bridge else {
+                    continue;
+                };
+                let status = cx
+                    .background_spawn(async move { bridge.private_cloud_status() })
+                    .await;
+                let Ok(status) = status else {
+                    wait = (wait * 2).min(60);
+                    continue;
+                };
+                wait = 5;
+                let _ = view.update(cx, |view, cx| {
+                    if view.private_cloud_request != request || view.private_cloud_busy {
+                        return;
+                    }
+                    if let Some(snapshot) = view.private_cloud_snapshot.as_mut() {
+                        snapshot["relayStatus"] = status["relayStatus"].clone();
+                        cx.notify();
+                    }
+                });
+            }
         })
         .detach();
     }

@@ -1,10 +1,11 @@
 //! Local peer access settings owner for accepting work from other Hosts.
 //! Calls only the existing Host `peerAccess.*` RPCs through `native-rpc-bridge`.
 use super::*;
+use alera_gpui_desktop::peer_access_model::missing_setup;
 use alera_gpui_desktop::peer_access_model::{
     allows_profile, error_message_key, is_settings_closing, parse_bounded_limit,
-    profile_consent_complete, profile_risks, settings_with_changes, MAX_PEER_CONCURRENT,
-    MAX_PEER_DAILY_LIMIT, MIN_PEER_CONCURRENT, MIN_PEER_DAILY_LIMIT,
+    profile_consent_complete, profile_risks, settings_with_changes, takes_host_name,
+    MAX_PEER_CONCURRENT, MAX_PEER_DAILY_LIMIT, MIN_PEER_CONCURRENT, MIN_PEER_DAILY_LIMIT,
 };
 use alera_gpui_desktop::workbench_toast::ToastTone;
 use serde_json::{json, Value};
@@ -109,6 +110,12 @@ pub(super) struct PeerAccessUi {
     pub(super) audit_all: bool,
     pub(super) audit_expanded: bool,
     pub(super) audit_loading: bool,
+    /// A quiet read of the log is on its way.
+    audit_polling: bool,
+    /// Counts reads asked for by the user, so that an older answer is dropped.
+    audit_generation: u64,
+    /// Show what is still missing once the approval is answered.
+    show_missing: bool,
     pub(super) audit_items: Vec<Value>,
     pub(super) audit_error: String,
     pub(super) max_concurrent_input: Entity<QuickOpenInput>,
@@ -148,6 +155,9 @@ impl PeerAccessUi {
             audit_all: false,
             audit_expanded: false,
             audit_loading: false,
+            audit_polling: false,
+            audit_generation: 0,
+            show_missing: false,
             audit_items: Vec::new(),
             audit_error: String::new(),
             max_concurrent_input,
@@ -184,11 +194,12 @@ impl PeerAccessUi {
         }
         // Only when it changed, so that a poll does not undo what is typed.
         let name = value["customName"].as_str().unwrap_or_default().to_owned();
-        if self.installed_name.as_deref() != Some(name.as_str()) {
+        let typed = self.name_input.read(cx).query().trim().to_owned();
+        if takes_host_name(&typed, self.installed_name.as_deref(), &name) {
             self.name_input
                 .update(cx, |input, cx| input.set_query(&name, cx));
-            self.installed_name = Some(name);
         }
+        self.installed_name = Some(name);
         self.snapshot = Some(value);
     }
 
@@ -263,7 +274,8 @@ impl Workbench {
             let active = owner.update(cx, |view, cx| {
                 let active = view.settings_section.as_deref() == Some("peerAccess")
                     && view.peer_access_ui.watch == watch;
-                if active {
+                // Nothing is read for a window nobody sees.
+                if active && crate::native_account_devices_ui::window_shown() {
                     view.poll_peer_access(cx);
                     view.follow_peer_hosts(cx);
                     view.follow_peer_audit(cx);
@@ -361,18 +373,25 @@ impl Workbench {
 
     /// Keeps an open log up to date without showing that it is read.
     fn follow_peer_audit(&mut self, cx: &mut Context<Self>) {
-        if !self.peer_access_ui.audit_expanded || self.peer_access_ui.audit_loading {
+        let state = &self.peer_access_ui;
+        if !state.audit_expanded || state.audit_loading || state.audit_polling {
             return;
         }
         let Some(bridge) = self.runtime_bridge.clone() else {
             return;
         };
+        self.peer_access_ui.audit_polling = true;
+        let generation = self.peer_access_ui.audit_generation;
         cx.spawn(async move |owner, cx| {
             let result = cx
                 .background_spawn(async move { bridge.peer_access_audit() })
                 .await;
             let _ = owner.update(cx, |view, cx| {
                 let state = &mut view.peer_access_ui;
+                state.audit_polling = false;
+                if !state.audit_expanded || state.audit_generation != generation {
+                    return;
+                }
                 // A failed read keeps what is shown.
                 let Ok(value) = result else {
                     return;
@@ -399,6 +418,7 @@ impl Workbench {
             return;
         };
         self.peer_access_ui.audit_loading = true;
+        self.peer_access_ui.audit_generation = self.peer_access_ui.audit_generation.wrapping_add(1);
         self.peer_access_ui.audit_error.clear();
         cx.notify();
         cx.spawn(async move |owner, cx| {
@@ -577,12 +597,7 @@ impl Workbench {
             "agreed": agreed,
         });
         self.run_peer_mutation(bridge, "peerAccess.answer", payload, false, cx);
-        // The groups with the boxes are opened, so what is missing can be
-        // checked right there.
-        if agreed {
-            self.peer_access_ui.projects_open = true;
-            self.peer_access_ui.agents_open = true;
-        }
+        self.peer_access_ui.show_missing = agreed && self.peer_access_ui.busy;
     }
 
     pub(super) fn save_computer_name(&mut self, cx: &mut Context<Self>) {
@@ -596,6 +611,80 @@ impl Workbench {
         let input = self.peer_access_ui.name_input.read(cx);
         let payload = json!({ "name": input.query().trim() });
         self.run_peer_mutation(bridge, "peerAccess.setName", payload, false, cx);
+    }
+
+    /// Opens and scrolls to what a computer that was just approved still
+    /// needs before it can be given work.
+    fn show_missing_peer_setup(&mut self, cx: &mut Context<Self>) {
+        let Some(snapshot) = self.peer_access_ui.snapshot.as_ref() else {
+            return;
+        };
+        let missing = missing_setup(snapshot);
+        let agents = missing.contains(&"No Agent is allowed for other computers.");
+        let access = missing.len() > usize::from(agents);
+        if missing.is_empty() {
+            return;
+        }
+        self.peer_access_ui.projects_open |= access;
+        self.peer_access_ui.agents_open |= agents;
+        // The switch and the projects are in the second group, the Agents in
+        // the third.
+        let group = if access { 1 } else { 2 };
+        let position = self.catalog_group_position("peerAccess", group);
+        self.settings_catalog_scroll.scroll_to_item(position);
+        cx.notify();
+    }
+
+    /// Switching to all Agents while access is on asks about those that act
+    /// without asking. Without agreeing only these stay stopped.
+    pub(super) fn choose_peer_all(
+        &mut self,
+        projects: bool,
+        all: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_peer_all(projects, all, cx);
+        if projects || !all {
+            return;
+        }
+        let locale = self.settings_menu_locale;
+        let state = &self.peer_access_ui;
+        let (Some(snapshot), Some(draft)) = (state.snapshot.as_ref(), state.draft.as_ref()) else {
+            return;
+        };
+        if !draft.enabled {
+            return;
+        }
+        let asked =
+            alera_gpui_desktop::peer_access_model::unconsented_profiles(snapshot, &draft.profiles);
+        if asked.is_empty() {
+            return;
+        }
+        let mut words = vec![tr(
+            locale,
+            "These Agents act without asking for permission. Approved computers can run them on this computer without these safeguards:",
+        )];
+        let mut consents = BTreeMap::new();
+        for (id, name, risks) in asked {
+            words.push(settings_ui::risk_lines(locale, &name, &risks));
+            consents.insert(id, risks.into_iter().collect::<BTreeSet<_>>());
+        }
+        crate::native_settings_resource_layout::confirm_settings_action(
+            tr(locale, "Confirm Agent Profile Risks"),
+            words.join("\n\n"),
+            tr(locale, "I Understand And Allow"),
+            tr(locale, "Cancel"),
+            true,
+            move |view, _, cx| {
+                if let Some(draft) = view.peer_access_ui.draft.as_mut() {
+                    draft.profiles.extend(consents.clone());
+                    cx.notify();
+                }
+            },
+            window,
+            cx,
+        );
     }
 
     /// Limiting starts from what is open now, so nothing changes before a box
@@ -693,6 +782,10 @@ impl Workbench {
                     Ok(value) => {
                         state.apply_active_work_notice(locale, &value);
                         state.install_snapshot(value, reset_draft, cx);
+                        if std::mem::take(&mut state.show_missing) {
+                            view.show_missing_peer_setup(cx);
+                        }
+                        let state = &mut view.peer_access_ui;
                         let warning = state.notice_warning;
                         let notice = state.notice_message.clone();
                         view.show_toast(
@@ -709,6 +802,7 @@ impl Workbench {
                         }
                     }
                     Err(error) => {
+                        state.show_missing = false;
                         let msg = state.format_error(locale, &error.to_string());
                         state.error_message = msg.clone();
                         view.show_toast(ToastTone::Error, msg, cx);
