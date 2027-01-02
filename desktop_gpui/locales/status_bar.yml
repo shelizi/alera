@@ -125,3 +125,13 @@ _version: 2
   zh-TW: "再試一次"
   zh-CN: "重试"
   ja: "再試行"
+"Other providers: {count}":
+  en: "Other providers: {count}"
+  zh-TW: "其他 {count} 家"
+  zh-CN: "其他 {count} 家"
+  ja: "その他のプロバイダー: {count} 件"
+"Not set up":
+  en: "Not set up"
+  zh-TW: "尚未設定"
+  zh-CN: "尚未设置"
+  ja: "未セットアップ"

@@ -88,6 +88,9 @@ pub struct QuotaSnapshot {
     /// The five-hour and daily limits.
     #[serde(default)]
     pub short_forecasts: Vec<crate::agent_quota_forecast::QuotaForecast>,
+    /// The Host holds no login or key for it and never read it.
+    #[serde(default)]
+    pub not_set_up: bool,
 }
 
 fn default_account() -> String {
@@ -264,6 +267,15 @@ impl QuotaSnapshot {
         }
     }
 
+    /// Never set up and with nothing to show, so it may share one entry with
+    /// the other such providers.
+    pub fn is_unset(&self) -> bool {
+        self.not_set_up
+            && self.windows.is_empty()
+            && self.buckets.is_empty()
+            && self.amounts.is_empty()
+    }
+
     pub fn is_healthy(&self) -> bool {
         self.status == "ok"
     }
@@ -416,7 +428,8 @@ fn quota_account_key_matches(row: &QuotaSnapshot, key: &str) -> bool {
 }
 
 fn status_bar_quota_visible(row: &QuotaSnapshot, enabled_order: Option<&[String]>, unpinned_keys: &[String]) -> bool {
-    enabled_order.is_none_or(|order| order.iter().any(|p| p == &row.provider))
+    !row.is_unset()
+        && enabled_order.is_none_or(|order| order.iter().any(|p| p == &row.provider))
         && !unpinned_keys.iter().any(|key| match row.provider.as_str() {
             "claude" | "opencode" => quota_account_key_matches(row, key),
             "codex" if row.account_id != "default" => quota_account_key_matches(row, key),
@@ -1067,6 +1080,21 @@ mod tests {
         .unwrap();
         assert_eq!(amount[0].title(), "OpenCode Go");
         assert_eq!(amount[0].readings()[0].value, "US$3.25");
+    }
+
+    #[test]
+    fn only_a_never_set_up_account_leaves_the_status_bar() {
+        let rows = parse_quota_snapshots(&serde_json::json!({"snapshots": [
+            {"provider": "kimi", "status": "unavailable", "notSetUp": true},
+            {"provider": "devin", "status": "unavailable"},
+            {"provider": "codex", "status": "ok", "windows": [{"label": "Weekly", "usedPercent": 100}]},
+        ]}))
+        .unwrap();
+        let shown: Vec<_> = status_bar_quotas(&rows, None, &[])
+            .into_iter()
+            .map(|row| row.provider.as_str())
+            .collect();
+        assert_eq!(shown, ["codex", "devin"]);
     }
 
     #[test]

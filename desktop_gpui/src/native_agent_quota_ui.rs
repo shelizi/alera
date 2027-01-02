@@ -13,13 +13,16 @@ use alera_gpui_desktop::native_i18n::{tr, tr_message, UiLocale};
 use alera_gpui_desktop::usage_profiles::{
     parse_usage_profiles, UsageProfilePanelState, UsageProfileStatus,
 };
-use alera_gpui_desktop::visual_tokens::{AGENT_WORKING, FAINT};
+use alera_gpui_desktop::visual_tokens::{AGENT_WAITING, AGENT_WORKING, FAINT};
 use gpui_kit::component::IconName as LucideIcon;
 use gpui_kit::component::{
     hover_card::HoverCard, popover::Popover, progress::Progress, Sizable as _,
 };
 use std::io;
 use std::sync::OnceLock;
+
+#[path = "native_quota_unset_ui.rs"]
+mod unset_ui;
 
 /// Keep passive hover previews independent from keyboard-focused popovers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -437,6 +440,7 @@ mod quota_ui_tests {
             updated_at: Some(1_000),
             forecast: None,
             short_forecasts: Vec::new(),
+            not_set_up: false,
         };
         assert_eq!(
             quota_updated_at_label(UiLocale::English, &snapshot, 31_000).as_deref(),
@@ -654,6 +658,7 @@ mod quota_ui_tests {
             updated_at: None,
             forecast: None,
             short_forecasts: Vec::new(),
+            not_set_up: false,
         };
         assert_eq!(quota_lowest_remaining_percent(&snapshot), Some(60.0));
         let fill = quota_badge_fill(AGENT_DONE);
@@ -739,6 +744,20 @@ fn quota_remaining_color(status: &str, remaining_percent: Option<f64>) -> u32 {
         },
         _ => AGENT_BLOCKED,
     }
+}
+
+fn quota_no_reading_label(locale: UiLocale, status: &str) -> String {
+    if status == "ok" {
+        "-".into()
+    } else {
+        tr(locale, "Unavailable")
+    }
+}
+
+fn quota_failure_reason(snapshot: &QuotaSnapshot) -> Option<String> {
+    (snapshot.status != "ok")
+        .then(|| snapshot.error.clone())
+        .flatten()
 }
 
 fn quota_updated_at_label(
@@ -1398,7 +1417,7 @@ impl StatusBar {
                     10.0,
                     gpui::FontWeight::NORMAL,
                     quota_remaining_color(&snapshot.status, None),
-                    "-".into(),
+                    quota_no_reading_label(locale, &snapshot.status),
                 )
                 .into_any_element()]
             } else {
@@ -1628,6 +1647,7 @@ impl StatusBar {
                 .flex()
                 .items_center()
                 .children(chips)
+                .children(self.unset_quota_chip(cx))
                 .when(!has_data, |row| {
                     row.child(
                         quota_mono_label(
@@ -2328,7 +2348,9 @@ impl StatusBar {
         let unpinned = &self.inputs.unpinned_quotas;
         let all = self.quota_snapshots.clone();
         let owner = cx.entity().downgrade();
-        let empty_message = if entries.is_empty() {
+        let unset = self.unset_quota_entries();
+        entries.retain(|row| !row.is_unset());
+        let empty_message = if entries.is_empty() && unset.is_empty() {
             Some(if loading {
                 "Refreshing quotas".to_owned()
             } else {
@@ -2362,6 +2384,7 @@ impl StatusBar {
                     .child(tr_message(locale, &message))
             }))
             .children(rows)
+            .children(self.unset_quota_section(unset, cx))
             .child(div().h(px(1.0)).w_full().bg(rgb(BORDER)))
             .child(
                 div().p(px(8.0)).child(
@@ -2401,7 +2424,7 @@ impl StatusBar {
                 10.0,
                 gpui::FontWeight::NORMAL,
                 quota_remaining_color(&snapshot.status, None),
-                "-".into(),
+                quota_no_reading_label(self.inputs.locale, &snapshot.status),
             )
             .into_any_element()]
         } else {
@@ -2490,6 +2513,14 @@ impl StatusBar {
             .flex()
             .flex_col()
             .child(row)
+            .children(quota_failure_reason(snapshot).map(|reason| {
+                div()
+                    .pl(px(28.0))
+                    .pr(px(8.0))
+                    .text_size(px(11.0))
+                    .text_color(rgb(AGENT_WAITING))
+                    .child(reason)
+            }))
             .children(forecast.map(|section| div().pl(px(28.0)).pr(px(8.0)).child(section)))
             .into_any_element()
     }

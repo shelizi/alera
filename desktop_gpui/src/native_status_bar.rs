@@ -62,6 +62,8 @@ pub(super) struct StatusBar {
     pub(super) quota_hover_target: Option<native_agent_quota_ui::QuotaHoverTarget>,
     pub(super) quota_forecast: native_quota_forecast_ui::QuotaForecastState,
     pub(super) quota_usage_open: bool,
+    /// Whether the never set up providers are listed in the overview.
+    pub(super) quota_unset_open: bool,
     pub(super) quota_usage_days: u8,
     pub(super) quota_usage_loading: bool,
     pub(super) quota_usage_error: Option<String>,
@@ -105,6 +107,7 @@ impl StatusBar {
             quota_hover_target: None,
             quota_forecast: Default::default(),
             quota_usage_open: false,
+            quota_unset_open: false,
             quota_usage_days: 7,
             quota_usage_loading: false,
             quota_usage_error: None,
