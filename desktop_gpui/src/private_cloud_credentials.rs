@@ -1,5 +1,9 @@
 //! OS-managed secure input. No editable password field or its undo history
 //! enters GPUI state. This prompt is only opened by an explicit user action.
+//!
+//! The Windows prompt runs a message loop of its own. It MUST NOT be opened
+//! while GPUI holds its app state (a click handler, an `update`), because the
+//! messages of that loop enter GPUI again and the process ends.
 use super::Window;
 use alera_gpui_desktop::native_i18n::{tr, tr_message, UiLocale};
 use std::io;
@@ -23,9 +27,27 @@ impl Drop for LocalCredentials {
     }
 }
 
+/// The window that owns the prompt, taken while the window is at hand.
 #[cfg(windows)]
-pub(super) fn prompt(locale: UiLocale, window: &Window, origin: &str) -> io::Result<Option<LocalCredentials>> {
+pub(super) fn owner_of(window: &Window) -> io::Result<isize> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = HasWindowHandle::window_handle(window)
+        .map_err(|_| io::Error::other("Native window unavailable"))?;
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return Err(io::Error::other("Native window unavailable"));
+    };
+    Ok(handle.hwnd.get())
+}
+
+#[cfg(not(windows))]
+pub(super) fn owner_of(_window: &Window) -> io::Result<isize> {
+    Err(io::Error::other(
+        "Native credential dialog unavailable on this platform",
+    ))
+}
+
+#[cfg(windows)]
+pub(super) fn prompt(locale: UiLocale, owner: isize, origin: &str) -> io::Result<Option<LocalCredentials>> {
     use std::{ffi::c_void, ptr::null_mut};
 
     #[repr(C)]
@@ -74,11 +96,6 @@ pub(super) fn prompt(locale: UiLocale, window: &Window, origin: &str) -> io::Res
     if origin.is_empty() || origin.len() > 2048 || origin.chars().any(char::is_control) {
         return Err(io::Error::other("Invalid private server origin"));
     }
-    let handle = HasWindowHandle::window_handle(window)
-        .map_err(|_| io::Error::other("Native window unavailable"))?;
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return Err(io::Error::other("Native window unavailable"));
-    };
     let caption = wide(&tr(locale, "Alera private cloud sign-in"));
     let message = wide(&tr_message(locale, &format!(
         "Sign in with the local account created by your server administrator.\nServer: {origin}"
@@ -86,7 +103,7 @@ pub(super) fn prompt(locale: UiLocale, window: &Window, origin: &str) -> io::Res
     let target = wide(&format!("Alera private cloud {origin}"));
     let info = CredUiInfo {
         size: std::mem::size_of::<CredUiInfo>() as u32,
-        parent: handle.hwnd.get() as *mut c_void,
+        parent: owner as *mut c_void,
         message: message.as_ptr(),
         caption: caption.as_ptr(),
         banner: null_mut(),
@@ -134,7 +151,7 @@ pub(super) fn prompt(locale: UiLocale, window: &Window, origin: &str) -> io::Res
 }
 
 #[cfg(not(windows))]
-pub(super) fn prompt(_window: &Window, _origin: &str) -> io::Result<Option<LocalCredentials>> {
+pub(super) fn prompt(_locale: UiLocale, _owner: isize, _origin: &str) -> io::Result<Option<LocalCredentials>> {
     Err(io::Error::other(
         "Native credential dialog unavailable on this platform",
     ))

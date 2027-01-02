@@ -181,21 +181,39 @@ impl Workbench {
         let Some(origin) = snapshot["activeOrigin"].as_str().map(str::to_owned) else {
             return;
         };
-        match credentials::prompt(self.settings_menu_locale, window, &origin) {
-            Ok(Some(credentials)) => self.run_private_cloud(
-                CloudAction::SignInLocal {
-                    origin,
-                    credentials,
-                },
-                cx,
-            ),
-            Ok(None) => {}
-            Err(_) => {
-                self.private_cloud_status =
-                    "Secure local sign-in dialog unavailable. Sign in using Classic.".into();
-                cx.notify();
-            }
-        }
+        let Ok(owner) = credentials::owner_of(window) else {
+            self.private_cloud_sign_in_unavailable(cx);
+            return;
+        };
+        let locale = self.settings_menu_locale;
+        self.private_cloud_busy = true;
+        // A task of its own, outside this click handler: see the credentials
+        // module for why the prompt must not open inside it.
+        cx.spawn(async move |view, cx| {
+            let result = credentials::prompt(locale, owner, &origin);
+            let _ = view.update(cx, |view, cx| {
+                view.private_cloud_busy = false;
+                match result {
+                    Ok(Some(credentials)) => view.run_private_cloud(
+                        CloudAction::SignInLocal {
+                            origin,
+                            credentials,
+                        },
+                        cx,
+                    ),
+                    Ok(None) => cx.notify(),
+                    Err(_) => view.private_cloud_sign_in_unavailable(cx),
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn private_cloud_sign_in_unavailable(&mut self, cx: &mut Context<Self>) {
+        self.private_cloud_status =
+            "Secure local sign-in dialog unavailable. Sign in using Classic.".into();
+        cx.notify();
     }
 
     fn run_private_cloud(&mut self, action: CloudAction, cx: &mut Context<Self>) {
