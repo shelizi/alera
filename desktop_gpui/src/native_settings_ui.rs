@@ -1090,6 +1090,7 @@ impl Workbench {
             "account" => {
                 self.refresh_account_mobile(true, cx);
                 self.refresh_private_cloud(cx);
+                self.watch_private_cloud_relay(cx);
                 self.refresh_account_devices(cx);
                 self.refresh_account_admin(cx);
             }

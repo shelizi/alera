@@ -1,6 +1,7 @@
 //! Local private cloud settings shared with Classic through the authenticated
 //! no-start Runtime Host CLI. No credentials enter the GPUI state.
 use super::*;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "private_cloud_credentials.rs"]
 mod credentials;
@@ -112,6 +113,44 @@ fn browser_url(provider: &str, value: &str) -> bool {
 impl Workbench {
     pub(super) fn refresh_private_cloud(&mut self, cx: &mut Context<Self>) {
         self.run_private_cloud(CloudAction::Refresh, cx);
+    }
+
+    /// Keeps the relay line of the open account page up to date without
+    /// touching what else is shown or typed there.
+    pub(super) fn watch_private_cloud_relay(&mut self, cx: &mut Context<Self>) {
+        static OPENING: AtomicU64 = AtomicU64::new(0);
+        let opening = OPENING.fetch_add(1, Ordering::Relaxed) + 1;
+        cx.spawn(async move |view, cx| loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(5))
+                .await;
+            let Ok(Some((bridge, request))) = view.update(cx, |view, _| {
+                let shown = view.settings_section.as_deref() == Some("account")
+                    && OPENING.load(Ordering::Relaxed) == opening;
+                shown.then(|| (view.runtime_bridge.clone(), view.private_cloud_request))
+            }) else {
+                break;
+            };
+            let Some(bridge) = bridge else {
+                continue;
+            };
+            let status = cx
+                .background_spawn(async move { bridge.private_cloud_status() })
+                .await;
+            let Ok(status) = status else {
+                continue;
+            };
+            let _ = view.update(cx, |view, cx| {
+                if view.private_cloud_request != request || view.private_cloud_busy {
+                    return;
+                }
+                if let Some(snapshot) = view.private_cloud_snapshot.as_mut() {
+                    snapshot["relayStatus"] = status["relayStatus"].clone();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn prompt_private_cloud_local(&mut self, window: &Window, cx: &mut Context<Self>) {
