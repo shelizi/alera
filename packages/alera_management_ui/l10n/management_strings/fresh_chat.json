@@ -39,26 +39,6 @@
     "目前已压缩：{count} 次",
     "これまでの圧縮回数：{count}"
   ],
-  "Disable": [
-    "停用",
-    "停用",
-    "無効にする"
-  ],
-  "Disable This Rule?": [
-    "停用這條規則？",
-    "停用这条规则？",
-    "このルールを無効にしますか？"
-  ],
-  "Disabled \"{name}\".": [
-    "已停用「{name}」。",
-    "已停用“{name}”。",
-    "「{name}」を無効にしました。"
-  ],
-  "Disabling takes effect at once. Saving or cancelling the settings does not change it.": [
-    "停用會立即生效，不受設定的「儲存」或「取消」影響。",
-    "停用会立即生效，不受设置的“保存”或“取消”影响。",
-    "無効化はすぐに反映されます。設定の保存やキャンセルの影響は受けません。"
-  ],
   "Fold": [
     "收合",
     "收起",
@@ -88,6 +68,21 @@
     "沒有符合的規則。",
     "没有符合的规则。",
     "一致するルールはありません。"
+  ],
+  "Remove This Rule?": [
+    "移除這條規則？",
+    "移除这条规则？",
+    "このルールを削除しますか？"
+  ],
+  "Removed \"{name}\".": [
+    "已移除「{name}」。",
+    "已移除“{name}”。",
+    "「{name}」を削除しました。"
+  ],
+  "Removing takes effect at once. Saving or cancelling the settings does not change it.": [
+    "移除會立即生效，不受設定的「儲存」或「取消」影響。",
+    "移除会立即生效，不受设置的“保存”或“取消”影响。",
+    "削除はすぐに反映されます。設定の保存やキャンセルの影響は受けません。"
   ],
   "Renew Automatically": [
     "自動換",
@@ -164,20 +159,20 @@
     "组长已换新对话",
     "リーダーが新しい会話を始めました"
   ],
-  "The lead stops following \"{name}\" at once. Cancelling the settings does not bring it back.": [
-    "組長會立即不再遵守「{name}」，在設定按「取消」也不會恢復。",
-    "组长会立即不再遵守“{name}”，在设置按“取消”也不会恢复。",
-    "リーダーは「{name}」にすぐ従わなくなります。設定をキャンセルしても元に戻りません。"
+  "The lead stops following \"{name}\" at once. Cancelling the settings does not bring it back. To bring it back, tell the lead again.": [
+    "組長會立即不再遵守「{name}」，在設定按「取消」也不會恢復。要恢復請再跟組長說一次。",
+    "组长会立即不再遵守“{name}”，在设置按“取消”也不会恢复。要恢复请再跟组长说一次。",
+    "リーダーは「{name}」にすぐ従わなくなります。設定をキャンセルしても元に戻りません。戻すにはリーダーにもう一度伝えてください。"
   ],
   "The number is out of range.": [
     "數值超出可用範圍。",
     "数值超出可用范围。",
     "数値が範囲外です。"
   ],
-  "The rule could not be disabled. Try again.": [
-    "規則沒有停用成功，請再試一次。",
-    "规则没有停用成功，请再试一次。",
-    "ルールを無効にできませんでした。もう一度お試しください。"
+  "The rule could not be removed. Try again.": [
+    "無法移除這條規則，請再試一次。",
+    "无法移除这条规则，请重试。",
+    "ルールを削除できませんでした。もう一度お試しください。"
   ],
   "There is no active rule with this id.": [
     "這條規則已經不在有效清單中。",

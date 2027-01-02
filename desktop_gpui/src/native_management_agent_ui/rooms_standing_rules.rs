@@ -7,9 +7,9 @@ pub(super) struct StandingRules {
     pub search: Entity<QuickOpenInput>,
     /// The one rule shown in full.
     open: Option<String>,
-    /// The rule the user is asked about before it is disabled.
+    /// The rule the user is asked about before it is removed.
     asking: Option<String>,
-    /// The name of the rule that was disabled last.
+    /// The name of the rule that was removed last.
     disabled: Option<String>,
 }
 
@@ -70,7 +70,7 @@ impl NativeManagementPanel {
         self.change_room(
             "setRoomLeadOption",
             payload,
-            "The rule could not be disabled. Try again.",
+            "The rule could not be removed. Try again.",
             move |panel, _, cx| {
                 if let Some(view) = panel.rooms.standing_rules.as_mut() {
                     view.open = None;
@@ -106,12 +106,12 @@ impl NativeManagementPanel {
             .gap_1()
             .child(view.search.clone())
             .child(menu_caption(self.t(
-                "Disabling takes effect at once. Saving or cancelling the settings does not change it.",
+                "Removing takes effect at once. Saving or cancelling the settings does not change it.",
             )))
             .children(view.disabled.as_ref().map(|named| {
                 div()
                     .text_xs()
-                    .child(self.tf("Disabled \"{name}\".", &[("name", named)]))
+                    .child(self.tf("Removed \"{name}\".", &[("name", named)]))
             }));
         let mut shown = 0;
         for (index, rule) in rules.iter().enumerate() {
@@ -205,7 +205,7 @@ impl NativeManagementPanel {
         let (id, named) = (rule.id.clone(), name(rule));
         if view.asking.as_deref() == Some(rule.id.as_str()) {
             let question = self.tf(
-                "The lead stops following \"{name}\" at once. Cancelling the settings does not bring it back.",
+                "The lead stops following \"{name}\" at once. Cancelling the settings does not bring it back. To bring it back, tell the lead again.",
                 &[("name", &named)],
             );
             return row
@@ -221,7 +221,7 @@ impl NativeManagementPanel {
                         })),
                 )
                 .child(
-                    action(key("off-confirm"), self.t("Disable"), !self.rooms.busy)
+                    action(key("off-confirm"), self.t("Remove"), !self.rooms.busy)
                         .xsmall()
                         .danger()
                         .on_click(cx.listener(move |panel, _, _, cx| {
@@ -240,7 +240,7 @@ impl NativeManagementPanel {
                     )
             }))
             .child(
-                action(key("off"), self.t("Disable"), !self.rooms.busy)
+                action(key("off"), self.t("Remove"), !self.rooms.busy)
                     .xsmall()
                     .on_click(cx.listener(move |panel, _, _, cx| {
                         if let Some(view) = panel.rooms.standing_rules.as_mut() {

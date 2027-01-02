@@ -35,7 +35,7 @@ void main() {
     expect(fresh.waitsFor, ['notFull']);
   });
 
-  testWidgets('the card says what agreeing does and rules can be disabled', (
+  testWidgets('the card says what agreeing does and rules can be removed', (
     tester,
   ) async {
     final rooms = withLead();

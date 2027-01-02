@@ -65,7 +65,7 @@ class ManagementStandingRulesRow extends StatelessWidget {
   );
 }
 
-/// All rules in force, one short row each. Disabling one takes effect at once
+/// All rules in force, one short row each. Removing one takes effect at once
 /// and is no part of what the settings save.
 class ManagementStandingRules extends StatefulWidget {
   const ManagementStandingRules({
@@ -85,7 +85,7 @@ class _ManagementStandingRulesState extends State<ManagementStandingRules> {
   final _search = TextEditingController();
   String? _open;
 
-  /// The name of the rule that was disabled last.
+  /// The name of the rule that was removed last.
   String? _disabled;
   String? _problem;
 
@@ -103,9 +103,9 @@ class _ManagementStandingRulesState extends State<ManagementStandingRules> {
         locale: locale,
         child: Builder(
           builder: (context) => AlertDialog(
-            title: const ManagementText('Disable This Rule?'),
+            title: const ManagementText('Remove This Rule?'),
             content: ManagementText(
-              'The lead stops following "{name}" at once. Cancelling the settings does not bring it back.',
+              'The lead stops following "{name}" at once. Cancelling the settings does not bring it back. To bring it back, tell the lead again.',
               values: {'name': _name(rule)},
             ),
             actions: [
@@ -116,7 +116,7 @@ class _ManagementStandingRulesState extends State<ManagementStandingRules> {
               FilledButton(
                 key: const Key('management-lead-rule-off-confirm'),
                 onPressed: () => Navigator.pop(context, true),
-                child: const ManagementText('Disable'),
+                child: const ManagementText('Remove'),
               ),
             ],
           ),
@@ -136,7 +136,7 @@ class _ManagementStandingRulesState extends State<ManagementStandingRules> {
         _open = null;
       } else {
         _problem =
-            widget.rooms.error ?? 'The rule could not be disabled. Try again.';
+            widget.rooms.error ?? 'The rule could not be removed. Try again.';
       }
     });
   }
@@ -230,7 +230,7 @@ class _ManagementStandingRulesState extends State<ManagementStandingRules> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           child: ManagementText(
-            'Disabling takes effect at once. Saving or cancelling the settings does not change it.',
+            'Removing takes effect at once. Saving or cancelling the settings does not change it.',
             style: small,
           ),
         ),
@@ -240,7 +240,7 @@ class _ManagementStandingRulesState extends State<ManagementStandingRules> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: ManagementText(
-                'Disabled "{name}".',
+                'Removed "{name}".',
                 values: {'name': name},
                 style: small?.copyWith(color: theme.colorScheme.primary),
               ),
@@ -345,7 +345,7 @@ class _ManagementStandingRulesState extends State<ManagementStandingRules> {
                       onPressed: widget.rooms.freshChatBusy
                           ? null
                           : () => unawaited(_disable(rule)),
-                      child: const ManagementText('Disable'),
+                      child: const ManagementText('Remove'),
                     ),
                   ],
                 ),

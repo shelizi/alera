@@ -328,7 +328,7 @@ class ManagementRoomsController extends ChangeNotifier {
           await _loadRooms();
         },
         what == 'retireRule'
-            ? 'The rule could not be disabled. Try again.'
+            ? 'The rule could not be removed. Try again.'
             : 'The conversation of the lead could not be renewed. Try again.',
         reasons: true,
       );

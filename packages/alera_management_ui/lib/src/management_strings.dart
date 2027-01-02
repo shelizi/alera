@@ -905,16 +905,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Diagram': ['圖表', '图表', '図'],
   'Did Not Start': ['未能啟動', '未能启动', '起動失敗'],
-  'Disable': ['停用', '停用', '無効にする'],
-  'Disable This Rule?': ['停用這條規則？', '停用这条规则？', 'このルールを無効にしますか？'],
   'Disabled': ['停用', '禁用', '無効'],
-  'Disabled "{name}".': ['已停用「{name}」。', '已停用“{name}”。', '「{name}」を無効にしました。'],
-  'Disabling takes effect at once. Saving or cancelling the settings does not change it.':
-      [
-        '停用會立即生效，不受設定的「儲存」或「取消」影響。',
-        '停用会立即生效，不受设置的“保存”或“取消”影响。',
-        '無効化はすぐに反映されます。設定の保存やキャンセルの影響は受けません。',
-      ],
   'Discard': ['捨棄', '放弃', '破棄'],
   'Discard All': ['全部捨棄', '全部舍弃', 'すべて破棄'],
   'Discard pending creation': ['捨棄待建立對話', '放弃待创建会话', '保留中の作成を破棄'],
@@ -2089,8 +2080,16 @@ const managementStrings = <String, List<String>>{
   'Remove Chat': ['移除對話', '移除对话', 'チャットを削除'],
   'Remove Project from Message': ['移除訊息的專案', '移除消息的项目', 'メッセージのプロジェクトを解除'],
   'Remove Recipient': ['移除對象', '移除对象', '宛先を削除'],
+  'Remove This Rule?': ['移除這條規則？', '移除这条规则？', 'このルールを削除しますか？'],
   'Remove from Chat': ['取消納入', '取消纳入', 'チャットから外す'],
   'Remove {name}': ['移除 {name}', '移除 {name}', '{name} を削除'],
+  'Removed "{name}".': ['已移除「{name}」。', '已移除“{name}”。', '「{name}」を削除しました。'],
+  'Removing takes effect at once. Saving or cancelling the settings does not change it.':
+      [
+        '移除會立即生效，不受設定的「儲存」或「取消」影響。',
+        '移除会立即生效，不受设置的“保存”或“取消”影响。',
+        '削除はすぐに反映されます。設定の保存やキャンセルの影響は受けません。',
+      ],
   'Rename': ['重新命名', '重命名', '名前を変更'],
   'Rename Chat': ['重新命名對話', '重命名对话', 'チャットの名前を変更'],
   'Rename session': ['重新命名對話', '重命名会话', 'セッション名を変更'],
@@ -3056,11 +3055,11 @@ const managementStrings = <String, List<String>>{
     '组长已换新对话',
     'リーダーが新しい会話を始めました',
   ],
-  'The lead stops following "{name}" at once. Cancelling the settings does not bring it back.':
+  'The lead stops following "{name}" at once. Cancelling the settings does not bring it back. To bring it back, tell the lead again.':
       [
-        '組長會立即不再遵守「{name}」，在設定按「取消」也不會恢復。',
-        '组长会立即不再遵守“{name}”，在设置按“取消”也不会恢复。',
-        'リーダーは「{name}」にすぐ従わなくなります。設定をキャンセルしても元に戻りません。',
+        '組長會立即不再遵守「{name}」，在設定按「取消」也不會恢復。要恢復請再跟組長說一次。',
+        '组长会立即不再遵守“{name}”，在设置按“取消”也不会恢复。要恢复请再跟组长说一次。',
+        'リーダーは「{name}」にすぐ従わなくなります。設定をキャンセルしても元に戻りません。戻すにはリーダーにもう一度伝えてください。',
       ],
   'The lead switched because its quota ran out.': [
     '組長額度已用完，已切換 Agent。',
@@ -3469,10 +3468,10 @@ const managementStrings = <String, List<String>>{
     '其余内容太长，无法显示。',
     '残りは長すぎるため表示できません。',
   ],
-  'The rule could not be disabled. Try again.': [
-    '規則沒有停用成功，請再試一次。',
-    '规则没有停用成功，请再试一次。',
-    'ルールを無効にできませんでした。もう一度お試しください。',
+  'The rule could not be removed. Try again.': [
+    '無法移除這條規則，請再試一次。',
+    '无法移除这条规则，请重试。',
+    'ルールを削除できませんでした。もう一度お試しください。',
   ],
   'The running Alera Host is older than this app. Restart Alera to use Bots.': [
     '執行中的 Alera Host 版本比 App 舊。請重新啟動 Alera 才能使用 Bot。',
