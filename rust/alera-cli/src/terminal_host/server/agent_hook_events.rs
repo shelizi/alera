@@ -137,6 +137,14 @@ impl ServerActor {
             .is_some_and(|session| {
                 session.agent_identity.resumed == Some(event.agent_type.as_str())
             });
+        if event
+            .event_name
+            .as_deref()
+            .or_else(|| event.payload["hook_event_name"].as_str())
+            == Some("PreCompact")
+        {
+            self.note_agent_compaction(&event.tab_id).await;
+        }
         let awaits_input = hook_event_awaits_input(&event, resumed)
             && (event.agent_type == "claude"
                 || self

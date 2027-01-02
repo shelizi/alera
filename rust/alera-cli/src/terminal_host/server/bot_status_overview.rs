@@ -103,6 +103,7 @@ impl ServerActor {
         let links = self.links_of_work(&ids).await?;
         let owned: Vec<BotAssignment> = filtered.items.iter().map(|item| (*item).clone()).collect();
         let titles = self.shown_titles(&owned).await?;
+        let renewals = self.renewal_words(&owned).await?;
 
         // Where each text was given first. A question is often also the last
         // thing its Agent said.
@@ -126,6 +127,9 @@ impl ServerActor {
             let mut row = json!({"assignmentId":item.id,
                 "title":titles.get(&item.id).unwrap_or(&item.title),"state":item.state,
                 "agent":item.profile_name,"workspace":item.workspace_name,"lastActionAt":time(last)});
+            if let Some(word) = renewals.get(&item.id) {
+                row["renewal"] = word.clone();
+            }
             // Reading its Terminal or writing to it usually comes next.
             if item.ended_at.is_none() {
                 if !item.workspace_id.is_empty() {

@@ -1073,6 +1073,11 @@ impl ServerActor {
         if let Some(why) = self.quota_block_reason(session, &item).await {
             return self.explain_room_message(message, why).await;
         }
+        // Before new work, a conversation that is too long may be replaced.
+        if Box::pin(self.renew_before(message, &item)).await? {
+            self.notice_room(message.project_id.as_deref());
+            return Ok(());
+        }
         let is_resume = self.is_claimed_quota_resume(&item.id, &message.id).await;
         let (has_presence, is_interrupted, is_self_stopped, interrupted_send_used) =
             match self.agent_presence.get(session) {
@@ -1174,11 +1179,12 @@ impl ServerActor {
         {
             return Ok(());
         }
+        let handover = self.handover_before(message, tab).await;
         let sent = self.queue_management_agent_message(
             ROOM_GENERATION,
             &message.id,
             &target,
-            &with_files(&message.text, &files),
+            &(handover + &with_files(&message.text, &files)),
         );
         if let Outcome::Failed(refused) = &sent {
             let why = refused["message"].as_str().unwrap_or(BUSY_WORKER);

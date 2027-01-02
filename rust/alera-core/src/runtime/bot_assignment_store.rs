@@ -75,6 +75,7 @@ pub(super) const BOT_ASSIGNMENT_SCHEMA: &[&str] = &[
     );",
     "CREATE INDEX IF NOT EXISTS botAssignmentBotIdx ON botAssignments(botId,createdAt);",
     "CREATE INDEX IF NOT EXISTS botAssignmentStateIdx ON botAssignments(state);",
+    "CREATE INDEX IF NOT EXISTS botAssignmentTabIdx ON botAssignments(tabId) WHERE tabId IS NOT NULL;",
     "CREATE INDEX IF NOT EXISTS botAssignmentSessionIdx ON botAssignments(sessionId) WHERE sessionId IS NOT NULL;",
     "CREATE TABLE IF NOT EXISTS assignmentDispatchNotes (
        assignmentId TEXT PRIMARY KEY REFERENCES botAssignments(id) ON DELETE CASCADE,
@@ -669,6 +670,17 @@ impl RuntimeStore {
 
     /// The work of one exact Terminal process. A later process may reuse the
     /// session ID, so the instance has to match as well.
+    /// All work that was done in this tab, ended work too.
+    pub async fn assignments_of_tab(&self, tab: &str) -> Result<Vec<BotAssignment>> {
+        sqlx::query("SELECT * FROM botAssignments WHERE tabId=?")
+            .bind(tab)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(assignment)
+            .collect()
+    }
+
     pub async fn bot_assignment_of_session(
         &self,
         session: &str,

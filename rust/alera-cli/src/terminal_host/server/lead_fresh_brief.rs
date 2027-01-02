@@ -19,7 +19,7 @@ const MAX_MESSAGES: i64 = 6;
 const EXCERPT: usize = 160;
 
 /// One line, so quoted text cannot pass for another part.
-fn excerpt(text: &str) -> String {
+pub(super) fn excerpt(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     match line.char_indices().nth(EXCERPT) {
         Some((end, _)) => format!("{}...", &line[..end]),
@@ -28,24 +28,24 @@ fn excerpt(text: &str) -> String {
 }
 
 /// What others wrote, as far as it may be repeated.
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     if looks_secret(text) {
         return "(left out, because it looks like it holds a password or token)".into();
     }
     excerpt(text)
 }
 
-struct Part {
-    title: &'static str,
-    lines: Vec<String>,
+pub(super) struct Part {
+    pub(super) title: &'static str,
+    pub(super) lines: Vec<String>,
     /// With those that are not in `lines`.
-    total: usize,
-    tool: &'static str,
+    pub(super) total: usize,
+    pub(super) tool: &'static str,
 }
 
 /// The parts come in the order of their importance, so what does not fit is
 /// taken from the last ones.
-fn assemble(head: String, parts: Vec<Part>, limit: usize) -> String {
+pub(super) fn assemble(head: String, parts: Vec<Part>, limit: usize) -> String {
     let room = limit.saturating_sub(parts.len() * FOOTER);
     let mut used = head.chars().count() + 1;
     let mut text = head + "\n";

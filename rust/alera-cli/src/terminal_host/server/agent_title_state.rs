@@ -193,6 +193,22 @@ impl AgentTitleState {
         true
     }
 
+    /// The tab begins a new conversation. The old one stays in its history,
+    /// and nothing of it is resumed.
+    pub fn start_over(&mut self) {
+        if let (Some(agent), true) = (self.agent.clone(), self.native_id.is_some()) {
+            self.closed = false;
+            self.observe(&agent, Some(&Uuid::new_v4().to_string()), "", 0);
+        }
+        self.native_id = None;
+        self.local_native_terminal_checkpoint = None;
+        self.local_native_terminal_launch_started = None;
+        self.codex_transcript_path = None;
+        self.agy_transcript_path = None;
+        self.initial_prompt.clear();
+        self.cursor = None;
+    }
+
     pub fn resume(&mut self, agent: &str, native_id: Option<&str>, cursor: u64) {
         let Some(id) = native_id else { return };
         let key = format!("{agent}:{id}");
