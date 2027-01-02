@@ -2041,4 +2041,57 @@ void main() {
     expect(find.byKey(entrance), findsNothing);
     await close(tester);
   });
+
+  testWidgets('handed over assignment stays out of the working list', (
+    tester,
+  ) async {
+    final rooms = Rooms()
+      ..work = [
+        {
+          'id': 'old-work',
+          'title': 'Old Task',
+          'state': 'stopped',
+          'botId': bot,
+          'projectId': 'app',
+          'workspaceId': 'ws',
+          'workspaceName': 'Main',
+          'profileName': 'Codex',
+          'agentType': 'codex',
+          'quotaPause': {
+            'kind': 'quotaExhausted',
+            'reason': 'limit',
+            'menuOpen': false,
+          },
+          'handedOverTo': {
+            'assignmentId': 'new-work',
+            'profileName': 'Claude',
+            'agentType': 'claude',
+            'state': 'done',
+          },
+        },
+        {
+          'id': 'new-work',
+          'title': 'New Task',
+          'state': 'running',
+          'botId': bot,
+          'projectId': 'app',
+          'workspaceId': 'ws',
+          'workspaceName': 'Main',
+          'profileName': 'Claude',
+          'agentType': 'claude',
+          'canBeTold': true,
+          'activity': {'state': 'working'},
+          'handedOverFrom': 'old-work',
+        },
+      ];
+    await openRoom(tester, rooms);
+    expect(find.byKey(const Key('management-room-working')), findsOneWidget);
+    expect(find.textContaining('1 Working'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Old Task'), findsNothing);
+    expect(find.textContaining('New Task'), findsOneWidget);
+    expect(find.textContaining('Handed Over to Claude'), findsNothing);
+    await close(tester);
+  });
 }
