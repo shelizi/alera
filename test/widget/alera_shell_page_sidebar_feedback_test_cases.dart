@@ -410,7 +410,7 @@ void _registerAleraShellSidebarFeedbackTests() {
     tester,
   ) async {
     const prompt = 'Review linked workspace';
-    const description = 'Codex · Waiting for input';
+    const description = 'Codex · Needs Confirmation';
     final events = <AleraToastData>[];
     final subscription = AleraToast.stream.listen(events.add);
     addTearDown(subscription.cancel);
@@ -451,7 +451,7 @@ void _registerAleraShellSidebarFeedbackTests() {
     tester,
   ) async {
     const prompt = 'Review linked workspace';
-    const description = 'Codex · Waiting for input';
+    const description = 'Codex · Needs Confirmation';
     await _pumpShell(
       tester,
       state: _linkedWorkbenchState(linkedExpanded: true),

@@ -81,7 +81,7 @@ class ManagementRoomWaitingQuestionRow extends StatelessWidget {
   });
   final ManagementRoomWaitingQuestion question;
 
-  /// Whether the card shows below.
+  /// Whether its card shows below the questions.
   final bool answering;
   final VoidCallback onAnswer;
   final VoidCallback onOpen;
@@ -120,12 +120,6 @@ class ManagementRoomWaitingQuestionRow extends StatelessWidget {
                 child: ManagementText(answering ? 'Collapse' : 'Answer'),
               ),
       ),
-      if (answering)
-        if (question.card case final card?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(0, 0, 6, 8),
-            child: card(context),
-          ),
     ],
   );
 }

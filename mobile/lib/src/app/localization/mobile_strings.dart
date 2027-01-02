@@ -8650,6 +8650,7 @@ const mobileStrings = <String, List<String>>{
     '正在等待 Codex 确认当前回合已停止。',
     'Codex が現在のターンの停止を確認するまで待っています。',
   ],
+  'Needs Confirmation': ['待確認', '待确认', '要確認'],
   'Waiting for input': ['等待輸入', '等待输入', '入力待ち'],
   'Waiting for the desktop window to confirm…': [
     '正在等候桌面視窗確認…',

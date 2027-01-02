@@ -10,6 +10,7 @@ import 'management_localizations.dart';
 import 'management_main_button.dart';
 import 'management_room_card.dart';
 import 'management_room_confirm.dart';
+import 'management_room_question_agent.dart';
 import 'management_room_question_status.dart';
 import 'management_selection.dart';
 import 'management_transcript_line.dart';
@@ -26,6 +27,8 @@ class ManagementRoomQuestionCard extends StatefulWidget {
     this.ownAnswers = false,
     this.onAnswer,
     this.onResolveBotCreation,
+    this.onSendToAgent,
+    this.onOpenTerminal,
     this.onDismiss,
     this.onShowAnswer,
     this.cardAnswer,
@@ -47,6 +50,12 @@ class ManagementRoomQuestionCard extends StatefulWidget {
 
   /// Applies a frozen Bot draft after the user clicks one of its two buttons.
   final Future<bool> Function(bool approved)? onResolveBotCreation;
+
+  /// Types the words of the card into the Terminal of its Agent.
+  final Future<bool> Function()? onSendToAgent;
+
+  /// Opens the Terminal of the Agent that the card is about.
+  final VoidCallback? onOpenTerminal;
 
   /// Closes it without an answer. Gets the words for a Bot that waits for it.
   final Future<bool> Function(String text)? onDismiss;
@@ -155,6 +164,12 @@ class _ManagementRoomQuestionCardState
     if (mounted) setState(() => _sending = false);
   }
 
+  Future<void> _sendToAgent() async {
+    setState(() => _sending = true);
+    await widget.onSendToAgent!();
+    if (mounted) setState(() => _sending = false);
+  }
+
   Future<void> _decide(int option) {
     _choose(0, option);
     return _send();
@@ -192,14 +207,22 @@ class _ManagementRoomQuestionCardState
     final paged = _count > 1;
     final reviews = paged && (!asked.open || _page >= _count);
     final confirms = asked.isConfirmation;
+    // Agreeing to such a card is the press that sends its words.
+    final sends = asked.agent?.send != null;
     final button = !asked.open || !canAnswer
         ? null
         : confirms && !widget.choices.other[0]
         ? ManagementConfirmButtons(
             sending: _sending,
             touch: widget.touch,
+            agreeLabel: sends ? 'Send' : 'Agree',
+            refuseLabel: sends ? "Don't Send" : null,
             onAgree: open && !held
-                ? botCreation == null
+                ? sends
+                      ? widget.onSendToAgent == null
+                            ? null
+                            : _sendToAgent
+                      : botCreation == null
                       ? () => _decide(0)
                       : () => _resolveBotCreation(true)
                 : null,
@@ -263,6 +286,12 @@ class _ManagementRoomQuestionCardState
               for (var at = 0; at < _count; at++) _answer(context, at, muted),
             ] else if (_count > 0)
               ..._question(context, paged ? _page : 0, muted, open),
+            if (asked.agent case final agent?)
+              ManagementQuestionAgentBlock(
+                agent,
+                touch: widget.touch,
+                onOpenTerminal: widget.onOpenTerminal,
+              ),
             if (asked.answeredBy case (:final id, :final text?)
                 when asked.answered)
               Padding(
@@ -369,7 +398,12 @@ class _ManagementRoomQuestionCardState
             padding: const EdgeInsets.only(top: 8),
             child: SelectionContainer.disabled(
               child: ManagementConfirmAnswer(
-                options: item.options,
+                options: widget.asked.agent?.send == null
+                    ? item.options
+                    : const [
+                        (label: 'Send', description: ''),
+                        (label: "Don't Send", description: ''),
+                      ],
                 chosen: widget.asked.answers?[at] ?? const {},
                 touch: widget.touch,
               ),

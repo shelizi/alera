@@ -75,6 +75,7 @@ class const AgentStatusEntry({
   this.lastAssistantMessage,
   this.interrupted,
   this.contextOverview,
+  this.awaitsConfirmation = false,
 }) with AgentStatusEntryMappable {
   final String terminalSessionId;
   final String workspaceId;
@@ -91,4 +92,11 @@ class const AgentStatusEntry({
 
   /// Local-only Hook-derived task overview; no tool inputs are stored here.
   final Map<String, dynamic>? contextOverview;
+
+  /// A question card about this Agent waits for the user.
+  final bool awaitsConfirmation;
+
+  /// What the lists show, which counts an open card as waiting.
+  AgentStatusState get shownState =>
+      awaitsConfirmation ? AgentStatusState.waiting : state;
 }

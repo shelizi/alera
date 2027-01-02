@@ -1,4 +1,5 @@
 import 'management_file_link.dart';
+import 'management_question_agent.dart';
 import 'management_fresh_chat.dart';
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
@@ -178,6 +179,7 @@ class ManagementRoomQuestions {
     this.open = false,
     this.hostState,
     this.hostConfirmation,
+    this.agent,
   });
 
   /// Nothing unless all of it can be shown, so the text is shown instead.
@@ -212,7 +214,11 @@ class ManagementRoomQuestions {
       rawBotCreation,
     );
     if (rawBotCreation != null && botCreation == null) return null;
+    final agent = ManagementQuestionAgent.fromJson(json['agent']);
+    // Words that cannot be shown completely are never offered to be sent.
+    if (json['agent'] != null && agent == null) return null;
     return ManagementRoomQuestions(
+      agent: agent,
       items: items,
       answers: answers is List && answers.length == items.length
           ? [
@@ -264,6 +270,9 @@ class ManagementRoomQuestions {
   }
 
   final List<ManagementRoomQuestion> items;
+
+  /// The Agent in a Terminal that this card is about.
+  final ManagementQuestionAgent? agent;
 
   /// The chosen positions of each question.
   final List<Set<int>>? answers;
@@ -1612,6 +1621,20 @@ extension ManagementRoomRequests on ManagementAgentClient {
     'messageId': id,
     'questionId': questionId,
     'approved': approved,
+  });
+
+  /// Types [text] into the Terminal of the Agent the card names. Only a press
+  /// of the user may call it. The Host refuses other words or another Terminal.
+  Future<void> sendQuestionToAgent({
+    required String id,
+    required String questionId,
+    required String tabId,
+    required String text,
+  }) => request('sendQuestionToAgent', {
+    'messageId': id,
+    'questionId': questionId,
+    'tabId': tabId,
+    'text': text,
   });
 
   /// [confirmed] goes out only after the Host refused without it.

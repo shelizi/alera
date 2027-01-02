@@ -67,9 +67,12 @@ class const _WorkspaceActionTray({
     if (childCount > 0 && onToggleChildren != null) {
       items.add(
         Tooltip(
-          message: mobileText(context, childrenCollapsed
-              ? 'Show Child Workspaces'
-              : 'Hide Child Workspaces'),
+          message: mobileText(
+            context,
+            childrenCollapsed
+                ? 'Show Child Workspaces'
+                : 'Hide Child Workspaces',
+          ),
           child: InkWell(
             onTap: onToggleChildren,
             borderRadius: .circular(AleraTokens.radiusSm),
@@ -206,7 +209,7 @@ List<String> _tagLabels(WorkspaceSummary workspace) {
 }
 
 String _agentRunDescription(AgentPresenceSummary status) {
-  if (status.state == 'working') {
+  if (status.shownState == 'working') {
     final toolName = status.toolName?.trim() ?? '';
     final toolInput = status.toolInput?.trim() ?? '';
     if (toolName.isNotEmpty && toolInput.isNotEmpty) {
@@ -240,7 +243,7 @@ String _mostUrgentState(List<AgentPresenceSummary> statuses) {
     'unknown': 0,
   };
   return statuses
-      .map((status) => status.state)
+      .map((status) => status.shownState)
       .reduce(
         (left, right) =>
             (priority[left] ?? 0) >= (priority[right] ?? 0) ? left : right,

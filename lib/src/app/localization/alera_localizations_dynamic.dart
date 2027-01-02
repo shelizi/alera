@@ -88,7 +88,7 @@ String? _translateDynamicTraditionalChinese(String source) {
     return '${label}為必填';
   }
   final agentGroupDescription = RegExp(
-    r'^(.+) · (Waiting for input|Blocked|Interrupted|Done \(Unread\)|Done|Status unknown)$',
+    r'^(.+) · (Waiting for input|Needs Confirmation|Blocked|Interrupted|Done \(Unread\)|Done|Status unknown)$',
   ).firstMatch(source);
   if (agentGroupDescription != null) {
     final state = AleraLocalizations._lookupTraditionalChinese(

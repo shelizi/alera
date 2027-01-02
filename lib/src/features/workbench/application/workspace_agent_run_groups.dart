@@ -52,7 +52,7 @@ WorkspaceAgentGroupKind _groupKindOf(
   if (status.interrupted ?? false) {
     return WorkspaceAgentGroupKind.interrupted;
   }
-  return switch (status.state) {
+  return switch (status.shownState) {
     AgentStatusState.waiting => WorkspaceAgentGroupKind.waiting,
     AgentStatusState.blocked => WorkspaceAgentGroupKind.blocked,
     AgentStatusState.working => WorkspaceAgentGroupKind.working,

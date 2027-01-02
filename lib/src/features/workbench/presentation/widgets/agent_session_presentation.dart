@@ -45,8 +45,8 @@ AgentSessionPresentation? agentSessionPresentation({
       : null;
   final stateLabel = status.interrupted == true
       ? 'Interrupted'
-      : switch (status.state) {
-          AgentStatusState.waiting => 'Waiting for input',
+      : switch (status.shownState) {
+          AgentStatusState.waiting => 'Needs Confirmation',
           AgentStatusState.blocked => 'Blocked',
           AgentStatusState.working => 'Working',
           AgentStatusState.done => 'Done',

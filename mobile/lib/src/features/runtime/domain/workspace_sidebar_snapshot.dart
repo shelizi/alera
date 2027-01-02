@@ -63,7 +63,13 @@ class const AgentPresenceSummary({
   final bool? interrupted,
   final bool steerAvailable = false,
   final MobileAgentContextOverview? contextOverview,
+
+  /// A question card about this Agent waits for the user.
+  final bool awaitsConfirmation = false,
 }) {
+  /// What the lists show, which counts an open card as waiting.
+  String get shownState => awaitsConfirmation ? 'waiting' : state;
+
   MobileAgentContextOwner? get contextOwner {
     final conversation = contextOverview?.conversationId;
     if (conversation == null) return null;
@@ -120,6 +126,7 @@ class const AgentPresenceSummary({
       lastAssistantMessage: json.optionalString('lastAssistantMessage'),
       interrupted: json['interrupted'] as bool?,
       steerAvailable: json['canSteer'] == true,
+      awaitsConfirmation: json['awaitsConfirmation'] == true,
       contextOverview: json['contextOverview'] is Map
           ? MobileAgentContextOverview.fromJson(
               json.mapValue('contextOverview'),

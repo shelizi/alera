@@ -68,6 +68,12 @@ typedef ManagementRoomEntryActions = ({
   Future<bool> Function(List<List<int>> choices, List<String?> own)? answer,
   Future<bool> Function(bool approved)? resolveBotCreation,
 
+  /// Types the words of the card into the Terminal of its Agent.
+  Future<bool> Function()? sendToAgent,
+
+  /// Opens the Terminal of the Agent that a card is about.
+  VoidCallback? openAskedTerminal,
+
   /// Closes a question without an answer.
   Future<bool> Function(String text)? dismiss,
   VoidCallback? showQuoted,
@@ -765,6 +771,8 @@ class ManagementRoomEntry extends StatelessWidget {
               onCancelWaiting: onCancelAnswer,
               onAnswer: actions.answer,
               onResolveBotCreation: actions.resolveBotCreation,
+              onSendToAgent: actions.sendToAgent,
+              onOpenTerminal: actions.openAskedTerminal,
               onDismiss: actions.dismiss,
               onShowAnswer: actions.showAlso,
               cardAnswer: cardAnswer,

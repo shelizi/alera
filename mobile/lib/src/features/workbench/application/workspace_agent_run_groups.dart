@@ -38,7 +38,7 @@ WorkspaceAgentGroupKind workspaceAgentGroupKind(AgentPresenceSummary status) {
   if (status.interrupted ?? false) {
     return WorkspaceAgentGroupKind.interrupted;
   }
-  return switch (status.state) {
+  return switch (status.shownState) {
     'waiting' => WorkspaceAgentGroupKind.waiting,
     'blocked' => WorkspaceAgentGroupKind.blocked,
     'working' => WorkspaceAgentGroupKind.working,

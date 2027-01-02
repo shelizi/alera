@@ -3,7 +3,7 @@ import 'package:alera_mobile/remote_client.dart';
 
 /// What an Agent in the sidebar is doing, the most urgent first.
 enum SidebarAgentState(final String label) {
-  waiting('Waiting for input'),
+  waiting('Needs Confirmation'),
   blocked('Blocked'),
   interrupted('Interrupted'),
   doneUnread('Done (Unread)'),

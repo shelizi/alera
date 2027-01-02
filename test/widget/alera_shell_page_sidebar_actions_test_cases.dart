@@ -185,7 +185,7 @@ void _registerAleraShellSidebarActionTests() {
     tester,
   ) async {
     const prompt = 'Review linked workspace';
-    const description = 'Codex · Waiting for input';
+    const description = 'Codex · Needs Confirmation';
     final harness = await _pumpShell(
       tester,
       state: _linkedWorkbenchState(linkedExpanded: true),
@@ -420,7 +420,7 @@ void _registerAleraShellSidebarActionTests() {
     tester,
   ) async {
     const prompt = 'Review linked workspace';
-    const description = 'Codex · Waiting for input';
+    const description = 'Codex · Needs Confirmation';
     final harness = await _pumpShell(
       tester,
       state: _linkedWorkbenchState(linkedExpanded: true),

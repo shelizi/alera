@@ -101,7 +101,7 @@ class const WorkspaceAgentGroupCount({
 /// Tooltip label for a group kind; mirrors the per-run state label.
 String workspaceAgentGroupLabel(WorkspaceAgentGroupKind kind) {
   return switch (kind) {
-    WorkspaceAgentGroupKind.waiting => 'Waiting for input',
+    WorkspaceAgentGroupKind.waiting => 'Needs Confirmation',
     WorkspaceAgentGroupKind.blocked => 'Blocked',
     WorkspaceAgentGroupKind.interrupted => 'Interrupted',
     WorkspaceAgentGroupKind.doneUnacked => 'Done (Unread)',

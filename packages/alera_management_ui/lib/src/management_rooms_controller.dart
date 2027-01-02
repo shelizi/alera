@@ -1316,6 +1316,9 @@ class ManagementRoomsController extends ChangeNotifier {
       (message.assignmentId == null ||
           worker(message.assignmentId)?.workerBotId != null);
 
+  Future<bool> sendToAgent(ManagementRoomMessage message) =>
+      _answers.sendToAgent(message);
+
   Future<bool> dismiss(ManagementRoomMessage message, String text) =>
       _answers.dismiss(message, text);
 

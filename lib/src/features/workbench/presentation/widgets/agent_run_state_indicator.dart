@@ -48,7 +48,7 @@ class const AgentRunStateIndicator({
     AgentStatusEntry status,
     Color color,
   ) {
-    if (status.state == AgentStatusState.working) {
+    if (status.shownState == AgentStatusState.working) {
       if (AgentRunSharedSpinner.isAvailable(context)) {
         return AgentRunSharedSpinner(
           size: size - 2,
@@ -66,7 +66,7 @@ class const AgentRunStateIndicator({
     }
     final icon = status.interrupted == true
         ? AleraIcons.cancel
-        : switch (status.state) {
+        : switch (status.shownState) {
             AgentStatusState.done => AleraIcons.success,
             AgentStatusState.waiting ||
             AgentStatusState.blocked => AleraIcons.notifications,
@@ -81,7 +81,7 @@ Color agentRunStateColor(AgentStatusEntry status) {
   if (status.interrupted == true) {
     return AleraTokens.error;
   }
-  return switch (status.state) {
+  return switch (status.shownState) {
     AgentStatusState.working => AleraTokens.warning,
     AgentStatusState.waiting => AleraTokens.warning,
     AgentStatusState.blocked => AleraTokens.error,
@@ -94,9 +94,9 @@ String agentRunStateLabel(AgentStatusEntry status) {
   if (status.interrupted == true) {
     return 'Interrupted';
   }
-  return switch (status.state) {
+  return switch (status.shownState) {
     AgentStatusState.working => 'Working',
-    AgentStatusState.waiting => 'Waiting for input',
+    AgentStatusState.waiting => 'Needs Confirmation',
     AgentStatusState.blocked => 'Blocked',
     AgentStatusState.done => 'Done',
     AgentStatusState.unknown => 'Status unknown',

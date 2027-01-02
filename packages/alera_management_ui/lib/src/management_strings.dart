@@ -923,6 +923,7 @@ const managementStrings = <String, List<String>>{
   'Docs Keeper': ['文件管理員', '文档管理员', 'ドキュメント担当'],
   'Does Not Report to the Chat': ['不會回報到聊天室', '不会回报到聊天室', 'チャットに報告しません'],
   'Don\'t': ['不要', '不要', 'しない'],
+  'Don\'t Send': ['不要送出', '不发送', '送信しない'],
   'Done': ['完成', '完成', '完了'],
   'Download': ['下載', '下载', 'ダウンロード'],
   'Drawing diagram...': ['正在繪製圖表...', '正在绘制图表...', '図を描画中...'],
@@ -1262,6 +1263,11 @@ const managementStrings = <String, List<String>>{
     '不确定是否已送达。',
     '届いたかどうか不明です。',
   ],
+  'It is not known whether the words arrived. Open the Terminal to look.': [
+    '不確定文字是否送達。請開啟 Terminal 查看。',
+    '不确定文字是否送达。请打开 Terminal 查看。',
+    '内容が届いたかどうかは不明です。Terminal を開いて確認してください。',
+  ],
   'It is not known yet what the other computer offers. Try again.': [
     '還不知道另一台電腦提供哪些專案，請再試一次。',
     '还不知道另一台电脑提供哪些项目，请重试。',
@@ -1540,6 +1546,7 @@ const managementStrings = <String, List<String>>{
   'Next Change': ['下一處修改', '下一处修改', '次の変更'],
   'Next Match': ['下一個結果', '下一个结果', '次の一致'],
   'Next Picture': ['下一張圖片', '下一张图片', '次の画像'],
+  'Next Question': ['下一題', '下一题', '次の質問'],
   'Next: {time}': ['下次：{time}', '下次：{time}', '次回: {time}'],
   'No Agent is ready to use. Install and sign in to one first.': [
     '沒有可用的 Agent，請先安裝並登入。',
@@ -1942,6 +1949,7 @@ const managementStrings = <String, List<String>>{
   'Previous Change': ['上一處修改', '上一处修改', '前の変更'],
   'Previous Match': ['上一個結果', '上一个结果', '前の一致'],
   'Previous Picture': ['上一張圖片', '上一张图片', '前の画像'],
+  'Previous Question': ['上一題', '上一题', '前の質問'],
   'Previous prompt outcome is unknown. Inspect the conversation before retrying.':
       [
         '先前訊息結果未知，請檢查對話後再重試。',
@@ -1958,6 +1966,7 @@ const managementStrings = <String, List<String>>{
     '进行中的进度，不是汇报',
     '作業中の経過（報告ではありません）',
   ],
+  'Project: {value}': ['專案：{value}', '项目：{value}', 'プロジェクト：{value}'],
   'Prompt exceeds the 64 KiB limit.': [
     '訊息超過 64 KiB 上限。',
     '消息超过 64 KiB 上限。',
@@ -1982,6 +1991,11 @@ const managementStrings = <String, List<String>>{
     '目的／指示：{value}',
   ],
   'Question {number}': ['第 {number} 題', '第 {number} 题', '質問 {number}'],
+  'Question {number} of {total}': [
+    '第 {number} 題，共 {total} 題',
+    '第 {number} 题，共 {total} 题',
+    '{total} 件中 {number} 件目',
+  ],
   'Queue Message ({shortcut} to interrupt and send)': [
     '排入訊息（按 {shortcut} 中斷並傳送）',
     '排入消息（按 {shortcut} 中断并发送）',
@@ -2286,6 +2300,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Sending the wake message…': ['正在送出叫醒訊息…', '正在发送唤醒消息…', '呼び出しメッセージを送信中…'],
   'Sending…': ['傳送中…', '发送中…', '送信中…'],
+  'Sent': ['已送出', '已发送', '送信済み'],
   'Sent, Unconfirmed': ['已送出（未確認）', '已发送（未确认）', '送信済み（未確認）'],
   'Session creation is pending. Retry using the same session ID.': [
     '對話建立尚未確認。重試會使用相同 ID。',
@@ -3511,6 +3526,12 @@ const managementStrings = <String, List<String>>{
     '唤醒消息可能没送到，请用“立刻派”。',
     '呼び出しが届いていない可能性があります。「今すぐ依頼」を使ってください。',
   ],
+  'The words could not be sent. Open the Terminal to look.': [
+    '無法送出文字。請開啟 Terminal 查看。',
+    '无法发送文字。请打开 Terminal 查看。',
+    '内容を送信できませんでした。Terminal を開いて確認してください。',
+  ],
+  'The words were not sent.': ['文字沒有送出。', '文字未发送。', '内容は送信されませんでした。'],
   'The work changed meanwhile. Look at it again.': [
     '這期間工作有變動，請重新查看。',
     '这期间工作有变动，请重新查看。',
@@ -4319,6 +4340,7 @@ const managementStrings = <String, List<String>>{
         'この分数のあいだリクエストがないと確認します。キャッシュ時間が不明な Agent は初期状態でオフです。',
       ],
   'Words in a message': ['訊息中的文字', '消息中的文字', 'メッセージ内の言葉'],
+  'Words to Send': ['要送出的文字', '要发送的文字', '送信する内容'],
   'Work Given': ['已派工', '已派工', '依頼済み'],
   'Work from another computer: {title}': [
     '來自另一台電腦的工作：{title}',
@@ -4364,6 +4386,11 @@ const managementStrings = <String, List<String>>{
     '{duration} 実行中',
   ],
   'Working…': ['工作中…', '工作中…', '作業中…'],
+  'Worktree: {value}': [
+    'Worktree：{value}',
+    'Worktree：{value}',
+    'Worktree：{value}',
+  ],
   'Write @ to choose a Bot or a worker. Work they start and finish appears here.':
       [
         '輸入 @ 選擇 Bot 或 worker。開始和完成的工作會顯示在這裡。',

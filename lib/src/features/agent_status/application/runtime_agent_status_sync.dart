@@ -184,6 +184,7 @@ AgentStatusEntry? _entryFromRuntime(
   final toolInput = json['toolInput'] as String?;
   final lastAssistantMessage = json['lastAssistantMessage'] as String?;
   final interrupted = json['interrupted'] as bool?;
+  final awaitsConfirmation = json['awaitsConfirmation'] == true;
   final rawContext = json['contextOverview'];
   final context = rawContext is Map
       ? AgentContextOverview.snapshotFromRaw(
@@ -200,6 +201,7 @@ AgentStatusEntry? _entryFromRuntime(
       matching.toolInput == toolInput &&
       matching.lastAssistantMessage == lastAssistantMessage &&
       matching.interrupted == interrupted &&
+      matching.awaitsConfirmation == awaitsConfirmation &&
       identical(matching.contextOverview, context)) {
     return matching;
   }
@@ -217,5 +219,6 @@ AgentStatusEntry? _entryFromRuntime(
     lastAssistantMessage: lastAssistantMessage,
     interrupted: interrupted,
     contextOverview: context,
+    awaitsConfirmation: awaitsConfirmation,
   );
 }

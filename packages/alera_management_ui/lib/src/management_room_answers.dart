@@ -163,6 +163,24 @@ class ManagementRoomAnswers {
     reasons: true,
   );
 
+  /// The press of the user that types the words of a card into a Terminal.
+  /// It is never stored to leave later.
+  Future<bool> sendToAgent(ManagementRoomMessage message) async {
+    final agent = message.question?.agent;
+    final words = agent?.send;
+    if (agent == null || words == null) return false;
+    return act(
+      () => client().sendQuestionToAgent(
+        id: const Uuid().v4(),
+        questionId: message.id,
+        tabId: agent.tabId,
+        text: words,
+      ),
+      'The words could not be sent. Open the Terminal to look.',
+      reasons: true,
+    );
+  }
+
   Future<bool> resolveBotCreation(
     ManagementRoomMessage message,
     bool approved,

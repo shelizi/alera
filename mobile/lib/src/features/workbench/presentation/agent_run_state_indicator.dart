@@ -27,7 +27,7 @@ class const AgentRunStateIndicator({
   }
 
   Widget _buildIndicator(Color color) {
-    if (status.state == 'working' && status.interrupted != true) {
+    if (status.shownState == 'working' && status.interrupted != true) {
       return SizedBox.square(
         dimension: size - 2,
         child: const CircularProgressIndicator(
@@ -38,7 +38,7 @@ class const AgentRunStateIndicator({
     }
     final icon = status.interrupted == true
         ? AleraIcons.cancel
-        : switch (status.state) {
+        : switch (status.shownState) {
             'done' => AleraIcons.success,
             'waiting' || 'blocked' => AleraIcons.notifications,
             'working' => AleraIcons.sync,
@@ -53,7 +53,7 @@ Color agentRunStateColor(AgentPresenceSummary status) {
   if (status.interrupted == true) {
     return AleraTokens.error;
   }
-  return switch (status.state) {
+  return switch (status.shownState) {
     'working' => AleraTokens.warning,
     'waiting' => AleraTokens.warning,
     'blocked' => AleraTokens.error,
@@ -66,9 +66,9 @@ String agentRunStateLabel(AgentPresenceSummary status) {
   if (status.interrupted == true) {
     return 'Interrupted';
   }
-  return switch (status.state) {
+  return switch (status.shownState) {
     'working' => 'Working',
-    'waiting' => 'Waiting for input',
+    'waiting' => 'Needs Confirmation',
     'blocked' => 'Blocked',
     'unknown' => 'Status unknown',
     _ => 'Done',

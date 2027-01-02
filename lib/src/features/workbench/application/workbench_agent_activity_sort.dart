@@ -67,7 +67,7 @@ AgentAttentionClass _classify(AgentStatusEntry status) {
   if (agentStatusNeedsYou(status)) {
     return AgentAttentionClass.needsYou;
   }
-  return switch (status.state) {
+  return switch (status.shownState) {
     AgentStatusState.done => AgentAttentionClass.done,
     AgentStatusState.working => AgentAttentionClass.working,
     AgentStatusState.waiting ||

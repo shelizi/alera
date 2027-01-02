@@ -267,6 +267,7 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Branch Perspective': 'ブランチビュー',
   'Branch': 'ブランチ',
   'Waiting for input': '入力待ち',
+  'Needs Confirmation': '要確認',
   'Blocked': 'ブロック中',
   'Interrupted': '中断されました',
   'Done (Unread)': '完了（未読）',
