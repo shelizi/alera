@@ -4,15 +4,16 @@
 
 ## Private SQLite Deployment
 
-For a single-instance self-hosted mobile relay, use the separate
+Use the private deployment to connect paired phones, serve the optional browser client, or dispatch work between approved computers on the same account. See [browser setup](deploy/private/README.md#browser-client-optional) and [peer access](../docs/peer-access.md).
+
+For a single-instance self-hosted server, use the separate
 [`docker-compose.private.yml`](docker-compose.private.yml) and
 [private deployment guide](deploy/private/README.md). It runs the private
 Rust/SQLite API and a Caddy sidecar with file-based secrets and an isolated
 persistent volume. The default only publishes a loopback gateway for an
 existing HTTPS proxy. An optional HTTPS override supports a standalone
 allowlisted listener. It does not require or start PostgreSQL, Cloudflare,
-FCM, or public MCP (the [opt-in external authorization](#external-authorization-private-mode) adds it). Keep access restricted to trusted clients until the
-remaining public-service hardening and real-device checks are complete.
+FCM, or public MCP (the [opt-in external authorization](#external-authorization-private-mode) adds it). Keep the private deployment restricted to trusted clients.
 
 The original Dockerfile default target and PostgreSQL development Compose
 file below are unchanged in behavior.
@@ -63,7 +64,7 @@ All JSON uses camelCase. Every route except `GET /health` requires the `x-alera-
 | `GET` | `/v1/mobile/runtimes` | Bearer mobile | Discover active, account-owned runtimes with relay public keys |
 | `POST` | `/v1/relay/grants` | Bearer runtime or mobile | Issue a 120-second, audience-bound relay grant |
 
-Interactive OAuth accepts only exact loopback HTTP callbacks at `127.0.0.1` or `localhost` with an explicit port and `/callback` path. Transactions expire after five minutes and are consumed before provider exchange. Google ID tokens are verified against its cached JWKS, including the RS256 signature, issuer, audience, expiry, authorized presenter, and transaction nonce. The JWKS cache honors Google's `Cache-Control` lifetime and refreshes early when a token names a new key. GitHub exchange always occurs server-side because its client secret cannot ship in Alera binaries.
+Interactive OAuth accepts only exact loopback HTTP callbacks at IPv4 loopback or `localhost` with an explicit port and `/callback` path. Transactions expire after five minutes and are consumed before provider exchange. Google ID tokens are verified against its cached JWKS, including the RS256 signature, issuer, audience, expiry, authorized presenter, and transaction nonce. The JWKS cache honors Google's `Cache-Control` lifetime and refreshes early when a token names a new key. GitHub exchange always occurs server-side because its client secret cannot ship in Alera binaries.
 
 Google and GitHub identities auto-link only when their normalized emails are identical and each provider marks the email verified. An identity already attached to another account is never moved by linking.
 
@@ -131,7 +132,7 @@ cargo test --workspace
 With the Compose database running:
 
 ```sh
-TEST_DATABASE_URL=postgres://alera:alera@127.0.0.1:5433/alera_cloud cargo test --workspace -- --ignored
+TEST_DATABASE_URL='<local-test-database-url>' cargo test --workspace -- --ignored
 ```
 
 The PostgreSQL contract tests cover migrations, refresh rotation and replay revocation, verified-email auto-linking, unverified-email separation, enrollment, FCM registration, subscriptions, event fan-out, and event idempotency.
