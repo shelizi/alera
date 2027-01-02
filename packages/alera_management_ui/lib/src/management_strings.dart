@@ -885,6 +885,7 @@ const managementStrings = <String, List<String>>{
   'Delete Queued Message': ['刪除排隊訊息', '删除排队消息', '待機中のメッセージを削除'],
   'Delete Schedule': ['刪除排程', '删除计划', 'スケジュールを削除'],
   'Delete Todo': ['刪除待辦', '删除待办', 'ToDo を削除'],
+  'Deleted': ['已刪除', '已删除', '削除しました'],
   'Delivered': ['已送達', '已送达', '配信済み'],
   'Delivered, This Agent Reports No Progress': [
     '已送達，這個 Agent 不回報進度',

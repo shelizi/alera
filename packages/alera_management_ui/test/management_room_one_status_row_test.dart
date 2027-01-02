@@ -1,4 +1,5 @@
 import 'package:alera_management_ui/src/management_busy_motion.dart';
+import 'package:alera_management_ui/src/management_room_todos.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -171,6 +172,9 @@ void main() {
       await settle(tester);
     }
 
+    // A delete leaves only once it can no longer be undone.
+    await tester.pump(managementTodoUndoTime);
+    await settle(tester);
     final todoCalls = rooms.host.requests
         .where(
           (request) =>
@@ -303,6 +307,39 @@ void main() {
       );
     }
     await close(tester);
+  });
+
+  testWidgets('a deleted todo comes back without anything sent', (
+    tester,
+  ) async {
+    final rooms = _Todos()..host.memory.selectedRoom = '';
+    await tester.pumpWidget(rooms.panel(expanded: false));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
+    await settle(tester);
+    bool sent() =>
+        rooms.host.requests.any((request) => request.$1 == 'deleteLeadTodo');
+
+    await tester.tap(find.byKey(const Key('management-todo-delete-todo-1')));
+    await tester.pump();
+    expect(
+      find.byKey(const Key('management-todo-toggle-todo-1')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const Key('management-todo-undo-todo-1')));
+    await tester.pump(managementTodoUndoTime);
+    await settle(tester);
+    expect(
+      find.byKey(const Key('management-todo-toggle-todo-1')),
+      findsOneWidget,
+    );
+    expect(sent(), isFalse);
+
+    // Closing the chat keeps what was deleted deleted.
+    await tester.tap(find.byKey(const Key('management-todo-delete-todo-1')));
+    await tester.pump();
+    await close(tester);
+    expect(sent(), isTrue);
   });
 
   testWidgets('the narrowest phone names the project filter in full', (

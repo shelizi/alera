@@ -64,11 +64,26 @@ extension _RoomViewPanels on _ManagementRoomViewState {
               _expandedTodoId = _expandedTodoId == id ? null : id;
             });
           },
-          itemNote: (index, _) => managementTodoNote(context, todos[index]),
+          itemNote: (index, _) => _rooms.deletingTodo(todos[index].id)
+              ? managementText(context, 'Deleted')
+              : managementTodoNote(context, todos[index]),
           itemTrailing: _mayWrite
               ? (index, _) {
                   final todo = todos[index];
                   final done = todo.status == .completed;
+                  if (_rooms.deletingTodo(todo.id)) {
+                    return TextButton.icon(
+                      key: Key('management-todo-undo-${todo.id}'),
+                      onPressed: () => _rooms.undoDeleteTodo(todo.id),
+                      style: TextButton.styleFrom(
+                        minimumSize: Size(0, widget.touch ? 44 : 24),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.undo, size: 14),
+                      label: const ManagementText('Undo'),
+                    );
+                  }
                   final others = <_TodoAction>[
                     (
                       key: 'management-todo-up-${todo.id}',
@@ -95,7 +110,7 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                     key: 'management-todo-delete-${todo.id}',
                     icon: Icons.delete_outline,
                     label: 'Delete Todo',
-                    run: () => unawaited(_rooms.deleteTodo(todo.id)),
+                    run: () => _rooms.deleteTodo(todo.id),
                   );
                   final toggle = action(
                     'management-todo-toggle-${todo.id}',
@@ -125,6 +140,8 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                                   other.run,
                                 ),
                               toggle,
+                              // Kept apart, so a slip does not delete.
+                              const SizedBox(width: 12),
                               action(
                                 delete.key,
                                 delete.icon,

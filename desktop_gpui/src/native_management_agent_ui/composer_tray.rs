@@ -241,7 +241,11 @@ impl NativeManagementPanel {
         let can_control = self.room_can("todos");
         let count = todos.len();
         let rows = todos.iter().enumerate().map(|(index, todo)| {
-            let subtitle = self.room_todo_note(todo);
+            let deleting = self.rooms.deleting_todos.get(&todo.id);
+            let subtitle = match deleting {
+                Some(_) => Some(self.t("Deleted")),
+                None => self.room_todo_note(todo),
+            };
             // The list can leave out old completed ones, so a move names its neighbour.
             let order_at = |at: usize| todos.get(at).map_or(0, |other| other.order.max(0) as usize);
             let previous = order_at(index.saturating_sub(1));
@@ -251,7 +255,23 @@ impl NativeManagementPanel {
             let id_toggle = todo.id.clone();
             let id_delete = todo.id.clone();
             let is_done = todo.status == "completed";
+            let undo = deleting.map(|waiting| {
+                let id = todo.id.clone();
+                gpui_kit::component::button::Button::new(gpui::SharedString::from(format!(
+                    "room-todo-undo-{}",
+                    todo.id
+                )))
+                .label(self.t("Undo"))
+                .disabled(waiting.is_none())
+                .on_click(cx.listener(move |panel, _, _, cx| {
+                    panel.undo_delete_room_todo(&id, cx);
+                }))
+                .into_any_element()
+            });
             let controls = can_control.then(|| {
+                if let Some(undo) = undo {
+                    return undo;
+                }
                 div()
                     .flex_shrink_0()
                     .flex()
@@ -305,6 +325,8 @@ impl NativeManagementPanel {
                             self.t("Delete Todo"),
                             busy,
                         )
+                        // Kept apart, so a slip does not delete.
+                        .ml(px(8.))
                         .on_click(cx.listener(move |panel, _, _, cx| {
                             panel.delete_room_todo(id_delete.clone(), cx);
                         })),

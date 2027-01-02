@@ -1560,17 +1560,21 @@ class ManagementRoomsController extends ChangeNotifier {
   }
 
   /// Ordered todos owned by the lead Bot, separate from `live.plan`.
-  List<ManagementLeadTodo> get todos => _state?.todos ?? const [];
+  List<ManagementLeadTodo> get todos =>
+      _todoActions.shown(_state?.todos ?? const []);
 
   late final _todoActions = ManagementRoomTodos(
     client: () => client,
     act: _act,
     refresh: refresh,
+    changed: _notify,
   );
   Future<bool> moveTodo(String id, int order) => _todoActions.move(id, order);
   Future<bool> toggleTodoStatus(ManagementLeadTodo todo) =>
       _todoActions.toggle(todo);
-  Future<bool> deleteTodo(String id) => _todoActions.delete(id);
+  bool deletingTodo(String id) => _todoActions.deleting(id);
+  void deleteTodo(String id) => _todoActions.delete(id);
+  void undoDeleteTodo(String id) => _todoActions.undo(id);
 
   /// Ends what the Agent of a Bot is doing for the group chat.
   Future<bool> stopAnswer(String bot) async {
@@ -1628,6 +1632,7 @@ class ManagementRoomsController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _todoActions.close();
     _history.close();
     _leadSetup.close();
     _finishedAgain?.cancel();
