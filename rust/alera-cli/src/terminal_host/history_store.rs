@@ -83,10 +83,26 @@ impl<B> TerminalHostCheckpoint<B> {
 
 pub(super) type RestoredCheckpoint = TerminalHostCheckpoint<VecDeque<u8>>;
 
+#[cfg(test)]
+#[derive(Clone)]
+struct TestHistoryPoolClose(std::sync::Arc<TestHistoryPoolCloseInner>);
+
+#[cfg(test)]
+struct TestHistoryPoolCloseInner(SqlitePool);
+
+#[cfg(test)]
+impl Drop for TestHistoryPoolCloseInner {
+    fn drop(&mut self) {
+        alera_core::runtime::close_pool_sync_for_test(self.0.clone());
+    }
+}
+
 #[derive(Clone)]
 pub struct TerminalHostHistoryStore {
     pool: SqlitePool,
     blob_concat_safe: bool,
+    #[cfg(test)]
+    close_on_drop: Option<TestHistoryPoolClose>,
 }
 
 impl TerminalHostHistoryStore {
@@ -127,6 +143,10 @@ impl TerminalHostHistoryStore {
             .fetch_one(&pool)
             .await?;
         Ok(TerminalHostHistoryStore {
+            #[cfg(test)]
+            close_on_drop: Some(TestHistoryPoolClose(std::sync::Arc::new(
+                TestHistoryPoolCloseInner(pool.clone()),
+            ))),
             pool,
             blob_concat_safe: encoding.eq_ignore_ascii_case("UTF-8"),
         })

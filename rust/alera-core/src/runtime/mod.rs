@@ -125,6 +125,7 @@ mod store_for_tests_tests;
 mod store_lock_contention_tests;
 mod terminal_input_store;
 mod test_command_records;
+mod test_temp_dir;
 mod text_actions_validation;
 mod unaccepted_work_store;
 mod work_place_store;

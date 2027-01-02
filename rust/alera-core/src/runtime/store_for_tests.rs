@@ -10,9 +10,9 @@ use std::sync::{Mutex, PoisonError};
 
 use anyhow::{ensure, Result};
 use tokio::sync::OnceCell;
-use uuid::Uuid;
 
 use super::store::RUNTIME_DATABASE_FILE_NAME;
+use super::test_temp_dir::{sweep_stale_test_temp_dirs_once, TestTempDir};
 use super::{
     create_private_runtime_file, harden_sqlite_files, prepare_private_runtime_directory,
     RuntimeStore,
@@ -28,13 +28,19 @@ impl RuntimeStore {
     /// say `open`.
     #[doc(hidden)]
     pub async fn open_for_test(runtime_dir: &Path) -> Result<Self> {
+        sweep_stale_test_temp_dirs_once();
         if std::env::var_os(TEMPLATE_VARIABLE).is_some_and(|value| value == "0") {
-            return Self::open(runtime_dir).await;
+            let mut store = Self::open(runtime_dir).await?;
+            store.enable_close_on_drop_for_test();
+            return Ok(store);
         }
         if !place_new_database(runtime_dir, migrated_database().await?)? {
-            return Self::open(runtime_dir).await;
+            let mut store = Self::open(runtime_dir).await?;
+            store.enable_close_on_drop_for_test();
+            return Ok(store);
         }
-        let store = Self::connect(runtime_dir).await?;
+        let mut store = Self::connect(runtime_dir).await?;
+        store.enable_close_on_drop_for_test();
         harden_sqlite_files(&runtime_dir.join(RUNTIME_DATABASE_FILE_NAME))?;
         Ok(store)
     }
@@ -58,10 +64,8 @@ async fn migrated_database() -> Result<&'static [u8]> {
     static DATABASE: OnceCell<Vec<u8>> = OnceCell::const_new();
     let database = DATABASE
         .get_or_try_init(|| async {
-            let folder = std::env::temp_dir().join(format!("alera-test-store-{}", Uuid::new_v4()));
-            let database = migrate_new_database(&folder).await;
-            let _ = std::fs::remove_dir_all(&folder);
-            database
+            let folder = TestTempDir::new()?;
+            migrate_new_database(folder.path()).await
         })
         .await?;
     Ok(database)

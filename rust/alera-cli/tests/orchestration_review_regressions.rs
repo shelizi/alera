@@ -41,10 +41,10 @@ impl Drop for HostGuard {
 }
 
 struct Host {
-    _dir: tempfile::TempDir,
     _guard: HostGuard,
     port: u16,
     token: String,
+    _dir: alera_core::runtime::TestTempDir,
 }
 
 fn read_control(path: &std::path::Path) -> Option<(u16, String)> {
@@ -56,7 +56,7 @@ fn read_control(path: &std::path::Path) -> Option<(u16, String)> {
 }
 
 fn start_host() -> Host {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = alera_core::runtime::TestTempDir::new().unwrap();
     let control_path = dir.path().join("runtime-host.json");
     let token = "orchestration-review-test-token".to_string();
     let mut command = alera_command();
@@ -86,10 +86,10 @@ fn start_host() -> Host {
         std::thread::sleep(Duration::from_millis(50));
     };
     Host {
-        _dir: dir,
         _guard: guard,
         port,
         token,
+        _dir: dir,
     }
 }
 

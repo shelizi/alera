@@ -141,22 +141,22 @@ fn expect_ok(response: Value) -> Value {
 }
 
 struct Host {
-    _dir: tempfile::TempDir,
     _guard: HostGuard,
     port: u16,
     token: String,
+    _dir: alera_core::runtime::TestTempDir,
 }
 
 fn start_host() -> Host {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = alera_core::runtime::TestTempDir::new().unwrap();
     let control_path = dir.path().join("runtime-host.json");
     let token = "orchestration-test-token".to_string();
     let (guard, port) = spawn_host(dir.path(), &control_path, &token);
     Host {
-        _dir: dir,
         _guard: guard,
         port,
         token,
+        _dir: dir,
     }
 }
 

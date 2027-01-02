@@ -38,6 +38,7 @@ pub struct RuntimeStore {
     pub(super) git_favorites_read_cache: super::git_favorites_store::FavoriteReadCache,
     pub(super) assignment_reads: super::assignment_read_cache::AssignmentReads,
     pub(super) read_tally: super::read_tally::ReadTally,
+    close_on_drop: Option<std::sync::Arc<super::test_temp_dir::CloseOnDropPool>>,
 }
 
 #[derive(Default)]
@@ -207,11 +208,31 @@ impl RuntimeStore {
             .connect_with(options)
             .await?;
         Ok(RuntimeStore {
+            close_on_drop: {
+                #[cfg(test)]
+                {
+                    Some(std::sync::Arc::new(
+                        super::test_temp_dir::CloseOnDropPool::new(pool.clone()),
+                    ))
+                }
+                #[cfg(not(test))]
+                {
+                    None
+                }
+            },
             pool,
             git_favorites_read_cache: Default::default(),
             assignment_reads: Default::default(),
             read_tally: Default::default(),
         })
+    }
+
+    pub(super) fn enable_close_on_drop_for_test(&mut self) {
+        if self.close_on_drop.is_none() {
+            self.close_on_drop = Some(std::sync::Arc::new(
+                super::test_temp_dir::CloseOnDropPool::new(self.pool.clone()),
+            ));
+        }
     }
 
     /// For a transaction that reads before it writes. A plain `BEGIN` takes the

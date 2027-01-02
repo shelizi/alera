@@ -164,6 +164,11 @@ pub use super::test_command_records::{
     bound_test_history, extract_test_commands_from_jsonl, is_test_command,
     read_test_commands_from_transcript, TestCommandHistory, TestCommandRecord, MAX_TEST_RUNS,
 };
+#[doc(hidden)]
+pub use super::test_temp_dir::{
+    close_pool_sync_for_test, sweep_stale_test_temp_dirs_in, sweep_stale_test_temp_dirs_once,
+    TestTempDir, TEST_TEMP_DIR_PREFIX,
+};
 pub use super::text_actions_validation::{validate_text_actions_settings, AI_ASSIST_AGENTS};
 pub use super::unaccepted_work_store::{LONG_RUNNING_AFTER_MINUTES, MAX_OPEN_REASON_CHARS};
 pub use super::work_title_store::{PendingWorkTitle, TitleGiven, TitledWork};

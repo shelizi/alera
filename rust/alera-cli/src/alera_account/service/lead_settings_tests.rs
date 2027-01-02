@@ -108,10 +108,10 @@ impl Cloud {
 }
 
 struct Computer {
-    _dir: tempfile::TempDir,
     store: RuntimeStore,
     service: AleraAccountService,
     agents: LeadAgents,
+    _dir: tempfile::TempDir,
 }
 
 fn agent(provider: &str, model: Option<&str>) -> LeadAgent {
