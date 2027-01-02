@@ -442,14 +442,9 @@ impl Workbench {
             _ => None,
         };
         if let Some(key) = &key {
+            // Set only by the button of the question.
             if self.sidebar_pending_action.as_deref() != Some(key) {
-                self.sidebar_pending_action = Some(key.clone());
-                self.model.set_status(if key.starts_with("tag:") {
-                    "Deleting this shared tag affects all assigned Workspaces. Right-click to confirm."
-                } else {
-                    "Deleting this section moves its members to Others. Right-click to confirm."
-                });
-                cx.notify();
+                self.ask_catalog_deletion(key.clone(), action, window, cx);
                 return;
             }
         }

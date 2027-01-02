@@ -1,6 +1,7 @@
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_file_size_label.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_picker_screen.dart';
 import 'package:flutter/material.dart';
@@ -200,12 +201,6 @@ class _WorkspaceZipCreateScreenState
     }
   }
 
-  String _size(int bytes) => bytes < 1024
-      ? '$bytes B'
-      : bytes < 1024 * 1024
-      ? '${(bytes / 1024).toStringAsFixed(1)} KiB'
-      : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
-
   Future<void> _inventory(WorkspaceZipCreateReview review) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -238,7 +233,7 @@ class _WorkspaceZipCreateScreenState
                     title: Text(entry.relativePath),
                     subtitle: entry.isDirectory
                         ? null
-                        : Text(_size(entry.sizeBytes)),
+                        : Text(mobileBinarySizeLabel(entry.sizeBytes)),
                   );
                 },
               ),
@@ -294,7 +289,7 @@ class _WorkspaceZipCreateScreenState
                         title: Text(entry.name),
                         subtitle: entry.isDirectory
                             ? null
-                            : Text(_size(entry.sizeBytes)),
+                            : Text(mobileBinarySizeLabel(entry.sizeBytes)),
                       ),
                     const Divider(),
                     const MobileText('Save archive in'),
@@ -345,7 +340,7 @@ class _WorkspaceZipCreateScreenState
                       ),
                       Text(
                         mobileText(context, 'Original size: {size}', {
-                          'size': _size(review.expandedBytes),
+                          'size': mobileBinarySizeLabel(review.expandedBytes),
                         }),
                       ),
                       OutlinedButton.icon(
@@ -364,7 +359,7 @@ class _WorkspaceZipCreateScreenState
                       SelectableText(
                         mobileText(context, 'Created: /{path} · {size}', {
                           'path': _receipt!.destination,
-                          'size': _size(_receipt!.sizeBytes),
+                          'size': mobileBinarySizeLabel(_receipt!.sizeBytes),
                         }),
                       ),
                   ],

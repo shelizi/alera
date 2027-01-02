@@ -88,6 +88,8 @@ pub struct QuotaSnapshot {
     /// The five-hour and daily limits.
     #[serde(default)]
     pub short_forecasts: Vec<crate::agent_quota_forecast::QuotaForecast>,
+    #[serde(default)]
+    pub rate_limit_reset_credits: Option<crate::agent_quota_codex_reset::CodexResetCredits>,
 }
 
 fn default_account() -> String {

@@ -2,6 +2,7 @@ import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_file_size_label.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_picker_screen.dart';
@@ -247,12 +248,6 @@ class _WorkspaceZipPreviewScreenState
     }
   }
 
-  String _size(int bytes) => bytes < 1024
-      ? '$bytes B'
-      : bytes < 1024 * 1024
-      ? '${(bytes / 1024).toStringAsFixed(1)} KiB'
-      : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
-
   Future<void> _showInventory(WorkspaceZipInventory inventory) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -285,7 +280,7 @@ class _WorkspaceZipPreviewScreenState
                     title: Text(entry.relativePath),
                     subtitle: entry.isDirectory
                         ? null
-                        : Text(_size(entry.sizeBytes)),
+                        : Text(mobileBinarySizeLabel(entry.sizeBytes)),
                   );
                 },
               ),
@@ -336,7 +331,7 @@ class _WorkspaceZipPreviewScreenState
                       textAlign: TextAlign.center,
                     ),
                     Text(
-                      _size(widget.entry.sizeBytes),
+                      mobileBinarySizeLabel(widget.entry.sizeBytes),
                       textAlign: TextAlign.center,
                     ),
                     if (_busy) const LinearProgressIndicator(),
@@ -359,7 +354,9 @@ class _WorkspaceZipPreviewScreenState
                       ),
                       Text(
                         mobileText(context, 'Expanded size: {size}', {
-                          'size': _size(inventory.expandedBytes),
+                          'size': mobileBinarySizeLabel(
+                            inventory.expandedBytes,
+                          ),
                         }),
                       ),
                       OutlinedButton.icon(

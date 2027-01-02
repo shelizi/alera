@@ -26,4 +26,23 @@ void main() {
       ],
     );
   });
+
+  test('transfer sizes read as the screens wrote them before', () {
+    String before(int bytes) => bytes < 1024
+        ? '$bytes B'
+        : bytes < 1024 * 1024
+        ? '${(bytes / 1024).toStringAsFixed(1)} KiB'
+        : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
+    for (final bytes in [
+      0,
+      1023,
+      1024,
+      13695,
+      1024 * 1024 - 1,
+      1024 * 1024,
+      3 * 1024 * 1024 * 1024,
+    ]) {
+      expect(mobileBinarySizeLabel(bytes), before(bytes), reason: '$bytes');
+    }
+  });
 }

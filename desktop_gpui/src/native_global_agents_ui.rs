@@ -2332,7 +2332,7 @@ impl Workbench {
                         .into_any_element()
                 } else {
                     gpui::list(self.global_agent_transcript_list.clone(),
-                        cx.processor(move |view, index: usize, _, _cx| {
+                        cx.processor(move |view, index: usize, _, cx| {
                             if !view.original_conversation_dialog_is_current(&row_target, ticket)
                                 || view.global_agent_transcript_request != request
                                 || view.global_agent_transcript_message_origin != origin
@@ -2351,7 +2351,13 @@ impl Workbench {
                                     .child(div().text_xs().text_color(rgb(MUTED)).child(
                                         message.timestamp.as_deref().map_or_else(|| role.clone(), |time| format!("{role} · {time}"))
                                     ))
-                                    .child(div().w_full().min_w_0().text_sm().child(message.text.clone())))
+                                    .child(div().w_full().min_w_0().text_sm().child(view.selectable_long_text(
+                                        format!("global-agent-original-text:{ticket}:{stable_index}"),
+                                        &message.text,
+                                        // Measure the row again with its new height.
+                                        move |view| view.global_agent_transcript_list.splice(index..index + 1, 1),
+                                        cx,
+                                    ))))
                                 .into_any_element()
                         }),
                     ).flex_1().min_h_0().w_full().into_any_element()

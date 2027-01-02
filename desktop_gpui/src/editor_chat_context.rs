@@ -1,5 +1,6 @@
 //! What the user was looking at when a chat message was written. It travels as
 //! a block at the end of the text, in the form the classic app writes and reads.
+use alera_core::sensitive_names::is_secret_file_name;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -225,22 +226,7 @@ pub fn is_secret_path(path: &str) -> bool {
         part.starts_with('.') && !matches!(*part, "." | ".github" | ".vscode")
             || matches!(*part, "appdata" | "library")
     });
-    let name = parts.last().map_or("", |name| name.trim());
-    let kind = name.rsplit_once('.').map_or("", |(_, kind)| kind);
-    hidden
-        || name.contains(".env.")
-        || matches!(name, "netrc" | "_netrc" | "git-credentials")
-        || [
-            "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "credential", "secret", "password",
-            "token", "apikey", "api_key", "api-key",
-        ]
-        .iter()
-        .any(|word| name.contains(word))
-        || [
-            "env", "pem", "key", "pfx", "p12", "p8", "jks", "keystore", "kdbx", "ppk", "asc",
-            "gpg", "sqlite", "db", "mobileprovision",
-        ]
-        .contains(&kind)
+    hidden || parts.last().is_some_and(|name| is_secret_file_name(name))
 }
 
 #[cfg(test)]
@@ -277,5 +263,57 @@ mod tests {
         assert!(attached.secret_file && attached.selection.is_empty());
         assert_eq!(with_editor_context("/clear", Some(&attached), 65536), "/clear");
         assert!(!is_secret_path(".github/workflows/ci.yml"));
+    }
+
+    #[test]
+    fn paths_are_judged_as_the_classic_app_and_the_host_do() {
+        let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../packages/alera_management/test/fixtures/secret_paths.json"
+        ))
+        .unwrap();
+        for case in cases {
+            let path = case["path"].as_str().unwrap();
+            assert_eq!(is_secret_path(path), case["secret"].as_bool().unwrap(), "{path}");
+        }
+    }
+
+    /// The rule as it was before it was shared: nothing it refused may pass now.
+    fn secret_before(name: &str) -> bool {
+        let kind = name.rsplit_once('.').map_or("", |(_, kind)| kind);
+        name.contains(".env.")
+            || matches!(name, "netrc" | "_netrc" | "git-credentials")
+            || [
+                "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "credential", "secret", "password",
+                "token", "apikey", "api_key", "api-key",
+            ]
+            .iter()
+            .any(|word| name.contains(word))
+            || [
+                "env", "pem", "key", "pfx", "p12", "p8", "jks", "keystore", "kdbx", "ppk", "asc",
+                "gpg", "sqlite", "db", "mobileprovision",
+            ]
+            .contains(&kind)
+    }
+
+    #[test]
+    fn nothing_refused_before_is_accepted_now() {
+        let stems = [
+            "", "a", "prod.env", ".env", "env", "netrc", "_netrc", "git-credentials", "id_rsa",
+            "id_dsa", "id_ecdsa", "id_ed25519", "credential", "secret", "password", "token",
+            "apikey", "api_key", "api-key", "appsettings", "terraform", "kubeconfig",
+        ];
+        let endings = [
+            "", " ", ".x", ".env", ".env.local", ".pem", ".KEY", ".pfx", ".p12", ".p8", ".jks",
+            ".keystore", ".kdbx", ".ppk", ".asc", ".gpg", ".sqlite", ".db", ".mobileprovision",
+            ".json", ".txt",
+        ];
+        for stem in stems {
+            for ending in endings {
+                let name = format!("{stem}{ending}");
+                if secret_before(name.to_ascii_lowercase().trim()) {
+                    assert!(is_secret_path(&name), "{name:?}");
+                }
+            }
+        }
     }
 }

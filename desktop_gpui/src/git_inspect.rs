@@ -1,8 +1,9 @@
 //! Read-only, bounded Git inspection. No Git index/refs/worktree writes.
 //! Background-only caller: Git status and patch calculation may touch many files.
 
+use crate::plain_relative_path::is_plain_relative_path;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 #[path = "git_inspect_selection.rs"]
 mod git_inspect_selection;
@@ -396,7 +397,7 @@ impl GitSourceControlScope {
         if !workspace.is_dir() {
             return Err("Source Control workspace is unavailable".into());
         }
-        if relative_root.is_some_and(|path| !safe_relative(path)) {
+        if relative_root.is_some_and(|path| !is_plain_relative_path(path)) {
             return Err("Invalid relative Source Control root".into());
         }
         let repository_root = relative_root.map_or_else(|| workspace.clone(), |path| workspace.join(path));
@@ -443,14 +444,14 @@ impl GitSourceControlScope {
     /// Lexical conversion also supports deleted Git files. Filesystem
     /// operations still require their existing exact-target validation.
     pub fn to_workspace_relative(&self, source: &Path) -> Option<PathBuf> {
-        if !source.as_os_str().is_empty() && !safe_relative(source) {
+        if !source.as_os_str().is_empty() && !is_plain_relative_path(source) {
             return None;
         }
         Some(self.relative_root.as_deref().unwrap_or_else(|| Path::new("")).join(source))
     }
 
     pub fn to_source_relative(&self, workspace_path: &Path) -> Option<PathBuf> {
-        if !workspace_path.as_os_str().is_empty() && !safe_relative(workspace_path) {
+        if !workspace_path.as_os_str().is_empty() && !is_plain_relative_path(workspace_path) {
             return None;
         }
         match &self.relative_root {
@@ -544,7 +545,7 @@ impl GitSnapshot {
                 ],
                 (staged, changed) => vec![GitChange::new(changed.or(staged).unwrap_or_else(|| path.into()), status)],
             };
-            if parts.iter().any(|part| !safe_relative(&part.relative)) {
+            if parts.iter().any(|part| !is_plain_relative_path(&part.relative)) {
                 continue;
             }
             parts[0].staged_from = renamed_from(staged.as_ref());
@@ -725,15 +726,11 @@ fn area_label(status: git2::Status, index: bool) -> &'static str {
     }
 }
 
-fn safe_relative(path: &Path) -> bool {
-    path.components().all(|c| matches!(c, Component::Normal(_))) && !path.as_os_str().is_empty()
-}
-
 /// Git history can include deleted files, so do not canonicalize or require
 /// the worktree target to exist. Refuse traversal/absolute/non-Unicode paths
 /// before handing a pathspec to the read-only History view.
 pub fn git_history_file_filter(relative: &Path) -> Result<String, String> {
-    if !safe_relative(relative) {
+    if !is_plain_relative_path(relative) {
         return Err("Unsafe Git history path".into());
     }
     let path = relative
@@ -763,7 +760,7 @@ fn classify(status: git2::Status) -> &'static str {
 }
 
 pub fn read_file_diff(workspace: &Path, relative: &Path) -> Result<String, String> {
-    if !safe_relative(relative) {
+    if !is_plain_relative_path(relative) {
         return Err("Unsafe Git path".into());
     }
     let repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
@@ -817,7 +814,7 @@ pub fn read_file_diff_for_area(
 }
 
 fn read_repository_file_diff(repo: &git2::Repository, relative: &Path, area: GitChangeArea) -> Result<String, String> {
-    if !safe_relative(relative) {
+    if !is_plain_relative_path(relative) {
         return Err("Unsafe Git path".into());
     }
     let root = repo.workdir().ok_or("No Git working tree")?;
@@ -902,7 +899,7 @@ pub fn read_git_original_for_area(
     relative: &Path,
     area: GitChangeArea,
 ) -> Result<String, String> {
-    if !safe_relative(relative) {
+    if !is_plain_relative_path(relative) {
         return Err("Unsafe Git original path".into());
     }
     let repo = git2::Repository::discover(workspace).map_err(|error| error.to_string())?;
@@ -1018,7 +1015,7 @@ pub fn read_git_original_snapshot(
     relative: &Path,
     area: GitChangeArea,
 ) -> Result<GitOriginalSnapshot, String> {
-    if !safe_relative(relative) {
+    if !is_plain_relative_path(relative) {
         return Err("Unsafe Git original path".into());
     }
     let repo = git2::Repository::open(workspace).map_err(|e| e.to_string())?;
@@ -1112,7 +1109,7 @@ pub fn read_file_diff_page(
     relative: &Path,
     start_line: usize,
 ) -> Result<GitPatchPage, String> {
-    if !safe_relative(relative) {
+    if !is_plain_relative_path(relative) {
         return Err("Unsafe Git path".into());
     }
     if start_line >= MAX_PAGED_DIFF_LINES {
@@ -1168,7 +1165,7 @@ pub fn read_file_diff_page_for_area(
     area: GitChangeArea,
     start_line: usize,
 ) -> Result<GitPatchPage, String> {
-    if !safe_relative(relative) {
+    if !is_plain_relative_path(relative) {
         return Err("Unsafe Git path".into());
     }
     if start_line >= MAX_PAGED_DIFF_LINES {
