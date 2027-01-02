@@ -1,3 +1,4 @@
+import 'management_agent_renewal.dart';
 import 'management_cache.dart';
 import 'management_external_work.dart';
 import 'management_remote_work.dart';
@@ -178,6 +179,7 @@ class ManagementAssignment {
     this.followed = false,
     this.approval,
     this.cache,
+    this.renewal,
     this.leadCheck,
     this.leadCheckProblem,
     this.mergeUntil,
@@ -257,6 +259,7 @@ class ManagementAssignment {
         _ => null,
       },
       cache: ManagementCache.fromJson(json['cache']),
+      renewal: ManagementAgentRenewal.fromJson(json['renewal']),
       leadCheck: ManagementLeadCheck.values
           .where((check) => check.name == json['leadCheck'])
           .firstOrNull,
@@ -295,6 +298,7 @@ class ManagementAssignment {
   /// exactly this request.
   final ManagementWorkerApproval? approval;
   final ManagementCache? cache;
+  final ManagementAgentRenewal? renewal;
 
   /// Null when it is no report, when there is no lead, and from an older Host.
   /// Then the user marks work of the user as done.

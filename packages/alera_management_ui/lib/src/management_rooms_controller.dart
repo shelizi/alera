@@ -338,6 +338,16 @@ class ManagementRoomsController extends ChangeNotifier {
     }
   }
 
+  /// The Host takes these as options of the lead too.
+  Future<bool> setAgentRenewal(String what, String value) => _act(
+    () async {
+      await client.setRoomLeadOption('agentRenewal.$what', value);
+      await _loadRooms();
+    },
+    'The lead could not be changed. Wait until it has answered, then try again.',
+    reasons: true,
+  );
+
   /// The caller explains a failure, because it still holds what was entered.
   Future<bool> saveLead({
     required String instructions,

@@ -212,6 +212,7 @@ const managementStrings = <String, List<String>>{
     '纳入聊天室并发给：{name}',
     'チャットに追加して送信：{name}',
   ],
+  'Advanced': ['進階', '高级', '詳細設定'],
   'Affects: {text}': ['影響：{text}', '影响：{text}', '影響：{text}'],
   'After compaction it is still {percent}% larger than at the start.': [
     '壓縮後仍比剛開始多出 {percent}%。',
@@ -534,6 +535,12 @@ const managementStrings = <String, List<String>>{
   'Back to conversation': ['返回對話', '返回会话', '会話に戻る'],
   'Back to the Previous Message': ['回到上一則訊息', '返回上一条消息', '前のメッセージに戻る'],
   'Background work ended': ['背景工作結束', '后台工作结束', 'バックグラウンドの作業が終了しました'],
+  'Before new work, an Agent goes on in a new conversation in the same tab. Unfinished work always keeps its conversation.':
+      [
+        '交給新工作前，Agent 會在同一個分頁換新對話。工作還沒完成的一律沿用原本的對話。',
+        '交给新工作前，Agent 会在同一个标签页换新对话。工作还没完成的一律沿用原本的对话。',
+        '新しい作業を渡す前に、Agent は同じタブで新しい会話に移ります。未完了の作業は常に元の会話を使います。',
+      ],
   'Behind daily target, resets in {hours}h': [
     '低於今日目標，{hours} 小時後重置',
     '低于今日目标，{hours} 小时后重置',
@@ -576,6 +583,12 @@ const managementStrings = <String, List<String>>{
     'CLI は見つかりましたが、別途 ACP アダプターが必要です。',
   ],
   'Cache Expired': ['快取已過期', '缓存已过期', 'キャッシュ期限切れ'],
+  'Cache ends soon': ['快取快過期', '缓存即将过期', 'キャッシュがまもなく切れます'],
+  'Cache expired. It gets a new conversation after this work is done.': [
+    '快取過期，完成後換新',
+    '缓存过期，完成后换新',
+    'キャッシュ切れ。作業の完了後に更新します。',
+  ],
   'Cancel': ['取消', '取消', 'キャンセル'],
   'Cancel Edit': ['取消編輯', '取消编辑', '編集をキャンセル'],
   'Cancel permission': ['取消權限請求', '取消权限请求', '権限要求をキャンセル'],
@@ -697,6 +710,7 @@ const managementStrings = <String, List<String>>{
   'Commands: {count}': ['指令：{count}', '指令：{count}', 'コマンド：{count}'],
   'Compact': ['縮小', '缩小', '縮小'],
   'Compact panel': ['縮小面板', '缩小面板', 'パネルを縮小'],
+  'Compaction Limit': ['壓縮次數上限', '压缩次数上限', '圧縮回数の上限'],
   'Compactions Before It Is Due': ['壓縮幾次後該換', '压缩几次后该换', '更新が必要になる圧縮回数'],
   'Compactions so far: {count}': [
     '目前已壓縮：{count} 次',
@@ -752,6 +766,11 @@ const managementStrings = <String, List<String>>{
     'ACP アダプター経由で接続しています。',
   ],
   'Continue in Chat': ['移到聊天室繼續', '移到聊天室继续', 'チャットで続ける'],
+  'Continued in a new conversation ({reason})': [
+    '已換新對話（{reason}）',
+    '已换新对话（{reason}）',
+    '新しい会話に移りました（{reason}）',
+  ],
   'Control and approve actions': ['控制並審核操作', '控制并审核操作', '操作および承認'],
   'Conversation Handed Over to the Lead': [
     '交給組長的對話',
@@ -1086,6 +1105,11 @@ const managementStrings = <String, List<String>>{
   'Expand': ['展開', '展开', '拡大'],
   'Expand All': ['全部展開', '全部展开', 'すべて展開'],
   'Expand panel': ['放大面板', '放大面板', 'パネルを拡大'],
+  'Expired Conversation Limit (Tokens)': [
+    '快取過期後的內容門檻（token）',
+    '缓存过期后的内容门槛（token）',
+    'キャッシュ切れ後の上限（トークン）',
+  ],
   'External Agent': ['外部 Agent', '外部 Agent', '外部 Agent'],
   'Failed': ['失敗', '失败', '失敗'],
   'Failed after {duration}': [
@@ -1240,6 +1264,7 @@ const managementStrings = <String, List<String>>{
     'Host 无法使用，缓存历史仅供只读。',
     'Host に接続できません。履歴は読み取り専用です。',
   ],
+  'Hour Limit': ['時數上限', '小时数上限', '時間の上限'],
   'Hours': ['小時', '小时', '時間'],
   'How Replies Appear': ['回覆顯示方式', '回复显示方式', '返信の表示方法'],
   'How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.':
@@ -1381,6 +1406,7 @@ const managementStrings = <String, List<String>>{
     '它的工作树有 {count} 项修改还没提交。',
     'ワークツリーに未コミットの変更が {count} 件あります。',
   ],
+  'Job Limit': ['件數上限', '任务数上限', '作業件数の上限'],
   'Jump to This Message': ['跳到這則訊息', '跳到这条消息', 'このメッセージへ移動'],
   'Jump to latest message': ['跳至最新訊息', '跳至最新消息', '最新メッセージへ移動'],
   'Keep': ['保留', '保留', '閉じない'],
@@ -1595,6 +1621,11 @@ const managementStrings = <String, List<String>>{
     '新しい進捗あり・リーダーの確認待ち',
   ],
   'New Schedule': ['新增排程', '新建计划', '新しいスケジュール'],
+  'New conversation before the next work ({reason})': [
+    '下一件工作前換新對話（{reason}）',
+    '下一件工作前换新对话（{reason}）',
+    '次の作業の前に会話を更新します（{reason}）',
+  ],
   'New management session': ['建立管理代理對話', '创建管理代理会话', '管理セッションを作成'],
   'New session': ['新對話', '新会话', '新規セッション'],
   'New session (default Agent)': [
@@ -1882,6 +1913,7 @@ const managementStrings = <String, List<String>>{
     '只派给名单里的 Agent',
     '一覧にある Agent のみに割り当てる',
   ],
+  'Only Mark': ['只標示', '仅标记', '表示のみ'],
   'Only one-time decisions are available.': [
     '僅允許一次性決定。',
     '仅允许一次性决定。',
@@ -2216,6 +2248,11 @@ const managementStrings = <String, List<String>>{
   'Rename Chat': ['重新命名對話', '重命名对话', 'チャットの名前を変更'],
   'Rename session': ['重新命名對話', '重命名会话', 'セッション名を変更'],
   'Renew Automatically': ['自動換', '自动换', '自動で更新'],
+  'Renew Long Agent Conversations': [
+    '替用太久的 Agent 換新對話',
+    '为用太久的 Agent 换新对话',
+    '長くなった Agent の会話を更新',
+  ],
   'Renew Now': ['現在就換', '现在就换', '今すぐ更新'],
   'Renew When This Much Larger After Compaction (%)': [
     '壓縮後仍比剛開始多出多少時該換 (%)',
@@ -4683,9 +4720,11 @@ const managementStrings = <String, List<String>>{
   'approved': ['已核准', '已批准', '承認済み'],
   'archived': ['已封存', '已归档', 'アーカイブ済み'],
   'assistant': ['代理', '代理', 'エージェント'],
+  'cache expired': ['快取過期', '缓存过期', 'キャッシュ切れ'],
   'cancelled': ['已取消', '已取消', 'キャンセル済み'],
   'checking': ['檢查中', '检查中', '確認中'],
   'cleanup unconfirmed': ['未確認清理完成', '未确认清理完成', '後処理未確認'],
+  'compacted many times': ['壓縮太多次', '压缩次数过多', '圧縮回数が多い'],
   'completed': ['已完成', '已完成', '完了'],
   'confirmed': ['已確認', '已确认', '確認済み'],
   'declined': ['已拒絕', '已拒绝', '拒否済み'],
@@ -4702,6 +4741,7 @@ const managementStrings = <String, List<String>>{
   'fetch': ['擷取', '获取', '取得'],
   'forced termination': ['強制終止', '强制终止', '強制終了'],
   'interrupted': ['已中斷', '已中断', '中断'],
+  'many jobs': ['已做很多件', '已做很多件', '作業件数が多い'],
   'max_tokens': ['達到 token 上限', '达到 token 上限', 'トークン上限'],
   'max_turn_requests': ['達到輪次請求上限', '达到轮次请求上限', 'ターン要求上限'],
   'messages that are on their way': ['訊息送達', '消息送达', '送信中のメッセージの到着'],
@@ -4713,6 +4753,7 @@ const managementStrings = <String, List<String>>{
   'not ready': ['尚未就緒', '尚未就绪', '準備ができていません'],
   'notObserved': ['未觀察到', '未观察到', '未観測'],
   'notTested': ['尚未測試', '尚未测试', '未テスト'],
+  'open too long': ['開太久', '开启太久', '開いている時間が長い'],
   'openTerminal': ['開啟終端機', '打开终端', 'ターミナルを開く'],
   'other': ['其他', '其他', 'その他'],
   'pending': ['待處理', '待处理', '保留中'],
