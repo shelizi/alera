@@ -117,6 +117,16 @@ impl RuntimeStore {
         .transpose()
     }
 
+    /// True when Alera ended the Agent of this work and nothing took it over.
+    pub async fn quota_handover_failed(&self, old_id: &str) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM botQuotaHandovers WHERE oldAssignmentId=? AND state='rolledBack')",
+        )
+        .bind(old_id)
+        .fetch_one(self.pool())
+        .await?)
+    }
+
     /// The work that goes on for `id`, across handovers and continuations.
     pub async fn latest_successor(&self, id: &str) -> Result<String> {
         let mut id = id.to_owned();
@@ -364,6 +374,18 @@ impl RuntimeStore {
         .bind(old_assignment_id)
         .execute(&mut *tx)
         .await?;
+        // The old work no longer reads as handed over: nothing took it.
+        let name = new.as_ref().map_or("another Agent", |new| &new.profile_name);
+        let reason = format!(
+            "Quota exhausted. The handover to {} did not start, and the original Agent had already been ended.",
+            name.chars().take(80).collect::<String>()
+        );
+        sqlx::query("UPDATE botAssignments SET lastError=?,updatedAt=? WHERE id=?")
+            .bind(&reason)
+            .bind(&at)
+            .bind(old_assignment_id)
+            .execute(&mut *tx)
+            .await?;
         relink(
             &mut tx,
             new_assignment_id,

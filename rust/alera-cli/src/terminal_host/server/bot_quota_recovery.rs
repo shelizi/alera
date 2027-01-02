@@ -174,6 +174,23 @@ pub(super) fn quota_pause_summary(pause: &BotQuotaPause) -> String {
     format!("{label} ({reset}{menu}): {}", pause.reason)
 }
 
+/// For the lead when the Agent of paused work is gone and nothing took over:
+/// waiting for the reset alone would not continue it.
+pub(super) fn quota_agent_gone_detail(pause: &BotQuotaPause, ended_by_alera: bool) -> String {
+    let happened = if ended_by_alera {
+        "Alera ended the original Agent to hand this work over, and the handover did not start."
+    } else {
+        "Alera did not hand this work over, and the original Agent is no longer running."
+    };
+    let reset = pause
+        .resets_at
+        .map_or_else(|| "unknown".to_owned(), |at| at.to_rfc3339());
+    format!(
+        "{}\nReset time: {reset}\nNext step: {happened} Nothing restarts it by itself. Its Terminal tab and conversation are kept: after the reset, send it a message with alera.message_worker to bring it back, or ask the user to open that tab and resume the conversation. If neither works, give the remaining work to another Agent; uncommitted files are still in the worktree.",
+        quota_pause_summary(pause)
+    )
+}
+
 pub(super) fn quota_wake_detail(
     pause: &BotQuotaPause,
     menu_reminder: bool,

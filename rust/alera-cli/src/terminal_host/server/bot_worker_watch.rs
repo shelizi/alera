@@ -3,6 +3,7 @@
 //! A failure here is only logged, like in `bot_worker_tracking`.
 use super::ServerActor;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
+use crate::terminal_host::session::Session;
 use alera_core::runtime::{
     BotAssignment, BotAssignmentState, BotWake, BotWakeCause, USER_ASSIGNMENTS,
 };
@@ -310,6 +311,18 @@ impl ServerActor {
                 if pause.resumed_at.is_some() && handover.is_none() {
                     store.consume_bot_wake(&wake.id).await?;
                     return Ok(None);
+                }
+                if handover.is_none() {
+                    let ended = store.quota_handover_failed(&item.id).await?;
+                    let gone = pause.handover_notified_at.is_some()
+                        && !item.session_id.as_deref().is_some_and(|id| {
+                            self.sessions.get(id).is_some_and(Session::running)
+                        });
+                    if ended || gone {
+                        return Ok(Some(super::bot_quota_recovery::quota_agent_gone_detail(
+                            &pause, ended,
+                        )));
+                    }
                 }
                 let auto_resume = store.bot_quota_auto_resume().await.unwrap_or(true);
                 Ok(Some(super::bot_quota_recovery::quota_wake_detail(

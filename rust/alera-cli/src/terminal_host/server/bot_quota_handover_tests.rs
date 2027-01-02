@@ -4,8 +4,8 @@ use super::super::bot_worker_tracking_tests::{hook, working};
 use super::{build_handover_prompt, quota_handover_should_trigger, quota_wake_detail};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::runtime::{
-    BotQuotaPause, BotQuotaPauseKind, BotWakeCause, NewQuotaHandover, QuotaHandoverMode,
-    DEFAULT_QUOTA_HANDOVER_AFTER_MINUTES, MAX_CONSECUTIVE_AUTO_RESUMES,
+    BotAssignmentEvent, BotQuotaPause, BotQuotaPauseKind, BotWakeCause, NewQuotaHandover,
+    QuotaHandoverMode, DEFAULT_QUOTA_HANDOVER_AFTER_MINUTES, MAX_CONSECUTIVE_AUTO_RESUMES,
     UNKNOWN_RESET_HANDOVER_AFTER_MINUTES,
 };
 use chrono::{DateTime, Duration, Utc};
@@ -655,4 +655,61 @@ async fn a_replacement_that_cannot_start_leaves_the_old_agent_running() {
         .await
         .unwrap()
         .is_none());
+}
+
+#[tokio::test]
+async fn a_failed_start_says_that_the_old_agent_ended_and_not_that_work_moved() {
+    let (mut fixture, now) = paused_with_a_replacement().await;
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .begin_quota_handover(
+            NewQuotaHandover {
+                old_assignment_id: "assignment".into(),
+                new_assignment_id: "replacement".into(),
+                new_task: "Continue".into(),
+                profile_id: "worker".into(),
+                profile_name: "Worker".into(),
+                agent_type: "codex".into(),
+                work_type: None,
+            },
+            now,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    store
+        .advance_bot_assignment(
+            "replacement",
+            BotAssignmentEvent::Failed { error: "no".into() },
+            now,
+        )
+        .await
+        .unwrap();
+    fixture
+        .actor
+        .settle_interrupted_quota_handovers(now + Duration::minutes(1))
+        .await
+        .unwrap();
+
+    let old = store.bot_assignment("assignment").await.unwrap().unwrap();
+    let error = old.last_error.unwrap_or_default();
+    assert!(error.contains("did not start"), "{error}");
+    assert!(!error.contains("handed over to"), "{error}");
+    for seconds in [0, 11, 14] {
+        tick(
+            &mut fixture,
+            now + Duration::minutes(3) + Duration::seconds(seconds),
+        )
+        .await;
+    }
+    let notices = sent(&fixture)
+        .into_iter()
+        .filter_map(|e| e["text"].as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
+    assert!(
+        notices
+            .iter()
+            .any(|n| n.contains("ended the original Agent") && n.contains("alera.message_worker")),
+        "{notices:?}"
+    );
 }
