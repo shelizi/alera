@@ -686,3 +686,13 @@ _version: 2
   zh-TW: "同時 {count} 件"
   zh-CN: "同时 {count} 件"
   ja: "同時 {count} 件"
+"Shared: {count}":
+  en: "Shared: {count}"
+  zh-TW: "已開放：{count}"
+  zh-CN: "已开放：{count}"
+  ja: "公開中：{count}"
+"Share A Project":
+  en: "Share A Project"
+  zh-TW: "開放專案"
+  zh-CN: "开放项目"
+  ja: "プロジェクトを公開"

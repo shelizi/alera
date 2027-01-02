@@ -66,7 +66,7 @@ enum _ScreenMenuAction {
 
 extension _MobileHostSectionUi on MobileHostSection {
   String get label => switch (this) {
-    MobileHostSection.chat => 'Group Chat',
+    MobileHostSection.chat => 'Chat',
     MobileHostSection.workspaces => 'Workspace',
     MobileHostSection.agents => 'Agents',
     MobileHostSection.quotas => 'Quotas',
@@ -672,9 +672,11 @@ class _HostSectionBarState extends State<_HostSectionBar> {
             child: Row(
               children: [
                 for (final section in MobileHostSection.values)
-                  SizedBox(
+                  // As wide as its word needs: the bar scrolls rather than
+                  // cut one short.
+                  ConstrainedBox(
                     key: _keys[section],
-                    width: width,
+                    constraints: BoxConstraints(minWidth: width),
                     child: Semantics(
                       selected: widget.selected == section,
                       child: Tooltip(
@@ -715,7 +717,7 @@ class _HostSectionBarState extends State<_HostSectionBar> {
                               Text(
                                 mobileText(context, section.label),
                                 maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                softWrap: false,
                                 style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(
                                       color: widget.selected == section

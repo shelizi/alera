@@ -46,6 +46,7 @@ pub enum PeerHostStanding {
     Unpaired,
     Checking,
     Waiting,
+    Expired,
     Paired,
     NeedsUpdate,
     NotAccepting,
@@ -69,6 +70,7 @@ pub fn peer_host_standing(host: &PeerHost, look: Option<&PeerHostLook>) -> PeerH
     match look.map(|look| look.state.as_str()) {
         Some("allowed") => Paired,
         Some("waiting") => Waiting,
+        Some("pairingExpired") => Expired,
         Some("keyChanged") => KeyChanged,
         Some("offline") => Offline,
         Some("refusedOrOutdated" | "invalid_request" | "unknown_request") => NeedsUpdate,
@@ -87,7 +89,7 @@ pub fn connect_label(standing: PeerHostStanding) -> Option<&'static str> {
     use PeerHostStanding::*;
     match standing {
         Unpaired => Some("Connect"),
-        Waiting | KeyChanged | Refused | NeedsUpdate => Some("Connect Again"),
+        Waiting | Expired | KeyChanged | Refused | NeedsUpdate => Some("Connect Again"),
         _ => None,
     }
 }
@@ -101,6 +103,10 @@ pub fn standing_words(standing: PeerHostStanding) -> (&'static str, &'static str
         Waiting => (
             "Waiting For Approval",
             "Approve the request on that computer under Settings, Other Computers. A request ends after five minutes.",
+        ),
+        Expired => (
+            "Request Expired",
+            "It was not approved in time. Connect again and approve it on that computer.",
         ),
         Paired => (
             "Paired",
@@ -166,6 +172,9 @@ mod tests {
             peer_host_standing(&confirmed, Some(&look("waiting"))),
             Waiting
         );
+        let expired = peer_host_standing(&confirmed, Some(&look("pairingExpired")));
+        assert_eq!(expired, Expired);
+        assert_eq!(connect_label(expired), Some("Connect Again"));
         assert_eq!(
             peer_host_standing(&confirmed, Some(&look("refusedOrOutdated"))),
             NeedsUpdate

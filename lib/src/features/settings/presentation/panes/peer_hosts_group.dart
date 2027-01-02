@@ -215,7 +215,11 @@ class _PeerHostsGroupState extends ConsumerState<PeerHostsGroup> {
     final (label, detail, color) = _standingWords(standing);
     final connects = switch (standing) {
       .unpaired => 'Connect',
-      .waiting || .keyChanged || .refused || .needsUpdate => 'Connect Again',
+      .waiting ||
+      .expired ||
+      .keyChanged ||
+      .refused ||
+      .needsUpdate => 'Connect Again',
       _ => null,
     };
     final looks = host.state == 'confirmed' && standing != .checking;
@@ -287,6 +291,11 @@ class _PeerHostsGroupState extends ConsumerState<PeerHostsGroup> {
     .waiting => (
       'Waiting For Approval',
       'Approve the request on that computer under Settings, Other Computers. A request ends after five minutes.',
+      AleraTokens.warning,
+    ),
+    .expired => (
+      'Request Expired',
+      'It was not approved in time. Connect again and approve it on that computer.',
       AleraTokens.warning,
     ),
     .paired => (

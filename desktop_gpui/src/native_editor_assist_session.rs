@@ -46,6 +46,7 @@ pub(crate) struct AssistSession {
     pub(crate) proposals: HashMap<String, (String, EditProposal)>,
     pub(crate) conversation: Option<String>,
     pub(crate) error: Option<String>,
+    pub(crate) error_details: bool,
     pub(crate) missing_model: Option<String>,
     pub(crate) models: Vec<(String, String)>,
     pub(crate) model: Option<String>,

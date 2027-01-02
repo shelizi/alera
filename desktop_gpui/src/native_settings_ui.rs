@@ -1079,6 +1079,7 @@ impl Workbench {
                 first_matching_group_index_localized(entry, &query, self.settings_menu_locale)
             })
             .unwrap_or(0);
+        let scroll_target = self.catalog_group_position(section, scroll_target);
         self.settings_catalog_scroll.scroll_to_item(scroll_target);
         self.reveal_settings_page(section, cx);
         match section {

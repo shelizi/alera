@@ -74,6 +74,11 @@ pub(super) struct NativeRooms {
     pub(super) upload_chat: Option<String>,
     /// Shown in place of the messages.
     pub lead_form: Option<LeadForm>,
+    /// The standing rules, above the lead's settings.
+    pub(super) standing_rules: Option<rooms_standing_rules::StandingRules>,
+    /// The page of one dispatch order above the lead's settings: true for the
+    /// order of lead Agents.
+    pub(super) order_page: Option<bool>,
     /// The settings of the automatic checks, above those of the lead.
     pub(super) checks: Option<rooms_checks::ChecksForm>,
     pub(super) check_changes: rooms_checks::CheckChanges,
@@ -227,6 +232,8 @@ impl Default for NativeRooms {
             files: Default::default(),
             upload_chat: None,
             lead_form: None,
+            standing_rules: None,
+            order_page: None,
             checks: None,
             check_changes: Default::default(),
             lead_menu: false,

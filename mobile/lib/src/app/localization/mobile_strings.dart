@@ -988,6 +988,7 @@ const mobileStrings = <String, List<String>>{
   'Character': ['字元', '字符', '文字'],
   'Character Below': ['下方輸入字元', '下方输入字符', '下の文字を入力'],
   'Characters': ['字元', '字符', '文字'],
+  'Chat': ['聊天', '聊天', 'チャット'],
   'Check Agent receipt again': [
     '再次檢查 Agent 回執',
     '再次检查 Agent 回执',
@@ -1710,10 +1711,10 @@ const mobileStrings = <String, List<String>>{
   'Copy tab title': ['複製分頁標題', '复制标签页标题', 'タブタイトルをコピー'],
   'Copy tag object ID': ['複製 Tag 物件 ID', '复制标签对象 ID', 'タグオブジェクト ID をコピー'],
   'Copy terminal selection': ['複製終端機選取內容', '复制终端选中内容', 'ターミナルの選択範囲をコピー'],
-  'Copy the offer JSON from the alera mobile --json pairing create command.': [
-    '複製 alera mobile --json pairing create 指令產生的邀請 JSON。',
-    '复制 alera mobile --json pairing create 命令生成的邀请 JSON。',
-    'alera mobile --json pairing create コマンドのオファー JSON をコピーしてください。',
+  'Copy the text of the offer and paste it here.': [
+    '複製邀請的文字，貼到這裡。',
+    '复制邀请的文字，粘贴到这里。',
+    'オファーのテキストをコピーして、ここに貼り付けてください。',
   ],
   'Could not browse files: {error}': [
     '無法瀏覽檔案：{error}',
@@ -5074,6 +5075,12 @@ const mobileStrings = <String, List<String>>{
   ],
   'On Success': ['成功時', '成功时', '成功時'],
   'On an even pace': ['與平均進度相同', '与平均进度相同', '平均ペースどおりです'],
+  'On the computer, open Alera Settings, then Mobile Devices, and generate a pairing QR under Link A Device.':
+      [
+        '在電腦版打開「設定 → 行動裝置」，在「連結裝置」產生配對 QR 碼。',
+        '在电脑版打开“设置 → 移动设备”，在“关联设备”生成配对二维码。',
+        'コンピューターで Alera の「設定 → モバイルデバイス」を開き、「デバイスを関連付け」でペアリング QR を生成してください。',
+      ],
   'On this host': ['在此主機', '在此主机', 'このホスト'],
   'On this phone': ['此手機的設定', '此手机的设置', 'この端末の設定'],
   'On this phone · applies to all terminals': [
@@ -5395,11 +5402,6 @@ const mobileStrings = <String, List<String>>{
   'Paste folder': ['貼上資料夾', '粘贴文件夹', 'フォルダーを貼り付け'],
   'Paste here': ['貼上至此', '粘贴到此处', 'ここに貼り付け'],
   'Paste into this folder': ['貼上至此資料夾', '粘贴到此文件夹', 'このフォルダーに貼り付け'],
-  'Paste the offer from the alera mobile --json pairing create command.': [
-    '貼上 alera mobile --json pairing create 指令產生的配對邀請。',
-    '粘贴 alera mobile --json pairing create 命令生成的配对邀请。',
-    'alera mobile --json pairing create コマンドで生成したペアリングオファーを貼り付けてください。',
-  ],
   'Patch copied': ['已複製 Patch', '已复制 Patch', 'パッチをコピーしました'],
   'Patch preview exceeds the response budget.': [
     'Patch 預覽超過回應大小上限。',
@@ -8664,6 +8666,12 @@ const mobileStrings = <String, List<String>>{
     'オフの場合、ロック中は誰からの新着かだけを表示します。',
   ],
   'Whole word': ['完整單字', '全词匹配', '単語全体'],
+  'Without the desktop app, use the offer from the alera mobile --json pairing create command.':
+      [
+        '沒有桌面版時，使用 alera mobile --json pairing create 指令產生的邀請。',
+        '没有桌面版时，使用 alera mobile --json pairing create 命令生成的邀请。',
+        'デスクトップ版がない場合は、alera mobile --json pairing create コマンドのオファーを使ってください。',
+      ],
   'Working': ['執行中', '运行中', '実行中'],
   'Working files preserved': ['已保留工作檔案', '已保留工作文件', '作業ファイルを保持'],
   'Working files updated': ['已更新工作檔案', '已更新工作文件', '作業ファイルを更新'],

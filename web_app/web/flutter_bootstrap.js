@@ -46,6 +46,39 @@
       : language.startsWith('ja')
         ? ['読み込みに時間がかかっています。このまま待てます。', '読み込めませんでした。', '再読み込み']
         : ['Loading is taking longer. You can keep waiting.', 'Alera did not load.', 'Reload'];
+  // Why it did not load and what to do: no connection, sign-in ended, server
+  // error, or it was reached and the app still did not start.
+  const reasons = /^zh-(tw|hk|mo|hant)/.test(language)
+    ? {
+        offline: '連不上伺服器。請檢查網路後重新載入。',
+        signedOut: '登入已過期。請重新載入並再登入一次。',
+        server: '伺服器回應錯誤（{status}）。請稍後重新載入。',
+        app: '伺服器連得上，但程式沒有啟動。請重新載入；仍失敗時清除快取或換一個瀏覽器。',
+        details: '詳細資訊',
+      }
+    : language.startsWith('zh')
+      ? {
+          offline: '连不上服务器。请检查网络后重新加载。',
+          signedOut: '登录已过期。请重新加载并再登录一次。',
+          server: '服务器返回错误（{status}）。请稍后重新加载。',
+          app: '服务器连得上，但程序没有启动。请重新加载；仍失败时清除缓存或换一个浏览器。',
+          details: '详细信息',
+        }
+      : language.startsWith('ja')
+        ? {
+            offline: 'サーバーに接続できません。ネットワークを確認して再読み込みしてください。',
+            signedOut: 'ログインの期限が切れました。再読み込みして、もう一度ログインしてください。',
+            server: 'サーバーがエラーを返しました（{status}）。しばらくしてから再読み込みしてください。',
+            app: 'サーバーには接続できますが、アプリが起動しません。再読み込みしてください。直らない場合はキャッシュを消すか、別のブラウザーをお使いください。',
+            details: '詳細',
+          }
+        : {
+            offline: 'The server cannot be reached. Check the network, then reload.',
+            signedOut: 'Your sign-in has ended. Reload and sign in again.',
+            server: 'The server answered with an error ({status}). Reload in a moment.',
+            app: 'The server was reached but the app did not start. Reload, and if it fails again clear the cache or try another browser.',
+            details: 'Details',
+          };
   let started = false;
   let failed = false;
 
@@ -73,9 +106,45 @@
     }
     box.firstChild.textContent = words[failed ? 1 : 0];
   };
-  const fail = () => {
+  const why = async () => {
+    if (navigator.onLine === false) return reasons.offline;
+    try {
+      const answer = await window.fetch(`flutter_bootstrap.js?probe=${Date.now()}`, {
+        cache: 'no-store',
+        redirect: 'manual',
+      });
+      // A sign-in page in front of the server redirects or refuses.
+      if (answer.type === 'opaqueredirect' || answer.status === 401 || answer.status === 403) {
+        return reasons.signedOut;
+      }
+      return answer.ok ? reasons.app : reasons.server.replace('{status}', answer.status);
+    } catch (error) {
+      return reasons.offline;
+    }
+  };
+  const explain = async (error) => {
+    const reason = await why();
+    const box = document.getElementById('alera-reload');
+    if (!box || document.getElementById('alera-reason')) return;
+    const line = document.createElement('div');
+    line.id = 'alera-reason';
+    line.setAttribute('role', 'alert');
+    line.style.cssText = 'flex-basis:100%;text-align:center';
+    line.textContent = reason;
+    box.append(line);
+    if (!error) return;
+    const details = document.createElement('details');
+    details.style.cssText = 'flex-basis:100%;text-align:center;word-break:break-word';
+    const summary = document.createElement('summary');
+    summary.textContent = reasons.details;
+    summary.style.cssText = 'min-height:44px;line-height:44px;cursor:pointer';
+    details.append(summary, String(error.message || error));
+    box.append(details);
+  };
+  const fail = (error) => {
     failed = true;
     notice();
+    explain(error);
   };
 
   // The loader picks the WebAssembly build on capable browsers and does not
@@ -92,7 +161,7 @@
     if (started || leaving) return;
     console.error('Alera failed to load:', error);
     if (!canFallBack) {
-      fail();
+      fail(error);
       return;
     }
     leaving = true;

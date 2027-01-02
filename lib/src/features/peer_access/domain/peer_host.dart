@@ -64,6 +64,7 @@ enum PeerHostStanding {
   unpaired,
   checking,
   waiting,
+  expired,
   paired,
   needsUpdate,
   notAccepting,
@@ -88,6 +89,7 @@ PeerHostStanding peerHostStanding(PeerHost host, PeerHostLook? look) {
   return switch (look?.state) {
     'allowed' => .paired,
     'waiting' => .waiting,
+    'pairingExpired' => .expired,
     'keyChanged' => .keyChanged,
     'offline' => .offline,
     'refusedOrOutdated' ||

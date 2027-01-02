@@ -119,6 +119,10 @@ void main() {
     expect(find.text('Update available'), findsOneWidget);
     expect(find.textContaining('0.10.0'), findsOneWidget);
     expect(find.text('Copy Link'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Download')).dy,
+      lessThan(tester.getTopLeft(find.text('Later')).dy),
+    );
 
     await tester.tap(find.text('Download'));
     await tester.pumpAndSettle();

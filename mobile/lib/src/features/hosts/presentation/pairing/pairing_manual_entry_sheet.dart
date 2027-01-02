@@ -1,5 +1,6 @@
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/features/hosts/presentation/pairing/pairing_offer_source.dart';
 import 'package:flutter/material.dart';
 
 /// Bottom sheet for pasting a pairing offer JSON by hand. Returns the entered
@@ -61,7 +62,11 @@ class _PairingManualEntrySheetState extends State<_PairingManualEntrySheet> {
           ),
           const SizedBox(height: AleraTokens.spaceSm),
           MobileText(
-            'Copy the offer JSON from the alera mobile --json pairing create command.',
+            pairingOfferSource,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          MobileText(
+            'Copy the text of the offer and paste it here.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: AleraTokens.spaceLg),

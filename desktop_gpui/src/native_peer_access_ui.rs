@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "native_settings_peer_hosts_ui.rs"]
 mod hosts_ui;
+#[path = "native_settings_peer_save_footer_ui.rs"]
+mod save_footer_ui;
 #[path = "native_settings_peer_access_ui.rs"]
 mod settings_ui;
 
@@ -97,6 +99,9 @@ pub(super) struct PeerAccessUi {
     pub(super) error_message: String,
     pub(super) pending_active_work: Option<PendingActiveWork>,
     pub(super) source_limit_draft: Option<SourceLimitDraft>,
+    pub(super) projects_open: bool,
+    pub(super) agents_open: bool,
+    pub(super) audit_all: bool,
     pub(super) audit_expanded: bool,
     pub(super) audit_loading: bool,
     pub(super) audit_items: Vec<Value>,
@@ -130,6 +135,9 @@ impl PeerAccessUi {
             error_message: String::new(),
             pending_active_work: None,
             source_limit_draft: None,
+            projects_open: false,
+            agents_open: false,
+            audit_all: false,
             audit_expanded: false,
             audit_loading: false,
             audit_items: Vec::new(),

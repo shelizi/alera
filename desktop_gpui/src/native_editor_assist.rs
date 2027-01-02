@@ -94,6 +94,7 @@ impl Workbench {
             proposals: Default::default(),
             conversation: None,
             error: None,
+            error_details: false,
             missing_model: None,
             models: Vec::new(),
             model: None,

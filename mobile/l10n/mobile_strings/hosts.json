@@ -29,10 +29,10 @@
     "连接",
     "接続"
   ],
-  "Copy the offer JSON from the alera mobile --json pairing create command.": [
-    "複製 alera mobile --json pairing create 指令產生的邀請 JSON。",
-    "复制 alera mobile --json pairing create 命令生成的邀请 JSON。",
-    "alera mobile --json pairing create コマンドのオファー JSON をコピーしてください。"
+  "Copy the text of the offer and paste it here.": [
+    "複製邀請的文字，貼到這裡。",
+    "复制邀请的文字，粘贴到这里。",
+    "オファーのテキストをコピーして、ここに貼り付けてください。"
   ],
   "Could not reach runtime": [
     "無法連線至 Runtime",
@@ -124,6 +124,11 @@
     "配对邀请已过期",
     "オファーの有効期限切れ"
   ],
+  "On the computer, open Alera Settings, then Mobile Devices, and generate a pairing QR under Link A Device.": [
+    "在電腦版打開「設定 → 行動裝置」，在「連結裝置」產生配對 QR 碼。",
+    "在电脑版打开“设置 → 移动设备”，在“关联设备”生成配对二维码。",
+    "コンピューターで Alera の「設定 → モバイルデバイス」を開き、「デバイスを関連付け」でペアリング QR を生成してください。"
+  ],
   "Open Automations": [
     "開啟自動化",
     "打开自动化",
@@ -173,11 +178,6 @@
     "貼上配對邀請",
     "粘贴配对邀请",
     "ペアリングオファーを貼り付け"
-  ],
-  "Paste the offer from the alera mobile --json pairing create command.": [
-    "貼上 alera mobile --json pairing create 指令產生的配對邀請。",
-    "粘贴 alera mobile --json pairing create 命令生成的配对邀请。",
-    "alera mobile --json pairing create コマンドで生成したペアリングオファーを貼り付けてください。"
   ],
   "Point the camera at the pairing QR": [
     "將相機對準配對 QR Code",
@@ -273,6 +273,11 @@
     "檢視排程並啟動已核准的執行。",
     "查看计划并启动已批准的运行。",
     "スケジュールを確認し、承認済みの実行を開始します。"
+  ],
+  "Without the desktop app, use the offer from the alera mobile --json pairing create command.": [
+    "沒有桌面版時，使用 alera mobile --json pairing create 指令產生的邀請。",
+    "没有桌面版时，使用 alera mobile --json pairing create 命令生成的邀请。",
+    "デスクトップ版がない場合は、alera mobile --json pairing create コマンドのオファーを使ってください。"
   ],
   "{ms} ms RTT": [
     "{ms} ms RTT",

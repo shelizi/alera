@@ -137,6 +137,13 @@ Future<void> _pump(
               createdAt: DateTime(2027),
               updatedAt: DateTime(2027),
             ),
+            Project(
+              id: 'p2',
+              name: 'Tool',
+              repoPath: '/tool',
+              createdAt: DateTime(2027),
+              updatedAt: DateTime(2027),
+            ),
           ]),
         ),
       ],
@@ -230,6 +237,22 @@ void main() {
       host.sent.where((type) => type == 'external.access').length,
       greaterThan(reads),
     );
+  });
+
+  testWidgets('lists shared and blocked projects and adds others read only', (
+    tester,
+  ) async {
+    final host = _Host();
+    await _pump(tester, host);
+    expect(find.text('Shared: 1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('external-project-p2')), findsNothing);
+    await _press(tester, find.byKey(const ValueKey('external-project-add')));
+    await _press(tester, find.text('Tool').last);
+    await _press(tester, find.text('Share').last);
+    expect(host.last('external.setAccess')['projects'], [
+      {'projectId': 'p1', 'allowWrite': false, 'allowCommands': false},
+      {'projectId': 'p2', 'allowWrite': false, 'allowCommands': false},
+    ]);
   });
 
   testWidgets('keeps the permission of an existing Agent when reconnecting', (

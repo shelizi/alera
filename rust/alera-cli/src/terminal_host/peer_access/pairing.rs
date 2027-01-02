@@ -14,7 +14,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const LIFETIME: Duration = Duration::from_secs(5 * 60);
+pub(crate) const LIFETIME: Duration = Duration::from_secs(5 * 60);
 const TRIES_WITHIN: Duration = Duration::from_secs(10 * 60);
 const MAX_TRIES: usize = 5;
 const MAX_TRIES_OF_ALL: usize = 15;
