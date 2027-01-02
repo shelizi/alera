@@ -108,6 +108,9 @@ class const AgentQuotaSnapshot({
   final List<AgentQuotaAmount> amounts = const <AgentQuotaAmount>[],
   final AgentQuotaForecast? forecast,
   final List<AgentQuotaForecast> shortForecasts = const <AgentQuotaForecast>[],
+
+  /// The host holds no login or key for it and never read it.
+  final bool notSetUp = false,
 }) {
   factory fromJson(Map<String, Object?> json) {
     return AgentQuotaSnapshot._fromJson(
@@ -148,6 +151,7 @@ class const AgentQuotaSnapshot({
       },
       dataQuality: json['dataQuality'] as String?,
       scope: json['scope'] as String?,
+      notSetUp: json['notSetUp'] == true,
       amounts: _objectList(json['amounts'])
           .map(AgentQuotaAmount.fromJson)
           .toList(growable: false),

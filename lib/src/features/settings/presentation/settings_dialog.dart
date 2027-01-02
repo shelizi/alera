@@ -322,6 +322,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         groups: quotaGroups,
         builder: (_) => AgentQuotaSettingsPane(
           settings: settings.agents.quotas,
+          query: _query,
           groupKeys: _paneKeys('quotas', quotaGroups),
         ),
       ),

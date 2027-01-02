@@ -20,11 +20,16 @@ void _registerSettingsDialogQuotaTests() {
     await tester.pump();
 
     expect(find.text('Provider Quotas'), findsWidgets);
-    expect(find.text('Claude Code Quotas'), findsOneWidget);
+    // Accounts and variables stay folded until their provider is opened.
+    expect(find.text('Claude Default Quotas'), findsNothing);
+    expect(find.text('Kimi API Key Variable'), findsNothing);
+    await _openQuotaRow(tester, 'claude', 'Claude Code');
     expect(find.text('Claude Default Quotas'), findsOneWidget);
     expect(find.text('Claude Default in Usage'), findsOneWidget);
     expect(find.text('Claude Accounts'), findsOneWidget);
+    await _openQuotaRow(tester, 'kimi', 'Kimi');
     expect(find.text('Kimi API Key Variable'), findsOneWidget);
+    expect(find.text('KIMI_API_KEY · Not checked'), findsOneWidget);
 
     final kimiField = find.descendant(
       of: find.byKey(const ValueKey<String>('kimi-api-key-variable')),
@@ -60,6 +65,7 @@ void _registerSettingsDialogQuotaTests() {
 
     await tester.tap(find.text('Quotas').first);
     await tester.pump();
+    await _openQuotaRow(tester, 'claude', 'Claude Code');
     final defaultInUsage = find.text('Claude Default in Usage');
     await tester.ensureVisible(defaultInUsage);
     await tester.pumpAndSettle();
@@ -138,6 +144,7 @@ void _registerSettingsDialogQuotaTests() {
 
     await tester.tap(find.text('Quotas').first);
     await tester.pump();
+    await _openQuotaRow(tester, 'claude', 'Claude Code');
     expect(find.text('Usage: ccdev'), findsOneWidget);
 
     final editProfile = find.byIcon(AleraIcons.edit);
@@ -168,6 +175,21 @@ void _registerSettingsDialogQuotaTests() {
     expect(profile.showInUsage, isFalse);
     expect(find.text('Not shown in Usage'), findsOneWidget);
   });
+}
+
+Future<void> _openQuotaRow(
+  WidgetTester tester,
+  String provider,
+  String title,
+) async {
+  final header = find.descendant(
+    of: find.byKey(ValueKey<String>('quota-provider-$provider')),
+    matching: find.text(title),
+  );
+  await tester.ensureVisible(header);
+  await tester.pumpAndSettle();
+  await tester.tap(header);
+  await tester.pumpAndSettle();
 }
 
 class _EmptyAgentQuotaSnapshotList extends AgentQuotaSnapshotList {
