@@ -135,7 +135,12 @@ fn snapshot_forecasts(
             }
         };
         if forecast["conclusion"] != "unknown" && period["pace"]["basis"] == "previousPeriods" {
-            for key in ["basis", "previousPeriodCount", "currentPeriodCorroborated"] {
+            for key in [
+                "basis",
+                "previousPeriodCount",
+                "currentPeriodCorroborated",
+                "accountVerified",
+            ] {
                 if let Some(value) = period["pace"].get(key) {
                     forecast[key] = value.clone();
                 }

@@ -71,7 +71,8 @@ fn previous_period_rate(
     current: &QuotaPacePoint,
     length: i64,
     half_life: f64,
-) -> Option<(f64, usize)> {
+) -> Option<(f64, usize, bool)> {
+    let mut identified = current.pace_scope.is_some();
     let mut scope = current.pace_scope.as_deref();
     let reset = current.resets_at?;
     if !(current.fetched_at < reset
@@ -108,6 +109,9 @@ fn previous_period_rate(
         {
             if let Some(rate) = completed_period_rate(group, length).filter(|rate| *rate > 0.0) {
                 let weight = 0.5_f64.powf(count as f64 / half_life);
+                identified &= group
+                    .iter()
+                    .all(|point| point.pace_scope == current.pace_scope);
                 total += rate * weight;
                 weights += weight;
                 count += 1;
@@ -118,7 +122,7 @@ fn previous_period_rate(
         }
         next = group.first()?;
     }
-    (count > 0).then(|| (total / weights, count))
+    (count > 0).then(|| (total / weights, count, identified))
 }
 
 fn estimate_burn_rate(
@@ -141,7 +145,7 @@ fn estimate_burn_rate(
         .previous_period_half_life
         .filter(|value| value.is_finite() && *value > 0.0)
         .unwrap_or(DEFAULT_PREVIOUS_PERIOD_HALF_LIFE);
-    let Some((prior, count)) = previous_period_rate(points, current, length, half_life) else {
+    let Some((prior, count, identified)) = previous_period_rate(points, current, length, half_life) else {
         return observed;
     };
     let evidence_span = tuning.min_span_ms.unwrap_or(if length == WEEK_MS {
@@ -169,6 +173,7 @@ fn estimate_burn_rate(
         min_span_ms: tuning.min_span_ms,
         previous_periods: count,
         corroborated,
+        identified,
     })
 }
 
@@ -336,6 +341,11 @@ mod previous_period_quota_tests {
         )
         .unwrap();
         assert_eq!(rate.previous_periods, 1);
+        // Shown, and marked so that nothing is decided by it.
+        assert!(!rate.identified);
+        let mut described = json!({});
+        rate.describe(&mut described);
+        assert_eq!(described["accountVerified"], false);
     }
 
     #[test]
@@ -351,7 +361,7 @@ mod previous_period_quota_tests {
             pace_scope: Some("different-plan".to_string()),
             ..reading(start, start + SESSION_MS, 0.0)
         };
-        let (_, count) = previous_period_rate(&points, &current, SESSION_MS, 1.0).unwrap();
+        let (_, count, _) = previous_period_rate(&points, &current, SESSION_MS, 1.0).unwrap();
         assert_eq!(count, 1);
     }
 

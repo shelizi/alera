@@ -118,6 +118,9 @@ struct BurnRate {
     min_span_ms: Option<i64>,
     previous_periods: usize,
     corroborated: bool,
+    /// The earlier periods are known to be of this account and plan. Others
+    /// are shown, but nothing is decided by them.
+    identified: bool,
 }
 
 impl BurnRate {
@@ -138,6 +141,9 @@ impl BurnRate {
             value["basis"] = json!(self.basis());
             value["previousPeriodCount"] = json!(self.previous_periods);
             value["currentPeriodCorroborated"] = json!(self.corroborated);
+            if !self.identified {
+                value["accountVerified"] = json!(false);
+            }
         }
     }
 }
@@ -568,6 +574,7 @@ fn burn_rate_of(
         min_span_ms: tuning.min_span_ms,
         previous_periods: 0,
         corroborated: true,
+        identified: true,
     })
 }
 

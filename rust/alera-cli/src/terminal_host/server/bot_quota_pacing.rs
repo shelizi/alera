@@ -297,6 +297,7 @@ fn evaluate_row(
                 .unwrap_or("blocking")
                 == "blocking"
                 && pace["basis"] == "previousPeriods"
+                && pace["accountVerified"] != false
                 && pace["runsOutBeforeReset"] == true
                 && pace["runsOutAt"]
                     .as_i64()
@@ -1298,5 +1299,10 @@ mod previous_period_dispatch_tests {
             row_verdict_at(None, &row, now),
             QuotaVerdict::Available { .. }
         ));
+        // Earlier periods of an unknown account change no order.
+        let mut unknown = row;
+        unknown["periods"][0]["pace"]["accountVerified"] = json!(false);
+        let candidate = quota_pacing_candidate_for_row(None, "codex", &unknown, now);
+        assert!(!candidate.historical_runout_risk);
     }
 }

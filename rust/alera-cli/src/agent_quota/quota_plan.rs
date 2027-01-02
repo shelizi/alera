@@ -365,6 +365,7 @@ mod quota_plan_tests {
             min_span_ms: None,
             previous_periods: 0,
             corroborated: true,
+            identified: true,
         };
         let plan = week_plan(NOW, week, None, exchange(None), Some(short)).unwrap();
         assert!(plan.get("leftAtResetPercent").is_none());
@@ -387,6 +388,7 @@ mod quota_plan_tests {
             min_span_ms: None,
             previous_periods: 0,
             corroborated: true,
+            identified: true,
         };
         let plan = week_plan(NOW, period(50.0, DAY_MS), None, exchange(None), Some(rate)).unwrap();
         assert_eq!(plan["leftAtResetBasis"], "recentPace");

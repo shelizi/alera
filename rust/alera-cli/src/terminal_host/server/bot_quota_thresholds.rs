@@ -115,7 +115,8 @@ fn crossed_threshold(remaining_percent: f64) -> Option<i64> {
 pub(super) fn corroborated_runout(period: &Value) -> bool {
     let pace = &period["pace"];
     pace["runsOutBeforeReset"] == true
-        && (pace["basis"] != "previousPeriods" || pace["currentPeriodCorroborated"] == true)
+        && (pace["basis"] != "previousPeriods"
+            || pace["currentPeriodCorroborated"] == true && pace["accountVerified"] != false)
 }
 
 /// Only notify threshold crossings that affect dispatch decisions. Non-blocking
