@@ -12,6 +12,10 @@ pub(crate) struct EstimateTuning {
     /// A reading counts half at the length of the period divided by this.
     half_life_divisor: Option<f64>,
     min_span_ms: Option<i64>,
+    /// Half-life in completed periods. None uses the built-in weight.
+    previous_period_half_life: Option<f64>,
+    /// A backtest rejected the historical estimate for this scope.
+    previous_period_disabled: bool,
 }
 
 impl EstimateTuning {
@@ -19,6 +23,8 @@ impl EstimateTuning {
         Self {
             half_life_divisor: row.half_life_divisor,
             min_span_ms: row.min_span_ms,
+            previous_period_half_life: row.previous_period_half_life,
+            previous_period_disabled: row.previous_period_disabled,
         }
     }
 }
@@ -156,6 +162,8 @@ impl QuotaCalibrations {
             ran_at: 0,
             half_life_divisor: None,
             min_span_ms: None,
+            previous_period_half_life: None,
+            previous_period_disabled: false,
             samples: 0,
             error_percent: None,
             change: Some("restored".to_string()),

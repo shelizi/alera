@@ -60,7 +60,12 @@ fn format_pace(period: &Value) -> String {
                     .and_then(Value::as_str)
                     .map(|kind| format!(" (limited by {kind})"))
                     .unwrap_or_default();
-                format!("~{}{by}", format_duration_ms(ms))
+                let basis = pace["previousPeriodCount"]
+                    .as_u64()
+                    .map_or_else(String::new, |count| {
+                        format!(" (estimated from {count} previous periods)")
+                    });
+                format!("~{}{by}{basis}", format_duration_ms(ms))
             }
             None => "unavailable".to_owned(),
         },
@@ -107,6 +112,12 @@ fn crossed_threshold(remaining_percent: f64) -> Option<i64> {
     }
 }
 
+pub(super) fn corroborated_runout(period: &Value) -> bool {
+    let pace = &period["pace"];
+    pace["runsOutBeforeReset"] == true
+        && (pace["basis"] != "previousPeriods" || pace["currentPeriodCorroborated"] == true)
+}
+
 /// Only notify threshold crossings that affect dispatch decisions. Non-blocking
 /// paid credit periods never trigger alerts, model-only limits only alert when
 /// exhausted, and 75%/50% crossings stay silent unless the period will run out
@@ -122,7 +133,7 @@ fn should_notify_threshold(period: &Value, remaining_percent: f64) -> bool {
     match scope {
         "extra" => false,
         "model" => threshold == 0,
-        _ => threshold <= 25 || period["pace"]["runsOutBeforeReset"] == true,
+        _ => threshold <= 25 || corroborated_runout(period),
     }
 }
 
@@ -145,7 +156,7 @@ fn format_alert_body(
     if threshold == 0 {
         return format!("{owner} {label}: blocked, {remaining} (quota exhausted) | resets {reset}");
     }
-    if period["pace"]["runsOutBeforeReset"] == true {
+    if corroborated_runout(period) {
         return format!(
             "{owner} {label}: {remaining} (crossed {threshold}% threshold) | runs out before reset (~{pace}) | resets {reset} | prefer another Agent"
         );
@@ -262,10 +273,7 @@ impl ServerActor {
                     .get("scope")
                     .and_then(Value::as_str)
                     .unwrap_or("blocking");
-                if scope == "blocking"
-                    && remaining > 75.0
-                    && period["pace"]["runsOutBeforeReset"] == true
-                {
+                if scope == "blocking" && remaining > 75.0 && corroborated_runout(period) {
                     run_outs.push((
                         QuotaThresholdCheck {
                             agent: agent.to_owned(),
@@ -479,5 +487,27 @@ impl ServerActor {
             );
             Some(next_quota_read(now, read_at, Some(now), &resets))
         }
+    }
+}
+
+#[cfg(test)]
+mod previous_period_threshold_tests {
+    use super::*;
+
+    #[test]
+    fn historical_runout_needs_current_evidence_but_actual_low_quota_does_not() {
+        let mut period = json!({
+            "pace": {
+                "runsOutBeforeReset": true,
+                "basis": "previousPeriods",
+                "currentPeriodCorroborated": false,
+            }
+        });
+        assert!(!corroborated_runout(&period));
+        assert!(!should_notify_threshold(&period, 50.0));
+        assert!(should_notify_threshold(&period, 10.0));
+        period["pace"]["currentPeriodCorroborated"] = json!(true);
+        assert!(corroborated_runout(&period));
+        assert!(should_notify_threshold(&period, 50.0));
     }
 }

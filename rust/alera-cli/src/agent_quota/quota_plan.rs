@@ -41,10 +41,8 @@ fn projection_rate(
     weekly: bool,
     rate: Option<BurnRate>,
 ) -> Option<(f64, &'static str)> {
-    if let Some(rate) =
-        rate.filter(|rate| rate.span_ms >= rate.min_span_ms.unwrap_or(MIN_PROJECTION_MS))
-    {
-        return Some((rate.per_ms, "recentPace"));
+    if let Some(rate) = rate.filter(|rate| rate.usable_at(MIN_PROJECTION_MS)) {
+        return Some((rate.per_ms, rate.basis()));
     }
     // Without readings of its own the week still tells its average.
     let since_begin = WEEK_MS - (period.resets_at? - now);
@@ -87,6 +85,11 @@ fn week_plan(
     if let Some((left, basis)) = left_at_reset(now, week, week_reset, rate) {
         plan["leftAtResetPercent"] = json!(one_decimal(left));
         plan["leftAtResetBasis"] = json!(basis);
+        if basis == "previousPeriods" {
+            if let Some(rate) = rate {
+                rate.describe(&mut plan);
+            }
+        }
     }
     let Some(session) = session else {
         return Some(plan);
@@ -213,6 +216,7 @@ fn attach_plan(
     agent: &str,
     account: Option<&str>,
     fetched_at: Option<i64>,
+    pace_scope: Option<&str>,
     history: &QuotaPaceHistory,
 ) {
     let Some(now) = fetched_at else {
@@ -233,6 +237,7 @@ fn attach_plan(
         used_percent: Some(week.used),
         remaining_amount: None,
         resets_at: week.resets_at,
+        pace_scope: pace_scope.map(str::to_owned),
     };
     let rate = history.burn_rate(agent, account, &week_label, &current);
     let session = session.map(|(_, period)| period);
@@ -358,6 +363,8 @@ mod quota_plan_tests {
             per_ms: 1.0,
             span_ms: HOUR_MS,
             min_span_ms: None,
+            previous_periods: 0,
+            corroborated: true,
         };
         let plan = week_plan(NOW, week, None, exchange(None), Some(short)).unwrap();
         assert!(plan.get("leftAtResetPercent").is_none());
@@ -378,6 +385,8 @@ mod quota_plan_tests {
             per_ms: 40.0 / DAY_MS as f64,
             span_ms: DAY_MS,
             min_span_ms: None,
+            previous_periods: 0,
+            corroborated: true,
         };
         let plan = week_plan(NOW, period(50.0, DAY_MS), None, exchange(None), Some(rate)).unwrap();
         assert_eq!(plan["leftAtResetBasis"], "recentPace");
@@ -424,6 +433,7 @@ mod quota_plan_tests {
             used_percent: Some(20.0),
             remaining_amount: None,
             resets_at: Some(reset),
+            pace_scope: None,
         }];
         let mut plan = json!({});
         attach_daily_target(&mut plan, NOW, day_start, week, &points);
@@ -479,6 +489,7 @@ mod quota_plan_tests {
                 used_percent: Some(20.0),
                 remaining_amount: None,
                 resets_at: Some(reset),
+                pace_scope: None,
             },
             QuotaPacePoint {
                 fetched_at: day_start + 15 * 60_000,
@@ -486,6 +497,7 @@ mod quota_plan_tests {
                 used_percent: Some(40.0),
                 remaining_amount: None,
                 resets_at: Some(reset),
+                pace_scope: None,
             },
         ];
         let mut gap_plan = json!({});

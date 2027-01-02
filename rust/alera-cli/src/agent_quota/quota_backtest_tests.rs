@@ -23,6 +23,7 @@ mod quota_backtest_tests {
                     used_percent: Some(used),
                     remaining_amount: None,
                     resets_at: Some(begin + SESSION_MS),
+                    pace_scope: None,
                     read_at: at,
                     last_read_at: at,
                 });
@@ -123,11 +124,45 @@ mod quota_backtest_tests {
     }
 
     #[test]
+    fn early_carry_over_requires_improvement_on_held_out_periods() {
+        let legacy = |change_in_holdout| {
+            windows(8, |window, minute| {
+                let divisor = if change_in_holdout && window >= 6 {
+                    120.0
+                } else {
+                    3.0
+                };
+                Some((minute - 45).max(0) as f64 / divisor)
+            })
+        };
+        let steady = calibrate_quotas(legacy(false), &[], after(8));
+        assert!(!steady[0].previous_period_disabled);
+        let changed = calibrate_quotas(legacy(true), &[], after(8));
+        assert!(changed[0].previous_period_disabled);
+        assert!(EstimateTuning::of(&changed[0]).previous_period_disabled);
+        let insufficient = calibrate_quotas(windows(2, bursts), &changed, after(8) + TUNE_EVERY_MS);
+        assert!(insufficient[0].previous_period_disabled);
+    }
+
+    #[test]
+    fn compatible_unknowns_stay_in_one_cycle() {
+        let mut readings = windows(1, |_, minute| Some(minute as f64 / 6.0));
+        for item in readings.iter_mut().skip(5).take(5) {
+            item.pace_scope = Some("same-plan".to_string());
+        }
+        let mut history = QuotaPaceHistory::default();
+        history.load(readings);
+        let cycles = finished_cycles(&history, after(1));
+        assert_eq!(cycles.len(), 1);
+        assert_eq!(cycles[0].points.len(), 20);
+    }
+
+    #[test]
     fn a_replay_reads_nothing_from_later() {
         let mut history = QuotaPaceHistory::default();
         history.load(windows(1, bursts));
         let cycles = finished_cycles(&history, after(1));
-        let full = estimate(&cycles[0], 0.25, EstimateTuning::default()).unwrap();
+        let full = estimate_at(&cycles[0], 0.25, EstimateTuning::default(), false).unwrap();
         let mut changed = windows(1, bursts);
         for reading in changed.iter_mut().filter(|item| item.read_at > full.at) {
             reading.used_percent = Some(90.0);
@@ -135,7 +170,7 @@ mod quota_backtest_tests {
         let mut history = QuotaPaceHistory::default();
         history.load(changed);
         let cycles = finished_cycles(&history, after(1));
-        let later = estimate(&cycles[0], 0.25, EstimateTuning::default()).unwrap();
+        let later = estimate_at(&cycles[0], 0.25, EstimateTuning::default(), false).unwrap();
         // Both guessed the same share at the reset, whatever came after: before
         // it was 76 percent, afterwards 10, and the guess lies below both.
         let before = 76.0 - full.error;

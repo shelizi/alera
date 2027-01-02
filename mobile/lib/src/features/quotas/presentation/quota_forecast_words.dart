@@ -28,6 +28,13 @@ String quotaForecastLine(
   var text = quotaForecastConclusion(translate, forecast);
   if (named) text = '${translate(forecast.periodLabel)}: $text';
   if (forecast.soonest) text = '${translate('Runs Out First')} · $text';
+  if (forecast.previousPeriodCount case final count?) {
+    final basis = translate(
+      'Estimated from {count} previous periods',
+      <String, Object?>{'count': count},
+    );
+    text = '$text · $basis';
+  }
   return text;
 }
 

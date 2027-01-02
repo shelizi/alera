@@ -96,6 +96,15 @@ async fn fetch_codex_backend_in_home(
     let mut snapshot = QuotaSnapshot::ok("codex", "default", "Codex", windows, Vec::new());
     snapshot.amounts.extend(monthly_limit);
     snapshot.amounts.extend(balance);
+    snapshot.pace_scope = quota_pace_scope(
+        auth.account_id.as_deref(),
+        raw.get("plan_type")
+            .or_else(|| raw.get("planType"))
+            .and_then(Value::as_str),
+        raw.get("user_id")
+            .or_else(|| raw.get("userId"))
+            .and_then(Value::as_str),
+    );
     snapshot.rate_limit_reset_credits = raw
         .get("rate_limit_reset_credits")
         .or_else(|| raw.get("rateLimitResetCredits"))

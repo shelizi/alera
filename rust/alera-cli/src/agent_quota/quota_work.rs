@@ -883,6 +883,7 @@ mod quota_work_tests {
             used_percent: Some(used),
             remaining_amount: None,
             resets_at: Some(resets_at),
+            pace_scope: None,
         }
     }
 

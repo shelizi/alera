@@ -31,6 +31,23 @@ void main() {
     expect(find.text('Not enough data to estimate yet'), findsOneWidget);
   });
 
+  testWidgets('shows the basis only when the Host gives previous periods', (
+    tester,
+  ) async {
+    await _pump(tester, <String, Object?>{
+      'conclusion': 'enough',
+      'basis': 'previousPeriods',
+      'previousPeriodCount': 3,
+    });
+    expect(
+      find.textContaining('Estimated from 3 previous periods'),
+      findsOneWidget,
+    );
+
+    await _pump(tester, <String, Object?>{'conclusion': 'enough'});
+    expect(find.text('Enough at this pace'), findsOneWidget);
+  });
+
   testWidgets('gives a five-hour limit its own line and marks the first', (
     tester,
   ) async {

@@ -18,6 +18,11 @@ const quotaForecastStrings = <String, List<String>>{
   ],
   'Enough at this pace': ['照目前速度夠用', '按目前速度够用', '現在のペースなら足ります'],
   'This quota is used up': ['額度已用完', '额度已用完', '割り当てを使い切りました'],
+  'Estimated from {count} previous periods': [
+    '依前 {count} 個週期估計',
+    '根据前 {count} 个周期估计',
+    '過去 {count} 回分の使用ペースから推定',
+  ],
   'Not enough data to estimate yet': [
     '資料還不夠，無法推估',
     '数据还不够，无法推估',

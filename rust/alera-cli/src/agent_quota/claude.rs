@@ -282,9 +282,22 @@ async fn fetch_claude_oauth(
         Ok(ClaudeOAuthFetch::FallbackRequired)
     } else {
         let mut snapshot = QuotaSnapshot::ok("claude", account_id, display_name, windows, buckets);
+        snapshot.pace_scope = claude_quota_pace_scope(oauth, &data);
         snapshot.amounts.extend(extra_usage);
         Ok(ClaudeOAuthFetch::Snapshot(snapshot))
     }
+}
+
+fn claude_quota_pace_scope(oauth: &Value, data: &Value) -> Option<String> {
+    quota_pace_scope(
+        oauth
+            .get("accountUuid")
+            .or_else(|| oauth.get("accountId"))
+            .or_else(|| data.pointer("/account/uuid"))
+            .and_then(Value::as_str),
+        oauth.get("subscriptionType").and_then(Value::as_str),
+        oauth.get("rateLimitTier").and_then(Value::as_str),
+    )
 }
 
 enum ClaudeCredentialRead {

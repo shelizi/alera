@@ -272,6 +272,18 @@ impl RuntimeStore {
         {
             sqlx::query(*statement).execute(&self.pool).await?;
         }
+        self.ensure_column("quotaReadings", "paceScope", "TEXT")
+            .await?;
+        self.ensure_column("quotaReadings", "paceScopeObservedAt", "INTEGER")
+            .await?;
+        self.ensure_column("quotaCalibrations", "previousPeriodHalfLife", "REAL")
+            .await?;
+        self.ensure_column(
+            "quotaCalibrations",
+            "previousPeriodDisabled",
+            "INTEGER NOT NULL DEFAULT 0",
+        )
+        .await?;
         self.ensure_column(
             "workUsage",
             "algorithmVersion",

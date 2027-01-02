@@ -16,6 +16,8 @@ struct QuotaSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scope: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pace_scope: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     rate_limit_reset_credits: Option<Box<CodexResetCredits>>,
     /// This computer holds no login or key for it, so apps may fold it away.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -42,6 +44,7 @@ impl QuotaSnapshot {
             amounts: Vec::new(),
             data_quality: None,
             scope: None,
+            pace_scope: None,
             rate_limit_reset_credits: None,
             not_set_up: false,
         }
@@ -66,6 +69,7 @@ impl QuotaSnapshot {
             amounts,
             data_quality: Some("estimated".to_string()),
             scope: Some("host".to_string()),
+            pace_scope: None,
             rate_limit_reset_credits: None,
             not_set_up: false,
         }
@@ -89,6 +93,7 @@ impl QuotaSnapshot {
             amounts: Vec::new(),
             data_quality: None,
             scope: None,
+            pace_scope: None,
             rate_limit_reset_credits: None,
             not_set_up: false,
         }
@@ -117,9 +122,9 @@ impl QuotaSnapshot {
             amounts: Vec::new(),
             data_quality: None,
             scope: None,
+            pace_scope: None,
             rate_limit_reset_credits: None,
             not_set_up: false,
         }
     }
-
 }
