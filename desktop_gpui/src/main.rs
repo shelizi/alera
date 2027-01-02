@@ -75,6 +75,7 @@ use native_workbench_state::{WorkbenchStart, workbench_state};
 mod dashboard_lane_ui;
 #[path = "../../rust/src/api/keep_alive.rs"]
 mod keep_alive_backend;
+mod native_account_admin_ui;
 mod native_account_devices_ui;
 mod native_account_mobile_ui;
 mod native_ai_assist_settings_ui;

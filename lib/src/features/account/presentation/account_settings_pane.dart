@@ -9,6 +9,7 @@ import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/account/application/alera_account_providers.dart';
 import 'package:alera/src/features/account/domain/alera_account_status.dart';
+import 'package:alera/src/features/account/presentation/account_admin_group.dart';
 import 'package:alera/src/features/account/presentation/account_devices_group.dart';
 import 'package:alera/src/features/settings/presentation/rows/settings_rows.dart';
 import 'package:flutter/material.dart';
@@ -75,6 +76,7 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
                 key: widget.groupKeys['devices'],
                 child: const AccountDevicesGroup(),
               ),
+              AccountAdminGroup(key: ValueKey(value.account?.email)),
             ],
             const SizedBox(height: AleraTokens.space16),
             KeyedSubtree(

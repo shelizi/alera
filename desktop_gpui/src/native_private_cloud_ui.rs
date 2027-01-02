@@ -221,6 +221,7 @@ impl Workbench {
                     }
                 }
                 view.refresh_account_devices(cx);
+                view.refresh_account_admin(cx);
                 cx.notify();
             }).ok();
         }).detach();
