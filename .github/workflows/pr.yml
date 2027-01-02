@@ -194,6 +194,11 @@ jobs:
           native-assets: 'false'
           preflight: 'false'
 
+      # A test of the chat measures with Roboto of the SDK, which nothing
+      # else in this job downloads.
+      - name: Download the fonts of the SDK
+        run: flutter precache --universal
+
       - name: Validate shared packages
         shell: bash
         run: |
