@@ -4,6 +4,7 @@ import 'package:alera/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera/src/design_system/chips/alera_chip.dart';
 import 'package:alera/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
+import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/features/settings/presentation/settings_sections.dart';
 import 'package:flutter/material.dart';
 
@@ -66,6 +67,22 @@ class _SettingsContentState extends State<SettingsContent> {
     );
   }
 
+  Future<void> _reset(SettingsSectionData section) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => AleraConfirmDialog(
+        title: 'Reset Settings?',
+        message: section.resetMessage!,
+        confirmLabel: 'Reset',
+        destructive: true,
+      ),
+    );
+    if (confirmed == true) {
+      await section.onReset!();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -99,19 +116,6 @@ class _SettingsContentState extends State<SettingsContent> {
                       style: theme.textTheme.titleLarge,
                     ),
                   ),
-                  if (section.onReset != null) ...<Widget>[
-                    const SizedBox(width: AleraTokens.space8),
-                    TextButton(
-                      onPressed: () async {
-                        FocusManager.instance.primaryFocus?.unfocus();
-                        await Future.pause(.zero);
-                        await section.onReset!();
-                      },
-                      child: Text(
-                        '${context.tr('Reset')} ${context.tr(section.title)}',
-                      ),
-                    ),
-                  ],
                   const SizedBox(width: AleraTokens.space4),
                   AleraIconButton(
                     tooltip: 'Close',
@@ -160,6 +164,25 @@ class _SettingsContentState extends State<SettingsContent> {
                   children: <Widget>[section.builder(context)],
                 ),
         ),
+        // At the far end from Close, so that neither is hit for the other.
+        if (section.onReset != null) ...<Widget>[
+          const Divider(height: 1, color: AleraTokens.borderSubtle),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AleraTokens.space16,
+              vertical: AleraTokens.space8,
+            ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => _reset(section),
+                child: Text(
+                  '${context.tr('Reset')} ${context.tr(section.title)}',
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

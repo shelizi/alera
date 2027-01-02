@@ -24,7 +24,12 @@ class const SettingsSectionData({
   final SettingsNavGroup navGroup = SettingsNavGroup.preferences,
   final List<SettingsGroupSpec> groups = const <SettingsGroupSpec>[],
   final Future<void> Function()? onReset,
+
+  /// Names what [onReset] restores, shown before it runs.
+  final String? resetMessage,
 }) {
+  this : assert(onReset == null || resetMessage != null);
+
   bool matches(String query) {
     if (query.isEmpty) {
       return true;

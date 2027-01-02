@@ -124,7 +124,7 @@ void _registerSettingsDialogAiAssistTests() {
     );
 
     await tester.tap(find.text('Reset AI Assist'));
-    await tester.pump(const Duration(milliseconds: 50));
+    await _confirmReset(tester);
 
     expect(
       container.read(settingsControllerProvider).aiAssist.agent,
@@ -173,7 +173,7 @@ void _registerSettingsDialogAiAssistTests() {
     );
     await tester.pump();
     await tester.tap(find.text('Reset AI Assist'));
-    await tester.pump(const Duration(milliseconds: 50));
+    await _confirmReset(tester);
     await _selectTerminalSectionByNav(tester);
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -193,5 +193,11 @@ Future<void> _openAiAssistRow(WidgetTester tester, String operation) async {
   await tester.pump();
   final header = find.descendant(of: row, matching: find.byType(InkWell));
   await tester.tap(header.first);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _confirmReset(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(FilledButton, 'Reset'));
   await tester.pumpAndSettle();
 }

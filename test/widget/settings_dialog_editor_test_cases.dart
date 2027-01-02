@@ -148,7 +148,9 @@ void _registerSettingsDialogEditorTests() {
     await tester.ensureVisible(find.text('Reset Editor'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reset Editor'));
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Reset'));
+    await tester.pumpAndSettle();
 
     expect(
       container.read(settingsControllerProvider).editor.tabSize,

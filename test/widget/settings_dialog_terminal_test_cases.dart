@@ -264,7 +264,9 @@ void _registerSettingsDialogTerminalTests() {
     await tester.dragFrom(const Offset(500, 240), const Offset(0, 1000));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reset Terminal'));
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Reset'));
+    await tester.pumpAndSettle();
 
     expect(
       container.read(settingsControllerProvider).terminal.fontSize,

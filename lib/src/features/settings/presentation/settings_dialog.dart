@@ -335,6 +335,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         entries: aiAssistSearchEntries,
         groups: aiAssistGroups,
         onReset: controller.resetAiAssistSettings,
+        resetMessage: 'This restores every AI Assist setting to its default, including whether it is on, the agents, models and reasoning levels, the custom command and the instructions you wrote for every prompt.',
         builder: (_) => AiAssistSettingsPane(
           settings: settings.aiAssist,
           groupKeys: _paneKeys('aiAssist', aiAssistGroups),
@@ -351,6 +352,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         entries: aiDictationSearchEntries,
         groups: aiDictationGroups,
         onReset: controller.resetAiDictation,
+        resetMessage: 'This restores every AI Dictation setting to its default, including whether it is on, the engine, language, models, remote service and your consent to use it. Downloaded models and saved keys are kept.',
         builder: (_) => AiDictationSettingsPane(
           settings: settings.aiDictation,
           groupKeys: _paneKeys('aiDictation', aiDictationGroups),
@@ -379,6 +381,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         icon: AleraIcons.code,
         entries: editorSearchEntries,
         onReset: controller.resetEditorSettings,
+        resetMessage: 'This restores every Editor setting to its default, including tabs, theme, autosave, quick open exclusions, the external editor and its paths, and the language intelligence of every language.',
         builder: (_) => EditorSettingsPane(
           settings: settings.editor,
           languageRegistry: languageRegistry,
@@ -396,6 +399,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         entries: terminalSearchEntries,
         groups: terminalGroups,
         onReset: controller.resetTerminalSettings,
+        resetMessage: 'This restores every Terminal setting to its default, including font, theme and colors, scrollback, clipboard, close confirmation and how long the Runtime Host stays open.',
         builder: (_) => TerminalSettingsPane(
           settings: settings.terminal,
           fontSuggestions: _fontSuggestions,
@@ -411,6 +415,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         icon: AleraIcons.keyboard,
         entries: keyboardSearchEntries,
         onReset: controller.resetKeyboardShortcuts,
+        resetMessage: 'This restores every shortcut you changed or disabled. The choice for a focused terminal is kept.',
         builder: (_) => KeyboardSettingsPane(query: _query),
       ),
       SettingsSectionData(
