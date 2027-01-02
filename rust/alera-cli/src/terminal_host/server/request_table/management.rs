@@ -572,7 +572,7 @@ pub(super) const REQUESTS: &[Request] = &[
         "mobile.management.setBotDispatchOrder",
         MOBILE,
         Control,
-        &["order", "leadOrder", "mode"],
+        &["order", "leadOrder", "mode", "restrictDispatch"],
     )
     .needs("mobileManagementRoomsV1")
     .on_desktop(),

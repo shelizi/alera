@@ -899,3 +899,47 @@ async fn multi_account_agent_keeps_list_order_and_mode_read_error_falls_back_to_
         .unwrap()
         .contains("kept list order"));
 }
+
+/// The names a screen puts into `setBotDispatchOrder`, read from its source
+/// between two marks.
+fn sent_fields<'a>(source: &'a str, from: &str, to: &str, pattern: &str) -> Vec<&'a str> {
+    let start = source.find(from).expect("the request is still built here");
+    let end = start + source[start..].find(to).expect("the end of the request");
+    regex::Regex::new(pattern)
+        .unwrap()
+        .captures_iter(&source[start..end])
+        .map(|found| found.get(1).unwrap().as_str())
+        .collect()
+}
+
+#[test]
+fn every_screen_sends_the_dispatch_order_fields_the_host_accepts() {
+    let accepted: std::collections::BTreeSet<&str> =
+        crate::terminal_host::mobile_management_fields("setBotDispatchOrder")
+            .unwrap()
+            .0
+            .iter()
+            .copied()
+            .collect();
+    // The GPUI app.
+    let gpui = sent_fields(
+        include_str!("../../../../../desktop_gpui/src/native_management_agent_ui/rooms_lead.rs"),
+        "fn dispatch_order_request(",
+        "fn order_summary(",
+        r#"(?:request\["|\(")(\w+)(?:"\]|", &form)"#,
+    );
+    // Classic, the phone app and the web client.
+    let flutter = sent_fields(
+        include_str!("../../../../../packages/alera_management/lib/src/management_cache.dart"),
+        "Future<void> setLeadOrder(",
+        // The class ends after its last request.
+        "\n}",
+        r"'(\w+)':",
+    );
+    for sent in [gpui, flutter] {
+        assert_eq!(
+            sent.into_iter().collect::<std::collections::BTreeSet<_>>(),
+            accepted
+        );
+    }
+}
