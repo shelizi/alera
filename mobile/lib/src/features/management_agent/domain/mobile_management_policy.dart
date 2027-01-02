@@ -126,6 +126,8 @@ const mobileManagementControls = {
   'setBotWakesADay',
   'setRoomReminder',
   'setBotWorkerLimit',
+  'setLeadReportDelay',
+  'handLeadReportNow',
   'setBotDispatchOrder',
   'setBotQuotaAutoResume',
   'setBotQuotaHandover',

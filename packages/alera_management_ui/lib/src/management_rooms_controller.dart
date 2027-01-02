@@ -956,6 +956,16 @@ class ManagementRoomsController extends ChangeNotifier {
 
   int? get wakesADay => offers('wakesADay') ? _state?.wakesADay : null;
   int? get remindMinutes => offers('reminder') ? _state?.remindMinutes : null;
+  ManagementReportDelay? get reportDelay =>
+      offers('reportDelay') ? _state?.reportDelay : null;
+  ManagementWakeDay? get wakesToday =>
+      offers('reportDelay') ? _state?.wakesToday : null;
+
+  /// Ends the wait of a finished report.
+  Future<bool> handNow(ManagementAssignment item) => _act(() async {
+    await client.handLeadReportNow(item.id);
+    if (_project != null) await _loadMessages();
+  }, 'The report could not be handed to the lead.');
   ManagementKeepWarm? get keepWarm =>
       offers('keepWarm') ? _state?.keepWarm : null;
 

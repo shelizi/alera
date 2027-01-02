@@ -180,6 +180,7 @@ class ManagementAssignment {
     this.cache,
     this.leadCheck,
     this.leadCheckProblem,
+    this.mergeUntil,
     this.remote,
     this.from,
     this.peerControl,
@@ -260,6 +261,7 @@ class ManagementAssignment {
           .where((check) => check.name == json['leadCheck'])
           .firstOrNull,
       leadCheckProblem: json['leadCheckProblem'] as String?,
+      mergeUntil: time('mergeUntil'),
       remote: remote,
       from: json['from'] as String?,
       peerControl: ManagementPeerControl.fromJson(json['peerControl']),
@@ -300,6 +302,9 @@ class ManagementAssignment {
 
   /// Why the Bot does not hear of it now.
   final String? leadCheckProblem;
+
+  /// Its report waits for others. The lead gets it by then at the latest.
+  final DateTime? mergeUntil;
 
   /// Null for the work of this computer.
   final ManagementRemoteWork? remote;

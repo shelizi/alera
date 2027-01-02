@@ -288,10 +288,43 @@ impl NativeManagementPanel {
                     .child(div().min_w_0().truncate().child(text))
                     .children(place),
             )
+            .children(self.merge_wait(item, cx))
             .children(self.ask_from_list(item, cx))
             .child(icon(UiIcon::ChevronRight, 14., MUTED).flex_shrink_0())
             .on_click(cx.listener(move |panel, _, _, cx| {
                 panel.go_to_message(message.clone(), cx);
             }))
+    }
+
+    /// That a report waits for others, and the button that ends the wait.
+    fn merge_wait(&self, item: &Assignment, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let until = chrono::DateTime::parse_from_rfc3339(item.merge_until.as_deref()?).ok()?;
+        let time = until.with_timezone(&chrono::Local).format("%H:%M").to_string();
+        let note = self.tf(
+            "Waiting to be merged. The lead gets it by {time} at the latest.",
+            &[("time", &time)],
+        );
+        let id = item.id.clone();
+        let now = div()
+            .id(gpui::SharedString::from(format!("room-report-now-{id}")))
+            .px(px(6.))
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|button| button.bg(rgb(ELEVATED)))
+            .child(self.t("Handle Now"))
+            .on_click(cx.listener(move |panel, _, _, cx| {
+                cx.stop_propagation();
+                let request = json!({"assignmentId":id});
+                panel.change_checks("handLeadReportNow", request, cx);
+            }));
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .min_w_0()
+                .child(div().min_w_0().truncate().text_color(rgb(MUTED)).child(note))
+                .child(now.flex_shrink_0()),
+        )
     }
 }

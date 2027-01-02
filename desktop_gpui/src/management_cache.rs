@@ -135,6 +135,8 @@ impl KeepWarm {
 pub enum CheckNumber {
     WakesADay,
     RemindMinutes,
+    MergeMinutes,
+    ReportCount,
     /// After how many minutes this kind of Agent is asked.
     Agent(String),
     IdleHours,
@@ -147,6 +149,8 @@ impl CheckNumber {
         match self {
             Self::WakesADay => (10, 1000),
             Self::RemindMinutes => (5, 240),
+            Self::MergeMinutes => (0, 60),
+            Self::ReportCount => (1, 20),
             Self::Agent(_) => (2, 240),
             Self::IdleHours => (1, 24),
             Self::SilentMinutes => (5, 120),
@@ -170,6 +174,8 @@ impl CheckNumber {
         match self {
             Self::WakesADay => ("setBotWakesADay", json!({"limit":value})),
             Self::RemindMinutes => ("setRoomReminder", json!({"minutes":value})),
+            Self::MergeMinutes => ("setLeadReportDelay", json!({"mergeMinutes":value})),
+            Self::ReportCount => ("setLeadReportDelay", json!({"reportCount":value})),
             Self::Agent(kind) => {
                 ("setRoomKeepWarm", json!({"agents":{kind:{"minutes":value}}}))
             }
@@ -233,6 +239,9 @@ mod tests {
         let limit = CheckNumber::WakesADay.request(Some(300));
         assert_eq!(limit, ("setBotWakesADay", json!({"limit":300})));
         assert_eq!(CheckNumber::RemindMinutes.entered("2", Some(10)), Some(5));
+        assert_eq!(CheckNumber::MergeMinutes.entered("90", Some(5)), Some(60));
+        let count = CheckNumber::ReportCount.request(Some(3));
+        assert_eq!(count, ("setLeadReportDelay", json!({"reportCount":3})));
         let remind = CheckNumber::RemindMinutes.request(Some(15));
         assert_eq!(remind, ("setRoomReminder", json!({"minutes":15})));
     }

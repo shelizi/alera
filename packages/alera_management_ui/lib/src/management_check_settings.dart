@@ -80,6 +80,75 @@ class ManagementCheckSettings extends StatelessWidget {
                         _set(() => client.setRoomReminder(value!)),
                   ),
                 ),
+              if (rooms.reportDelay case final delay?) ...[
+                SwitchListTile(
+                  key: const Key('management-combine-reports'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const ManagementText('Combine Agent Reports'),
+                  subtitle: const ManagementText(
+                    'Finished reports wait for each other, and the lead is woken once for them.',
+                  ),
+                  value: delay.combineReports,
+                  onChanged: (value) => _set(
+                    () => client.setLeadReportDelay(combineReports: value),
+                  ),
+                ),
+                _row(
+                  context,
+                  title: 'Longest Wait in Minutes',
+                  detail: 'Counted from the first waiting report. Also applies to reminders that can wait.',
+                  field: ManagementNumberField(
+                    key: const Key('management-merge-minutes'),
+                    value: delay.mergeMinutes,
+                    min: 0,
+                    max: 60,
+                    enabled: delay.combineReports,
+                    onChanged: (value) => _set(
+                      () => client.setLeadReportDelay(mergeMinutes: value),
+                    ),
+                  ),
+                ),
+                _row(
+                  context,
+                  title: 'Send When This Many Reports Wait',
+                  field: ManagementNumberField(
+                    key: const Key('management-report-count'),
+                    value: delay.reportCount,
+                    min: 1,
+                    max: 20,
+                    enabled: delay.combineReports,
+                    onChanged: (value) => _set(
+                      () => client.setLeadReportDelay(reportCount: value),
+                    ),
+                  ),
+                ),
+                SwitchListTile(
+                  key: const Key('management-todo-reports-now'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const ManagementText(
+                    'Send at Once When a Todo Is Waiting',
+                  ),
+                  value: delay.todoNow,
+                  onChanged: delay.combineReports
+                      ? (value) => _set(
+                          () => client.setLeadReportDelay(todoNow: value),
+                        )
+                      : null,
+                ),
+                if (rooms.wakesToday case final day?)
+                  ManagementText(
+                    'Lead woken today: {count}. {reasons}',
+                    values: {
+                      'count': day.count,
+                      'reasons': [
+                        for (final MapEntry(:key, :value)
+                            in day.reasons.entries)
+                          '${managementText(context, _wakeReason(key))} $value',
+                      ].join(', '),
+                    },
+                    style: muted,
+                  ),
+              ],
               if (keep != null) ...[
                 SwitchListTile(
                   key: const Key('management-keep-warm'),
@@ -228,6 +297,17 @@ class ManagementCheckSettings extends StatelessWidget {
   }
 }
 
+String _wakeReason(String reason) => switch (reason) {
+  'merged' => 'Collected Notices',
+  'held' => 'Waiting Notices',
+  'reported' => 'Report',
+  'needsInput' || 'quotaMenuOpen' => 'Question or Approval',
+  'failed' || 'lost' || 'uncertain' || 'stalled' || 'interrupted' => 'Problem',
+  'checkRequested' => 'Check Requested',
+  'schedule' => 'Schedule',
+  _ => 'Other',
+};
+
 /// A whole number, saved when the field is left. What does not fit goes to the
 /// nearest that does.
 class ManagementNumberField extends StatefulWidget {
@@ -238,7 +318,9 @@ class ManagementNumberField extends StatefulWidget {
     required this.max,
     required this.onChanged,
     this.empties = false,
+    this.enabled = true,
   });
+  final bool enabled;
   final int? value;
   final int min;
   final int max;
@@ -295,6 +377,7 @@ class _ManagementNumberFieldState extends State<ManagementNumberField> {
   Widget build(BuildContext context) => SizedBox(
     width: 72,
     child: TextField(
+      enabled: widget.enabled,
       controller: _text,
       focusNode: _focus,
       textAlign: TextAlign.end,

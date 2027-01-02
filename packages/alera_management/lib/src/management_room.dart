@@ -1245,6 +1245,8 @@ class ManagementRoomState {
     this.undoSeconds = 0,
     this.wakesADay,
     this.remindMinutes,
+    this.reportDelay,
+    this.wakesToday,
     this.workerLimit,
     this.reportFormat,
     this.quotaAutoResume,
@@ -1291,6 +1293,8 @@ class ManagementRoomState {
     undoSeconds: json['undoSeconds'] as int? ?? 0,
     wakesADay: json['wakesADay'] as int?,
     remindMinutes: json['remindMinutes'] as int?,
+    reportDelay: ManagementReportDelay.fromJson(json['reportDelay']),
+    wakesToday: ManagementWakeDay.today(json['wakeLog']),
     workerLimit: json['workerLimit'] as int?,
     reportFormat: switch (json['reportFormat']) {
       'outline' || 'full' => json['reportFormat'] as String,
@@ -1445,6 +1449,12 @@ class ManagementRoomState {
 
   /// When the lead is reminded of a report it has not checked.
   final int? remindMinutes;
+
+  /// Whether finished reports wait for each other. Null for an older Host.
+  final ManagementReportDelay? reportDelay;
+
+  /// How often the lead was woken today. Null when it was not.
+  final ManagementWakeDay? wakesToday;
 
   /// How many Agents a Bot may have at work at once. Null is no limit, and
   /// also what an older Host says, which lacks the feature of this name.
@@ -1807,4 +1817,56 @@ extension ManagementRoomRequests on ManagementAgentClient {
       'value': value,
     }, const Duration(seconds: 60)),
   );
+}
+
+/// How finished reports of Agents wait before the lead is woken.
+class ManagementReportDelay {
+  const ManagementReportDelay({
+    required this.combineReports,
+    required this.mergeMinutes,
+    required this.reportCount,
+    required this.todoNow,
+  });
+
+  static ManagementReportDelay? fromJson(Object? json) => switch (json) {
+    {
+      'combineReports': final bool combineReports,
+      'mergeMinutes': final int mergeMinutes,
+      'reportCount': final int reportCount,
+      'todoNow': final bool todoNow,
+    } =>
+      ManagementReportDelay(
+        combineReports: combineReports,
+        mergeMinutes: mergeMinutes,
+        reportCount: reportCount,
+        todoNow: todoNow,
+      ),
+    _ => null,
+  };
+
+  final bool combineReports;
+  final int mergeMinutes;
+  final int reportCount;
+  final bool todoNow;
+}
+
+/// The wakes of the lead on one day, by reason.
+class ManagementWakeDay {
+  const ManagementWakeDay({required this.count, required this.reasons});
+
+  static ManagementWakeDay? today(Object? days) {
+    if (days case [{'count': final int count, 'reasons': final Map reasons}]) {
+      return ManagementWakeDay(
+        count: count,
+        reasons: {
+          for (final MapEntry(:key, :value) in reasons.entries)
+            if (key is String && value is int) key: value,
+        },
+      );
+    }
+    return null;
+  }
+
+  final int count;
+  final Map<String, int> reasons;
 }

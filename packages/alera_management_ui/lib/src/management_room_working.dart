@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_assignment_card.dart';
 import 'management_busy_motion.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
@@ -59,6 +60,7 @@ class ManagementRoomWorking extends StatefulWidget {
     this.openBoard,
     this.touch = false,
     this.askLead,
+    this.handNow,
     this.isAsking,
     this.otherAgentsSection,
     this.hasOtherAgents = false,
@@ -69,6 +71,9 @@ class ManagementRoomWorking extends StatefulWidget {
 
   /// Asks the lead to check a report. Null for whoever may only read.
   final ValueChanged<ManagementAssignment>? askLead;
+
+  /// Ends the wait of a report that waits to be merged.
+  final ValueChanged<ManagementAssignment>? handNow;
   final bool Function(String worker)? isAsking;
   final List<ManagementRoomWork> busy;
 
@@ -699,6 +704,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                           askLead: identical(some, open)
                               ? widget.askLead
                               : null,
+                          handNow: widget.handNow,
                           asking:
                               widget.isAsking?.call(report.item.id) ?? false,
                           onTap: () => _leave(report.open),
@@ -848,8 +854,10 @@ class _ReportRow extends StatelessWidget {
     required this.onTap,
     required this.asking,
     this.askLead,
+    this.handNow,
   });
   final ValueChanged<ManagementAssignment>? askLead;
+  final ValueChanged<ManagementAssignment>? handNow;
   final bool asking;
   final ManagementRoomReport report;
   final bool touch;
@@ -905,10 +913,24 @@ class _ReportRow extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: muted,
                         ),
+                      if (item.mergeUntil case final until?)
+                        Text(managementMergeNote(context, until), style: muted),
                     ],
                   ),
                 ),
                 const SizedBox(width: 6),
+                if (handNow case final handNow? when item.mergeUntil != null)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: Size(0, touch ? 40 : 26),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: theme.textTheme.labelMedium,
+                    ),
+                    onPressed: () => handNow(item),
+                    child: const ManagementText('Handle Now', maxLines: 1),
+                  ),
                 if (askLead case final askLead?)
                   TextButton(
                     style: TextButton.styleFrom(

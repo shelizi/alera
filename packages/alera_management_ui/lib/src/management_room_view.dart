@@ -505,6 +505,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                               }
                             }
                           : null,
+                      handNow: _mayWrite && widget.canControl
+                          ? (item) => unawaited(_rooms.handNow(item))
+                          : null,
                       isAsking: _rooms.isAccepting,
                       touch: widget.touch,
                       openBoard:

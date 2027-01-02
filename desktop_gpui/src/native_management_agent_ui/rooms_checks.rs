@@ -2,6 +2,7 @@
 //! that their cache stays alive. Every change is saved at once.
 use super::*;
 use alera_gpui_desktop::management_cache::{CheckNumber, KeepWarm};
+use alera_gpui_desktop::management_rooms::ReportDelay;
 use gpui_kit::component::switch::Switch;
 use std::collections::VecDeque;
 
@@ -38,13 +39,20 @@ impl NativeManagementPanel {
         state.remind_minutes.filter(|_| state.can("reminder"))
     }
 
+    fn report_delay(&self) -> Option<ReportDelay> {
+        let state = self.rooms.state.as_ref()?;
+        state.report_delay.filter(|_| state.can("reportDelay"))
+    }
+
     pub(super) fn keep_warm(&self) -> Option<&KeepWarm> {
         let state = self.rooms.state.as_ref()?;
         state.keep_warm.as_ref().filter(|_| state.can("keepWarm"))
     }
 
     pub(super) fn has_checks(&self) -> bool {
-        self.wakes_a_day().is_some() || self.keep_warm().is_some()
+        self.wakes_a_day().is_some()
+            || self.report_delay().is_some()
+            || self.keep_warm().is_some()
     }
 
     fn check_value(&self, number: &CheckNumber) -> Option<u64> {
@@ -52,6 +60,8 @@ impl NativeManagementPanel {
         match number {
             CheckNumber::WakesADay => self.wakes_a_day(),
             CheckNumber::RemindMinutes => self.remind_minutes(),
+            CheckNumber::MergeMinutes => self.report_delay().map(|delay| delay.merge_minutes),
+            CheckNumber::ReportCount => self.report_delay().map(|delay| delay.report_count),
             CheckNumber::IdleHours => keep.map(|keep| keep.idle_hours),
             CheckNumber::SilentMinutes => keep.map(|keep| keep.silent_minutes),
             CheckNumber::Agent(kind) => {
@@ -91,6 +101,9 @@ impl NativeManagementPanel {
         let mut numbers = Vec::new();
         numbers.extend(self.wakes_a_day().map(|_| CheckNumber::WakesADay));
         numbers.extend(self.remind_minutes().map(|_| CheckNumber::RemindMinutes));
+        if self.report_delay().is_some() {
+            numbers.extend([CheckNumber::MergeMinutes, CheckNumber::ReportCount]);
+        }
         if let Some(keep) = self.keep_warm() {
             let agents = keep.agents.iter();
             numbers.extend(agents.map(|agent| CheckNumber::Agent(agent.kind.clone())));
@@ -234,6 +247,62 @@ impl NativeManagementPanel {
                 field(CheckNumber::RemindMinutes),
             ));
         }
+        if let Some(delay) = self.report_delay() {
+            let on = delay.combine_reports;
+            let delays = Switch::new("management-combine-reports")
+                .checked(on)
+                .on_change(cx.listener(|panel, on: &bool, _, cx| {
+                    panel.change_checks("setLeadReportDelay", json!({"combineReports":*on}), cx);
+                }));
+            view = view.child(row(
+                self.t("Combine Agent Reports"),
+                Some("Finished reports wait for each other, and the lead is woken once for them."),
+                div().flex_shrink_0().child(delays),
+            ));
+            // While it is off, the numbers are shown and cannot be written.
+            let number = |number: CheckNumber, value: u64| {
+                if on {
+                    field(number)
+                } else {
+                    let value = value.to_string();
+                    div().w(px(72.)).flex_shrink_0().text_color(rgb(MUTED)).child(value)
+                }
+            };
+            view = view.child(row(
+                self.t("Longest Wait in Minutes"),
+                Some("Counted from the first waiting report. Also applies to reminders that can wait."),
+                number(CheckNumber::MergeMinutes, delay.merge_minutes),
+            ));
+            view = view.child(row(
+                self.t("Send When This Many Reports Wait"),
+                None,
+                number(CheckNumber::ReportCount, delay.report_count),
+            ));
+            let todo = Switch::new("management-todo-reports-now")
+                .checked(delay.todo_now)
+                .disabled(!on)
+                .on_change(cx.listener(|panel, on: &bool, _, cx| {
+                    panel.change_checks("setLeadReportDelay", json!({"todoNow":*on}), cx);
+                }));
+            view = view.child(row(
+                self.t("Send at Once When a Todo Is Waiting"),
+                None,
+                div().flex_shrink_0().child(todo),
+            ));
+            let woken = self.rooms.state.as_ref().and_then(|state| state.wakes_today.as_ref());
+            if let Some((count, reasons)) = woken {
+                let reasons: Vec<String> = reasons
+                    .iter()
+                    .map(|(reason, count)| format!("{} {count}", self.t(wake_reason(reason))))
+                    .collect();
+                let (count, reasons) = (count.to_string(), reasons.join(", "));
+                let told = self.tf(
+                    "Lead woken today: {count}. {reasons}",
+                    &[("count", &count), ("reasons", &reasons)],
+                );
+                view = view.child(div().text_xs().text_color(rgb(MUTED)).child(told));
+            }
+        }
         let Some(keep) = self.keep_warm() else {
             return view;
         };
@@ -284,6 +353,19 @@ impl NativeManagementPanel {
                 field(CheckNumber::SilentMinutes),
             ))
             .child(div().text_xs().text_color(rgb(MUTED)).child(today))
+    }
+}
+
+fn wake_reason(reason: &str) -> &'static str {
+    match reason {
+        "merged" => "Collected Notices",
+        "held" => "Waiting Notices",
+        "reported" => "Report",
+        "needsInput" | "quotaMenuOpen" => "Question or Approval",
+        "failed" | "lost" | "uncertain" | "stalled" | "interrupted" => "Problem",
+        "checkRequested" => "Check Requested",
+        "schedule" => "Schedule",
+        _ => "Other",
     }
 }
 

@@ -179,6 +179,11 @@
     "改选后另派",
     "選び直して送る"
   ],
+  "Check Requested": [
+    "要求檢查",
+    "要求检查",
+    "確認の依頼"
+  ],
   "Check your answers before you send them.": [
     "送出前請確認你的答案。",
     "发送前请确认你的答案。",
@@ -209,6 +214,16 @@
     "要关闭 {name}“{title}”吗？",
     "{name}「{title}」を閉じますか？"
   ],
+  "Collected Notices": [
+    "合併通知",
+    "合并通知",
+    "まとめた通知"
+  ],
+  "Combine Agent Reports": [
+    "整合 Agent 回報",
+    "整合 Agent 回报",
+    "Agent の報告をまとめる"
+  ],
   "Conversation Handed Over to the Lead": [
     "交給組長的對話",
     "交给组长的对话",
@@ -223,6 +238,11 @@
     "無法更新待辦清單，請再試一次。",
     "无法更新待办清单，请重试。",
     "ToDo リストを更新できませんでした。再試行してください。"
+  ],
+  "Counted from the first waiting report. Also applies to reminders that can wait.": [
+    "從第一份等待中的回報起算，也適用於可以等的提醒。",
+    "从第一份等待中的回报起算，也适用于可以等的提醒。",
+    "最初に待ち始めた報告から数えます。待てるリマインダーにも適用されます。"
   ],
   "Create Bot \"{name}\"?": [
     "要建立 Bot「{name}」嗎？",
@@ -299,6 +319,11 @@
     "按 worktree 筛选",
     "worktree で絞り込む"
   ],
+  "Finished reports wait for each other, and the lead is woken once for them.": [
+    "完工回報會互相等待，一起喚醒組長一次。",
+    "完工回报会互相等待，一起唤醒组长一次。",
+    "完了報告はまとめて待ち、リーダーを一度だけ起こします。"
+  ],
   "Fuzzy Search": [
     "模糊搜尋",
     "模糊搜索",
@@ -313,6 +338,11 @@
     "前往你的回覆",
     "前往你的回复",
     "自分の回答へ移動"
+  ],
+  "Handle Now": [
+    "現在處理",
+    "现在处理",
+    "今すぐ処理"
   ],
   "Handled in the Terminal": [
     "已在終端機處理",
@@ -384,10 +414,20 @@
     "最近 7 天",
     "過去 7 日間"
   ],
+  "Lead woken today: {count}. {reasons}": [
+    "今天喚醒組長 {count} 次。{reasons}",
+    "今天唤醒组长 {count} 次。{reasons}",
+    "今日リーダーを起こした回数：{count}。{reasons}"
+  ],
   "Loading…": [
     "載入中…",
     "加载中…",
     "読み込み中…"
+  ],
+  "Longest Wait in Minutes": [
+    "最長等待分鐘數",
+    "最长等待分钟数",
+    "最長待ち時間（分）"
   ],
   "Looking for the message…": [
     "正在尋找訊息…",
@@ -619,6 +659,11 @@
     "上一题",
     "前の質問"
   ],
+  "Problem": [
+    "問題",
+    "问题",
+    "問題"
+  ],
   "Progress, Not the Result": [
     "進行中的進度，不是回報",
     "进行中的进度，不是汇报",
@@ -643,6 +688,11 @@
     "用途／指令：{value}",
     "用途／指令：{value}",
     "目的／指示：{value}"
+  ],
+  "Question or Approval": [
+    "提問或核准",
+    "提问或批准",
+    "質問または承認"
   ],
   "Question {number}": [
     "第 {number} 題",
@@ -694,10 +744,20 @@
     "移除 {name}",
     "{name} を削除"
   ],
+  "Report": [
+    "回報",
+    "回报",
+    "報告"
+  ],
   "Reported": [
     "已回報",
     "已回报",
     "報告済み"
+  ],
+  "Schedule": [
+    "排程",
+    "定时任务",
+    "スケジュール"
   ],
   "Search Messages": [
     "搜尋訊息",
@@ -733,6 +793,16 @@
     "立即傳送",
     "立即发送",
     "今すぐ送信"
+  ],
+  "Send When This Many Reports Wait": [
+    "累積幾份就送出",
+    "累积几份就发送",
+    "この件数がたまったら送る"
+  ],
+  "Send at Once When a Todo Is Waiting": [
+    "有待辦在等時立刻送出",
+    "有待办在等时立刻发送",
+    "Todo が待っているときはすぐ送る"
   ],
   "Sending…": [
     "傳送中…",
@@ -1004,6 +1074,11 @@
     "无法加载相关消息，请重试。",
     "関連メッセージを読み込めませんでした。もう一度お試しください。"
   ],
+  "The report could not be handed to the lead.": [
+    "無法把回報交給組長。",
+    "无法把回报交给组长。",
+    "報告をリーダーに渡せませんでした。"
+  ],
   "The search did not work. Try again.": [
     "搜尋失敗，請再試一次。",
     "搜索失败，请重试。",
@@ -1219,6 +1294,11 @@
     "查看汇报",
     "報告を表示"
   ],
+  "Waiting Notices": [
+    "久候通知",
+    "久候通知",
+    "待っていた通知"
+  ],
   "Waiting for you": [
     "等你回覆",
     "等你回复",
@@ -1228,6 +1308,11 @@
     "等待中：{title}",
     "等待中：{title}",
     "待機中：{title}"
+  ],
+  "Waiting to be merged. The lead gets it by {time} at the latest.": [
+    "等待合併，最晚 {time} 交給組長。",
+    "等待合并，最晚 {time} 交给组长。",
+    "まとめ待ちです。遅くとも {time} にリーダーへ渡します。"
   ],
   "Waits until another message to this Agent is typed.": [
     "等待另一則給這個 agent 的訊息輸入完成。",

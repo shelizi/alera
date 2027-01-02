@@ -52,6 +52,17 @@ String managementQuotaWaitText(
 };
 
 /// What to say about [item], which also depends on who checks its result.
+/// That a report waits for others, and until when at the latest.
+String managementMergeNote(BuildContext context, DateTime until) =>
+    managementText(
+      context,
+      'Waiting to be merged. The lead gets it by {time} at the latest.',
+      {
+        'time': MaterialLocalizations.of(context)
+            .formatTimeOfDay(TimeOfDay.fromDateTime(until.toLocal())),
+      },
+    );
+
 String managementWorkLabel(ManagementAssignment item) => switch (item.state) {
   _ when item.quotaPause != null => 'Waiting for Quota Reset',
   // A newer Alera there may know more, and here nobody checks its work.
@@ -246,6 +257,8 @@ class ManagementAssignmentCard extends StatelessWidget {
             ),
           ],
           for (final note in [
+            if (item.mergeUntil case final until?)
+              managementMergeNote(context, until),
             if (_currentUsageLine(context, item.currentUsage) case final usage?)
               usage,
             if (item.error case final error?) managementText(context, error),

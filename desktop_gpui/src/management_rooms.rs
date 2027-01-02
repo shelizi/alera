@@ -150,6 +150,10 @@ pub struct RoomState {
     pub wakes_a_day: Option<u64>,
     /// When the lead is reminded of a report it has not checked.
     pub remind_minutes: Option<u64>,
+    /// Whether finished reports wait for each other. None from an older Host.
+    pub report_delay: Option<ReportDelay>,
+    /// How often the lead was woken today, and for what.
+    pub wakes_today: Option<(u64, Vec<(String, u64)>)>,
     /// How many Agents a Bot may have at work at once. 0 is no limit, and an
     /// older Host says nothing.
     pub worker_limit: Option<u64>,
@@ -258,6 +262,8 @@ impl RoomState {
             undo_seconds: room["undoSeconds"].as_u64().unwrap_or(0),
             wakes_a_day: room["wakesADay"].as_u64(),
             remind_minutes: room["remindMinutes"].as_u64(),
+            report_delay: ReportDelay::read(&room["reportDelay"]),
+            wakes_today: wakes_today(&room["wakeLog"][0]),
             worker_limit: room
                 .get("workerLimit")
                 .map(|limit| limit.as_u64().unwrap_or(0)),
@@ -1553,3 +1559,29 @@ pub use question_state::QuestionState;
 #[cfg(test)]
 #[path = "management_rooms_tests.rs"]
 mod tests;
+
+/// How finished reports of Agents wait before the lead is woken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReportDelay {
+    pub combine_reports: bool,
+    pub merge_minutes: u64,
+    pub report_count: u64,
+    pub todo_now: bool,
+}
+
+impl ReportDelay {
+    fn read(value: &Value) -> Option<Self> {
+        Some(Self {
+            combine_reports: value["combineReports"].as_bool()?,
+            merge_minutes: value["mergeMinutes"].as_u64()?,
+            report_count: value["reportCount"].as_u64()?,
+            todo_now: value["todoNow"].as_bool()?,
+        })
+    }
+}
+
+fn wakes_today(day: &Value) -> Option<(u64, Vec<(String, u64)>)> {
+    let reasons = day["reasons"].as_object()?.iter();
+    let reasons = reasons.filter_map(|(name, count)| Some((name.clone(), count.as_u64()?)));
+    Some((day["count"].as_u64()?, reasons.collect()))
+}
