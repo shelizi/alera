@@ -1,4 +1,6 @@
-use super::super::bot_quota_thresholds_tests::{set_cache, setup_lead, wake_texts};
+use super::super::bot_quota_thresholds_tests::{
+    deliver_thresholds, set_cache, setup_lead, wake_texts,
+};
 use super::super::bot_wake_queue_tests::{report, tick};
 use super::super::bot_worker_dispatch_tests::Fixture;
 use alera_core::runtime::{BotQuotaPauseKind, NewBotQuotaPause};
