@@ -69,6 +69,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.postRoomMessage"
             | "managementAgent.answerRoomQuestion"
             | "managementAgent.resolveBotCreationQuestion"
+            | "managementAgent.sendQuestionToAgent"
             | "managementAgent.dismissRoomQuestion"
             | "managementAgent.cancelRoomMessage"
             | "managementAgent.retryRoomMessage"
@@ -254,6 +255,7 @@ impl ServerActor {
     /// Without a project, anything may have changed.
     pub(super) fn notice_rooms(&self, payload: Value) {
         self.rooms.fresh.changed();
+        let _ = self.inbox.send(super::ServerCommand::QuestionsChanged);
         let changed = event("roomsChanged", payload);
         self.broadcast_authenticated_local(changed.clone());
         self.broadcast_authenticated_mobile(changed);

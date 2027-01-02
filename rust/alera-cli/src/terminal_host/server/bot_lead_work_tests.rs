@@ -188,6 +188,12 @@ async fn a_bot_does_work_of_the_lead_and_the_lead_checks_it() {
     assert!(text.contains("It is about the project Fixture."));
     assert!(text.contains("This does not concern the subagents built into your own program"));
     assert!(text.ends_with("Message from the lead Scout:\n/compact is slow, look why"));
+    // What the apps show in the chat of that Bot.
+    let shown = alera_core::room_prompt_words::room_prompt_words(&text).unwrap();
+    assert_eq!(
+        (shown.words, shown.lead),
+        ("/compact is slow, look why", Some("Scout"))
+    );
 
     let busy = json!({"botId":team.helper,"text":"More"});
     let busy = team.tool(true, "alera.assign_bot", busy).await.unwrap_err();

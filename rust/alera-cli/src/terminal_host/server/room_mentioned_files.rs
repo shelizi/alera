@@ -425,4 +425,17 @@ mod tests {
         assert!(!may(&other, "secret.png", png));
         assert!(is_secret(Path::new("C:/Users/me/AppData/Local/Mail/shot.png")));
     }
+
+    #[test]
+    fn the_apps_judge_paths_as_the_host_does() {
+        let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../../../../packages/alera_management/test/fixtures/secret_paths.json"
+        ))
+        .unwrap();
+        for case in cases {
+            // A backslash separates folders only on Windows.
+            let path = case["path"].as_str().unwrap().replace('\\', "/");
+            assert_eq!(is_secret(Path::new(&path)), case["secret"].as_bool().unwrap(), "{path}");
+        }
+    }
 }

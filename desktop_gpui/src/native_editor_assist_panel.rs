@@ -4,6 +4,7 @@ use super::*;
 use crate::native_components::action_button;
 use alera_gpui_desktop::editor_assist_hunks::Hunk;
 use alera_gpui_desktop::editor_chat_context::is_secret_path;
+use alera_gpui_desktop::host_errors::host_error_words;
 use gpui::{anchored, deferred, Anchor, ClipboardItem};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Escape, MoveUp, RangeDecoration, RangeDecorationStyle};
@@ -215,11 +216,18 @@ impl AssistBox {
         let locale = self.locale;
         let refused = layout.refused;
         let t = |source: &str| management_tr(locale, source);
-        let error = session
+        let raw = session
             .error
             .as_deref()
-            .or_else(|| session.queue.error(&self.tab_id))
-            .map(t);
+            .or_else(|| session.queue.error(&self.tab_id));
+        let words = raw.and_then(host_error_words);
+        let error = match &words {
+            Some((words, values)) => Some(management_template(locale, words, values)),
+            None => raw.map(t),
+        };
+        // What the Host said, only where the words above are not its own.
+        let raw = raw.filter(|_| words.is_some()).map(str::to_owned);
+        let details = session.error_details;
         let missing = session.missing_model.as_ref().map(|missing| {
             management_template(
                 locale,
@@ -280,6 +288,27 @@ impl AssistBox {
                 panel.child(crate::native_ui_icons::stepped_spinner(14., step, MUTED))
             })
             .children(error.map(|error| self.note(error)))
+            .children(raw.map(|raw| {
+                let session = self.session.clone();
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("editor-assist-error-details")
+                            .cursor_pointer()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(t("Details"))
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                session.update(cx, |session, cx| {
+                                    session.error_details = !session.error_details;
+                                    cx.notify();
+                                });
+                            })),
+                    )
+                    .when(details, |column| column.child(self.note(raw)))
+            }))
             .children(missing.map(|missing| self.note(missing)))
             .children(answer.map(|answer| {
                 div()

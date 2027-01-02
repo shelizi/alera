@@ -3800,26 +3800,6 @@ _version: 2
   zh-TW: "移到其他"
   zh-CN: "移到其他"
   ja: "その他へ移動"
-"Confirm delete assigned tag globally":
-  en: "Confirm delete assigned tag globally"
-  zh-TW: "確認從所有工作區刪除此標籤"
-  zh-CN: "确认从所有工作区删除此标签"
-  ja: "割り当て済みのタグを全体から削除（確定）"
-"Delete assigned tag globally (confirm)":
-  en: "Delete assigned tag globally (confirm)"
-  zh-TW: "從所有工作區刪除此標籤（需確認）"
-  zh-CN: "从所有工作区删除此标签（需确认）"
-  ja: "割り当て済みのタグを全体から削除（要確認）"
-"Confirm delete current section":
-  en: "Confirm delete current section"
-  zh-TW: "確認刪除目前的區段"
-  zh-CN: "确认删除当前的区段"
-  ja: "現在のセクションの削除を確定"
-"Delete current section (confirm)":
-  en: "Delete current section (confirm)"
-  zh-TW: "刪除目前的區段（需確認）"
-  zh-CN: "删除当前的区段（需确认）"
-  ja: "現在のセクションを削除（要確認）"
 "Sleep Workspace…":
   en: "Sleep Workspace…"
   zh-TW: "休眠工作區…"
@@ -3906,16 +3886,6 @@ _version: 2
   zh-TW: "無法使用工作區清單，未執行操作"
   zh-CN: "无法使用工作区列表，未运行操作"
   ja: "ワークスペースの一覧を利用できないため、操作していません"
-"Deleting this shared tag affects all assigned Workspaces. Right-click to confirm.":
-  en: "Deleting this shared tag affects all assigned Workspaces. Right-click to confirm."
-  zh-TW: "刪除此共用標籤會影響所有已指定的工作區。請按右鍵確認。"
-  zh-CN: "删除此共用标签会影响所有已指定的工作区。请右键单击确认。"
-  ja: "この共有タグを削除すると、割り当て済みのすべてのワークスペースに影響します。右クリックして確認してください。"
-"Deleting this section moves its members to Others. Right-click to confirm.":
-  en: "Deleting this section moves its members to Others. Right-click to confirm."
-  zh-TW: "刪除此區段會將其成員移到其他。請按右鍵確認。"
-  zh-CN: "删除此区段会将其成员移到其他。请右键单击确认。"
-  ja: "このセクションを削除すると、メンバーは「その他」に移動します。右クリックして確認してください。"
 "Remove Worktree closes only its sessions, keeps the branch and removes its clean checkout. Confirm again.":
   en: "Remove Worktree closes only its sessions, keeps the branch and removes its clean checkout. Confirm again."
   zh-TW: "移除 Worktree 只會關閉它的工作階段、保留分支並移除乾淨的簽出目錄。請再次確認。"
@@ -5807,3 +5777,108 @@ _version: 2
   zh-TW: "Host 拒絕建立工作區，但沒有說明原因。"
   zh-CN: "Host 拒绝创建工作区，但没有说明原因。"
   ja: "Host はワークスペースの作成を拒否しましたが、理由は示されていません。"
+"Delete assigned tag globally…":
+  en: "Delete assigned tag globally…"
+  zh-TW: "全域刪除已指定的標籤…"
+  zh-CN: "全局删除已指定的标签…"
+  ja: "指定されたタグを全体から削除…"
+"Delete current section…":
+  en: "Delete current section…"
+  zh-TW: "刪除目前的區段…"
+  zh-CN: "删除当前的区段…"
+  ja: "現在のセクションを削除…"
+"Delete Section?":
+  en: "Delete Section?"
+  zh-TW: "要刪除區段嗎？"
+  zh-CN: "要删除区段吗？"
+  ja: "セクションを削除しますか？"
+"Delete Section":
+  en: "Delete Section"
+  zh-TW: "刪除區段"
+  zh-CN: "删除区段"
+  ja: "セクションを削除"
+"Delete \"{name}\"? Its workspaces will be preserved and moved to Others.":
+  en: "Delete \"{name}\"? Its workspaces will be preserved and moved to Others."
+  zh-TW: "要刪除「{name}」嗎？它的工作區會保留，並移到「其他」。"
+  zh-CN: "要删除“{name}”吗？其工作区会保留，并移到“其他”。"
+  ja: "「{name}」を削除しますか？ワークスペースは残り、「その他」に移ります。"
+"Delete the tag \"#{name}\"? It will be removed from every workspace that uses it.":
+  en: "Delete the tag \"#{name}\"? It will be removed from every workspace that uses it."
+  zh-TW: "要刪除標籤「#{name}」嗎？所有使用它的工作區都會移除此標籤。"
+  zh-CN: "要删除标签“#{name}”吗？所有使用它的工作区都会移除此标签。"
+  ja: "タグ「#{name}」を削除しますか？使用しているすべてのワークスペースから外れます。"
+"No workspace uses it.":
+  en: "No workspace uses it."
+  zh-TW: "沒有工作區使用它。"
+  zh-CN: "没有工作区使用它。"
+  ja: "使用しているワークスペースはありません。"
+"Affected workspaces: {count}":
+  en: "Affected workspaces: {count}"
+  zh-TW: "受影響的工作區：{count}"
+  zh-CN: "受影响的工作区：{count}"
+  ja: "影響するワークスペース：{count}"
+"Show More":
+  en: "Show More"
+  zh-TW: "顯示更多"
+  zh-CN: "显示更多"
+  ja: "もっと見る"
+"Show Less":
+  en: "Show Less"
+  zh-TW: "顯示較少"
+  zh-CN: "收起"
+  ja: "閉じる"
+"Use Codex Reset":
+  en: "Use Codex Reset"
+  zh-TW: "使用 Codex 重置額度"
+  zh-CN: "使用 Codex 重置额度"
+  ja: "Codex のリセットを使う"
+"Use Reset":
+  en: "Use Reset"
+  zh-TW: "使用重置"
+  zh-CN: "使用重置"
+  ja: "リセットを使う"
+"Applying...":
+  en: "Applying..."
+  zh-TW: "套用中…"
+  zh-CN: "应用中…"
+  ja: "適用中…"
+"Use one Codex rate-limit reset credit? Alera will re-check the active account and offer before applying it.":
+  en: "Use one Codex rate-limit reset credit? Alera will re-check the active account and offer before applying it."
+  zh-TW: "要使用一次 Codex 用量限制重置額度嗎？Alera 套用前會重新核對目前帳號和優惠內容。"
+  zh-CN: "要使用一次 Codex 用量限制重置额度吗？Alera 应用前会重新核对当前账号和优惠内容。"
+  ja: "Codex のレート制限リセットを 1 回使いますか？適用する前に、Alera が現在のアカウントと内容をもう一度確認します。"
+"Codex reset offer changed. Review the updated credits.":
+  en: "Codex reset offer changed. Review the updated credits."
+  zh-TW: "Codex 重置額度的內容已變更。請查看更新後的額度。"
+  zh-CN: "Codex 重置额度的内容已变更。请查看更新后的额度。"
+  ja: "Codex のリセット内容が変わりました。更新後の残り回数を確認してください。"
+"No Codex reset credit is available.":
+  en: "No Codex reset credit is available."
+  zh-TW: "沒有可用的 Codex 重置額度。"
+  zh-CN: "没有可用的 Codex 重置额度。"
+  ja: "利用できる Codex のリセットはありません。"
+"Codex rate limit reset applied.":
+  en: "Codex rate limit reset applied."
+  zh-TW: "已套用 Codex 用量限制重置。"
+  zh-CN: "已应用 Codex 用量限制重置。"
+  ja: "Codex のレート制限をリセットしました。"
+"Codex has no active rate limit to reset.":
+  en: "Codex has no active rate limit to reset."
+  zh-TW: "Codex 目前沒有需要重置的用量限制。"
+  zh-CN: "Codex 当前没有需要重置的用量限制。"
+  ja: "リセットが必要な Codex のレート制限はありません。"
+"This Codex reset was already applied.":
+  en: "This Codex reset was already applied."
+  zh-TW: "這次 Codex 重置已經套用過。"
+  zh-CN: "这次 Codex 重置已经应用过。"
+  ja: "この Codex のリセットは適用済みです。"
+"Codex reset result was unavailable.":
+  en: "Codex reset result was unavailable."
+  zh-TW: "無法取得 Codex 重置結果。"
+  zh-CN: "无法获取 Codex 重置结果。"
+  ja: "Codex のリセット結果を取得できませんでした。"
+"Next reset expired":
+  en: "Next reset expired"
+  zh-TW: "下一個重置額度已過期"
+  zh-CN: "下一个重置额度已过期"
+  ja: "次のリセットは期限切れです"

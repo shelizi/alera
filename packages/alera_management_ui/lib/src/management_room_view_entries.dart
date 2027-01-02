@@ -227,6 +227,10 @@ extension _RoomViewEntries on _ManagementRoomViewState {
       resolveBotCreation: control && message.question?.botCreation != null
           ? (approved) => _rooms.resolveBotCreation(message, approved)
           : null,
+      sendToAgent: control && message.question?.agent?.send != null
+          ? () => _rooms.sendToAgent(message)
+          : null,
+      openAskedTerminal: _askedTerminal(message),
       dismiss:
           control &&
               message.question?.botCreation == null &&

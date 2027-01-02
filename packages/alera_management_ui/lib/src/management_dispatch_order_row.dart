@@ -37,6 +37,13 @@ final managementLeadAgents = managementDispatchOrderAgents.where(
   }.contains(agent.id),
 );
 
+String managementDispatchAgentName(BuildContext context, String id) =>
+    managementDispatchOrderAgents
+        .where((agent) => agent.id == id)
+        .firstOrNull
+        ?.name ??
+    id;
+
 class ManagementDispatchOrderRowDraft {
   ManagementDispatchOrderRowDraft({
     required this.agent,

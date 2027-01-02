@@ -33,6 +33,18 @@ extension _PanelState on _ManagementAgentPanelState {
       widget.active &&
       (!_mobile || widget.mobileAccess!['enabled'] == true);
 
+  /// Whether the composer on screen already tells that the Host is away. A
+  /// reason of the app's own, such as a slow network, is still shown on top.
+  bool get _composerSaysOffline =>
+      !widget.connected &&
+      _mayWrite &&
+      !_showSessions &&
+      !_settings &&
+      !_showReceiptArchive &&
+      (_inRoom ||
+          _record != null && _cache != null && _record!['archived'] != true) &&
+      widget.disconnectedMessage == 'Disconnected · cached history only';
+
   ManagementEditingState? get _editing => _draftController.editing;
 
   /// Set once per turn, so the clock never jumps between two polls.

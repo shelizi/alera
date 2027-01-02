@@ -18,6 +18,8 @@ use super::{
 };
 use alera_gpui_desktop::management_room_accepted::AcceptedOnCards;
 use alera_gpui_desktop::management_room_notices::{RoomNotice, RoomNotices};
+use alera_gpui_desktop::management_room_question_chain::QuestionChain;
+use alera_gpui_desktop::native_i18n::tr;
 use alera_gpui_desktop::{
     management_bot_tabs::ROOM_TAB,
     management_bot_work::{read_board, Assignment, AssignmentState},
@@ -72,6 +74,11 @@ pub(super) struct NativeRooms {
     pub(super) upload_chat: Option<String>,
     /// Shown in place of the messages.
     pub lead_form: Option<LeadForm>,
+    /// The standing rules, above the lead's settings.
+    pub(super) standing_rules: Option<rooms_standing_rules::StandingRules>,
+    /// The page of one dispatch order above the lead's settings: true for the
+    /// order of lead Agents.
+    pub(super) order_page: Option<bool>,
     /// The settings of the automatic checks, above those of the lead.
     pub(super) checks: Option<rooms_checks::ChecksForm>,
     pub(super) check_changes: rooms_checks::CheckChanges,
@@ -129,6 +136,10 @@ pub(super) struct NativeRooms {
     /// The question whose card is open in that list.
     pub(super) waiting_open: Option<String>,
     pub(super) waiting_scroll: gpui::ScrollHandle,
+    /// The questions that card goes through one after another.
+    pub(super) waiting_chain: QuestionChain,
+    /// The card that came by itself and takes no press yet.
+    pub(super) waiting_held: Option<String>,
     /// How high that list can be in this window.
     pub(super) list_room: Rc<std::cell::Cell<gpui::Pixels>>,
     pub(super) panel: RoomPanel,
@@ -138,6 +149,9 @@ pub(super) struct NativeRooms {
     pub(super) projects: rooms_projects::ProjectMenu,
     pub(super) pins_open: bool,
     pub(super) expanded_todo: Option<String>,
+    /// Deletes of the lead's todos. A task still waits out the time in which
+    /// it can be undone; None is on its way to the Host.
+    pub(super) deleting_todos: HashMap<String, Option<gpui::Task<()>>>,
     pub(super) diffs: rooms_changes::RoomDiffs,
     /// Waits for the user before it closes an Agent.
     pub(super) closing: Option<RoomClosing>,
@@ -218,6 +232,8 @@ impl Default for NativeRooms {
             files: Default::default(),
             upload_chat: None,
             lead_form: None,
+            standing_rules: None,
+            order_page: None,
             checks: None,
             check_changes: Default::default(),
             lead_menu: false,
@@ -249,6 +265,8 @@ impl Default for NativeRooms {
             working_part: None,
             waiting_open: None,
             waiting_scroll: Default::default(),
+            waiting_chain: Default::default(),
+            waiting_held: None,
             list_room: Rc::new(std::cell::Cell::new(px(rooms_waiting::MOST_LIST))),
             panel: RoomPanel::default(),
             board: RoomBoard::default(),
@@ -257,6 +275,7 @@ impl Default for NativeRooms {
             projects: Default::default(),
             pins_open: false,
             expanded_todo: None,
+            deleting_todos: Default::default(),
             diffs: Default::default(),
             closing: None,
             left_behind: None,
@@ -302,6 +321,9 @@ impl NativeRooms {
         self.polling
     }
 }
+
+const TODO_UNDO_TIME: std::time::Duration = std::time::Duration::from_secs(6);
+const TODO_BUSY_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
 
 fn next_expanded_todo(current: Option<&str>, id: &str) -> Option<String> {
     (current != Some(id)).then(|| id.to_owned())
@@ -820,7 +842,7 @@ impl NativeManagementPanel {
         let count = self.room_count();
         self.rooms.list = look.rooms;
         self.rooms.state = look.state;
-        self.forget_answered();
+        self.forget_answered(cx);
         if count != self.room_count() {
             cx.emit(ManagementAttentionChanged);
         }
@@ -1086,14 +1108,57 @@ impl NativeManagementPanel {
         );
     }
 
+    /// Only sent once it can no longer be undone. Until then the Host keeps
+    /// the item with its words, place and what it waits for.
     pub(super) fn delete_room_todo(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.rooms.deleting_todos.contains_key(&id) {
+            return;
+        }
+        let waiting = id.clone();
+        let task = cx.spawn(async move |owner, cx| {
+            cx.background_executor().timer(TODO_UNDO_TIME).await;
+            // Another change of the chat may be on its way just now.
+            while owner
+                .update(cx, |panel, cx| panel.send_todo_delete(&waiting, cx))
+                .unwrap_or(false)
+            {
+                cx.background_executor().timer(TODO_BUSY_WAIT).await;
+            }
+        });
+        self.rooms.deleting_todos.insert(id, Some(task));
+        cx.notify();
+    }
+
+    pub(super) fn undo_delete_room_todo(&mut self, id: &str, cx: &mut Context<Self>) {
+        if matches!(self.rooms.deleting_todos.get(id), Some(Some(_))) {
+            self.rooms.deleting_todos.remove(id);
+            cx.notify();
+        }
+    }
+
+    /// Whether it has to be tried again.
+    fn send_todo_delete(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        if !self.rooms.deleting_todos.contains_key(id) {
+            return false;
+        }
+        if self.rooms.busy {
+            return true;
+        }
+        self.rooms.deleting_todos.insert(id.to_owned(), None);
+        let sent = id.to_owned();
         self.change_room(
             "deleteLeadTodo",
             json!({"id": id}),
             "Could not update the todo list. Try again.",
-            |_, _, _| {},
+            move |panel, done, _| {
+                // It is still there, so its buttons come back.
+                if done.is_none() {
+                    panel.rooms.deleting_todos.remove(&sent);
+                }
+            },
             cx,
         );
+        false
     }
 
     pub(super) fn change_room(
@@ -1175,6 +1240,7 @@ impl NativeManagementPanel {
                             || matches!(
                                 method,
                                 "answerRoomQuestion"
+                                    | "sendQuestionToAgent"
                                     | "dismissRoomQuestion"
                                     | "sendRoomMessageNow"
                                     | "stopAssignment"
@@ -1185,6 +1251,13 @@ impl NativeManagementPanel {
                             )
                     })
                     .map(|reason| (failure, reason));
+                // Its sentences are in the table of this app.
+                if method == "sendQuestionToAgent" {
+                    let said = panel.rooms.reason.take().map(|(_, reason)| reason);
+                    let said = said.unwrap_or_else(|| failure.to_owned());
+                    let said = tr(panel.locale, &said);
+                    panel.rooms.reason = done.is_none().then_some((failure, said));
+                }
                 panel.rooms.not_sent_now = sent_now.filter(|_| done.is_none());
                 panel.rooms.epoch = panel.rooms.epoch.wrapping_add(1);
                 panel.rooms.source.version = None;

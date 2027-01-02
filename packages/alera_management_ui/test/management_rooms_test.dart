@@ -1170,6 +1170,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> openOrder(WidgetTester tester, {bool lead = false}) => tapSeen(
+    tester,
+    find.byKey(
+      Key(
+        lead ? 'management-lead-order-open' : 'management-dispatch-order-open',
+      ),
+    ),
+  );
+  Future<void> leaveOrder(WidgetTester tester) =>
+      tapSeen(tester, find.byKey(const Key('management-sub-page-back')));
+
   testWidgets('a refused change keeps what was entered', (tester) async {
     final rooms = Rooms()
       ..leadSettings = {
@@ -1362,6 +1373,7 @@ void main() {
     await openRoom(tester, rooms);
     await tester.tap(find.byKey(leadButton));
     await tester.pumpAndSettle();
+    await openOrder(tester, lead: true);
     for (var i = 0; i < 2; i++) {
       await tapSeen(tester, find.byKey(const Key('management-lead-order-add')));
     }
@@ -1374,6 +1386,8 @@ void main() {
       'high',
     );
     await tapSeen(tester, find.byKey(const Key('management-lead-order-up-1')));
+    await leaveOrder(tester);
+    expect(find.text('Claude Code › Codex'), findsOneWidget);
     await tapSeen(tester, find.byKey(saveButton));
     await settle(tester);
     expect(requests, [
@@ -1384,12 +1398,14 @@ void main() {
     ]);
     await tester.tap(find.byKey(leadButton));
     await tester.pumpAndSettle();
+    await openOrder(tester, lead: true);
     for (var i = 0; i < 2; i++) {
       await tapSeen(
         tester,
         find.byKey(const Key('management-lead-order-remove-0')),
       );
     }
+    await leaveOrder(tester);
     await tapSeen(tester, find.byKey(saveButton));
     await settle(tester);
     expect(requests.last, isEmpty);
@@ -1433,9 +1449,9 @@ void main() {
     await openRoom(tester, rooms);
     await tester.tap(find.byKey(leadButton));
     await tester.pumpAndSettle();
-    // An older Host without the feature hides the dispatch order editor.
+    // An older Host without the feature hides the dispatch order.
     expect(
-      find.byKey(const Key('management-dispatch-order-add')),
+      find.byKey(const Key('management-dispatch-order-open')),
       findsNothing,
     );
     await tester.tap(find.byKey(saveButton));
@@ -1451,6 +1467,7 @@ void main() {
 
     await tester.tap(find.byKey(leadButton));
     await tester.pumpAndSettle();
+    await openOrder(tester);
     expect(
       find.byKey(const Key('management-dispatch-order-empty')),
       findsOneWidget,
@@ -1503,6 +1520,7 @@ void main() {
       tester,
       find.byKey(const Key('management-dispatch-order-up-1')),
     );
+    await leaveOrder(tester);
     await tapSeen(tester, find.byKey(saveButton));
     await settle(tester);
 
@@ -1518,10 +1536,12 @@ void main() {
 
     await tester.tap(find.byKey(leadButton));
     await tester.pumpAndSettle();
+    await openOrder(tester);
     await tapSeen(
       tester,
       find.byKey(const Key('management-dispatch-order-remove-1')),
     );
+    await leaveOrder(tester);
     await tapSeen(tester, find.byKey(saveButton));
     await settle(tester);
     expect(orders.last, [
@@ -1573,6 +1593,7 @@ void main() {
     await openRoom(tester, rooms);
     await tester.tap(find.byKey(leadButton));
     await tester.pumpAndSettle();
+    await openOrder(tester);
 
     expect(
       tester
@@ -1591,6 +1612,7 @@ void main() {
       'legacy-effort',
     );
 
+    await leaveOrder(tester);
     await tester.tap(find.byKey(saveButton));
     await tester.pumpAndSettle();
     expect(orders, isEmpty);
@@ -1630,6 +1652,7 @@ void main() {
     await openRoom(tester, rooms);
     await tester.tap(find.byKey(leadButton));
     await tester.pumpAndSettle();
+    await openOrder(tester);
 
     expect(
       find.text(
@@ -1655,6 +1678,7 @@ void main() {
           .text,
       'legacy-effort',
     );
+    await leaveOrder(tester);
     await tester.tap(find.byKey(saveButton));
     await tester.pumpAndSettle();
     expect(orders, isEmpty);

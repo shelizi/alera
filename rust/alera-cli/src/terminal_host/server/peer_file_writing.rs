@@ -6,7 +6,7 @@ use super::peer_files::{
     write_peer_chunk_and_maybe_finalize, ChunkWriteOutcome, IncomingChunk, PART_LOST,
     PEER_FILE_CHUNK_BYTES,
 };
-use super::peer_work::{authorize, task};
+use super::peer_task::{authorize, task};
 use super::{ServerActor, ServerCommand};
 use crate::terminal_host::peer_access::{scope::Catalog, PeerIdentity, Standing};
 use alera_core::runtime::{PeerAuditEntry, PeerIncomingFile, RoomDelivery};

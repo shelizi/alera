@@ -1,5 +1,6 @@
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/features/hosts/presentation/pairing/pairing_offer_source.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -147,6 +148,12 @@ class const _ScannerUnavailable({required final VoidCallback onEnterManually})
                 'Allow camera access or paste the pairing offer instead.',
                 textAlign: .center,
                 style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: AleraTokens.spaceSm),
+              MobileText(
+                pairingOfferSource,
+                textAlign: .center,
+                style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: AleraTokens.spaceLg),
               FilledButton.icon(

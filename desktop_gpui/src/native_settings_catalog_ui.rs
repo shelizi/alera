@@ -1431,7 +1431,7 @@ impl Workbench {
     ) -> Vec<gpui::AnyElement> {
         // Each group is one direct child of the scrolling list, so a jump chip
         // and the search can address it by its index.
-        selected
+        let mut groups: Vec<gpui::AnyElement> = selected
             .groups
             .iter()
             .enumerate()
@@ -1473,7 +1473,18 @@ impl Workbench {
                     .child(content)
                     .into_any_element()
             })
-            .collect()
+            .collect();
+        // A waiting pairing request expires, so its group comes first.
+        let pairing = selected
+            .groups
+            .iter()
+            .position(|group| group.title == "Pairing Requests");
+        if let Some(index) = pairing {
+            let position = self.catalog_group_position(selected.id, index);
+            let group = groups.remove(index);
+            groups.insert(position, group);
+        }
+        groups
     }
 
     /// Last MCP connection state reported by the Host, with a manual refresh.

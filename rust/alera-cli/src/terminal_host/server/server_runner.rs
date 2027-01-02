@@ -87,6 +87,9 @@ pub async fn run_terminal_host_server(
     if let Err(error) = runtime_store.normalize_verbatim_root_paths().await {
         tracing::warn!(%error, "could not normalize verbatim workspace root paths");
     }
+    if let Err(error) = runtime_store.forget_unfinished_sends().await {
+        tracing::warn!(%error, "words that were on their way to an Agent were not marked");
+    }
     crate::hosted_review_retention::reconcile(&runtime_store).await;
 
     crate::automation_autostart::reconcile_runtime_autostart(&runtime_store, &runtime_dir).await;
@@ -152,6 +155,10 @@ pub async fn run_terminal_host_server(
         let _ = crate::login_shell_environment::login_shell_variables().await;
         let _ = crate::login_shell_environment::login_shell_path_segments().await;
     });
+
+    tokio::spawn(super::dispatch_profiles::look_for_installed_agents(
+        runtime_store.clone(),
+    ));
 
     let language_approvals =
         mobile_workspace_file_requests::LocalLanguageApprovals::load(&runtime_dir).await;

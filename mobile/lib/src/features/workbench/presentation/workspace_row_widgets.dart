@@ -147,7 +147,7 @@ class const MobileWorkspaceListRow({
                                       ? agentPresence
                                             .firstWhere(
                                               (status) =>
-                                                  status.state ==
+                                                  status.shownState ==
                                                   _mostUrgentState(
                                                     agentPresence,
                                                   ),

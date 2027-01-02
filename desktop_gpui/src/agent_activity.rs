@@ -361,7 +361,7 @@ pub fn project_agent_feed(
         else {
             continue;
         };
-        let group = match dashboard_status_group(session.agent_state, session.interrupted).0 {
+        let group = match dashboard_status_group(session.shown_state(), session.shown_interrupted()).0 {
             0 | 1 => AgentFeedGroup::NeedsYou,
             2 => AgentFeedGroup::Working,
             5 => AgentFeedGroup::Unknown,

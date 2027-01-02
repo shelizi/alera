@@ -1,4 +1,5 @@
 import 'package:alera_management_ui/src/management_busy_motion.dart';
+import 'package:alera_management_ui/src/management_room_todos.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -171,6 +172,9 @@ void main() {
       await settle(tester);
     }
 
+    // A delete leaves only once it can no longer be undone.
+    await tester.pump(managementTodoUndoTime);
+    await settle(tester);
     final todoCalls = rooms.host.requests
         .where(
           (request) =>
@@ -305,7 +309,40 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('the narrowest phone names the project filter in full', (
+  testWidgets('a deleted todo comes back without anything sent', (
+    tester,
+  ) async {
+    final rooms = _Todos()..host.memory.selectedRoom = '';
+    await tester.pumpWidget(rooms.panel(expanded: false));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-room-working-all')));
+    await settle(tester);
+    bool sent() =>
+        rooms.host.requests.any((request) => request.$1 == 'deleteLeadTodo');
+
+    await tester.tap(find.byKey(const Key('management-todo-delete-todo-1')));
+    await tester.pump();
+    expect(
+      find.byKey(const Key('management-todo-toggle-todo-1')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const Key('management-todo-undo-todo-1')));
+    await tester.pump(managementTodoUndoTime);
+    await settle(tester);
+    expect(
+      find.byKey(const Key('management-todo-toggle-todo-1')),
+      findsOneWidget,
+    );
+    expect(sent(), isFalse);
+
+    // Closing the chat keeps what was deleted deleted.
+    await tester.tap(find.byKey(const Key('management-todo-delete-todo-1')));
+    await tester.pump();
+    await close(tester);
+    expect(sent(), isTrue);
+  });
+
+  testWidgets('the narrowest phone keeps the rest of the header in a menu', (
     tester,
   ) async {
     final rooms = _Todos()
@@ -317,12 +354,32 @@ void main() {
     );
     await settle(tester);
 
+    // Nothing is filtered, so no filter takes a place.
+    expect(find.text('All Projects'), findsNothing);
+    expect(find.textContaining('Lead: '), findsNothing);
+    final more = find.byKey(const Key('management-room-more'));
+    expect(tester.getSize(more).height, greaterThanOrEqualTo(40));
+    await tester.tap(more);
+    await tester.pumpAndSettle();
     final name = tester.renderObject<RenderParagraph>(
       find.text('All Projects'),
     );
     expect(name.didExceedMaxLines, isFalse);
-    expect(find.textContaining('Lead: '), findsNothing);
-    expect(find.text('Scout'), findsOneWidget);
+    expect(find.text('Lead: Scout'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('a narrow phone keeps a project filter in sight', (tester) async {
+    final rooms = _Todos()..host.memory.selectedRoom = 'app';
+    await tester.pumpWidget(
+      rooms.panel(phone: true, expanded: false, width: 360),
+    );
+    await settle(tester);
+
+    final filter = find.byKey(const Key('management-room-project'));
+    expect(filter, findsOneWidget);
+    expect(tester.getSize(filter).height, greaterThanOrEqualTo(40));
     expect(tester.takeException(), isNull);
     await close(tester);
   });

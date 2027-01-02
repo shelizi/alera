@@ -68,6 +68,7 @@ saveBots	managementAgent.saveBots	15000	expectedRevision,bots	-
 saveLeadTodo	managementAgent.saveLeadTodo	15000	botId,id,content,status,order,assignmentId,waitForAssignmentId	-
 saveRoomLead	managementAgent.saveRoomLead	15000	name,instructions,provider,asksFirst,model	-
 searchRoomMessages	managementAgent.searchRoomMessages	15000	text,author,projectId,from,until,beforeSequence,fuzzy,searchSnapshot,searchOffset,limit	-
+sendQuestionToAgent	managementAgent.sendQuestionToAgent	15000	messageId,questionId,tabId,text	-
 sendRoomMessageNow	managementAgent.sendRoomMessageNow	15000	messageId	-
 sessionHistory	managementAgent.sessionHistory	15000	managementSessionId,beforeSequence,afterSequence,limit	managementSessionId
 sessionStatus	managementAgent.sessionStatus	15000	managementSessionId	managementSessionId

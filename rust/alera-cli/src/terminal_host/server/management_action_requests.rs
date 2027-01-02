@@ -1362,6 +1362,10 @@ impl ServerActor {
             self.finish_room_worker_message(action_id, error).await;
             return;
         }
+        if generation == super::question_agents::QUESTION_GENERATION {
+            self.finish_question_write(action_id, error).await;
+            return;
+        }
         let live = self
             .management_agent
             .action_status(generation, action_id)

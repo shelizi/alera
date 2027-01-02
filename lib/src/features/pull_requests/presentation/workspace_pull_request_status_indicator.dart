@@ -18,43 +18,45 @@ class const WorkspacePullRequestStatusIndicator({
   @override
   Widget build(BuildContext context) {
     final badge = _badgeFor(summary);
-    return Tooltip(
-      message: workspacePullRequestStatusTooltip(summary),
-      child: SizedBox.square(
-        dimension: size + 2,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: <Widget>[
-            Align(
-              alignment: Alignment.topLeft,
-              child: Icon(
-                _iconFor(summary.review.state),
-                size: size,
-                color: _colorFor(summary.review.state),
-              ),
+    final mark = SizedBox.square(
+      dimension: size + 2,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: <Widget>[
+          Align(
+            alignment: Alignment.topLeft,
+            child: Icon(
+              _iconFor(summary.review.state),
+              size: size,
+              color: _colorFor(summary.review.state),
             ),
-            if (badge != null)
-              Positioned(
-                right: -1,
-                bottom: -1,
-                child: DecoratedBox(
-                  decoration: const BoxDecoration(
-                    color: AleraTokens.surfaceVariant,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(0.5),
-                    child: Icon(
-                      badge.icon,
-                      size: size * 0.62,
-                      color: badge.color,
-                    ),
+          ),
+          if (badge != null)
+            Positioned(
+              right: -1,
+              bottom: -1,
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  color: AleraTokens.surfaceVariant,
+                  shape: BoxShape.circle,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(0.5),
+                  child: Icon(
+                    badge.icon,
+                    size: size * 0.62,
+                    color: badge.color,
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
+    );
+    return Tooltip(
+      message: workspacePullRequestStatusTooltip(summary),
+      // Faded, so that an old status does not read as the current one.
+      child: summary.stale ? Opacity(opacity: 0.45, child: mark) : mark,
     );
   }
 }
@@ -80,6 +82,9 @@ String workspacePullRequestStatusTooltip(WorkspacePullRequestSummary summary) {
               : 'Open',
         );
       }
+  }
+  if (summary.stale) {
+    lines.add('Last refresh failed; this may be out of date');
   }
   return lines.join('\n');
 }

@@ -247,6 +247,9 @@ impl ServerActor {
                 .dispatch_management_action_decision(client_id, payload)
                 .await;
         }
+        if method == super::question_agents::METHOD {
+            return self.send_question_to_agent(client_id, payload).await;
+        }
         // What it has is compared with what a phone may see.
         let (payload, have) = super::room_updates::take_have(method, payload);
         let payload = &payload;

@@ -365,14 +365,15 @@ impl Workbench {
                 agent_state: if is_agent && inventory_current && tab.running {
                     agent_session
                         .filter(|session| session.running)
-                        .and_then(|session| session.agent_state)
+                        .and_then(|session| session.shown_state())
                 } else {
                     None
                 },
                 interrupted: is_agent
                     && inventory_current
                     && tab.running
-                    && agent_session.is_some_and(|session| session.running && session.interrupted),
+                    && agent_session
+                        .is_some_and(|session| session.running && session.shown_interrupted()),
             });
             if self.center_view == CenterView::Terminal && self.terminals.active_tab == Some(index)
             {

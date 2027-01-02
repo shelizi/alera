@@ -36,7 +36,8 @@ class ManagementProjectFilter extends StatelessWidget {
   /// Offered below the list while there is no other computer to choose.
   final VoidCallback? onPairComputer;
 
-  Future<void> _open(BuildContext context) async {
+  /// Opens the list below [context].
+  Future<void> open(BuildContext context) async {
     String? id;
     var pair = false;
     await showManagementPopover(
@@ -69,7 +70,7 @@ class ManagementProjectFilter extends StatelessWidget {
       button: true,
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        onTap: () => unawaited(_open(context)),
+        onTap: () => unawaited(open(context)),
         child: child,
       ),
     );

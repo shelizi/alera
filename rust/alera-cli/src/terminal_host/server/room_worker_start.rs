@@ -706,6 +706,17 @@ impl ServerActor {
         id: &str,
         text: &str,
     ) -> HostResult<()> {
+        self.queue_agent_text(ROOM_GENERATION, session, id, text)
+    }
+
+    /// Pastes the text and submits it. `generation` says who hears of the write.
+    pub(super) fn queue_agent_text(
+        &mut self,
+        generation: &str,
+        session: &str,
+        id: &str,
+        text: &str,
+    ) -> HostResult<()> {
         let permit = if self.agy_background_input_open(session) {
             self.agent_presence
                 .management_input_permit_for_idle_composer(session)
@@ -719,7 +730,7 @@ impl ServerActor {
             .get_mut(session)
             .ok_or_else(|| HostError::state(GONE))?;
         let completion = PtyWriteCompletion::ManagementAgentMessage {
-            generation: ROOM_GENERATION.into(),
+            generation: generation.into(),
             action_id: id.to_owned(),
             session_instance_id: live.instance_id(),
             permit: permit.clone(),

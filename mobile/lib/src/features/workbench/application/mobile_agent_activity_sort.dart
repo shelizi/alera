@@ -30,7 +30,7 @@ MobileWorkspaceAttention mobileWorkspaceAttention({
       continue;
     }
     final candidate = MobileWorkspaceAttention(
-      attentionClass: switch (status.state) {
+      attentionClass: switch (status.shownState) {
         'waiting' || 'blocked' => MobileAgentAttentionClass.needsYou,
         'done' => MobileAgentAttentionClass.done,
         'working' => MobileAgentAttentionClass.working,

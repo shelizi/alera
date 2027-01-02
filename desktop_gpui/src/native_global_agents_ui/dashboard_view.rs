@@ -812,7 +812,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                             let Some(session) = view.terminals.sessions.iter().find(|session| {
                                 row.key.matches_session(session)
                                     && alera_gpui_desktop::agent_status_visual::dashboard_status_group(
-                                        session.agent_state, session.interrupted,
+                                        session.shown_state(), session.shown_interrupted(),
                                     ).0 == rank
                             }) else {
                                 return div().into_any_element();
@@ -956,7 +956,7 @@ fn render_dashboard_agent_card(
                                     tr(locale, label),
                                     event.at
                                 )))
-                                .child(div().min_w_0().text_xs().child(event.text.clone()))
+                                .child(div().min_w_0().text_xs().child(gpui_kit::base::SelectableText::new(("global-agent-timeline-text", event_index), event.text.clone())))
                         }),
                 ),
             );

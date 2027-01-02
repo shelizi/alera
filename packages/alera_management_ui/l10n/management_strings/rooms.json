@@ -264,6 +264,11 @@
     "不要",
     "しない"
   ],
+  "Don't Send": [
+    "不要送出",
+    "不发送",
+    "送信しない"
+  ],
   "Drop to start in {name}": [
     "放開以在 {name} 啟動",
     "松开以在 {name} 启动",
@@ -354,6 +359,11 @@
     "无法取消，另一台电脑可能已经收到。",
     "別のコンピューターに届いている可能性があるため取り消せません。"
   ],
+  "It is not known whether the words arrived. Open the Terminal to look.": [
+    "不確定文字是否送達。請開啟 Terminal 查看。",
+    "不确定文字是否送达。请打开 Terminal 查看。",
+    "内容が届いたかどうかは不明です。Terminal を開いて確認してください。"
+  ],
   "Its worktree has {count} changes that are not committed.": [
     "它的 Worktree 有 {count} 項修改還沒提交。",
     "它的工作树有 {count} 项修改还没提交。",
@@ -423,6 +433,11 @@
     "下一題",
     "下一题",
     "次へ"
+  ],
+  "Next Question": [
+    "下一題",
+    "下一题",
+    "次の質問"
   ],
   "No lead Agent is available. Messages are queued until quota recovers.": [
     "目前沒有可用的組長 Agent。訊息已排隊，等待額度恢復。",
@@ -599,10 +614,20 @@
     "置顶的消息",
     "ピン留めしたメッセージ"
   ],
+  "Previous Question": [
+    "上一題",
+    "上一题",
+    "前の質問"
+  ],
   "Progress, Not the Result": [
     "進行中的進度，不是回報",
     "进行中的进度，不是汇报",
     "作業中の経過（報告ではありません）"
+  ],
+  "Project: {value}": [
+    "專案：{value}",
+    "项目：{value}",
+    "プロジェクト：{value}"
   ],
   "Proposes a Change": [
     "提出變更，等你核准",
@@ -623,6 +648,11 @@
     "第 {number} 題",
     "第 {number} 题",
     "質問 {number}"
+  ],
+  "Question {number} of {total}": [
+    "第 {number} 題，共 {total} 題",
+    "第 {number} 题，共 {total} 题",
+    "{total} 件中 {number} 件目"
   ],
   "Ready to start": [
     "可以開始",
@@ -708,6 +738,11 @@
     "傳送中…",
     "发送中…",
     "送信中…"
+  ],
+  "Sent": [
+    "已送出",
+    "已发送",
+    "送信済み"
   ],
   "Short: one message when an Agent is done.": [
     "簡潔：Agent 做完才出現一則訊息。",
@@ -989,6 +1024,16 @@
     "{host} 的用户接手了这项工作。",
     "{host} のユーザーがこの作業を引き継ぎました。"
   ],
+  "The words could not be sent. Open the Terminal to look.": [
+    "無法送出文字。請開啟 Terminal 查看。",
+    "无法发送文字。请打开 Terminal 查看。",
+    "内容を送信できませんでした。Terminal を開いて確認してください。"
+  ],
+  "The words were not sent.": [
+    "文字沒有送出。",
+    "文字未发送。",
+    "内容は送信されませんでした。"
+  ],
   "The work could not be accepted on the other computer. Try again.": [
     "無法在另一台電腦驗收，請再試一次。",
     "无法在另一台电脑验收，请重试。",
@@ -1229,6 +1274,11 @@
     "消息中的文字",
     "メッセージ内の言葉"
   ],
+  "Words to Send": [
+    "要送出的文字",
+    "要发送的文字",
+    "送信する内容"
+  ],
   "Work from other computers was turned off while 1 dispatched task is still running. Stop it or keep it running?": [
     "已關閉「允許其他電腦派工」，但仍有 1 項派出的工作在執行。要停止還是保留？",
     "已关闭“允许其他电脑派工”，但仍有 1 项派出的工作在执行。要停止还是保留？",
@@ -1238,6 +1288,11 @@
     "已關閉「允許其他電腦派工」，但仍有 {count} 項派出的工作在執行。要停止還是保留？",
     "已关闭“允许其他电脑派工”，但仍有 {count} 项派出的工作在执行。要停止还是保留？",
     "他のコンピューターからの作業受付をオフにしましたが、実行中のタスクが {count} 件残っています。停止しますか、それとも継続しますか？"
+  ],
+  "Worktree: {value}": [
+    "Worktree：{value}",
+    "Worktree：{value}",
+    "Worktree：{value}"
   ],
   "Write @ to choose a Bot or a worker. Work they start and finish appears here.": [
     "輸入 @ 選擇 Bot 或 worker。開始和完成的工作會顯示在這裡。",

@@ -30,7 +30,7 @@ _AgentInventory _inventoryOf(WorkbenchState state) => (
 /// section; a finished/interrupted turn does not appear as Waiting.
 enum GlobalAgentDashboardGroup {
   blocked('Blocked'),
-  waiting('Waiting'),
+  waiting('Needs Confirmation'),
   working('Working'),
   interrupted('Interrupted'),
   done('Done'),
@@ -41,7 +41,7 @@ enum GlobalAgentDashboardGroup {
 
   static GlobalAgentDashboardGroup forStatus(AgentStatusEntry status) {
     if (status.interrupted == true) return interrupted;
-    return switch (status.state) {
+    return switch (status.shownState) {
       AgentStatusState.blocked => blocked,
       AgentStatusState.waiting => waiting,
       AgentStatusState.working => working,
@@ -152,8 +152,8 @@ class GlobalAgentLiveRow {
   /// Last verified Hook state suggests review, not proven user approval.
   bool get needsReview =>
       status.interrupted != true &&
-      (status.state == AgentStatusState.waiting ||
-          status.state == AgentStatusState.blocked);
+      (status.shownState == AgentStatusState.waiting ||
+          status.shownState == AgentStatusState.blocked);
 
   late final GlobalAgentIdentity identity = (
     sessionId: tab.terminalSessionId,

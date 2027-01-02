@@ -4,9 +4,12 @@ use super::*;
 use crate::native_settings_resource_layout::{confirm_settings_action, field};
 use crate::native_settings_row::{
     divided_rows, setting_button_row, setting_note, setting_row, setting_switch_row, setting_text,
-    CONTROL_WIDTH, WIDE_CONTROL_WIDTH,
+    CONTROL_WIDTH,
 };
 use alera_gpui_desktop::peer_access_model::risk_description_key;
+use alera_gpui_desktop::settings_menu_catalog::{
+    first_matching_group_index_localized, section as catalog_section,
+};
 use alera_gpui_desktop::visual_tokens::ACCENT;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::Disableable as _;
@@ -44,6 +47,25 @@ fn risk_label(locale: UiLocale, marker: &str) -> String {
         .unwrap_or_else(|| marker.to_owned())
 }
 
+fn selected_label(locale: UiLocale, selected: usize, total: usize) -> String {
+    tr(locale, "Selected: {selected}/{total}")
+        .replace("{selected}", &selected.to_string())
+        .replace("{total}", &total.to_string())
+}
+
+fn fold_toggle(
+    id: &'static str,
+    locale: UiLocale,
+    open: bool,
+) -> gpui_kit::component::button::Button {
+    native_components::action_button(
+        id,
+        tr(locale, if open { "Hide" } else { "Show" }),
+        false,
+        false,
+    )
+}
+
 fn checkbox_row(
     id: impl Into<gpui::ElementId>,
     checked: bool,
@@ -67,6 +89,32 @@ fn checkbox_row(
 }
 
 impl Workbench {
+    /// A folded list also opens when the settings search jumps to its group.
+    fn peer_search_jumps_to(&self, group: usize, cx: &App) -> bool {
+        let query = self.settings_menu_search.read(cx).query().to_owned();
+        !query.trim().is_empty()
+            && catalog_section("peerAccess").and_then(|entry| {
+                first_matching_group_index_localized(entry, &query, self.settings_menu_locale)
+            }) == Some(group)
+    }
+
+    /// Where a group of a page is shown. A pairing request expires, so its
+    /// group comes first while one waits.
+    pub(crate) fn catalog_group_position(&self, section: &str, index: usize) -> usize {
+        const PAIRING: usize = 3;
+        let waiting = section == "peerAccess"
+            && self
+                .peer_access_ui
+                .snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot["question"].is_object());
+        match index {
+            PAIRING if waiting => 0,
+            _ if waiting && index < PAIRING => index + 1,
+            _ => index,
+        }
+    }
+
     pub(crate) fn render_peer_access_row(
         &self,
         title: &str,
@@ -100,7 +148,7 @@ impl Workbench {
         }
     }
 
-    fn render_peer_active_work_prompt(
+    pub(super) fn render_peer_active_work_prompt(
         &self,
         pending: &PendingActiveWork,
         cx: &mut Context<Self>,
@@ -222,7 +270,6 @@ impl Workbench {
                 _ => "This runtime does not report relay connection health.",
             }
         };
-        let dirty = state.is_dirty();
         let mut rows: Vec<gpui::AnyElement> = Vec::new();
         if !state.notice_message.is_empty() {
             rows.push(
@@ -232,7 +279,7 @@ impl Workbench {
                     .into_any_element(),
             );
         }
-        if !state.error_message.is_empty() {
+        if !state.error_message.is_empty() && !self.peer_unsaved(cx) {
             rows.push(
                 div()
                     .p_4()
@@ -335,10 +382,8 @@ impl Workbench {
             )
             .into_any_element(),
         );
-        if matches!(
-            state.pending_active_work,
-            Some(PendingActiveWork::Disable | PendingActiveWork::SaveDraft)
-        ) {
+        // Saving asks below the page, beside the button that asked.
+        if matches!(state.pending_active_work, Some(PendingActiveWork::Disable)) {
             if let Some(pending) = state.pending_active_work.as_ref() {
                 rows.push(self.render_peer_active_work_prompt(pending, cx));
             }
@@ -385,6 +430,7 @@ impl Workbench {
             .into_any_element(),
         );
         let projects = snapshot["projects"].as_array().cloned().unwrap_or_default();
+        let project_count = projects.len();
         let project_children: Vec<gpui::AnyElement> = if projects.is_empty() {
             vec![setting_note(tr(locale, "No projects found.")).into_any_element()]
         } else {
@@ -414,6 +460,23 @@ impl Workbench {
                 })
                 .collect()
         };
+        let projects_open = state.projects_open || self.peer_search_jumps_to(1, cx);
+        let chosen = snapshot["projects"].as_array().map(|all| {
+            let chosen = all
+                .iter()
+                .filter_map(|project| project["id"].as_str())
+                .filter(|id| draft.project_ids.contains(*id));
+            chosen.count()
+        });
+        let toggle = (!project_children.is_empty() && project_count > 0).then(|| {
+            fold_toggle("peer-projects-toggle", locale, projects_open).on_click(cx.listener(
+                move |view, _, _, cx| {
+                    view.peer_access_ui.projects_open = !projects_open;
+                    cx.notify();
+                },
+            ))
+        });
+        let count = selected_label(locale, chosen.unwrap_or_default(), project_count);
         rows.push(
             div()
                 .p_4()
@@ -427,68 +490,35 @@ impl Workbench {
                         "Choose which projects other computers can dispatch work into. Project limits are not a sandbox.",
                     ),
                 ))
-                .children(project_children)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().flex_1().text_sm().text_color(rgb(TEXT)).child(count))
+                        .children(toggle),
+                )
+                .when(projects_open || project_count == 0, |rows| {
+                    rows.children(project_children)
+                })
                 .into_any_element(),
         );
-        let limit_dirty = state.max_concurrent_input.read(cx).query().trim()
-            != draft.max_concurrent.to_string()
-            || state.daily_limit_input.read(cx).query().trim() != draft.daily_limit.to_string();
-        let can_save = ready && (dirty || limit_dirty);
-        let save_detail = if dirty || limit_dirty {
-            tr(locale, "Unsaved changes")
-        } else {
-            tr(locale, "Changes saved.")
-        };
         rows.push(
-            setting_row(
-                tr(locale, "Save Changes"),
-                save_detail,
-                WIDE_CONTROL_WIDTH,
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        native_components::action_button(
-                            "peer-refresh",
-                            tr(locale, "Refresh"),
-                            false,
-                            false,
-                        )
-                        .disabled(!ready)
-                        .on_click(cx.listener(|view, _, _, cx| view.refresh_peer_access(cx))),
+            div()
+                .p_4()
+                .flex()
+                .justify_end()
+                .child(
+                    native_components::action_button(
+                        "peer-refresh",
+                        tr(locale, "Refresh"),
+                        false,
+                        false,
                     )
-                    .when(dirty || limit_dirty, |row| {
-                        row.child(
-                            native_components::action_button(
-                                "peer-discard",
-                                tr(locale, "Discard Changes"),
-                                false,
-                                false,
-                            )
-                            .disabled(!ready)
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                if let Some(snapshot) = view.peer_access_ui.snapshot.clone() {
-                                    view.peer_access_ui.install_snapshot(snapshot, true, cx);
-                                    view.peer_access_ui.error_message.clear();
-                                    cx.notify();
-                                }
-                            })),
-                        )
-                    })
-                    .child(
-                        native_components::action_button(
-                            "peer-save",
-                            tr(locale, if ready { "Save Changes" } else { "Saving..." }),
-                            true,
-                            false,
-                        )
-                        .disabled(!can_save)
-                        .on_click(cx.listener(|view, _, _, cx| view.request_peer_save(cx))),
-                    ),
-            )
-            .into_any_element(),
+                    .disabled(!ready)
+                    .on_click(cx.listener(|view, _, _, cx| view.refresh_peer_access(cx))),
+                )
+                .into_any_element(),
         );
         divided_rows(rows).into_any_element()
     }
@@ -508,6 +538,9 @@ impl Workbench {
                 .child(setting_note(tr(locale, "No agent profiles found.")))
                 .into_any_element();
         }
+        let count = profiles.len();
+        let mut chosen = 0;
+        let mut unconfirmed: Vec<String> = Vec::new();
         let rows: Vec<gpui::AnyElement> = profiles
             .into_iter()
             .filter_map(|profile| {
@@ -526,6 +559,12 @@ impl Workbench {
                     .as_ref()
                     .is_some_and(|draft| draft.profiles.contains_key(&id));
                 let consent_complete = selected && self.peer_profile_is_consented(&id, &risks);
+                if selected {
+                    chosen += 1;
+                    if !risks.is_empty() && !consent_complete {
+                        unconfirmed.push(name.clone());
+                    }
+                }
                 let toggle_id = id.clone();
                 let toggle_name = name.clone();
                 let toggle_risks = risks.clone();
@@ -616,7 +655,46 @@ impl Workbench {
                 )
             })
             .collect();
-        divided_rows(rows).into_any_element()
+        let open = state.agents_open || self.peer_search_jumps_to(2, cx);
+        let mut all =
+            vec![div()
+                .p_4()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(rgb(TEXT))
+                                .child(selected_label(locale, chosen, count)),
+                        )
+                        .when(!unconfirmed.is_empty(), |line| {
+                            line.child(div().text_xs().text_color(rgb(AGENT_WAITING)).child(
+                                format!(
+                                    "{}: {}",
+                                    tr(locale, "Needs Confirmation"),
+                                    unconfirmed.join(", ")
+                                ),
+                            ))
+                        }),
+                )
+                .child(
+                    fold_toggle("peer-agents-toggle", locale, open).on_click(cx.listener(
+                        move |view, _, _, cx| {
+                            view.peer_access_ui.agents_open = !open;
+                            cx.notify();
+                        },
+                    )),
+                )
+                .into_any_element()];
+        if open {
+            all.extend(rows);
+        }
+        divided_rows(all).into_any_element()
     }
 
     fn render_peer_pairing_group(
@@ -1054,54 +1132,48 @@ impl Workbench {
     fn render_peer_audit_group(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
         let state = &self.peer_access_ui;
-        let mut rows: Vec<gpui::AnyElement> = vec![setting_row(
-            tr(locale, "Recent Activity"),
-            tr(
-                locale,
-                "Metadata only from the past 90 days (up to 200 entries). No prompts, file contents, or paths are recorded.",
-            ),
-            WIDE_CONTROL_WIDTH,
-            div()
-                .flex()
-                .justify_end()
-                .gap_2()
-                .when(state.audit_expanded, |row| {
-                    row.child(
-                        native_components::action_button(
-                            "peer-audit-refresh",
-                            tr(locale, "Refresh"),
-                            false,
-                            false,
-                        )
-                        .disabled(state.audit_loading)
-                        .on_click(cx.listener(|view, _, _, cx| view.refresh_peer_audit(cx))),
-                    )
-                })
-                .child(
+        let mut rows: Vec<gpui::AnyElement> = vec![div()
+            .p_4()
+            .flex()
+            .justify_end()
+            .gap_2()
+            .when(state.audit_expanded, |row| {
+                row.child(
                     native_components::action_button(
-                        "peer-audit-toggle",
-                        tr(
-                            locale,
-                            if state.audit_expanded {
-                                "Hide Activity Log"
-                            } else {
-                                "Show Activity Log"
-                            },
-                        ),
+                        "peer-audit-refresh",
+                        tr(locale, "Refresh"),
                         false,
                         false,
                     )
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        let expand = !view.peer_access_ui.audit_expanded;
-                        view.peer_access_ui.audit_expanded = expand;
-                        if expand {
-                            view.refresh_peer_audit(cx);
-                        }
-                        cx.notify();
-                    })),
-                ),
-        )
-        .into_any_element()];
+                    .disabled(state.audit_loading)
+                    .on_click(cx.listener(|view, _, _, cx| view.refresh_peer_audit(cx))),
+                )
+            })
+            .child(
+                native_components::action_button(
+                    "peer-audit-toggle",
+                    tr(
+                        locale,
+                        if state.audit_expanded {
+                            "Hide Activity Log"
+                        } else {
+                            "Show Activity Log"
+                        },
+                    ),
+                    false,
+                    false,
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    let expand = !view.peer_access_ui.audit_expanded;
+                    view.peer_access_ui.audit_expanded = expand;
+                    view.peer_access_ui.audit_all = false;
+                    if expand {
+                        view.refresh_peer_audit(cx);
+                    }
+                    cx.notify();
+                })),
+            )
+            .into_any_element()];
         if state.audit_expanded {
             if state.audit_loading {
                 rows.push(
@@ -1130,7 +1202,15 @@ impl Workbench {
                         .into_any_element(),
                 );
             } else {
-                for item in &state.audit_items {
+                // A long log starts with the newest ones only.
+                const FIRST_SHOWN: usize = 10;
+                let total = state.audit_items.len();
+                let shown = if state.audit_all {
+                    total
+                } else {
+                    total.min(FIRST_SHOWN)
+                };
+                for item in state.audit_items.iter().take(shown) {
                     let action = item["action"].as_str().unwrap_or_default().to_owned();
                     let at = item["at"]
                         .as_str()
@@ -1172,6 +1252,30 @@ impl Workbench {
                                 },
                                 if outcome == "ok" { TEXT } else { PANEL },
                             ))
+                            .into_any_element(),
+                    );
+                }
+                if shown < total {
+                    let label = tr(locale, "Show All ({count})");
+                    let label = label.replace("{count}", &total.to_string());
+                    rows.push(
+                        div()
+                            .p_4()
+                            .flex()
+                            .child(
+                                native_components::action_button(
+                                    "peer-audit-all",
+                                    label,
+                                    false,
+                                    false,
+                                )
+                                .on_click(cx.listener(
+                                    |view, _, _, cx| {
+                                        view.peer_access_ui.audit_all = true;
+                                        cx.notify();
+                                    },
+                                )),
+                            )
                             .into_any_element(),
                     );
                 }

@@ -91,6 +91,8 @@ pub struct QuotaSnapshot {
     /// The Host holds no login or key for it and never read it.
     #[serde(default)]
     pub not_set_up: bool,
+    #[serde(default)]
+    pub rate_limit_reset_credits: Option<crate::agent_quota_codex_reset::CodexResetCredits>,
 }
 
 fn default_account() -> String {

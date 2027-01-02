@@ -49,17 +49,62 @@ impl Workbench {
                 all.push((shared.project_id.clone(), shared.project_id.clone()));
             }
         }
-        let mut rows: Vec<gpui::AnyElement> = all
+        // Only what is shared or was refused. The others are added from the menu.
+        let (shown, others): (Vec<_>, Vec<_>) = all
             .into_iter()
-            .map(|(id, name)| self.render_external_project(access, id, name, cx))
-            .collect();
-        if rows.is_empty() {
-            rows.push(line(
-                tr(locale, "No projects found."),
-                Vec::new(),
-                Vec::new(),
+            .partition(|(id, _)| access.project(id).is_some() || state.refused.contains_key(id));
+        let count = access.projects.len().to_string();
+        let mut add = Vec::new();
+        if !others.is_empty() {
+            let mut offered = choices(locale, &[("", "Share A Project")]);
+            offered.extend(
+                others
+                    .iter()
+                    .map(|(id, name)| (id.clone(), name.clone().into())),
+            );
+            add.push(sized(
+                220.,
+                setting_dropdown(
+                    "external-project-add",
+                    "",
+                    offered,
+                    !state.busy,
+                    cx.listener(move |view, value: &str, window, cx| {
+                        let Some((id, name)) = others.iter().find(|(id, _)| id == value) else {
+                            return;
+                        };
+                        let locale = view.settings_menu_locale;
+                        let id = id.clone();
+                        // It starts read only. Writing is asked for on its row.
+                        confirm_settings_action(
+                            tr(locale, "Share This Project?"),
+                            fill(locale, "External Agents will be able to read the code of \"{name}\", and it is sent to their service.", &[("name", name)]),
+                            tr(locale, "Share"),
+                            tr(locale, "Cancel"),
+                            true,
+                            move |view, _, cx| {
+                                view.set_external_project(&id, Some(false), false, cx)
+                            },
+                            window,
+                            cx,
+                        );
+                    }),
+                ),
             ));
         }
+        let none = (shown.is_empty() && others.is_empty())
+            .then(|| (tr(locale, "No projects found."), MUTED));
+        let header = line(
+            fill(locale, "Shared: {count}", &[("count", &count)]),
+            none.into_iter().collect(),
+            add,
+        );
+        let mut rows = vec![header];
+        rows.extend(
+            shown
+                .into_iter()
+                .map(|(id, name)| self.render_external_project(access, id, name, cx)),
+        );
         setting_group(
             tr(locale, "Shared Projects"),
             tr(locale, "No project is shared until you choose it here."),

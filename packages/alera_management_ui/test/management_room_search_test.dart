@@ -516,6 +516,8 @@ void main() {
       ..physicalSize = const Size(390, 740);
     addTearDown(tester.view.reset);
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('management-room-more')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('management-room-project')));
     await tester.pumpAndSettle();
     // The list comes first, the keyboard only with a tap on the field.

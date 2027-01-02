@@ -205,6 +205,7 @@ managementAgent.saveBots	local	Core	Available	None	-
 managementAgent.saveLeadTodo	local	Core	Available	None	-
 managementAgent.saveRoomLead	local	Core	Available	None	-
 managementAgent.searchRoomMessages	local	Core	Available	None	-
+managementAgent.sendQuestionToAgent	local	Core	Available	None	-
 managementAgent.sendRoomMessageNow	local	Core	Available	None	-
 managementAgent.sessionHistory	local	Core	Available	None	-
 managementAgent.sessionStatus	local	Core	Available	None	-
@@ -328,6 +329,7 @@ mobile.management.saveBots	phone	Core	Conflicts	None	-
 mobile.management.saveLeadTodo	phone	Core	Conflicts	None	-
 mobile.management.saveRoomLead	phone	Core	Conflicts	None	-
 mobile.management.searchRoomMessages	phone	Core	Available	None	-
+mobile.management.sendQuestionToAgent	phone	Core	Conflicts	None	-
 mobile.management.sendRoomMessageNow	phone	Core	Conflicts	None	-
 mobile.management.sessionHistory	phone	Core	Available	None	-
 mobile.management.sessionStatus	phone	Core	Available	None	-

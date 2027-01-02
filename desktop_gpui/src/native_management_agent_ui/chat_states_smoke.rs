@@ -221,6 +221,7 @@ fn check_step(
                     project: None,
                     reminder: None,
                     at: None,
+                    room: None,
                 });
                 page.messages = std::sync::Arc::new(messages);
                 let untold = |id: &str| page.untold(&json!({"actionId":id,"turnId":"turn-1"}));

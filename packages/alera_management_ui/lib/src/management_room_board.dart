@@ -63,6 +63,9 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
   bool _loading = false;
   (int, String?)? _shown;
   Timer? _next;
+
+  /// A phone has the finished work folded away until it is asked for.
+  bool _doneOpen = false;
   AgentTypeFilterController? _ownedFilter;
 
   ManagementRoomsController get _rooms => widget.rooms;
@@ -226,7 +229,10 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
                   keyPrefix: 'management-room-agent-filter',
                 )
               : LayoutBuilder(
-                  builder: (context, size) => size.maxWidth < 700
+                  builder: (context, size) =>
+                      size.maxWidth < 700 && widget.touch
+                      ? _phoneSections(context, columns, items)
+                      : size.maxWidth < 700
                       ? ListView(
                           key: const Key('management-room-board-sections'),
                           padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
@@ -286,6 +292,84 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
     );
   }
 
+  /// What waits for a check comes first, and finished work only as a count,
+  /// which also says what of it went wrong.
+  Widget _phoneSections(
+    BuildContext context,
+    List<(ManagementRoomColumn, List<Widget>)> columns,
+    List<ManagementAssignment> items,
+  ) {
+    final failed = items
+        .where(
+          (item) =>
+              item.state == ManagementAssignmentState.failed ||
+              item.state == ManagementAssignmentState.lost,
+        )
+        .length;
+    return ListView(
+      key: const Key('management-room-board-sections'),
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      children: [
+        for (final (column, cards) in [
+          ...columns.where((it) => it.$1 == ManagementRoomColumn.toCheck),
+          ...columns.where((it) => it.$1 != ManagementRoomColumn.toCheck),
+        ])
+          if (column == ManagementRoomColumn.done) ...[
+            _doneTitle(context, cards.length, failed),
+            if (_doneOpen) ...cards,
+            if (cards.isEmpty && _filter.isActive) _emptyColumnHint(context),
+          ] else ...[
+            _title(context, column, cards.length),
+            if (cards.isEmpty && _filter.isActive)
+              _emptyColumnHint(context)
+            else
+              ...cards,
+          ],
+      ],
+    );
+  }
+
+  Widget _doneTitle(BuildContext context, int count, int failed) {
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      expanded: _doneOpen,
+      child: InkWell(
+        key: const Key('management-room-board-done'),
+        borderRadius: BorderRadius.circular(4),
+        onTap: () => setState(() => _doneOpen = !_doneOpen),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: [
+              _title(context, ManagementRoomColumn.done, count),
+              if (failed > 0) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: ManagementText(
+                    '{count} failed',
+                    values: {'count': failed},
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ),
+              ],
+              const Spacer(),
+              Icon(
+                _doneOpen ? Icons.expand_less : Icons.expand_more,
+                size: 18,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// A phone has no room for a row of chips, so it gets one dropdown.
   Widget _typeFilter(
     BuildContext context,
@@ -325,6 +409,7 @@ class _ManagementRoomBoardState extends State<ManagementRoomBoard> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Flexible(
             child: ManagementText(

@@ -468,6 +468,15 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
             ? (choices, own) => _answer(message, choices, own)
             : null,
         resolveBotCreation: null,
+        sendToAgent: widget.canControl && message.question?.agent?.send != null
+            ? () => _rooms.sendToAgent(message)
+            : null,
+        openAskedTerminal: switch (message.question?.agent) {
+          final agent? when open != null => () => _leave(
+            () => open(agent.terminal),
+          ),
+          _ => null,
+        },
         dismiss: widget.canControl && _rooms.canDismiss(message)
             ? (text) => _dismiss(message, text)
             : null,

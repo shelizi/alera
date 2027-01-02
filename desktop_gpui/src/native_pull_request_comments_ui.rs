@@ -368,6 +368,10 @@ impl Workbench {
             None => path.clone(),
         });
         let open_url = comment.url.clone();
+        let body_key = format!(
+            "pr-comment-body:{}",
+            comment.url.clone().unwrap_or_else(|| format!("{}:{}", comment.author, comment.created_at))
+        );
         let jump_path = comment.path.clone().filter(|_| comment.local_available);
         let jump_line = comment.line;
 
@@ -478,7 +482,7 @@ impl Workbench {
                         }),
                 )
             })
-            .child(div().text_xs().text_color(rgb(TEXT)).child(comment.body))
+            .child(div().text_xs().text_color(rgb(TEXT)).child(self.markdown_long_text(body_key, &comment.body, cx)))
             .into_any_element()
     }
 }

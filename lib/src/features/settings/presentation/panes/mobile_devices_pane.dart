@@ -17,6 +17,7 @@ import 'package:alera/src/features/settings/presentation/panes/mobile_gateway_gr
 import 'package:alera/src/features/settings/presentation/panes/mobile_pairing_dialog.dart';
 import 'package:alera/src/features/settings/presentation/panes/mobile_pairing_offer_row.dart';
 import 'package:alera/src/features/settings/presentation/rows/settings_rows.dart';
+import 'package:alera/src/features/settings/presentation/settings_search_target.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -40,6 +41,19 @@ class _MobileDevicesSettingsPaneState
   String? _error;
   bool _applying = false;
   bool _generating = false;
+  bool _linkOpen = false;
+  bool _revokedOpen = false;
+  String? _searchTarget;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final target = SettingsSearchTarget.of(context);
+    if (target != _searchTarget) {
+      _searchTarget = target;
+      _linkOpen = _linkOpen || target == 'pairing';
+    }
+  }
 
   @override
   void dispose() {
@@ -79,21 +93,14 @@ class _MobileDevicesSettingsPaneState
           child: Column(
             crossAxisAlignment: .stretch,
             children: <Widget>[
-              KeyedSubtree(
-                key: widget.groupKeys['gateway'],
-                child: _gatewayGroup(status),
-              ),
-              const SizedBox(height: AleraTokens.space16),
-              KeyedSubtree(
-                key: widget.groupKeys['pairing'],
-                child: _pairingGroup(status),
-              ),
-              const SizedBox(height: AleraTokens.space16),
-              KeyedSubtree(
-                key: widget.groupKeys['offers'],
-                child: _offersGroup(status),
-              ),
-              const SizedBox(height: AleraTokens.space16),
+              if (_error != null) ...<Widget>[
+                Text(
+                  context.tr(_error!),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: AleraTokens.error),
+                ),
+                const SizedBox(height: AleraTokens.space12),
+              ],
               KeyedSubtree(
                 key: widget.groupKeys['devices'],
                 child: Column(
@@ -119,14 +126,21 @@ class _MobileDevicesSettingsPaneState
                   ],
                 ),
               ),
-              if (_error != null) ...<Widget>[
-                const SizedBox(height: AleraTokens.space12),
-                Text(
-                  context.tr(_error!),
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: AleraTokens.error),
-                ),
-              ],
+              const SizedBox(height: AleraTokens.space16),
+              KeyedSubtree(
+                key: widget.groupKeys['pairing'],
+                child: _pairingGroup(status),
+              ),
+              const SizedBox(height: AleraTokens.space16),
+              KeyedSubtree(
+                key: widget.groupKeys['offers'],
+                child: _offersGroup(status),
+              ),
+              const SizedBox(height: AleraTokens.space16),
+              KeyedSubtree(
+                key: widget.groupKeys['gateway'],
+                child: _gatewayGroup(status),
+              ),
             ],
           ),
         );
@@ -164,7 +178,19 @@ class _MobileDevicesSettingsPaneState
           'Generates a one-time QR offer for the Alera mobile app. The QR is '
           'only shown at creation time.',
       children: <Widget>[
-        if (!overlayMode)
+        AleraSettingRow(
+          title: 'Add A New Device',
+          description: 'Opens the pairing form.',
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton(
+              key: const ValueKey('mobile-link-toggle'),
+              onPressed: () => setState(() => _linkOpen = !_linkOpen),
+              child: Text(context.tr(_linkOpen ? 'Hide' : 'Show')),
+            ),
+          ),
+        ),
+        if (_linkOpen && !overlayMode)
           AleraSettingRow(
             title: 'Endpoint',
             description:
@@ -176,36 +202,40 @@ class _MobileDevicesSettingsPaneState
               onChanged: (_) => setState(() {}),
             ),
           ),
-        AleraSettingRow(
-          title: 'Device Name',
-          description: 'Optional expected name for the new device.',
-          child: AleraTextField(
-            controller: _deviceNameController,
-            hintText: 'My Phone',
-          ),
-        ),
-        SettingsIntegerRow(
-          title: 'Expires In',
-          description: 'Minutes before the offer expires.',
-          value: _expiresMinutes,
-          min: 1,
-          max: 60,
-          step: 1,
-          suffix: 'min',
-          onChanged: (value) => setState(() => _expiresMinutes = value),
-        ),
-        AleraSettingRow(
-          title: 'Generate Pairing QR',
-          description: 'Enables the gateway if it is disabled.',
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              onPressed: _generating ? null : () => _generateOffer(status),
-              icon: const Icon(AleraIcons.qrCode, size: 16),
-              label: Text(context.tr(_generating ? 'Generating…' : 'Generate')),
+        if (_linkOpen) ...<Widget>[
+          AleraSettingRow(
+            title: 'Device Name',
+            description: 'Optional expected name for the new device.',
+            child: AleraTextField(
+              controller: _deviceNameController,
+              hintText: 'My Phone',
             ),
           ),
-        ),
+          SettingsIntegerRow(
+            title: 'Expires In',
+            description: 'Minutes before the offer expires.',
+            value: _expiresMinutes,
+            min: 1,
+            max: 60,
+            step: 1,
+            suffix: 'min',
+            onChanged: (value) => setState(() => _expiresMinutes = value),
+          ),
+          AleraSettingRow(
+            title: 'Generate Pairing QR',
+            description: 'Enables the gateway if it is disabled.',
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                onPressed: _generating ? null : () => _generateOffer(status),
+                icon: const Icon(AleraIcons.qrCode, size: 16),
+                label: Text(
+                  context.tr(_generating ? 'Generating…' : 'Generate'),
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -238,12 +268,27 @@ class _MobileDevicesSettingsPaneState
     );
   }
 
+  Widget _deviceRow(MobileDevice device) => MobileDeviceListRow(
+    device: device,
+    onRename: () => _renameDevice(device),
+    onRevoke: () => _revokeDevice(device),
+    onDelete: () => _deleteDevice(device),
+  );
+
   Widget _devicesGroup(MobileAccessStatus status) {
+    final paired = [
+      for (final device in status.devices)
+        if (!device.isRevoked) device,
+    ];
+    final revoked = [
+      for (final device in status.devices)
+        if (device.isRevoked) device,
+    ];
     return AleraSettingsGroup(
       title: 'Paired Devices',
       description: 'Devices that can connect to this runtime.',
       children: <Widget>[
-        if (status.devices.isEmpty)
+        if (paired.isEmpty)
           const AleraEmptyState(
             icon: AleraIcons.mobileDevice,
             title: 'No paired devices',
@@ -252,14 +297,26 @@ class _MobileDevicesSettingsPaneState
         else
           AleraPanel(
             clipBehavior: .antiAlias,
+            children: <Widget>[for (final device in paired) _deviceRow(device)],
+          ),
+        if (revoked.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const ValueKey('mobile-revoked-toggle'),
+              onPressed: () => setState(() => _revokedOpen = !_revokedOpen),
+              child: Text(
+                context.trTemplate('Revoked ({count})', <String, String>{
+                  'count': '${revoked.length}',
+                }),
+              ),
+            ),
+          ),
+        if (_revokedOpen && revoked.isNotEmpty)
+          AleraPanel(
+            clipBehavior: .antiAlias,
             children: <Widget>[
-              for (final device in status.devices)
-                MobileDeviceListRow(
-                  device: device,
-                  onRename: () => _renameDevice(device),
-                  onRevoke: () => _revokeDevice(device),
-                  onDelete: () => _deleteDevice(device),
-                ),
+              for (final device in revoked) _deviceRow(device),
             ],
           ),
       ],

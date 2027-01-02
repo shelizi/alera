@@ -2,6 +2,7 @@ import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_batch_upload.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_file_size_label.dart';
 import 'package:alera_mobile/src/features/workbench/infra/prompt_file_picker.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:flutter/material.dart';
@@ -312,11 +313,7 @@ class _WorkspaceBatchUploadScreenState
 
   String _size(int bytes) => bytes < 0
       ? mobileText(context, 'Unavailable')
-      : bytes < 1024
-      ? '$bytes B'
-      : bytes < 1024 * 1024
-      ? '${(bytes / 1024).toStringAsFixed(1)} KiB'
-      : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
+      : mobileBinarySizeLabel(bytes);
 
   String _status(_Row row, String? issue) {
     if (row.confirmed) return mobileText(context, 'Confirmed on Host');

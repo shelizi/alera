@@ -237,7 +237,7 @@ impl SidebarSortContext {
                 let updated = parse(session.agent_updated_at.as_deref());
                 let fresh = updated.is_some_and(|at| now_ms.saturating_sub(at) <= STALE_AGENT_MS);
                 let class = if fresh && session.agent_type.is_some() {
-                    match (session.interrupted, session.agent_state) {
+                    match (session.shown_interrupted(), session.shown_state()) {
                         (true, Some(_))
                         | (_, Some(AgentActivityState::Blocked | AgentActivityState::Waiting)) => 0,
                         (_, Some(AgentActivityState::Done)) => 1,
@@ -496,6 +496,7 @@ mod tests {
             agent_context: None,
             builtin_mcp_status: None,
             shell_family: None,
+            awaits_confirmation: false,
             display_agent_type: None,
         };
         let sessions = [

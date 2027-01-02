@@ -155,3 +155,31 @@ async fn the_next_host_judges_a_left_merge_from_git() {
     let entry = store.merge_batch_branch(&batch, "feat/one").await.unwrap();
     assert_eq!(entry.unwrap().merged_commit_id, Some(tip));
 }
+
+#[test]
+fn a_long_merge_is_told_by_its_parts_and_changed_files() {
+    let repo_dir = tempfile::tempdir().unwrap();
+    let (repo, base) = init_repo(repo_dir.path());
+    let tip = create_branch_with_commit(&repo, "feat/one", &base, "one.txt", "1\n", "one");
+    let tree = |id: &str| {
+        let id = git2::Oid::from_str(id).unwrap();
+        repo.find_commit(id).unwrap().tree().unwrap()
+    };
+    let files = super::super::link_safety::ensure_checkout_paths_do_not_traverse_links(
+        &repo,
+        &tree(&base),
+        tree(&tip).id(),
+    )
+    .unwrap();
+    assert_eq!(files, 1);
+
+    let mut phases = super::Phases::start();
+    phases.mark("mergeTrees");
+    assert!(!phases.line().contains("files="));
+    phases.changes(files);
+    phases.mark("linkCheck");
+    let line = phases.line();
+    assert!(line.starts_with("mergeTrees="), "{line}");
+    assert!(line.contains(" linkCheck="), "{line}");
+    assert!(line.ends_with(" files=1"), "{line}");
+}

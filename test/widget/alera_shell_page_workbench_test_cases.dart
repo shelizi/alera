@@ -42,13 +42,14 @@ void _registerAleraShellWorkbenchTests() {
 
     expect(
       find.byWidgetPredicate(
-        (widget) => widget is Tooltip && widget.message == 'Codex waiting',
+        (widget) =>
+            widget is Tooltip && widget.message == 'Codex needs confirmation',
       ),
       findsOneWidget,
     );
     expect(
       find.byWidgetPredicate(
-        (widget) => widget is Tooltip && widget.message == 'Waiting for input',
+        (widget) => widget is Tooltip && widget.message == 'Needs Confirmation',
       ),
       findsWidgets,
     );

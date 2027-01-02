@@ -237,10 +237,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       SettingsGroupSpec(id: 'advanced', title: 'Advanced'),
     ];
     const mobileDeviceGroups = <SettingsGroupSpec>[
-      SettingsGroupSpec(id: 'gateway', title: 'Mobile Gateway'),
+      SettingsGroupSpec(id: 'devices', title: 'Paired Devices'),
       SettingsGroupSpec(id: 'pairing', title: 'Link A Device'),
       SettingsGroupSpec(id: 'offers', title: 'Active Pairing Offers'),
-      SettingsGroupSpec(id: 'devices', title: 'Paired Devices'),
+      SettingsGroupSpec(id: 'gateway', title: 'Mobile Gateway'),
     ];
     const peerAccessGroups = <SettingsGroupSpec>[
       SettingsGroupSpec(id: 'hosts', title: 'Computers You Can Give Work To'),

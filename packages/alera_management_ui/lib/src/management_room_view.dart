@@ -477,6 +477,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                     constraints: BoxConstraints(maxHeight: room.maxHeight),
                     child: ManagementRoomWorking(
                       questions: questions,
+                      settledCard: _settledCard,
                       approvals: approvals,
                       busy: busy,
                       reports: reports,

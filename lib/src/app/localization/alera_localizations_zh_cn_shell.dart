@@ -265,6 +265,7 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Branch Perspective': '分支视图',
   'Branch': '分支',
   'Waiting for input': '等待输入',
+  'Needs Confirmation': '待确认',
   'Blocked': '受阻',
   'Interrupted': '已中断',
   'Done (Unread)': '完成（未读）',

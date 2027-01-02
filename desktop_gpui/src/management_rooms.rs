@@ -7,6 +7,7 @@ use crate::management_fresh_chat::FreshChat;
 use crate::management_remote_work::{RemotePeer, RemoteRoom, RemoteRoomStart};
 use crate::management_room_accepted::AcceptedOnCards;
 use crate::management_room_agents::RoomAgent;
+use crate::management_room_question_agent::RoomQuestionAgent;
 use crate::management_room_waiting::{RoomQuestionEnd, RoomWaitingBot};
 use crate::message_file_links::{read_file_links, FileLinks};
 use crate::worktree_review::ReviewTarget;
@@ -582,6 +583,8 @@ pub struct RoomQuestions {
     pub details: Option<String>,
     /// Frozen Bot settings rendered by a Host confirmation card.
     pub bot_creation: Option<RoomBotCreationPreview>,
+    /// The Agent the card is about.
+    pub agent: Option<RoomQuestionAgent>,
     /// Why it was closed without an answer.
     pub ended: Option<RoomQuestionEnd>,
     /// The stored answer message. Card answers have an ID and no text because
@@ -623,6 +626,7 @@ impl RoomQuestions {
             own: serde_json::from_value(value["own"].clone()).ok()?,
             open: value["open"] == true,
             affects: known(&value["confirm"], "affects"),
+            agent: RoomQuestionAgent::read(&value["agent"]),
             details: known(value, "details"),
             bot_creation: if value["confirm"]["botCreation"].is_object() {
                 let preview = &value["confirm"]["botCreation"];
@@ -650,6 +654,27 @@ impl RoomQuestions {
             host_state: QuestionState::read(&value["state"]),
             host_confirmation: value["confirmation"].as_bool(),
         })
+    }
+
+    /// Whether agreeing to it types words into a Terminal.
+    pub fn sends_words(&self) -> bool {
+        self.is_confirmation()
+            && self
+                .agent
+                .as_ref()
+                .is_some_and(|agent| agent.send.is_some())
+    }
+
+    /// The press of that button, with exactly what the card shows.
+    pub fn send_request(&self, question_id: &str, message_id: &str) -> Option<Value> {
+        let agent = self
+            .agent
+            .as_ref()
+            .filter(|_| self.open && self.sends_words())?;
+        Some(
+            serde_json::json!({"messageId":message_id,"questionId":question_id,
+            "tabId":agent.tab_id,"text":agent.send}),
+        )
     }
 
     /// Whether the user answered it, with its card or in words.

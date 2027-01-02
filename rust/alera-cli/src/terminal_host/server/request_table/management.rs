@@ -336,6 +336,14 @@ pub(super) const REQUESTS: &[Request] = &[
     .on_desktop()
     .desktop_waits(RemoteRead),
     management(
+        "mobile.management.sendQuestionToAgent",
+        MOBILE_CONFLICT,
+        Control,
+        &["messageId", "questionId", "tabId", "text"],
+    )
+    .needs("mobileManagementBotsV1")
+    .on_desktop(),
+    management(
         "mobile.management.resolveBotCreationQuestion",
         MOBILE_CONFLICT,
         Control,

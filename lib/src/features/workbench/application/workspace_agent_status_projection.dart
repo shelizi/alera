@@ -218,7 +218,7 @@ bool agentStatusNeedsYou(AgentStatusEntry status) {
   if (status.interrupted ?? false) {
     return true;
   }
-  return switch (status.state) {
+  return switch (status.shownState) {
     AgentStatusState.waiting || AgentStatusState.blocked => true,
     AgentStatusState.working ||
     AgentStatusState.done ||
@@ -233,7 +233,7 @@ int _workspaceStatusPriority(AgentStatusEntry status) {
   if (status.interrupted ?? false) {
     return 3;
   }
-  return switch (status.state) {
+  return switch (status.shownState) {
     AgentStatusState.blocked => 5,
     AgentStatusState.waiting => 4,
     AgentStatusState.working => 2,

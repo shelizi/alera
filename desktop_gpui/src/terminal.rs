@@ -352,9 +352,25 @@ pub struct TerminalSession {
     pub display_agent_type: Option<String>,
     /// Quoting of the launched shell; missing when the Host does not know it.
     pub shell_family: Option<String>,
+    /// An open question card of the group chat points to this Agent.
+    pub awaits_confirmation: bool,
 }
 
 impl TerminalSession {
+    /// The state to show. An Agent with an open card waits for the user, even
+    /// after its turn ended. Notifications keep the Hook state.
+    pub fn shown_state(&self) -> Option<AgentActivityState> {
+        if self.awaits_confirmation && self.agent_state != Some(AgentActivityState::Blocked) {
+            Some(AgentActivityState::Waiting)
+        } else {
+            self.agent_state
+        }
+    }
+
+    pub fn shown_interrupted(&self) -> bool {
+        self.interrupted && !self.awaits_confirmation
+    }
+
     /// The shell quoting for a path dropped on this terminal. None while an
     /// Agent reads the text, which keeps the format Agents already get.
     pub fn path_shell(&self) -> Option<&str> {
@@ -523,6 +539,9 @@ pub fn parse_terminal_list(value: &Value) -> io::Result<Vec<TerminalSession>> {
         {
             return Err(invalid("Duplicate terminal session handle"));
         }
+        let awaits_confirmation = running
+            && agent_type.is_some()
+            && item.get("awaitsConfirmation").and_then(Value::as_bool) == Some(true);
         let agent_context = if running && agent_type.is_some() {
             item.get("contextOverview")
                 .and_then(AgentContextOverview::parse)
@@ -540,6 +559,7 @@ pub fn parse_terminal_list(value: &Value) -> io::Result<Vec<TerminalSession>> {
             agent_state_started_at,
             agent_updated_at,
             agent_context,
+            awaits_confirmation,
             display_agent_type: running
                 .then(|| item.get("displayAgentType").and_then(Value::as_str))
                 .flatten()
@@ -1715,6 +1735,7 @@ mod test_fixtures {
             agent_context: None,
             builtin_mcp_status: None,
             shell_family: None,
+            awaits_confirmation: false,
             display_agent_type: None,
         }
     }
@@ -1755,6 +1776,7 @@ mod tests {
             agent_context: None,
             builtin_mcp_status: None,
             shell_family: None,
+            awaits_confirmation: false,
             display_agent_type: None,
         };
         assert!(expected.matches_running_identity(&expected));
@@ -2773,6 +2795,20 @@ mod tests {
         assert!(parsed[1].label().contains("waiting"));
         assert!(parsed[3].interrupted);
         assert!(parsed[3].label().contains("interrupted"));
+    }
+
+    #[test]
+    fn an_open_card_counts_only_for_a_running_agent() {
+        let parsed = parse_terminal_list(&json!({"items":[
+            {"handle":"p1","workspaceId":"w","tabId":"t1","running":true,
+             "agentType":"codex","agentState":"done","awaitsConfirmation":true},
+            {"handle":"p2","workspaceId":"w","tabId":"t2","running":false,
+             "agentType":"codex","awaitsConfirmation":true}
+        ]}))
+        .unwrap();
+        assert_eq!(parsed[0].shown_state(), Some(AgentActivityState::Waiting));
+        assert_eq!(parsed[0].agent_state, Some(AgentActivityState::Done));
+        assert!(!parsed[1].awaits_confirmation);
     }
 
     #[test]

@@ -2117,3 +2117,33 @@ _version: 2
   zh-TW: "分支名稱「{branch}」無效"
   zh-CN: "分支名称“{branch}”无效"
   ja: "ブランチ名「{branch}」は無効です"
+"Codex reset failed: {error}":
+  en: "Codex reset failed: {error}"
+  zh-TW: "Codex 重置失敗：{error}"
+  zh-CN: "Codex 重置失败：{error}"
+  ja: "Codex のリセットに失敗しました：{error}"
+"{count} Rate-Limit Reset Available":
+  en: "{count} Rate-Limit Reset Available"
+  zh-TW: "有 {count} 次用量限制重置可用"
+  zh-CN: "有 {count} 次用量限制重置可用"
+  ja: "レート制限リセットが {count} 回使えます"
+"{count} Rate-Limit Resets Available":
+  en: "{count} Rate-Limit Resets Available"
+  zh-TW: "有 {count} 次用量限制重置可用"
+  zh-CN: "有 {count} 次用量限制重置可用"
+  ja: "レート制限リセットが {count} 回使えます"
+"Next reset expires in {days}d {hours}h":
+  en: "Next reset expires in {days}d {hours}h"
+  zh-TW: "下一個重置額度 {days} 天 {hours} 小時後到期"
+  zh-CN: "下一个重置额度 {days} 天 {hours} 小时后到期"
+  ja: "次のリセットは {days} 日 {hours} 時間後に期限切れ"
+"Next reset expires in {hours}h {minutes}m":
+  en: "Next reset expires in {hours}h {minutes}m"
+  zh-TW: "下一個重置額度 {hours} 小時 {minutes} 分鐘後到期"
+  zh-CN: "下一个重置额度 {hours} 小时 {minutes} 分钟后到期"
+  ja: "次のリセットは {hours} 時間 {minutes} 分後に期限切れ"
+"Next reset expires in {minutes}m":
+  en: "Next reset expires in {minutes}m"
+  zh-TW: "下一個重置額度 {minutes} 分鐘後到期"
+  zh-CN: "下一个重置额度 {minutes} 分钟后到期"
+  ja: "次のリセットは {minutes} 分後に期限切れ"

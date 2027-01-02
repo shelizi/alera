@@ -81,6 +81,7 @@ mod dock_place_smoke;
 mod effort_slider;
 mod external_work;
 mod floating;
+mod host_error_view;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod floating_smoke;
 mod floating_system;
@@ -135,6 +136,7 @@ mod rooms_peek_smoke;
 mod rooms_peer;
 mod rooms_pins;
 mod rooms_projects;
+mod rooms_question_agent;
 mod rooms_question_view;
 mod rooms_reading;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -157,6 +159,7 @@ mod rooms_select_smoke;
 mod rooms_sent_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_smoke;
+mod rooms_standing_rules;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_steady_smoke;
 mod rooms_terminal;
@@ -166,6 +169,7 @@ mod rooms_undo;
 mod rooms_unsendable;
 mod rooms_view;
 mod rooms_waiting;
+mod rooms_waiting_chain;
 mod rooms_work;
 mod rooms_worker_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -274,6 +278,7 @@ struct PendingSend {
 pub(super) struct NativeManagementPanel {
     bots: NativeBots,
     locale: UiLocale,
+    error_details: bool,
     relay: ManagementRelay,
     attention: ManagementAttention,
     cache_due: cache_time::CacheDue,
@@ -615,6 +620,7 @@ impl NativeManagementPanel {
             expanded: false,
             mode: Mode::Chat,
             busy: false,
+            error_details: false,
             polling: false,
             fresh: false,
             epoch: 0,

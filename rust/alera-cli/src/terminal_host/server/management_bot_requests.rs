@@ -341,6 +341,7 @@ impl ServerActor {
             replaces: None,
             details: None,
             waits_for: None,
+            agent: None,
         };
         let id = self
             .runtime_store

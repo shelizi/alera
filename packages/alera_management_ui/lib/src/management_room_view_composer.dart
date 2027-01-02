@@ -308,8 +308,8 @@ extension _RoomViewComposer on _ManagementRoomViewState {
                 if (widget.offline && _mayWrite)
                   ManagementOfflineSendNote(
                     text: _needsHost
-                        ? 'Offline. Starting an Agent waits for the connection.'
-                        : 'Offline. It is sent once the connection is back.',
+                        ? 'Offline. Agent starts on reconnect.'
+                        : 'Offline. Sends when reconnected.',
                   ),
                 LayoutBuilder(
                   builder: (context, size) => _footer(context, size.maxWidth),

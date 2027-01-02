@@ -3,6 +3,7 @@
 use super::*;
 use alera_gpui_desktop::runtime_catalog::RuntimeWorkspace;
 use native_components::{action_button, menu_item};
+use gpui_kit::component::input::Enter;
 use native_project_sidebar_ui::SidebarWorkspaceAction;
 
 fn default_new_workspace_project(groups: &[ProjectTreeGroup], root: &Path) -> Option<PathBuf> {
@@ -655,16 +656,10 @@ impl Workbench {
                 .iter()
                 .find(|tag| workspace.tag_ids.contains(&tag.id))
             {
-                let key = format!("tag:{}", tag.id);
-                let confirmed = self.sidebar_pending_action.as_deref() == Some(key.as_str());
                 rows.push(
                     SidebarModalRow::new(
                         "Danger zone",
-                        if confirmed {
-                            "Confirm delete assigned tag globally"
-                        } else {
-                            "Delete assigned tag globally (confirm)"
-                        },
+                        "Delete assigned tag globally…",
                         SidebarModalAction::Workspace(SidebarWorkspaceAction::DeleteTag {
                             id: tag.id.clone(),
                         }),
@@ -673,16 +668,10 @@ impl Workbench {
                 );
             }
             if let Some(section) = &workspace.section_id {
-                let key = format!("section:{section}");
-                let confirmed = self.sidebar_pending_action.as_deref() == Some(key.as_str());
                 rows.push(
                     SidebarModalRow::new(
                         "Danger zone",
-                        if confirmed {
-                            "Confirm delete current section"
-                        } else {
-                            "Delete current section (confirm)"
-                        },
+                        "Delete current section…",
                         SidebarModalAction::Workspace(SidebarWorkspaceAction::DeleteSection {
                             id: section.clone(),
                         }),
@@ -830,7 +819,7 @@ impl Workbench {
                         .text_color(rgb(MUTED))
                         .child(tr(locale, "Display name only: Git branch and directory stay unchanged.")),
                 )
-                .child(input)
+                .child(self.enter_submits(input, cx, |view, _, cx| view.submit_sidebar_rename(cx)))
                 .child(
                     div()
                         .flex()
@@ -871,7 +860,7 @@ impl Workbench {
                             tr(locale, "New workspace section")
                         }),
                 )
-                .child(input)
+                .child(self.enter_submits(input, cx, |view, _, cx| view.submit_sidebar_create(cx)))
                 .child(
                     div()
                         .flex()
@@ -909,7 +898,11 @@ impl Workbench {
                             .unwrap_or(target.path())
                             .display()
                     ))))
-                .when(!self.worktree_create_from_existing, |body| body.child(input))
+                .when(!self.worktree_create_from_existing, |body| {
+                    body.child(self.enter_submits(input, cx, |view, window, cx| {
+                        view.submit_worktree_form(window, cx)
+                    }))
+                })
                 .children(
                     self.worktree_error
                         .as_ref()
@@ -984,19 +977,9 @@ impl Workbench {
                             )
                             .disabled(self.worktree_busy || self.mcp_workspace_create_busy)
                             .loading(self.worktree_busy)
-                            .on_click(cx.listener(
-                                |view, _, window, cx| {
-                                    if !view.worktree_create_from_existing
-                                        && view.worktree_create_input.as_ref().is_none_or(|input| {
-                                        input.read(cx).query().trim().is_empty()
-                                    }) {
-                                        view.worktree_error = Some("Branch name is required".into());
-                                        cx.notify();
-                                        return;
-                                    }
-                                    view.create_worktree_in_window(window, cx);
-                                },
-                            )),
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.submit_worktree_form(window, cx)
+                            })),
                         ),
                 )
                 .into_any_element();
@@ -1031,5 +1014,45 @@ impl Workbench {
             );
         }
         body.into_any_element()
+    }
+}
+
+impl Workbench {
+    /// Enter in `input` does what the primary button of its form does. While an
+    /// input method is composing it belongs to that and nothing is sent.
+    pub(super) fn enter_submits(
+        &self,
+        input: Entity<QuickOpenInput>,
+        cx: &mut Context<Self>,
+        submit: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> gpui::Div {
+        let field = input.clone();
+        div()
+            .on_action(cx.listener(move |view, action: &Enter, window, cx| {
+                if !action.shift
+                    && !action.secondary
+                    && field.update(cx, |field, cx| field.form_action_ready(window, cx))
+                {
+                    submit(view, window, cx);
+                }
+            }))
+            .child(input)
+    }
+
+    fn submit_worktree_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.worktree_busy || self.mcp_workspace_create_busy {
+            return;
+        }
+        if !self.worktree_create_from_existing
+            && self
+                .worktree_create_input
+                .as_ref()
+                .is_none_or(|input| input.read(cx).query().trim().is_empty())
+        {
+            self.worktree_error = Some("Branch name is required".into());
+            cx.notify();
+            return;
+        }
+        self.create_worktree_in_window(window, cx);
     }
 }

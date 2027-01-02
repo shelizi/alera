@@ -24,7 +24,7 @@ pub enum AgentVisualState {
 /// lane is still present so changes to one session cannot shift other lanes.
 pub const DASHBOARD_STATUS_GROUPS: [(u8, &str); 6] = [
     (0, "Blocked"),
-    (1, "Waiting"),
+    (1, "Agent Needs Confirmation"),
     (2, "Working"),
     (3, "Interrupted"),
     (4, "Done"),
@@ -70,8 +70,8 @@ impl AgentVisualState {
         {
             return None;
         }
-        match session.agent_state {
-            Some(state) => Some(Self::from_hook(state, session.interrupted)),
+        match session.shown_state() {
+            Some(state) => Some(Self::from_hook(state, session.shown_interrupted())),
             // A removed Hook keeps its time, and that Agent has ended.
             None => session.agent_updated_at.is_none().then_some(Self::Unknown),
         }
@@ -86,7 +86,7 @@ impl AgentVisualState {
     /// Requires an active Host inventory and excludes explicitly interrupted
     /// sessions even when an older Hook still reports waiting/blocked.
     pub fn needs_host_review(session: &TerminalSession, inventory_current: bool) -> bool {
-        !session.interrupted
+        !session.shown_interrupted()
             && Self::for_session(session, inventory_current).is_some_and(Self::needs_review)
     }
 
@@ -132,7 +132,7 @@ impl AgentVisualState {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Working => "Working",
-            Self::Waiting => "Waiting for input",
+            Self::Waiting => "Agent Needs Confirmation",
             Self::Blocked => "Blocked",
             Self::Interrupted => "Interrupted",
             Self::Done => "Done",
@@ -150,7 +150,7 @@ pub fn desktop_attention_count(sessions: &[TerminalSession], inventory_current: 
         session.running
             && session.agent_type.as_deref().is_some_and(|name|!name.trim().is_empty())
             && !session.handle.is_empty() && !session.workspace_id.is_empty() && !session.tab_id.is_empty()
-            && (session.interrupted || matches!(session.agent_state,Some(AgentActivityState::Waiting|AgentActivityState::Blocked)))
+            && (session.shown_interrupted() || matches!(session.shown_state(),Some(AgentActivityState::Waiting|AgentActivityState::Blocked)))
             && seen.insert((session.workspace_id.as_str(),session.tab_id.as_str()))
     }).count()
 }
@@ -231,6 +231,7 @@ mod tests {
             agent_context: None,
             builtin_mcp_status: None,
             shell_family: None,
+            awaits_confirmation: false,
             display_agent_type: None,
         }
     }
@@ -263,7 +264,7 @@ mod tests {
                 AgentActivityState::Waiting,
                 AgentVisualState::Waiting,
                 AGENT_WAITING,
-                "Waiting for input",
+                "Agent Needs Confirmation",
             ),
             (
                 AgentActivityState::Blocked,
@@ -300,7 +301,7 @@ mod tests {
     #[test]
     fn dashboard_sections_group_each_state_and_prioritize_interrupted() {
         assert_eq!(DASHBOARD_STATUS_GROUPS, [
-            (0, "Blocked"), (1, "Waiting"), (2, "Working"),
+            (0, "Blocked"), (1, "Agent Needs Confirmation"), (2, "Working"),
             (3, "Interrupted"), (4, "Done"), (5, "Unknown"),
         ]);
         // Ranks are stable indices, including native sessions with no Hook
@@ -314,7 +315,7 @@ mod tests {
         );
         assert_eq!(
             dashboard_status_group(Some(AgentActivityState::Waiting), false),
-            (1, "Waiting")
+            (1, "Agent Needs Confirmation")
         );
         assert_eq!(
             dashboard_status_group(Some(AgentActivityState::Working), false),
@@ -377,6 +378,22 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_with_an_open_card_is_shown_as_needing_confirmation() {
+        let mut ended = session("c", Some(AgentActivityState::Done));
+        ended.interrupted = true;
+        ended.awaits_confirmation = true;
+        assert_eq!(
+            AgentVisualState::for_session(&ended, true),
+            Some(AgentVisualState::Waiting)
+        );
+        assert!(AgentVisualState::needs_host_review(&ended, true));
+        assert_eq!(ended.agent_state, Some(AgentActivityState::Done));
+        let mut blocked = session("b", Some(AgentActivityState::Blocked));
+        blocked.awaits_confirmation = true;
+        assert_eq!(blocked.shown_state(), Some(AgentActivityState::Blocked));
+    }
+
+    #[test]
     fn tooltip_is_localized_compact_and_does_not_expose_host_identifiers() {
         let working = AgentVisualState::Working;
         assert_eq!(
@@ -385,7 +402,7 @@ mod tests {
         );
         assert_eq!(
             AgentVisualState::Waiting.tooltip("Claude Code", UiLocale::Japanese),
-            "Claude Code · 入力待ち"
+            "Claude Code · 確認待ち"
         );
         assert_eq!(
             AgentVisualState::Interrupted.tooltip(" ", UiLocale::English),
@@ -394,7 +411,7 @@ mod tests {
         let tooltip = working.tooltip("Codex", UiLocale::SimplifiedChinese);
         assert_eq!(
             AgentVisualState::Waiting.tooltip("claude", UiLocale::TraditionalChinese),
-            "Claude Code · 等待輸入"
+            "Claude Code · 待確認"
         );
         assert_eq!(
             AgentVisualState::Done.tooltip("agy", UiLocale::English),

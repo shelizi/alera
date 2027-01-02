@@ -3,7 +3,7 @@
 //! here, and checks a choice again before it starts anything.
 use super::agent_models::Offered;
 use super::dispatch_profiles::dispatch_profile;
-use super::peer_work::Task;
+use super::peer_task::Task;
 use super::worker_choices::{kind, launch_choices};
 use super::{ServerActor, ServerCommand};
 use crate::management_actions::WorkerChoice;

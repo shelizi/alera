@@ -87,7 +87,7 @@ fn advance_terminal_perf(step: usize, fixture: &Fixture, entity: &Entity<Workben
                     handle: HANDLE.into(), workspace_id: WORKSPACE.into(), tab_id: "tab-perf".into(), running: true,
                     agent_type: None, agent_state: None, interrupted: false,
                     agent_state_started_at: None, agent_updated_at: None,
-                    agent_context: None, builtin_mcp_status: None, shell_family: None, display_agent_type: None,
+                    agent_context: None, builtin_mcp_status: None, shell_family: None, awaits_confirmation: false, display_agent_type: None,
                 }]);
                 view.select_terminal(HANDLE.into(), cx);
                 let text = (0..200).map(perf_line).collect::<String>();

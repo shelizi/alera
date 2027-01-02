@@ -2625,7 +2625,12 @@ void main() {
       await tester.pumpWidget(panel(f, policy: access, connected: false));
       await settle(tester);
       expect(find.text('unsent draft'), findsOneWidget);
-      expect(find.text('Disconnected · cached history only'), findsOneWidget);
+      // Said once, by the composer.
+      expect(
+        find.byKey(const Key('management-offline-send-note')),
+        findsOneWidget,
+      );
+      expect(find.text('Disconnected · cached history only'), findsNothing);
       expect(f.requests.length, before);
       await disposePanel(tester);
     },

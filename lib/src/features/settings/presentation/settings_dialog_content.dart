@@ -6,6 +6,7 @@ import 'package:alera/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/features/settings/presentation/settings_sections.dart';
+import 'package:alera/src/features/settings/presentation/settings_search_target.dart';
 import 'package:flutter/material.dart';
 
 const double _kSectionIconSize = 18;
@@ -154,15 +155,18 @@ class _SettingsContentState extends State<SettingsContent> {
         // scroll contexts, so they fill the pane instead of living inside a
         // single scrolling list.
         Expanded(
-          child: section.navGroup == SettingsNavGroup.resources
-              ? Padding(
-                  padding: const EdgeInsets.all(AleraTokens.space24),
-                  child: section.builder(context),
-                )
-              : ListView(
-                  padding: const EdgeInsets.all(AleraTokens.space24),
-                  children: <Widget>[section.builder(context)],
-                ),
+          child: SettingsSearchTarget(
+            groupId: widget.scrollToGroupId,
+            child: section.navGroup == SettingsNavGroup.resources
+                ? Padding(
+                    padding: const EdgeInsets.all(AleraTokens.space24),
+                    child: section.builder(context),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.all(AleraTokens.space24),
+                    children: <Widget>[section.builder(context)],
+                  ),
+          ),
         ),
         // At the far end from Close, so that neither is hit for the other.
         if (section.onReset != null) ...<Widget>[

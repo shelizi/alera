@@ -241,6 +241,13 @@ class AgentStatusEntryMapper extends ClassMapperBase<AgentStatusEntry> {
       v.contextOverview;
   static const Field<AgentStatusEntry, Map<String, dynamic>>
   _f$contextOverview = Field('contextOverview', _$contextOverview, opt: true);
+  static bool _$awaitsConfirmation(AgentStatusEntry v) => v.awaitsConfirmation;
+  static const Field<AgentStatusEntry, bool> _f$awaitsConfirmation = Field(
+    'awaitsConfirmation',
+    _$awaitsConfirmation,
+    opt: true,
+    def: false,
+  );
 
   @override
   final MappableFields<AgentStatusEntry> fields = const {
@@ -257,6 +264,7 @@ class AgentStatusEntryMapper extends ClassMapperBase<AgentStatusEntry> {
     #lastAssistantMessage: _f$lastAssistantMessage,
     #interrupted: _f$interrupted,
     #contextOverview: _f$contextOverview,
+    #awaitsConfirmation: _f$awaitsConfirmation,
   };
 
   static AgentStatusEntry _instantiate(DecodingData data) {
@@ -274,6 +282,7 @@ class AgentStatusEntryMapper extends ClassMapperBase<AgentStatusEntry> {
       lastAssistantMessage: data.dec(_f$lastAssistantMessage),
       interrupted: data.dec(_f$interrupted),
       contextOverview: data.dec(_f$contextOverview),
+      awaitsConfirmation: data.dec(_f$awaitsConfirmation),
     );
   }
 
@@ -355,6 +364,7 @@ abstract class AgentStatusEntryCopyWith<$R, $In extends AgentStatusEntry, $Out>
     String? lastAssistantMessage,
     bool? interrupted,
     Map<String, dynamic>? contextOverview,
+    bool? awaitsConfirmation,
   });
   AgentStatusEntryCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -393,6 +403,7 @@ class _AgentStatusEntryCopyWithImpl<$R, $Out>
     Object? lastAssistantMessage = $none,
     Object? interrupted = $none,
     Object? contextOverview = $none,
+    bool? awaitsConfirmation,
   }) => $apply(
     FieldCopyWithData({
       if (terminalSessionId != null) #terminalSessionId: terminalSessionId,
@@ -409,6 +420,7 @@ class _AgentStatusEntryCopyWithImpl<$R, $Out>
         #lastAssistantMessage: lastAssistantMessage,
       if (interrupted != $none) #interrupted: interrupted,
       if (contextOverview != $none) #contextOverview: contextOverview,
+      if (awaitsConfirmation != null) #awaitsConfirmation: awaitsConfirmation,
     }),
   );
   @override
@@ -432,6 +444,10 @@ class _AgentStatusEntryCopyWithImpl<$R, $Out>
     ),
     interrupted: data.get(#interrupted, or: $value.interrupted),
     contextOverview: data.get(#contextOverview, or: $value.contextOverview),
+    awaitsConfirmation: data.get(
+      #awaitsConfirmation,
+      or: $value.awaitsConfirmation,
+    ),
   );
 
   @override

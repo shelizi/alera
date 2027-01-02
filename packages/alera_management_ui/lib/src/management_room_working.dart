@@ -9,6 +9,7 @@ import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
 import 'management_room_status_item.dart';
+import 'management_room_chain.dart';
 import 'management_room_waiting.dart';
 import 'management_room_work.dart';
 import 'management_transcript_line.dart';
@@ -51,6 +52,7 @@ class ManagementRoomWorking extends StatefulWidget {
     super.key,
     required this.busy,
     this.questions = const [],
+    this.settledCard,
     this.approvals = const [],
     this.reports = const [],
     this.openBoard,
@@ -71,6 +73,9 @@ class ManagementRoomWorking extends StatefulWidget {
 
   /// What waits for the user comes first, also when nobody works.
   final List<ManagementRoomWaitingQuestion> questions;
+
+  /// The card of a question that no longer waits, to look back at it.
+  final Widget? Function(String id)? settledCard;
   final List<ManagementRoomWaitingApproval> approvals;
   final List<ManagementRoomReport> reports;
 
@@ -99,8 +104,19 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
   /// The one kind the open list shows, or null for all.
   _Part? _only;
 
-  /// The question whose card shows in the list.
-  String? _answering;
+  /// The question whose card shows in the list, and the ones around it.
+  final _chain = ManagementRoomQuestionChain();
+
+  List<String> get _waitingIds => [
+    for (final one in widget.questions)
+      if (one.card != null) one.message.id,
+  ];
+
+  @override
+  void didUpdateWidget(ManagementRoomWorking old) {
+    super.didUpdateWidget(old);
+    _chain.update(_waitingIds);
+  }
 
   @override
   void initState() {
@@ -288,9 +304,14 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
         _only == null ||
         _only == part ||
         (_only == _Part.review && part.reported);
-    final answering =
-        shows(_Part.waiting) &&
-        questions.any((one) => one.message.id == _answering);
+    final current = _chain.current;
+    final cards = {for (final one in questions) one.message.id: one.card};
+    // A settled one that is not loaded any more is left out.
+    final chain = [
+      for (final id in _chain.ids)
+        if (cards[id] != null || widget.settledCard?.call(id) != null) id,
+    ];
+    final answering = shows(_Part.waiting) && current != null;
     final all = _open && _only == null;
     // What a phone calls the list of one kind, at its top.
     final title = switch (compact ? _only : null) {
@@ -556,14 +577,30 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                           'management-waiting-${question.message.id}',
                         ),
                         question: question,
-                        answering: question.message.id == _answering,
+                        answering: question.message.id == current,
                         touch: widget.touch,
                         onAnswer: () => setState(
-                          () => _answering = question.message.id == _answering
-                              ? null
-                              : question.message.id,
+                          () => _chain.toggle(question.message.id, _waitingIds),
                         ),
                         onOpen: () => _leave(question.open),
+                      ),
+                    if (answering)
+                      Padding(
+                        key: const ValueKey('management-waiting-chain'),
+                        padding: const EdgeInsets.fromLTRB(0, 0, 6, 8),
+                        child: ManagementRoomChainCard(
+                          ids: chain,
+                          current: current,
+                          touch: widget.touch,
+                          onShow: (id) =>
+                              setState(() => _chain.show(id, _waitingIds)),
+                          child: switch (cards[current]) {
+                            final card? => Builder(builder: card),
+                            null =>
+                              widget.settledCard?.call(current) ??
+                                  const SizedBox.shrink(),
+                          },
+                        ),
                       ),
                     for (final approval
                         in shows(_Part.waiting)

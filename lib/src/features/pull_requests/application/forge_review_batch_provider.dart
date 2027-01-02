@@ -15,9 +15,19 @@ class const ForgeReviewSnapshot({
 class const ForgeReviewBatch({
   this.byBranch = const <String, ForgeReviewSnapshot>{},
   this.byNumber = const <int, ForgeReviewSnapshot>{},
+  this.failedBranches = const <String>{},
+  this.failedNumbers = const <int>{},
+  this.failure,
 }) {
   final Map<String, ForgeReviewSnapshot> byBranch;
   final Map<int, ForgeReviewSnapshot> byNumber;
+
+  /// Lookups that did not come back, so nothing is known about them now.
+  final Set<String> failedBranches;
+  final Set<int> failedNumbers;
+
+  /// Why the first of them failed.
+  final Object? failure;
 }
 
 /// Optional fast path for forge implementations that can retrieve multiple

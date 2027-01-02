@@ -57,6 +57,8 @@ pub struct Observation {
     pub target: Target,
     pub repository: String,
     pub summary: Option<Summary>,
+    /// The last read failed, so this is what was known before it.
+    pub stale: bool,
 }
 
 pub type Snapshot = HashMap<PathBuf, Observation>;
@@ -278,6 +280,60 @@ fn batch_query(branches: &[String], previous: &[u64]) -> String {
     format!("query({variables}){{repository(owner:$owner,name:$name){{{body}}}}} fragment Status on PullRequest{{number state isDraft headRefName headRefOid headRepository{{nameWithOwner}} commits(last:1){{nodes{{commit{{statusCheckRollup{{state}}}}}}}}}}")
 }
 
+/// The limit of Classic, whose commands go through `cmd.exe`.
+const MAX_COMMAND_LENGTH: usize = 8000;
+/// Room for the resolved path of `gh`, the fixed arguments and the repository.
+const COMMAND_OVERHEAD: usize = 450;
+const MAX_TARGETS_PER_REQUEST: usize = 32;
+
+fn command_length(branches: &[String], previous: &[u64]) -> usize {
+    let argument = |text: &str| text.encode_utf16().count() + text.matches('"').count() + 3;
+    let flag = argument("-f");
+    let mut length = COMMAND_OVERHEAD + flag + argument(&format!("query={}", batch_query(branches, previous)));
+    for (index, branch) in branches.iter().enumerate() {
+        length += flag + argument(&format!("branch{index}={branch}"));
+    }
+    for (index, number) in previous.iter().enumerate() {
+        length += flag + argument(&format!("number{index}={number}"));
+    }
+    length
+}
+
+fn branches_and_numbers(repo: &str, group: &[&Target], old: &Snapshot) -> (Vec<String>, Vec<u64>) {
+    let branches = group.iter().map(|t| t.branch.clone()).collect::<BTreeSet<_>>().into_iter().collect();
+    let previous = group.iter().filter_map(|t| old.get(&t.path))
+        .filter(|o| o.repository == repo && group.iter().any(|t| **t == o.target))
+        .filter_map(|o| o.summary.as_ref().map(|s| s.number)).collect::<BTreeSet<_>>().into_iter().collect();
+    (branches, previous)
+}
+
+/// Targets asked together, by how long their command gets. One that is too long
+/// by itself goes alone, so that only it fails.
+fn request_groups<'a>(repo: &str, targets: &[&'a Target], old: &Snapshot) -> Vec<Vec<&'a Target>> {
+    let mut groups = Vec::new();
+    let mut current: Vec<&Target> = Vec::new();
+    for &target in targets {
+        current.push(target);
+        let (branches, previous) = branches_and_numbers(repo, &current, old);
+        if current.len() > 1
+            && (current.len() > MAX_TARGETS_PER_REQUEST
+                || command_length(&branches, &previous) > MAX_COMMAND_LENGTH)
+        {
+            current.pop();
+            groups.push(std::mem::replace(&mut current, vec![target]));
+        }
+    }
+    if !current.is_empty() {
+        groups.push(current);
+    }
+    groups
+}
+
+fn keep_as_stale(updates: &mut Snapshot, target: &Target, repo: &str, old: &Snapshot) {
+    let Some(prior) = old.get(&target.path).filter(|o| o.target == *target && o.repository == repo) else { return; };
+    updates.insert(target.path.clone(), Observation { stale: true, ..prior.clone() });
+}
+
 fn run_graphql_query(
     repository: &str,
     query: &str,
@@ -345,7 +401,7 @@ pub fn list_pull_requests(
 }
 
 pub struct Refresh {
-    /// Only successful reads replace prior observations.
+    /// A failed read only marks the prior observation as stale.
     pub updates: Snapshot,
     pub errors: usize,
     pub repositories: usize,
@@ -358,17 +414,22 @@ pub fn refresh(targets: &[Target], old: &Snapshot) -> Refresh {
     for (root, targets) in groups {
         let Some(repo) = repository(&root) else { continue; };
         result.repositories += 1;
-        // Each GraphQL request has bounded aliases. Normally one per repo.
-        for group in targets.chunks(32) {
-            let branches: Vec<String> = group.iter().map(|t| t.branch.clone()).collect::<BTreeSet<_>>().into_iter().collect();
-            let previous: Vec<u64> = group.iter().filter_map(|t| old.get(&t.path))
-                .filter(|o| o.repository == repo && group.iter().any(|t| **t == o.target))
-                .filter_map(|o| o.summary.as_ref().map(|s| s.number)).collect::<BTreeSet<_>>().into_iter().collect();
-            let Ok(data) = request(&repo,&branches,&previous) else { result.errors += 1; continue; };
+        // Each GraphQL request has bounded aliases and a bounded command line.
+        for group in request_groups(&repo, &targets, old) {
+            let (branches, previous) = branches_and_numbers(&repo, &group, old);
+            let Ok(data) = request(&repo,&branches,&previous) else {
+                result.errors += 1;
+                for target in &group { keep_as_stale(&mut result.updates, target, &repo, old); }
+                continue;
+            };
             for target in group {
                 let index = branches.iter().position(|branch| *branch == target.branch).unwrap();
                 let key = format!("b{index}");
-                let Some(nodes) = data[&key]["nodes"].as_array() else { result.errors += 1; continue; };
+                let Some(nodes) = data[&key]["nodes"].as_array() else {
+                    result.errors += 1;
+                    keep_as_stale(&mut result.updates, target, &repo, old);
+                    continue;
+                };
                 let mut found = nodes.iter().find_map(|node| summary(node,&repo,&target.branch));
                 if found.is_none() {
                     if let Some(prior) = old.get(&target.path).filter(|o| o.target == **target && o.repository == repo)
@@ -378,7 +439,7 @@ pub fn refresh(targets: &[Target], old: &Snapshot) -> Refresh {
                         }
                     }
                 }
-                result.updates.insert(target.path.clone(), Observation { target: (*target).clone(), repository: repo.clone(), summary: found });
+                result.updates.insert(target.path.clone(), Observation { target: (*target).clone(), repository: repo.clone(), summary: found, stale: false });
             }
         }
     }
@@ -405,7 +466,7 @@ mod tests {
     #[test]
     fn failure_transition_baselines_and_deduplicates() {
         let target = Target { root:"repo".into(),path:"workspace".into(),branch:"feature".into() };
-        let observation = |rollup| Observation {target:target.clone(),repository:"owner/repo".into(),summary:summary(&node("OPEN",rollup),"owner/repo","feature")};
+        let observation = |rollup| Observation {target:target.clone(),repository:"owner/repo".into(),summary:summary(&node("OPEN",rollup),"owner/repo","feature"),stale:false};
         let running = observation("PENDING"); let failed = observation("FAILURE");
         assert!(!new_failure(None,&failed));
         assert!(new_failure(Some(&running),&failed));
@@ -420,6 +481,39 @@ mod tests {
         let query=batch_query(&["feature/injection".into()],&[12]);
         assert!(query.contains("$branch0:String!") && query.contains("$number0:Int!"));
         assert!(!query.contains("feature/injection"));
+    }
+
+    #[test]
+    fn long_branch_names_are_asked_in_several_commands() {
+        let targets: Vec<Target> = (0..80).map(|index| Target {
+            root: "repo".into(),
+            path: format!("workspace-{index}").into(),
+            branch: format!("feat/{}{index}", "long-".repeat(if index % 2 == 0 { 30 } else { 1 })),
+        }).collect();
+        let all: Vec<&Target> = targets.iter().collect();
+        let groups = request_groups("owner/repo", &all, &Snapshot::new());
+        assert!(groups.len() > 2);
+        assert_eq!(groups.concat(), all);
+        for group in &groups {
+            let (branches, previous) = branches_and_numbers("owner/repo", group, &Snapshot::new());
+            assert!(group.len() <= MAX_TARGETS_PER_REQUEST);
+            assert!(command_length(&branches, &previous) <= MAX_COMMAND_LENGTH);
+        }
+    }
+
+    #[test]
+    fn a_failed_read_keeps_the_prior_status_as_stale() {
+        let target = Target { root:"repo".into(),path:"workspace".into(),branch:"feature".into() };
+        let prior = Observation { target:target.clone(),repository:"owner/repo".into(),
+            summary:summary(&node("OPEN","SUCCESS"),"owner/repo","feature"),stale:false };
+        let old = Snapshot::from([(target.path.clone(), prior)]);
+        let mut updates = Snapshot::new();
+        keep_as_stale(&mut updates, &target, "owner/repo", &old);
+        assert!(updates[&target.path].stale);
+        assert_eq!(updates[&target.path].summary, old[&target.path].summary);
+        updates.clear();
+        keep_as_stale(&mut updates, &target, "other/repo", &old);
+        assert!(updates.is_empty());
     }
 
     #[test]

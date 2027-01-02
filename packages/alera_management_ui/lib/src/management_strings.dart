@@ -885,6 +885,7 @@ const managementStrings = <String, List<String>>{
   'Delete Queued Message': ['刪除排隊訊息', '删除排队消息', '待機中のメッセージを削除'],
   'Delete Schedule': ['刪除排程', '删除计划', 'スケジュールを削除'],
   'Delete Todo': ['刪除待辦', '删除待办', 'ToDo を削除'],
+  'Deleted': ['已刪除', '已删除', '削除しました'],
   'Delivered': ['已送達', '已送达', '配信済み'],
   'Delivered, This Agent Reports No Progress': [
     '已送達，這個 Agent 不回報進度',
@@ -905,7 +906,6 @@ const managementStrings = <String, List<String>>{
   ],
   'Diagram': ['圖表', '图表', '図'],
   'Did Not Start': ['未能啟動', '未能启动', '起動失敗'],
-  'Disable': ['停用', '停用', '無効にする'],
   'Disabled': ['停用', '禁用', '無効'],
   'Discard': ['捨棄', '放弃', '破棄'],
   'Discard All': ['全部捨棄', '全部舍弃', 'すべて破棄'],
@@ -923,6 +923,7 @@ const managementStrings = <String, List<String>>{
   'Docs Keeper': ['文件管理員', '文档管理员', 'ドキュメント担当'],
   'Does Not Report to the Chat': ['不會回報到聊天室', '不会回报到聊天室', 'チャットに報告しません'],
   'Don\'t': ['不要', '不要', 'しない'],
+  'Don\'t Send': ['不要送出', '不发送', '送信しない'],
   'Done': ['完成', '完成', '完了'],
   'Download': ['下載', '下载', 'ダウンロード'],
   'Drawing diagram...': ['正在繪製圖表...', '正在绘制图表...', '図を描画中...'],
@@ -1262,6 +1263,11 @@ const managementStrings = <String, List<String>>{
     '不确定是否已送达。',
     '届いたかどうか不明です。',
   ],
+  'It is not known whether the words arrived. Open the Terminal to look.': [
+    '不確定文字是否送達。請開啟 Terminal 查看。',
+    '不确定文字是否送达。请打开 Terminal 查看。',
+    '内容が届いたかどうかは不明です。Terminal を開いて確認してください。',
+  ],
   'It is not known yet what the other computer offers. Try again.': [
     '還不知道另一台電腦提供哪些專案，請再試一次。',
     '还不知道另一台电脑提供哪些项目，请重试。',
@@ -1540,6 +1546,7 @@ const managementStrings = <String, List<String>>{
   'Next Change': ['下一處修改', '下一处修改', '次の変更'],
   'Next Match': ['下一個結果', '下一个结果', '次の一致'],
   'Next Picture': ['下一張圖片', '下一张图片', '次の画像'],
+  'Next Question': ['下一題', '下一题', '次の質問'],
   'Next: {time}': ['下次：{time}', '下次：{time}', '次回: {time}'],
   'No Agent is ready to use. Install and sign in to one first.': [
     '沒有可用的 Agent，請先安裝並登入。',
@@ -1609,6 +1616,7 @@ const managementStrings = <String, List<String>>{
     '没有空间保存等待中消息的文件，重新加载后会丢失。',
     '送信待ちのファイルを保存する容量がありません。再読み込みすると失われます。',
   ],
+  'No rule matches your search.': ['沒有符合的規則。', '没有符合的规则。', '一致するルールはありません。'],
   'No saved receipt found in this session.': [
     '此對話沒有符合的已儲存回執。',
     '此会话没有匹配的已保存回执。',
@@ -1646,6 +1654,7 @@ const managementStrings = <String, List<String>>{
   'Not Needed': ['不用處理', '无需处理', '対応不要'],
   'Not Sent': ['未送出', '未发送', '未送信'],
   'Not Sent, No Permission': ['沒有權限，未送出', '没有权限，未发送', '権限がないため未送信'],
+  'Not Set': ['未設定', '未设置', '未設定'],
   'Not Signed In': ['尚未登入', '尚未登录', '未ログイン'],
   'Not Started': ['未開始', '未开始', '未着手'],
   'Not Taken Back': ['收回失敗', '收回失败', '取り消せませんでした'],
@@ -1681,6 +1690,7 @@ const managementStrings = <String, List<String>>{
     '无需处理。请不必等这个决定，继续做或结束工作。',
     '対応不要です。この決定を待たずに続けるか、作業を終えてください。',
   ],
+  'Not saved yet.': ['尚未儲存。', '尚未保存。', 'まだ保存されていません。'],
   'Not sent yet: a phone uses this Terminal and has text there that was not sent. The message goes out when that text is sent or the phone leaves the Terminal.':
       [
         '尚未送出：手機正在使用這個終端機，裡面有還沒送出的文字。送出那段文字，或手機離開這個終端機後，就會送出這則訊息。',
@@ -1753,12 +1763,12 @@ const managementStrings = <String, List<String>>{
     'このプロジェクトに関するメッセージはまだありません。',
   ],
   'OK': ['正常', '正常', '正常'],
-  'Offline. It is sent once the connection is back.': [
+  'Offline. Sends when reconnected.': [
     '離線，送出後會在恢復連線時自動送出',
     '离线，发送后会在恢复连接时自动发出',
     'オフラインです。再接続すると自動で送信します',
   ],
-  'Offline. Starting an Agent waits for the connection.': [
+  'Offline. Agent starts on reconnect.': [
     '離線，開新 Agent 要等恢復連線',
     '离线，启动新 Agent 要等恢复连接',
     'オフラインです。Agent の開始は再接続後に行えます',
@@ -1773,7 +1783,7 @@ const managementStrings = <String, List<String>>{
     '离线中。这些消息会等到能连上电脑时发送。',
     'オフラインです。これらのメッセージはコンピューターに接続できるまで待機します。',
   ],
-  'Offline. You can send after reconnecting.': [
+  'Offline. Send after reconnecting.': [
     '離線，恢復連線後可以送出',
     '离线，恢复连接后可以发送',
     'オフラインです。再接続すると送信できます',
@@ -1942,6 +1952,7 @@ const managementStrings = <String, List<String>>{
   'Previous Change': ['上一處修改', '上一处修改', '前の変更'],
   'Previous Match': ['上一個結果', '上一个结果', '前の一致'],
   'Previous Picture': ['上一張圖片', '上一张图片', '前の画像'],
+  'Previous Question': ['上一題', '上一题', '前の質問'],
   'Previous prompt outcome is unknown. Inspect the conversation before retrying.':
       [
         '先前訊息結果未知，請檢查對話後再重試。',
@@ -1958,6 +1969,7 @@ const managementStrings = <String, List<String>>{
     '进行中的进度，不是汇报',
     '作業中の経過（報告ではありません）',
   ],
+  'Project: {value}': ['專案：{value}', '项目：{value}', 'プロジェクト：{value}'],
   'Prompt exceeds the 64 KiB limit.': [
     '訊息超過 64 KiB 上限。',
     '消息超过 64 KiB 上限。',
@@ -1982,6 +1994,11 @@ const managementStrings = <String, List<String>>{
     '目的／指示：{value}',
   ],
   'Question {number}': ['第 {number} 題', '第 {number} 题', '質問 {number}'],
+  'Question {number} of {total}': [
+    '第 {number} 題，共 {total} 題',
+    '第 {number} 题，共 {total} 题',
+    '{total} 件中 {number} 件目',
+  ],
   'Queue Message ({shortcut} to interrupt and send)': [
     '排入訊息（按 {shortcut} 中斷並傳送）',
     '排入消息（按 {shortcut} 中断并发送）',
@@ -2080,8 +2097,16 @@ const managementStrings = <String, List<String>>{
   'Remove Chat': ['移除對話', '移除对话', 'チャットを削除'],
   'Remove Project from Message': ['移除訊息的專案', '移除消息的项目', 'メッセージのプロジェクトを解除'],
   'Remove Recipient': ['移除對象', '移除对象', '宛先を削除'],
+  'Remove This Rule?': ['移除這條規則？', '移除这条规则？', 'このルールを削除しますか？'],
   'Remove from Chat': ['取消納入', '取消纳入', 'チャットから外す'],
   'Remove {name}': ['移除 {name}', '移除 {name}', '{name} を削除'],
+  'Removed "{name}".': ['已移除「{name}」。', '已移除“{name}”。', '「{name}」を削除しました。'],
+  'Removing takes effect at once. Saving or cancelling the settings does not change it.':
+      [
+        '移除會立即生效，不受設定的「儲存」或「取消」影響。',
+        '移除会立即生效，不受设置的“保存”或“取消”影响。',
+        '削除はすぐに反映されます。設定の保存やキャンセルの影響は受けません。',
+      ],
   'Rename': ['重新命名', '重命名', '名前を変更'],
   'Rename Chat': ['重新命名對話', '重命名对话', 'チャットの名前を変更'],
   'Rename session': ['重新命名對話', '重命名会话', 'セッション名を変更'],
@@ -2214,6 +2239,7 @@ const managementStrings = <String, List<String>>{
   'Search': ['搜尋', '搜索', '検索'],
   'Search Messages': ['搜尋訊息', '搜索消息', 'メッセージを検索'],
   'Search Older Messages': ['搜尋更早的訊息', '搜索更早的消息', 'さらに古いメッセージを検索'],
+  'Search Rules': ['搜尋規則', '搜索规则', 'ルールを検索'],
   'Search models…': ['搜尋模型…', '搜索模型…', 'モデルを検索…'],
   'Search or write a model…': ['搜尋或輸入模型…', '搜索或输入模型…', 'モデルを検索または入力…'],
   'Search projects…': ['搜尋專案…', '搜索项目…', 'プロジェクトを検索…'],
@@ -2286,6 +2312,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Sending the wake message…': ['正在送出叫醒訊息…', '正在发送唤醒消息…', '呼び出しメッセージを送信中…'],
   'Sending…': ['傳送中…', '发送中…', '送信中…'],
+  'Sent': ['已送出', '已发送', '送信済み'],
   'Sent, Unconfirmed': ['已送出（未確認）', '已发送（未确认）', '送信済み（未確認）'],
   'Session creation is pending. Retry using the same session ID.': [
     '對話建立尚未確認。重試會使用相同 ID。',
@@ -2603,6 +2630,11 @@ const managementStrings = <String, List<String>>{
     '无法启动 agent，worktree 可能正在使用中。',
     'エージェントを起動できませんでした。worktree が使用中の可能性があります。',
   ],
+  'The Agent did not answer in time. Try again.': [
+    'Agent 沒有及時回應。請再試一次。',
+    'Agent 没有及时响应。请再试一次。',
+    'Agent から時間内に応答がありませんでした。もう一度お試しください。',
+  ],
   'The Agent has not read the messages before this one yet.': [
     'Agent 還沒讀完前面的訊息，讀了就會送出這一則。',
     'Agent 还没读完前面的消息，读了就会发送这一条。',
@@ -2703,6 +2735,11 @@ const managementStrings = <String, List<String>>{
     'Agent 在完成前停止了。',
     'Agent 在完成前停止了。',
     'エージェントが完了前に停止しました。',
+  ],
+  'The Agent stopped before it was ready. Try again.': [
+    'Agent 還沒準備好就停止了。請再試一次。',
+    'Agent 还没准备好就停止了。请再试一次。',
+    'Agent は準備が整う前に停止しました。もう一度お試しください。',
   ],
   'The Agent waits for an answer. The message is sent after that.': [
     'Agent 正在等你回答，之後才會送出這則訊息。',
@@ -2858,6 +2895,11 @@ const managementStrings = <String, List<String>>{
         '执行工作的电脑无法确认它的 Agent 有没有模型 {model}。请查看它的 Terminal。',
         '作業を行うコンピューターは、その Agent にモデル {model} があるか確認できませんでした。その Terminal を確認してください。',
       ],
+  'The connection to the Agent failed. Try again.': [
+    '與 Agent 的連線失敗。請再試一次。',
+    '与 Agent 的连接失败。请再试一次。',
+    'Agent との接続に失敗しました。もう一度お試しください。',
+  ],
   'The conversation of the lead could not be renewed. Try again.': [
     '組長的對話沒有換成，請再試一次。',
     '组长的对话没有换成，请再试一次。',
@@ -2900,6 +2942,12 @@ const managementStrings = <String, List<String>>{
     '无法加载差异。',
     '差分を読み込めませんでした。',
   ],
+  'The editor assistant can only limit Claude Code itself, with Alera\'s tools on. Update Claude Code, or continue in chat.':
+      [
+        '編輯助手只能在開啟 Alera 工具時限制 Claude Code 本身。請更新 Claude Code，或改用聊天繼續。',
+        '编辑助手只能在开启 Alera 工具时限制 Claude Code 本身。请更新 Claude Code，或改用聊天继续。',
+        'エディターアシスタントが制限できるのは、Alera のツールを有効にした Claude Code 本体だけです。Claude Code を更新するか、チャットで続けてください。',
+      ],
   'The file changed on the other computer. Refresh the list.': [
     '另一台電腦上的檔案已變更。請重新整理清單。',
     '另一台电脑上的文件已更改。请刷新列表。',
@@ -3046,6 +3094,12 @@ const managementStrings = <String, List<String>>{
     '组长已换新对话',
     'リーダーが新しい会話を始めました',
   ],
+  'The lead stops following "{name}" at once. Cancelling the settings does not bring it back. To bring it back, tell the lead again.':
+      [
+        '組長會立即不再遵守「{name}」，在設定按「取消」也不會恢復。要恢復請再跟組長說一次。',
+        '组长会立即不再遵守“{name}”，在设置按“取消”也不会恢复。要恢复请再跟组长说一次。',
+        'リーダーは「{name}」にすぐ従わなくなります。設定をキャンセルしても元に戻りません。戻すにはリーダーにもう一度伝えてください。',
+      ],
   'The lead switched because its quota ran out.': [
     '組長額度已用完，已切換 Agent。',
     '组长额度已用完，已切换 Agent。',
@@ -3453,10 +3507,10 @@ const managementStrings = <String, List<String>>{
     '其余内容太长，无法显示。',
     '残りは長すぎるため表示できません。',
   ],
-  'The rule could not be disabled. Try again.': [
-    '規則沒有停用成功，請再試一次。',
-    '规则没有停用成功，请再试一次。',
-    'ルールを無効にできませんでした。もう一度お試しください。',
+  'The rule could not be removed. Try again.': [
+    '無法移除這條規則，請再試一次。',
+    '无法移除这条规则，请重试。',
+    'ルールを削除できませんでした。もう一度お試しください。',
   ],
   'The running Alera Host is older than this app. Restart Alera to use Bots.': [
     '執行中的 Alera Host 版本比 App 舊。請重新啟動 Alera 才能使用 Bot。',
@@ -3511,6 +3565,12 @@ const managementStrings = <String, List<String>>{
     '唤醒消息可能没送到，请用“立刻派”。',
     '呼び出しが届いていない可能性があります。「今すぐ依頼」を使ってください。',
   ],
+  'The words could not be sent. Open the Terminal to look.': [
+    '無法送出文字。請開啟 Terminal 查看。',
+    '无法发送文字。请打开 Terminal 查看。',
+    '内容を送信できませんでした。Terminal を開いて確認してください。',
+  ],
+  'The words were not sent.': ['文字沒有送出。', '文字未发送。', '内容は送信されませんでした。'],
   'The work changed meanwhile. Look at it again.': [
     '這期間工作有變動，請重新查看。',
     '这期间工作有变动，请重新查看。',
@@ -4319,6 +4379,7 @@ const managementStrings = <String, List<String>>{
         'この分数のあいだリクエストがないと確認します。キャッシュ時間が不明な Agent は初期状態でオフです。',
       ],
   'Words in a message': ['訊息中的文字', '消息中的文字', 'メッセージ内の言葉'],
+  'Words to Send': ['要送出的文字', '要发送的文字', '送信する内容'],
   'Work Given': ['已派工', '已派工', '依頼済み'],
   'Work from another computer: {title}': [
     '來自另一台電腦的工作：{title}',
@@ -4364,6 +4425,11 @@ const managementStrings = <String, List<String>>{
     '{duration} 実行中',
   ],
   'Working…': ['工作中…', '工作中…', '作業中…'],
+  'Worktree: {value}': [
+    'Worktree：{value}',
+    'Worktree：{value}',
+    'Worktree：{value}',
+  ],
   'Write @ to choose a Bot or a worker. Work they start and finish appears here.':
       [
         '輸入 @ 選擇 Bot 或 worker。開始和完成的工作會顯示在這裡。',
@@ -4655,6 +4721,7 @@ const managementStrings = <String, List<String>>{
     '完了したツール呼び出し {count} 件',
   ],
   '{count} failed': ['{count} 個失敗', '{count} 个失败', '{count} 件失敗'],
+  '{count} in Force': ['{count} 條', '{count} 条', '{count} 件'],
   '{count} min': ['{count} 分鐘', '{count} 分钟', '{count} 分'],
   '{count} more files are not listed.': [
     '還有 {count} 個檔案沒有列出。',
@@ -4829,6 +4896,27 @@ const managementStrings = <String, List<String>>{
     '上下文剩余 {percent}%，已使用 {used}／{size} tokens',
     'コンテキスト残り {percent}%、{used}／{size} トークン使用済み',
   ],
+  '{program} did not say its version in time. Try again in a moment.': [
+    '{program} 沒有及時回報版本。請稍後再試一次。',
+    '{program} 没有及时报告版本。请稍后再试一次。',
+    '{program} が時間内にバージョンを返しませんでした。しばらくしてからもう一度お試しください。',
+  ],
+  '{program} does not start. Install it again, then try again.': [
+    '{program} 無法啟動。請重新安裝後再試一次。',
+    '{program} 无法启动。请重新安装后再试一次。',
+    '{program} を起動できません。再インストールしてからもう一度お試しください。',
+  ],
+  '{program} was not found on this computer. Install it, then try again.': [
+    '這台電腦找不到 {program}。請安裝後再試一次。',
+    '这台电脑找不到 {program}。请安装后再试一次。',
+    'このコンピューターに {program} が見つかりません。インストールしてからもう一度お試しください。',
+  ],
+  '{program} {found} is too old. Update it to {needed} or newer, then try again.':
+      [
+        '{program} {found} 版本太舊。請更新到 {needed} 以上再試一次。',
+        '{program} {found} 版本太旧。请更新到 {needed} 以上再试一次。',
+        '{program} {found} は古すぎます。{needed} 以上に更新してからもう一度お試しください。',
+      ],
   '{status} · {count} event': [
     '{status} · {count} 個事件',
     '{status} · {count} 个事件',

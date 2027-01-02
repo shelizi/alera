@@ -61,7 +61,13 @@ class ManagementConfirmButtons extends StatelessWidget {
     this.onWrite,
     this.sending = false,
     this.touch = false,
+    this.agreeLabel = 'Agree',
+    this.refuseLabel,
   });
+  final String agreeLabel;
+
+  /// Null keeps the usual words.
+  final String? refuseLabel;
   final VoidCallback? onAgree;
   final VoidCallback? onRefuse;
 
@@ -81,7 +87,7 @@ class ManagementConfirmButtons extends StatelessWidget {
       children: [
         ManagementMainButton(
           key: const Key('management-room-agree'),
-          label: sending ? 'Sending…' : 'Agree',
+          label: sending ? 'Sending…' : agreeLabel,
           icon: Icons.check,
           color: ManagementColors.mine,
           touch: touch,

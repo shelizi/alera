@@ -115,9 +115,9 @@ impl NativeManagementPanel {
             },
             request,
             NOT_ANSWERED,
-            move |panel, sent, _| {
+            move |panel, sent, cx| {
                 if sent.is_some() {
-                    panel.question_is_done(&id);
+                    panel.question_is_done(&id, cx);
                     // Above the chat, everything below stays where it is.
                     if panel.rooms.peek.is_none() && !listed {
                         panel.rooms.reader.follow(&panel.rooms.rows);
@@ -478,6 +478,9 @@ impl NativeManagementPanel {
                 }
                 card = card.children(self.own_answer(message, asked, at, own.get(at), listed, cx));
             }
+        }
+        if let Some(agent) = &asked.agent {
+            card = card.child(self.question_agent(message, agent, place, cx));
         }
         card = card.children(self.answered_by(message, asked, peeked, cx));
         if asked.open {

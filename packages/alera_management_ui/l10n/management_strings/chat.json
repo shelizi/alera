@@ -404,6 +404,11 @@
     "删除排队消息",
     "待機中のメッセージを削除"
   ],
+  "Deleted": [
+    "已刪除",
+    "已删除",
+    "削除しました"
+  ],
   "Details": [
     "詳細資料",
     "详细信息",
@@ -1499,6 +1504,11 @@
     "Agent 请求批准，请到聊天室回复。",
     "Agent が承認を求めています。チャットで回答してください。"
   ],
+  "The Agent did not answer in time. Try again.": [
+    "Agent 沒有及時回應。請再試一次。",
+    "Agent 没有及时响应。请再试一次。",
+    "Agent から時間内に応答がありませんでした。もう一度お試しください。"
+  ],
   "The Agent is stopped at a quota menu. Close the menu in its Terminal; Alera never chooses upgrade or model options.": [
     "Agent 停在額度選單。請在它的終端機關閉選單；Alera 不會自動選擇升級或換模型選項。",
     "Agent 停在额度菜单。请在它的终端关闭菜单；Alera 不会自动选择升级或换模型选项。",
@@ -1524,6 +1534,11 @@
     "agent 只发来部分细节。请看过内容再允许一次。不能永久允许。",
     "agent から詳細の一部しか届いていません。内容を確認してから一度だけ許可してください。常に許可はできません。"
   ],
+  "The Agent stopped before it was ready. Try again.": [
+    "Agent 還沒準備好就停止了。請再試一次。",
+    "Agent 还没准备好就停止了。请再试一次。",
+    "Agent は準備が整う前に停止しました。もう一度お試しください。"
+  ],
   "The active session checkpoints automatically.": [
     "使用中的工作階段會自動建立檢查點。",
     "使用中的会话会自动创建检查点。",
@@ -1539,6 +1554,11 @@
     "电脑目前无法绘制图表。",
     "現在コンピューターで図を描画できません。"
   ],
+  "The connection to the Agent failed. Try again.": [
+    "與 Agent 的連線失敗。請再試一次。",
+    "与 Agent 的连接失败。请再试一次。",
+    "Agent との接続に失敗しました。もう一度お試しください。"
+  ],
   "The details are incomplete, so allowing is off. Reject or cancel, then ask the Agent to try again.": [
     "細節不完整，所以不能允許。請拒絕或取消，再請 agent 重試。",
     "细节不完整，所以不能允许。请拒绝或取消，再请 agent 重试。",
@@ -1548,6 +1568,11 @@
     "細節已改變或前後不一致，所以不能允許。請拒絕或取消，再請 agent 重試。",
     "细节已改变或前后不一致，所以不能允许。请拒绝或取消，再请 agent 重试。",
     "詳細が変更されたか一致しないため、許可できません。拒否またはキャンセルして、agent に再試行を依頼してください。"
+  ],
+  "The editor assistant can only limit Claude Code itself, with Alera's tools on. Update Claude Code, or continue in chat.": [
+    "編輯助手只能在開啟 Alera 工具時限制 Claude Code 本身。請更新 Claude Code，或改用聊天繼續。",
+    "编辑助手只能在开启 Alera 工具时限制 Claude Code 本身。请更新 Claude Code，或改用聊天继续。",
+    "エディターアシスタントが制限できるのは、Alera のツールを有効にした Claude Code 本体だけです。Claude Code を更新するか、チャットで続けてください。"
   ],
   "The file could not be read.": [
     "無法讀取檔案。",
@@ -2183,6 +2208,26 @@
     "上下文剩餘 {percent}%，已使用 {used}／{size} tokens",
     "上下文剩余 {percent}%，已使用 {used}／{size} tokens",
     "コンテキスト残り {percent}%、{used}／{size} トークン使用済み"
+  ],
+  "{program} did not say its version in time. Try again in a moment.": [
+    "{program} 沒有及時回報版本。請稍後再試一次。",
+    "{program} 没有及时报告版本。请稍后再试一次。",
+    "{program} が時間内にバージョンを返しませんでした。しばらくしてからもう一度お試しください。"
+  ],
+  "{program} does not start. Install it again, then try again.": [
+    "{program} 無法啟動。請重新安裝後再試一次。",
+    "{program} 无法启动。请重新安装后再试一次。",
+    "{program} を起動できません。再インストールしてからもう一度お試しください。"
+  ],
+  "{program} was not found on this computer. Install it, then try again.": [
+    "這台電腦找不到 {program}。請安裝後再試一次。",
+    "这台电脑找不到 {program}。请安装后再试一次。",
+    "このコンピューターに {program} が見つかりません。インストールしてからもう一度お試しください。"
+  ],
+  "{program} {found} is too old. Update it to {needed} or newer, then try again.": [
+    "{program} {found} 版本太舊。請更新到 {needed} 以上再試一次。",
+    "{program} {found} 版本太旧。请更新到 {needed} 以上再试一次。",
+    "{program} {found} は古すぎます。{needed} 以上に更新してからもう一度お試しください。"
   ],
   "{status} · {count} event": [
     "{status} · {count} 個事件",

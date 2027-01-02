@@ -10,6 +10,7 @@ import 'management_close_question.dart';
 import 'management_localizations.dart';
 import 'management_message_rows.dart';
 import 'management_reminder_lines.dart';
+import 'management_room_origin.dart';
 import 'management_tool_detail_view.dart';
 import 'management_tool_line.dart';
 import 'management_transcript_line.dart';
@@ -305,6 +306,18 @@ Widget buildManagementMessageRow(
         attachments: message.attachments,
         project: message.project?.name,
         editorContext: message.editorContext,
+        room: !message.fromRoom
+            ? null
+            : ManagementRoomOrigin(
+                lead: message.roomLead,
+                sent: message.sent ?? message.text,
+                open: openPrompts.contains('$key:room'),
+                onOpen: (value) => toggleRow(value, () {
+                  value
+                      ? _remember(openPrompts, '$key:room')
+                      : openPrompts.remove('$key:room');
+                }),
+              ),
         actions: [
           if (branches)
             (

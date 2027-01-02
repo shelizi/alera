@@ -78,6 +78,27 @@ extension _RoomViewWork on _ManagementRoomViewState {
     return sent;
   }
 
+  VoidCallback? _askedTerminal(ManagementRoomMessage message) =>
+      switch (message.question?.agent) {
+        final agent? when widget.openWorker != null => () => unawaited(
+          _openWorker(agent.terminal),
+        ),
+        _ => null,
+      };
+
+  /// A question that is settled, to look back at. It takes no press.
+  Widget? _settledCard(String id) {
+    final message = _rooms.message(id);
+    final asked = message?.question;
+    if (message == null || asked == null) return null;
+    return ManagementRoomQuestionCard(
+      asked: asked,
+      choices: widget.memory.roomChoices(message.id, asked.items.length),
+      touch: widget.touch,
+      onOpenTerminal: _askedTerminal(message),
+    );
+  }
+
   /// What Bots and Agents asked. The card in the list has the same choices as
   /// the one in the chat.
   List<ManagementRoomWaitingQuestion> _questions() => [
@@ -106,6 +127,10 @@ extension _RoomViewWork on _ManagementRoomViewState {
                     ? null
                     : (approved) =>
                           _rooms.resolveBotCreation(message, approved),
+                onSendToAgent: message.question!.agent?.send == null
+                    ? null
+                    : () => _rooms.sendToAgent(message),
+                onOpenTerminal: _askedTerminal(message),
                 onDismiss:
                     message.question!.botCreation == null &&
                         _rooms.canDismiss(message)

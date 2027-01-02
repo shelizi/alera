@@ -10,6 +10,7 @@ import 'management_editor_context_card.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
+import 'management_room_origin.dart';
 import 'management_text_reveal.dart';
 import 'management_transcript_line.dart';
 import 'management_web_links.dart';
@@ -154,8 +155,12 @@ class ManagementUserBubble extends StatelessWidget {
     this.project,
     this.actions = const [],
     this.editorContext,
+    this.room,
   });
   final ManagementEditorContext? editorContext;
+
+  /// Set for a message of the group chat.
+  final ManagementRoomOrigin? room;
   final String text;
   final bool touch;
 
@@ -232,12 +237,14 @@ class ManagementUserBubble extends StatelessWidget {
         ),
       ),
     );
-    final bubble = attachments.isEmpty && editorContext == null
+    final bubble = attachments.isEmpty && editorContext == null && room == null
         ? words
         : Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              if (room case final room?)
+                ManagementRoomOriginTag(room, touch: touch),
               if (editorContext case final attached?)
                 ManagementEditorContextCard(attached),
               if (attachments.isNotEmpty)

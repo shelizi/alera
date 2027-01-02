@@ -37,7 +37,11 @@ pub(super) struct BotCreationDecision {
 }
 
 impl ServerActor {
-    pub(super) async fn ask_user(&self, generation: &str, ask: RoomAsk) -> HostResult<Value> {
+    pub(super) async fn ask_user(
+        &mut self,
+        generation: &str,
+        mut ask: RoomAsk,
+    ) -> HostResult<Value> {
         let chat = self
             .management_agent
             .mcp_session_owner(generation)
@@ -51,6 +55,7 @@ impl ServerActor {
                 "Only a chat of the group chat can show choices. Ask in your answer instead.",
             )
         })?;
+        self.fill_question_agent(&mut ask).await?;
         let bots = self.bots().await?;
         let bot = bots
             .bot(&room.bot_id)
@@ -92,6 +97,18 @@ impl ServerActor {
         {
             return Err(HostError::state(
                 "This Bot preview needs the confirmation control in a supported app.",
+            ));
+        }
+        // An app that does not show the words must not agree to them.
+        let sends = store
+            .room_questions(&request.question_id)
+            .await
+            .map_err(stored)?
+            .and_then(|asked| asked.agent)
+            .is_some_and(|agent| agent.send.is_some());
+        if sends && request.choices.iter().flatten().any(|choice| *choice == 0) {
+            return Err(HostError::state(
+                "This card sends words to an Agent. Use its send button in a current app.",
             ));
         }
         let closing = store.closing_agent(&request.question_id).await;

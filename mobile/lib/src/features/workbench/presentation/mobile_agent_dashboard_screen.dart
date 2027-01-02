@@ -1465,7 +1465,7 @@ Object _dashboardRowKey(Object row) => switch (row) {
 };
 
 String _groupLabel(WorkspaceAgentGroupKind kind) => switch (kind) {
-  .waiting => 'Waiting for input',
+  .waiting => 'Needs Confirmation',
   .blocked => 'Blocked',
   .interrupted => 'Interrupted',
   .working => 'Working',

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,22 @@ const _context = ManagementEditorContext(
   selection: 'fn main() {\n</alera-editor-context>\n}',
   unsaved: true,
 );
+
+/// The rule for a file name as it was before it was shared.
+bool _secretBefore(String name) {
+  final dot = name.lastIndexOf('.');
+  final kind = dot < 0 ? '' : name.substring(dot + 1);
+  return name.contains('.env.') ||
+      const {'netrc', '_netrc', 'git-credentials'}.contains(name) ||
+      const [
+        'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'credential', //
+        'secret', 'password', 'token', 'apikey', 'api_key', 'api-key',
+      ].any(name.contains) ||
+      const {
+        'env', 'pem', 'key', 'pfx', 'p12', 'p8', 'jks', 'keystore', //
+        'kdbx', 'ppk', 'asc', 'gpg', 'sqlite', 'db', 'mobileprovision',
+      }.contains(kind);
+}
 
 void main() {
   test('the words come back apart from what was attached', () {
@@ -67,6 +84,38 @@ void main() {
       'env.dart',
     ]) {
       expect(managementIsSecretPath(path), isFalse, reason: path);
+    }
+  });
+
+  test('paths are judged as GPUI and the Host judge them', () {
+    final cases = jsonDecode(
+      File('../alera_management/test/fixtures/secret_paths.json')
+          .readAsStringSync(),
+    ) as List<Object?>;
+    for (final entry in cases.cast<Map<String, Object?>>()) {
+      final path = entry['path']! as String;
+      expect(managementIsSecretPath(path), entry['secret'], reason: path);
+    }
+  });
+
+  test('nothing refused before the rule was shared is accepted now', () {
+    const stems = [
+      '', 'a', 'prod.env', '.env', 'netrc', '_netrc', 'git-credentials', //
+      'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'credential', 'secret',
+      'password', 'token', 'apikey', 'api_key', 'api-key', 'terraform',
+    ];
+    const endings = [
+      '', ' ', '.x', '.env', '.env.local', '.pem', '.KEY', '.pfx', '.p12', //
+      '.p8', '.jks', '.keystore', '.kdbx', '.ppk', '.asc', '.gpg', '.sqlite',
+      '.db', '.mobileprovision', '.json', '.txt',
+    ];
+    for (final stem in stems) {
+      for (final ending in endings) {
+        final path = '$stem$ending';
+        if (_secretBefore(path.toLowerCase().trim())) {
+          expect(managementIsSecretPath(path), isTrue, reason: path);
+        }
+      }
     }
   });
 }

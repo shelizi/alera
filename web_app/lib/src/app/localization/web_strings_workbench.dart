@@ -577,6 +577,7 @@ const workbenchStrings = <String, List<String>>{
   ],
   'View Diff': ['檢視 Diff', '查看 Diff', 'Diff を表示'],
   'View Options': ['檢視選項', '视图选项', '表示オプション'],
+  'Needs Confirmation': ['待確認', '待确认', '要確認'],
   'Waiting for input': ['等待輸入', '等待输入', '入力待ち'],
   'Weekly': ['每週', '每周', '週間'],
   'Weekly Fable': ['每週 Fable', '每周 Fable', '週間 Fable'],

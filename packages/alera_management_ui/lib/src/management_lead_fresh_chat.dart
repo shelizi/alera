@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'management_localizations.dart';
 import 'management_rooms_controller.dart';
+import 'management_standing_rules.dart';
 
 const _waits = {
   'busy': 'the lead to finish its work',
@@ -170,11 +171,15 @@ class ManagementFreshChatSettings extends StatelessWidget {
     super.key,
     required this.rooms,
     required this.onSource,
+    required this.sourceBlocked,
   });
   final ManagementRoomsController rooms;
 
   /// Opens the message a rule comes from.
   final void Function(String message) onSource;
+
+  /// Whether leaving the settings now would lose what was entered there.
+  final bool Function() sourceBlocked;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -281,40 +286,11 @@ class ManagementFreshChatSettings extends StatelessWidget {
             ),
           ),
           const Divider(),
-          const ManagementText('Standing Rules'),
-          if (fresh.rules.isEmpty)
-            const ManagementText('The lead has recorded no rules yet.'),
-          for (final rule in fresh.rules)
-            ListTile(
-              key: Key('management-lead-rule-${rule.id}'),
-              contentPadding: EdgeInsets.zero,
-              title: Text(rule.text),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    [
-                      rule.topic,
-                      if (rule.createdAt case final at?)
-                        MaterialLocalizations.of(context)
-                            .formatShortDate(at.toLocal()),
-                    ].join(' · '),
-                  ),
-                  TextButton(
-                    key: Key('management-lead-rule-source-${rule.id}'),
-                    onPressed: () => onSource(rule.sourceMessageId),
-                    child: const ManagementText('Source Message'),
-                  ),
-                ],
-              ),
-              trailing: TextButton(
-                key: Key('management-lead-rule-off-${rule.id}'),
-                onPressed: free
-                    ? () => unawaited(rooms.setFreshChat('retireRule', rule.id))
-                    : null,
-                child: const ManagementText('Disable'),
-              ),
-            ),
+          ManagementStandingRulesRow(
+            rooms: rooms,
+            onSource: onSource,
+            sourceBlocked: sourceBlocked,
+          ),
         ],
       );
     },

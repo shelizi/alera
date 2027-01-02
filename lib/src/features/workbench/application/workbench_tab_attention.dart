@@ -18,7 +18,7 @@ WorkbenchTabAttention workbenchTabAttention({
   if (entry == null) {
     return WorkbenchTabAttention.none;
   }
-  return switch (entry.state) {
+  return switch (entry.shownState) {
     AgentStatusState.waiting => WorkbenchTabAttention.agentWaiting,
     AgentStatusState.blocked => WorkbenchTabAttention.agentBlocked,
     AgentStatusState.done when !completionAcknowledged =>

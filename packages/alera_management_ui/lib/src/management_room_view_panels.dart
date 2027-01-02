@@ -64,11 +64,26 @@ extension _RoomViewPanels on _ManagementRoomViewState {
               _expandedTodoId = _expandedTodoId == id ? null : id;
             });
           },
-          itemNote: (index, _) => managementTodoNote(context, todos[index]),
+          itemNote: (index, _) => _rooms.deletingTodo(todos[index].id)
+              ? managementText(context, 'Deleted')
+              : managementTodoNote(context, todos[index]),
           itemTrailing: _mayWrite
               ? (index, _) {
                   final todo = todos[index];
                   final done = todo.status == .completed;
+                  if (_rooms.deletingTodo(todo.id)) {
+                    return TextButton.icon(
+                      key: Key('management-todo-undo-${todo.id}'),
+                      onPressed: () => _rooms.undoDeleteTodo(todo.id),
+                      style: TextButton.styleFrom(
+                        minimumSize: Size(0, widget.touch ? 44 : 24),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.undo, size: 14),
+                      label: const ManagementText('Undo'),
+                    );
+                  }
                   final others = <_TodoAction>[
                     (
                       key: 'management-todo-up-${todo.id}',
@@ -95,7 +110,7 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                     key: 'management-todo-delete-${todo.id}',
                     icon: Icons.delete_outline,
                     label: 'Delete Todo',
-                    run: () => unawaited(_rooms.deleteTodo(todo.id)),
+                    run: () => _rooms.deleteTodo(todo.id),
                   );
                   final toggle = action(
                     'management-todo-toggle-${todo.id}',
@@ -125,6 +140,8 @@ extension _RoomViewPanels on _ManagementRoomViewState {
                                   other.run,
                                 ),
                               toggle,
+                              // Kept apart, so a slip does not delete.
+                              const SizedBox(width: 12),
                               action(
                                 delete.key,
                                 delete.icon,
@@ -262,19 +279,22 @@ extension _RoomViewPanels on _ManagementRoomViewState {
     );
   }
 
-  bool _narrow(BoxConstraints header) => widget.touch && header.maxWidth < 330;
+  /// Below this a phone or a narrow web page keeps only the search and the
+  /// filters in use in sight. The rest is in one menu.
+  static const _foldedHeaderWidth = 600.0;
 
-  Widget _header(BuildContext context) {
+  Widget _headerLabel(IconData icon, String label, {Color? color}) {
     final theme = Theme.of(context);
-    final lead = _rooms.leadName;
-    final worktrees = _rooms.worktrees;
-    final chosen = _rooms.worktree;
-    Widget button(IconData icon, String label) => Padding(
+    return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
+          Icon(
+            icon,
+            size: 14,
+            color: color ?? theme.colorScheme.onSurfaceVariant,
+          ),
           const SizedBox(width: 4),
           Flexible(
             child: Text(
@@ -287,6 +307,175 @@ extension _RoomViewPanels on _ManagementRoomViewState {
         ],
       ),
     );
+  }
+
+  ManagementProjectFilter _projectFilter({Key? key, required Widget child}) =>
+      ManagementProjectFilter(
+        key: key,
+        tooltip: managementText(context, 'Show one project only'),
+        projects: [
+          for (final room in [..._rooms.rooms, ..._rooms.remoteRooms])
+            (id: room.projectId, name: room.name, unread: room.unread),
+        ],
+        chosen: _rooms.project ?? '',
+        touch: widget.touch,
+        onChosen: _rooms.open,
+        onPairComputer: _pairComputers,
+        child: child,
+      );
+
+  Widget _worktreeFilter(Widget child) {
+    final worktrees = _rooms.worktrees;
+    // The value is wrapped, because a menu ignores a null choice.
+    return PopupMenuButton<(String?,)>(
+      key: const Key('management-room-worktree'),
+      tooltip: managementText(context, 'Filter by worktree'),
+      onSelected: (choice) => _rooms.filter(choice.$1),
+      itemBuilder: (context) => [
+        PopupMenuItem(value: (null,), child: ManagementText('All Worktrees')),
+        for (final worktree in worktrees.entries)
+          PopupMenuItem(value: (worktree.key,), child: Text(worktree.value)),
+      ],
+      child: child,
+    );
+  }
+
+  List<PopupMenuEntry<VoidCallback>> _replyChoices(bool live) {
+    final theme = Theme.of(context);
+    final quiet = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    // A menu is outside the language of a phone, so the words are read here.
+    Widget words(String title, String detail) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(managementText(this.context, title)),
+        Text(managementText(this.context, detail), style: quiet),
+      ],
+    );
+    return [
+      for (final (value, title, detail) in [
+        (
+          false,
+          'Final Answers Only',
+          'Short: one message when an Agent is done.',
+        ),
+        (
+          true,
+          'Show Everything Live',
+          'Everything an Agent says appears while it works.',
+        ),
+      ])
+        CheckedPopupMenuItem(
+          checked: value == live,
+          value: () => unawaited(_rooms.setShowsLive(live: value)),
+          child: words(title, detail),
+        ),
+      if (_rooms.undoes case final undoes?) ...[
+        const PopupMenuDivider(),
+        CheckedPopupMenuItem(
+          key: const Key('management-room-undo'),
+          checked: undoes,
+          value: () => unawaited(_rooms.setUndoes(enabled: !undoes)),
+          child: words(
+            'Undo Sending',
+            'A message waits 3 seconds before it leaves.',
+          ),
+        ),
+      ],
+    ];
+  }
+
+  VoidCallback? get _openLead =>
+      widget.canControl && _rooms.canSaveLead && _rooms.leadName != null
+      ? () => unawaited(
+          showManagementLeadSettings(context, rooms: _rooms).then((source) {
+            if (source != null && mounted) unawaited(_goTo(source));
+          }),
+        )
+      : null;
+
+  String get _leadLabel => managementText(context, 'Lead: {name}', {
+    'name': _rooms.leadName ?? managementText(context, 'Nobody'),
+  });
+
+  Widget _headerMenu() => Builder(
+    builder: (anchor) {
+      final covered = _covered == _Panel.board || _covered == _Panel.agents;
+      return PopupMenuButton<VoidCallback>(
+        key: const Key('management-room-more'),
+        tooltip: managementText(context, 'More Actions'),
+        onSelected: (chosen) => chosen(),
+        icon: const Icon(Icons.more_horiz),
+        iconSize: 18,
+        padding: EdgeInsets.zero,
+        style: IconButton.styleFrom(
+          minimumSize: const Size(40, 40),
+          foregroundColor: covered
+              ? ManagementColors.working
+              : Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+        itemBuilder: (context) {
+          final project = _rooms.project ?? '';
+          final worktrees = _rooms.worktrees;
+          final live = _mayWrite ? _rooms.showsLive : null;
+          return [
+            if (project.isEmpty)
+              PopupMenuItem(
+                key: const Key('management-room-project'),
+                value: () => unawaited(
+                  _projectFilter(child: const SizedBox()).open(anchor),
+                ),
+                child: _headerLabel(
+                  Icons.filter_list,
+                  managementText(context, 'All Projects'),
+                ),
+              ),
+            if (_rooms.worktree == null && worktrees.length > 1) ...[
+              for (final worktree in worktrees.entries)
+                PopupMenuItem(
+                  value: () => _rooms.filter(worktree.key),
+                  child: _headerLabel(
+                    Icons.account_tree_outlined,
+                    worktree.value,
+                  ),
+                ),
+              const PopupMenuDivider(),
+            ],
+            for (final (panel, offer, label) in [
+              (_Panel.board, 'board', 'Board'),
+              (_Panel.agents, 'followAgents', 'Agents in the Chat'),
+            ])
+              if (_rooms.offers(offer))
+                CheckedPopupMenuItem(
+                  key: ValueKey('management-room-panel-${panel.name}'),
+                  checked: _covered == panel,
+                  value: () => _show(_covered == panel ? null : panel),
+                  child: Text(managementText(this.context, label)),
+                ),
+            if (live != null && widget.canControl) ...[
+              const PopupMenuDivider(),
+              ..._replyChoices(live),
+            ],
+            const PopupMenuDivider(),
+            PopupMenuItem(
+              key: const Key('management-room-lead'),
+              enabled: _openLead != null,
+              value: _openLead,
+              child: _headerLabel(Icons.star_outline, _leadLabel),
+            ),
+          ];
+        },
+      );
+    },
+  );
+
+  Widget _header(BuildContext context) {
+    final theme = Theme.of(context);
+    final worktrees = _rooms.worktrees;
+    final chosen = _rooms.worktree;
+    final project = _rooms.project ?? '';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(
@@ -295,204 +484,122 @@ extension _RoomViewPanels on _ManagementRoomViewState {
         ),
       ),
       child: LayoutBuilder(
-        builder: (context, size) => Row(
-          children: [
-            Expanded(
-              child: Row(
-                children: [
-                  if (widget.titled)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: ManagementText(
-                        'Group Chat',
-                        style: theme.textTheme.titleSmall,
-                      ),
-                    ),
-                  Flexible(
-                    child: ManagementProjectFilter(
-                      key: const Key('management-room-project'),
-                      tooltip: managementText(context, 'Show one project only'),
-                      projects: [
-                        for (final room in [
-                          ..._rooms.rooms,
-                          ..._rooms.remoteRooms,
-                        ])
-                          (
-                            id: room.projectId,
-                            name: room.name,
-                            unread: room.unread,
-                          ),
-                      ],
-                      chosen: _rooms.project ?? '',
-                      touch: widget.touch,
-                      onChosen: _rooms.open,
-                      onPairComputer: _pairComputers,
-                      child: button(
-                        Icons.filter_list,
-                        _rooms.ofProject(_rooms.project)?.name ??
-                            managementText(context, 'All Projects'),
-                      ),
-                    ),
-                  ),
-                  if (worktrees.length > 1 || chosen != null)
-                    Flexible(
-                      // The value is wrapped, because a menu ignores a null choice.
-                      child: PopupMenuButton<(String?,)>(
-                        key: const Key('management-room-worktree'),
-                        tooltip: managementText(context, 'Filter by worktree'),
-                        onSelected: (choice) => _rooms.filter(choice.$1),
-                        itemBuilder: (context) => [
-                          PopupMenuItem(
-                            value: (null,),
-                            child: ManagementText('All Worktrees'),
-                          ),
-                          for (final worktree in worktrees.entries)
-                            PopupMenuItem(
-                              value: (worktree.key,),
-                              child: Text(worktree.value),
-                            ),
-                        ],
-                        child: button(
-                          Icons.account_tree_outlined,
-                          worktrees[chosen] ??
-                              managementText(context, 'All Worktrees'),
+        builder: (context, size) {
+          final folded = widget.touch && size.maxWidth < _foldedHeaderWidth;
+          // A filter in use stays in sight, marked, so that nobody takes a
+          // part of the chat for all of it.
+          final mark = folded ? ManagementColors.working : null;
+          Widget tall(Widget child) => folded
+              ? ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  child: Align(widthFactor: 1, heightFactor: 1, child: child),
+                )
+              : child;
+          return Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    if (widget.titled)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: ManagementText(
+                          'Group Chat',
+                          style: theme.textTheme.titleSmall,
                         ),
                       ),
-                    ),
-                ],
-              ),
-            ),
-            if (_rooms.offers('search'))
-              _panelButton(
-                context,
-                _Panel.search,
-                Icons.search,
-                'Search Messages',
-              ),
-            if (_rooms.offers('board'))
-              _panelButton(
-                context,
-                _Panel.board,
-                Icons.view_column_outlined,
-                'Board',
-              ),
-            if (_rooms.offers('followAgents'))
-              _panelButton(
-                context,
-                _Panel.agents,
-                Icons.group_add_outlined,
-                'Agents in the Chat',
-              ),
-            // It stays where it is while the Host is unreachable.
-            if (_rooms.showsLive case final live? when _mayWrite)
-              PopupMenuButton<VoidCallback>(
-                key: const Key('management-room-replies'),
-                enabled: widget.canControl,
-                tooltip: managementText(context, 'How Replies Appear'),
-                onSelected: (change) => change(),
-                itemBuilder: (context) => [
-                  for (final (value, title, detail) in [
-                    (
-                      false,
-                      'Final Answers Only',
-                      'Short: one message when an Agent is done.',
-                    ),
-                    (
-                      true,
-                      'Show Everything Live',
-                      'Everything an Agent says appears while it works.',
-                    ),
-                  ])
-                    CheckedPopupMenuItem(
-                      checked: value == live,
-                      value: () => unawaited(_rooms.setShowsLive(live: value)),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          ManagementText(title),
-                          ManagementText(
-                            detail,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
+                    if (!folded || project.isNotEmpty)
+                      Flexible(
+                        child: _projectFilter(
+                          key: const Key('management-room-project'),
+                          child: tall(
+                            _headerLabel(
+                              Icons.filter_list,
+                              _rooms.ofProject(_rooms.project)?.name ??
+                                  managementText(context, 'All Projects'),
+                              color: mark,
                             ),
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-                  if (_rooms.undoes case final undoes?) ...[
-                    const PopupMenuDivider(),
-                    CheckedPopupMenuItem(
-                      key: const Key('management-room-undo'),
-                      checked: undoes,
-                      value: () =>
-                          unawaited(_rooms.setUndoes(enabled: !undoes)),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const ManagementText('Undo Sending'),
-                          ManagementText(
-                            'A message waits 3 seconds before it leaves.',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
+                    if (chosen != null || !folded && worktrees.length > 1)
+                      Flexible(
+                        child: _worktreeFilter(
+                          tall(
+                            _headerLabel(
+                              Icons.account_tree_outlined,
+                              worktrees[chosen] ??
+                                  managementText(context, 'All Worktrees'),
+                              color: mark,
                             ),
                           ),
-                        ],
+                        ),
                       ),
-                    ),
                   ],
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: Icon(
-                    live ? Icons.stream : Icons.short_text,
-                    size: 16,
-                    color: live
-                        ? ManagementColors.working
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
                 ),
               ),
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: size.maxWidth * (_narrow(size) ? 0.25 : 0.45),
-              ),
-              child: Tooltip(
-                message: managementText(
+              if (_rooms.offers('search'))
+                _panelButton(
                   context,
-                  'Gets messages that name nobody',
+                  _Panel.search,
+                  Icons.search,
+                  'Search Messages',
                 ),
-                child: InkWell(
-                  key: const Key('management-room-lead'),
-                  borderRadius: BorderRadius.circular(4),
-                  onTap: widget.canControl && _rooms.canSaveLead && lead != null
-                      ? () => unawaited(
-                          showManagementLeadSettings(
-                            context,
-                            rooms: _rooms,
-                          ).then((source) {
-                            if (source != null && mounted) {
-                              unawaited(_goTo(source));
-                            }
-                          }),
-                        )
-                      : null,
-                  child: button(
-                    Icons.star_outline,
-                    // The star says it is the lead where the word
-                    // would cut off the name of the filter.
-                    _narrow(size) && lead != null
-                        ? lead
-                        : managementText(context, 'Lead: {name}', {
-                            'name': lead ?? managementText(context, 'Nobody'),
-                          }),
+              if (folded)
+                _headerMenu()
+              else ...[
+                if (_rooms.offers('board'))
+                  _panelButton(
+                    context,
+                    _Panel.board,
+                    Icons.view_column_outlined,
+                    'Board',
+                  ),
+                if (_rooms.offers('followAgents'))
+                  _panelButton(
+                    context,
+                    _Panel.agents,
+                    Icons.group_add_outlined,
+                    'Agents in the Chat',
+                  ),
+                // It stays where it is while the Host is unreachable.
+                if (_rooms.showsLive case final live? when _mayWrite)
+                  PopupMenuButton<VoidCallback>(
+                    key: const Key('management-room-replies'),
+                    enabled: widget.canControl,
+                    tooltip: managementText(context, 'How Replies Appear'),
+                    onSelected: (change) => change(),
+                    itemBuilder: (context) => _replyChoices(live),
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Icon(
+                        live ? Icons.stream : Icons.short_text,
+                        size: 16,
+                        color: live
+                            ? ManagementColors.working
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: size.maxWidth * 0.45),
+                  child: Tooltip(
+                    message: managementText(
+                      context,
+                      'Gets messages that name nobody',
+                    ),
+                    child: InkWell(
+                      key: const Key('management-room-lead'),
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: _openLead,
+                      child: _headerLabel(Icons.star_outline, _leadLabel),
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ],
-        ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }

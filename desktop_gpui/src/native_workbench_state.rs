@@ -16,7 +16,8 @@ pub(super) struct WorkbenchStart {
     pub(super) initial_visibility: ExplorerVisibilityOptions,
     pub(super) initial_native_scrollback_lines: usize,
     pub(super) terminal_engine_ui: native_terminal_engine_ui::TerminalEngineUi,
-    pub(super) initial_terminal_backend: alera_gpui_desktop::ghostty_backend_policy::GhosttyBackendPolicy,
+    pub(super) initial_terminal_backend:
+        alera_gpui_desktop::ghostty_backend_policy::GhosttyBackendPolicy,
     pub(super) open_initial_terminal: bool,
     pub(super) startup_started: Instant,
 }
@@ -211,6 +212,8 @@ pub(super) fn workbench_state(
                 )
             })
             .unwrap_or(0);
+        let page = selected.map_or("", |entry| entry.id);
+        let target = view.catalog_group_position(page, target);
         view.settings_catalog_scroll.scroll_to_item(target);
         cx.notify();
     })
@@ -782,6 +785,7 @@ pub(super) fn workbench_state(
         global_agent_transcript_list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(64.0)),
         global_agent_transcript_message_origin: 0,
         global_agent_transcript_dialog_ticket: 0,
+        open_long_texts: Default::default(),
         global_agent_transcript_before: None,
         global_agent_transcript_busy: false,
         global_agent_transcript_request: 0,

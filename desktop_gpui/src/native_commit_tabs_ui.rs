@@ -2,7 +2,7 @@
 //! its own tab, a click in the history shows it in the pane's preview tab, and
 //! open tabs come back after a restart.
 use super::*;
-use alera_gpui_desktop::git_working_diff_tabs::is_plain_relative_path;
+use alera_gpui_desktop::plain_relative_path::is_plain_relative_path;
 use alera_gpui_desktop::workbench_layout_store::{SavedGitCommitTab, MAX_COMMIT_TABS};
 
 const MAX_SAVED_SUBJECT: usize = 200;

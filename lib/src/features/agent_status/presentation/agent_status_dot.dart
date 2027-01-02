@@ -41,9 +41,9 @@ Color agentStatusColor(AgentStatusState state) {
 
 String agentStatusTooltip(AgentStatusEntry entry) {
   final agent = agentDisplayName(entry.agentType);
-  final state = switch (entry.state) {
+  final state = switch (entry.shownState) {
     AgentStatusState.working => 'working',
-    AgentStatusState.waiting => 'waiting',
+    AgentStatusState.waiting => 'needs confirmation',
     AgentStatusState.blocked => 'blocked',
     AgentStatusState.done => entry.interrupted == true ? 'interrupted' : 'done',
     AgentStatusState.unknown => 'status unknown',

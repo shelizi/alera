@@ -377,7 +377,11 @@ fn merge_checked(
     let (new_head, tree_id) = if fast_forward {
         let tree_id = source_commit.tree_id();
         ensure_special_entries_unchanged(&repo, &head, tree_id)?;
-        link_safety::ensure_checkout_paths_do_not_traverse_links(&repo, &head_tree, tree_id)?;
+        phases.mark("specialEntries");
+        let files =
+            link_safety::ensure_checkout_paths_do_not_traverse_links(&repo, &head_tree, tree_id)?;
+        phases.changes(files);
+        phases.mark("linkCheck");
         (source_oid, tree_id)
     } else {
         let mut options = MergeOptions::new();
@@ -387,6 +391,7 @@ fn merge_checked(
         let mut merged = repo
             .merge_commits(&head, &source_commit, Some(&options))
             .map_err(git_problem)?;
+        phases.mark("mergeTrees");
         if merged.has_conflicts() {
             let (conflicts, truncated) = conflict_paths(&merged)?;
             return Ok(MergeRun::Conflict {
@@ -396,8 +401,13 @@ fn merge_checked(
             });
         }
         let tree = merged.write_tree_to(&repo).map_err(git_problem)?;
+        phases.mark("writeTree");
         ensure_special_entries_unchanged(&repo, &head, tree)?;
-        link_safety::ensure_checkout_paths_do_not_traverse_links(&repo, &head_tree, tree)?;
+        phases.mark("specialEntries");
+        let files =
+            link_safety::ensure_checkout_paths_do_not_traverse_links(&repo, &head_tree, tree)?;
+        phases.changes(files);
+        phases.mark("linkCheck");
         let signature = repo
             .signature()
             .map_err(|_| "Configure Git user.name and user.email before merging.".to_owned())?;
@@ -439,6 +449,7 @@ fn merge_checked(
         restore_head_checkout(&repo, &head);
         git_problem(error)
     })?;
+    phases.mark("readIndex");
     let tree_matches =
         !index.has_conflicts() && index.write_tree_to(&repo).is_ok_and(|id| id == tree_id);
     if !tree_matches {

@@ -201,8 +201,13 @@ impl Workbench {
         let observed = self.pull_request_ui.observations.get(path)?;
         if branch != Some(observed.target.branch.as_str()) { return None; }
         let summary = observed.summary.as_ref()?;
-        let color = pr_state_color(summary.state);
-        let text = format!("#{} {}",summary.number,summary.state.label());
+        let mut text = format!("#{} {}",summary.number,summary.state.label());
+        let mut color = pr_state_color(summary.state);
+        if observed.stale {
+            // Grey and named, so that it does not read as the current state.
+            text = format!("{text} · {}", tr(self.settings_menu_locale, "Stale"));
+            color = MUTED;
+        }
         Some(div().flex_shrink_0().text_xs().text_color(rgb(color)).child(text).into_any_element())
     }
 

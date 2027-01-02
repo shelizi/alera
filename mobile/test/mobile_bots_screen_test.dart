@@ -472,7 +472,11 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     }
     await _settle(tester);
-    expect(find.text('Disconnected · cached history only'), findsOneWidget);
+    expect(
+      find.byKey(const Key('management-offline-send-note')),
+      findsOneWidget,
+    );
+    expect(find.text('Disconnected · cached history only'), findsNothing);
     expect(tester.state(find.byType(ManagementAgentPanel)), same(chat));
 
     connection.show(AsyncData(_Runtime()));

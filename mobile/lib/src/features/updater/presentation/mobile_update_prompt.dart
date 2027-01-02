@@ -126,6 +126,16 @@ class const _MobileUpdateDialog({required final String version})
               ),
             ),
             const SizedBox(height: AleraTokens.space20),
+            // One above the other: side by side a narrow phone breaks a word.
+            SizedBox(
+              width: .infinity,
+              child: FilledButton(
+                onPressed: () =>
+                    Navigator.of(context).pop(_MobileUpdateAction.download),
+                child: const MobileText('Download'),
+              ),
+            ),
+            const SizedBox(height: AleraTokens.space8),
             SizedBox(
               width: .infinity,
               child: OutlinedButton(
@@ -135,25 +145,11 @@ class const _MobileUpdateDialog({required final String version})
               ),
             ),
             const SizedBox(height: AleraTokens.space8),
-            // One above the other where large text leaves no room beside.
             SizedBox(
               width: .infinity,
-              child: OverflowBar(
-                alignment: .spaceBetween,
-                spacing: AleraTokens.space8,
-                overflowSpacing: AleraTokens.space8,
-                overflowAlignment: .end,
-                children: <Widget>[
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const MobileText('Later'),
-                  ),
-                  FilledButton(
-                    onPressed: () =>
-                        Navigator.of(context).pop(_MobileUpdateAction.download),
-                    child: const MobileText('Download'),
-                  ),
-                ],
+              child: TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const MobileText('Later'),
               ),
             ),
           ],

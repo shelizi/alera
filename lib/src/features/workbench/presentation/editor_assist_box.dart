@@ -362,7 +362,16 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
                         ],
                       ),
                     if (runner.error case final error?)
-                      note(text(error), colors.error),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: ManagementHostError(
+                          error,
+                          key: ValueKey(error),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.error,
+                          ),
+                        ),
+                      ),
                     if (runner.missingModel case final missing?)
                       note(
                         text(

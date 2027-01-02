@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_file_export.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_file_size_label.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -394,12 +395,6 @@ class _WorkspaceFileExportScreenState
     }
   }
 
-  String _size(int bytes) => bytes < 1024
-      ? '$bytes B'
-      : bytes < 1024 * 1024
-      ? '${(bytes / 1024).toStringAsFixed(1)} KiB'
-      : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
-
   Future<void> _showZipContents(WorkspaceZipPlan plan) async {
     if (!_current || _loading || _handingOff) return;
     await showModalBottomSheet<void>(
@@ -434,7 +429,7 @@ class _WorkspaceFileExportScreenState
                     title: Text(item.archivePath),
                     subtitle: item.entry.isDirectory
                         ? null
-                        : Text(_size(item.entry.sizeBytes)),
+                        : Text(mobileBinarySizeLabel(item.entry.sizeBytes)),
                   );
                 },
               ),
@@ -519,7 +514,7 @@ class _WorkspaceFileExportScreenState
                 textAlign: TextAlign.center,
               ),
               if (!_isZip || plan != null)
-                Text(_size(total), textAlign: TextAlign.center),
+                Text(mobileBinarySizeLabel(total), textAlign: TextAlign.center),
               const SizedBox(height: 20),
               if (!_current)
                 const MobileText(
@@ -552,7 +547,9 @@ class _WorkspaceFileExportScreenState
                     ),
                   )
                 else ...[
-                  Text('${_size(_received)} / ${_size(total)}'),
+                  Text(
+                    '${mobileBinarySizeLabel(_received)} / ${mobileBinarySizeLabel(total)}',
+                  ),
                   if (_isZip)
                     Text(
                       _archiveEntry == null ||
@@ -603,7 +600,7 @@ class _WorkspaceFileExportScreenState
                 ),
                 Text(
                   mobileText(context, 'ZIP size: {size} (no compression)', {
-                    'size': _size(plan.archiveBytes),
+                    'size': mobileBinarySizeLabel(plan.archiveBytes),
                   }),
                 ),
                 OutlinedButton.icon(
@@ -640,7 +637,7 @@ class _WorkspaceFileExportScreenState
                 if (_isZip)
                   Text(
                     mobileText(context, 'ZIP size: {size}', {
-                      'size': _size(ready.sizeBytes),
+                      'size': mobileBinarySizeLabel(ready.sizeBytes),
                     }),
                   ),
                 const SizedBox(height: 8),

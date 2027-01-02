@@ -195,6 +195,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Invalid offer'), findsOneWidget);
+    expect(find.textContaining('Link A Device'), findsOneWidget);
+    // The raw words of the failure are under Details only.
+    expect(find.text('Details'), findsOneWidget);
     expect(find.text('Try Again'), findsOneWidget);
   });
 }

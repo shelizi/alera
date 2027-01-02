@@ -1,10 +1,11 @@
 //! Exact, read-only per-file comparison with a committed Git ref.
 //! Unlike Stage/Unstage, this compares the selected ref's tree against the
 //! whole working file, without touching HEAD, index, files or worktrees.
+use crate::plain_relative_path::is_plain_relative_path;
 use crate::git_file_split_diff::{expand_git_patch_to_full_file, GitSplitDiffView};
 use git2::{BranchType, DiffFormat, DiffOptions, Repository};
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 const MAX_COMPARE_BYTES: usize = 128 * 1024;
 const MAX_FULL_FILE_BYTES: u64 = 256 * 1024;
@@ -75,10 +76,6 @@ fn read_full_file_projection(
     expand_git_patch_to_full_file(patch, old_text, new_text)
 }
 
-fn valid_relative(path: &Path) -> bool {
-    !path.as_os_str().is_empty() && path.components().all(|p| matches!(p, Component::Normal(_)))
-}
-
 /// List local branches without requiring History to have loaded first.
 pub fn list_local_git_branches(workspace: &Path) -> Result<Vec<String>, String> {
     let repo = Repository::discover(workspace).map_err(|e| e.to_string())?;
@@ -113,7 +110,7 @@ pub fn compare_file_with_git_reference(
     relative: &Path,
     branch: Option<&str>,
 ) -> Result<GitFileRevisionComparison, String> {
-    if !valid_relative(relative) {
+    if !is_plain_relative_path(relative) {
         return Err("Unsafe relative path for Git file comparison".into());
     }
     let repo = Repository::discover(workspace).map_err(|e| e.to_string())?;

@@ -125,7 +125,7 @@ impl NativeManagementPanel {
                 chat = chat.child(div().px_3().text_xs().child(line));
             }
         } else if let Some(error) = live["error"].as_str() {
-            chat = chat.child(div().px_3().text_xs().child(self.t(error)));
+            chat = chat.child(self.host_error(error, cx));
         }
         if live["historyError"] == true {
             let target = id.clone();

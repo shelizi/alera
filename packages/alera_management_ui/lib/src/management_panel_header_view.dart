@@ -1,3 +1,6 @@
+// An extension of the State calls setState for it.
+// ignore_for_file: invalid_use_of_protected_member
+
 part of '../alera_management_ui.dart';
 
 extension _PanelHeaderView on _ManagementAgentPanelState {
@@ -13,6 +16,91 @@ extension _PanelHeaderView on _ManagementAgentPanelState {
     padding: const EdgeInsets.symmetric(horizontal: 5),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     visualDensity: VisualDensity.standard,
+  );
+
+  /// A tab of Classic is named by the tab itself, so one narrow enough to show
+  /// the name of the chat right below leaves out the name of the panel.
+  Widget _titleRow() => LayoutBuilder(
+    builder: (context, pane) {
+      final titled = _touch || !widget.page || pane.maxWidth >= _twoPaneWidth;
+      return Padding(
+        padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
+        child: Row(
+          children: [
+            ?widget.leading,
+            if (titled) ...[
+              Icon(
+                _touch ? Icons.support_agent : Icons.smart_toy_outlined,
+                size: 18,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, box) => Row(
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: widget.openPlace == null
+                              ? box.maxWidth
+                              : box.maxWidth * 0.6,
+                        ),
+                        child: Tooltip(
+                          message: managementText(context, 'Management Agent'),
+                          child: ManagementText(
+                            'Management Agent',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                      ),
+                      if (widget.openPlace case final place?) ...[
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: place,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ] else
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: widget.openPlace,
+                ),
+              ),
+            _refreshButton(),
+            if (!_mobile)
+              IconButton(
+                tooltip: managementText(context, 'Settings'),
+                onPressed: _busy
+                    ? null
+                    : () {
+                        _place.remember();
+                        _place.restoring = true;
+                        setState(() {
+                          _settings = !_settings;
+                          _showReceiptArchive = false;
+                        });
+                        _settingsController.invalidateProbePolling();
+                        if (_settings)
+                          unawaited(_run(_loadPreferences));
+                        else
+                          _restoreScroll();
+                      },
+                icon: const Icon(Icons.settings_outlined, size: 18),
+              ),
+            ..._panelButtons(),
+            ?widget.trailing,
+          ],
+        ),
+      );
+    },
   );
 
   Widget _refreshButton() => IconButton(

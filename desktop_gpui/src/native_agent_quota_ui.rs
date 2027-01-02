@@ -441,6 +441,7 @@ mod quota_ui_tests {
             forecast: None,
             short_forecasts: Vec::new(),
             not_set_up: false,
+            rate_limit_reset_credits: None,
         };
         assert_eq!(
             quota_updated_at_label(UiLocale::English, &snapshot, 31_000).as_deref(),
@@ -659,6 +660,7 @@ mod quota_ui_tests {
             forecast: None,
             short_forecasts: Vec::new(),
             not_set_up: false,
+            rate_limit_reset_credits: None,
         };
         assert_eq!(quota_lowest_remaining_percent(&snapshot), Some(60.0));
         let fill = quota_badge_fill(AGENT_DONE);
@@ -2683,6 +2685,7 @@ impl StatusBar {
                                 })),
                         )
                     })
+                    .children(self.codex_reset_panel(index, &snapshot, owner.clone()))
                     .children(forecast)
             }))
             .into_any_element()
