@@ -148,6 +148,9 @@ fn snapshot_forecasts(
         if !unsure && is_weekly_period(period) {
             for key in [
                 "aheadPercent",
+                "dailyTargetPercent",
+                "todayUsedPercent",
+                "todayLeftPercent",
                 "fiveHourPeriodsLeft",
                 "usePerPeriodPercent",
                 "usualWork",

@@ -109,6 +109,62 @@ fn week_plan(
     Some(plan)
 }
 
+fn local_day_start_ms(now_ms: i64) -> Option<i64> {
+    use chrono::TimeZone;
+    let local = chrono::DateTime::from_timestamp_millis(now_ms)?.with_timezone(&chrono::Local);
+    let naive = local.date_naive().and_hms_opt(0, 0, 0)?;
+    let start = chrono::Local
+        .from_local_datetime(&naive)
+        .earliest()
+        .or_else(|| chrono::Local.from_local_datetime(&naive).latest())?;
+    Some(start.timestamp_millis())
+}
+
+fn today_start_used(
+    week_points: &[QuotaPacePoint],
+    week_reset: i64,
+    day_start_ms: i64,
+) -> Option<f64> {
+    if week_reset - WEEK_MS >= day_start_ms {
+        return Some(0.0);
+    }
+    week_points
+        .iter()
+        .rev()
+        .find(|point| {
+            same_reset_window(point.resets_at, Some(week_reset))
+                && point.fetched_at <= day_start_ms
+                && point.used_percent.is_some()
+        })
+        .and_then(|point| point.used_percent)
+}
+
+fn attach_daily_target(
+    plan: &mut Value,
+    now: i64,
+    day_start_ms: i64,
+    week: PeriodNow,
+    week_points: &[QuotaPacePoint],
+) {
+    let Some(week_reset) = week.resets_at.filter(|at| *at > now) else {
+        return;
+    };
+    let left = (100.0 - week.used).max(0.0);
+    if let Some(start_used) = today_start_used(week_points, week_reset, day_start_ms) {
+        let today_used = (week.used - start_used).max(0.0);
+        let start_left = (100.0 - start_used).max(0.0);
+        let days_from_start = ((week_reset - day_start_ms) as f64 / DAY_MS as f64).max(1.0);
+        let daily_target = start_left / days_from_start;
+        let today_left = (daily_target - today_used).max(0.0);
+        plan["dailyTargetPercent"] = json!(one_decimal(daily_target));
+        plan["todayUsedPercent"] = json!(one_decimal(today_used));
+        plan["todayLeftPercent"] = json!(one_decimal(today_left));
+    } else {
+        let days_left = ((week_reset - now) as f64 / DAY_MS as f64).max(1.0);
+        plan["dailyTargetPercent"] = json!(one_decimal(left / days_left));
+    }
+}
+
 /// A weekly limit of the whole Agent, the only one that has to be used up.
 pub(crate) fn is_weekly_period(period: &Value) -> bool {
     PeriodScope::from_value(period.get("scope")) == PeriodScope::Blocking
@@ -161,6 +217,9 @@ fn attach_plan(
     let Some(mut plan) = week_plan(now, week, session, exchange, rate) else {
         return;
     };
+    if let Some(day_start_ms) = local_day_start_ms(now) {
+        attach_daily_target(&mut plan, now, day_start_ms, week, week_points);
+    }
     let cannot_use = plan["cannotUsePercent"].as_f64().unwrap_or_default();
     let work = history.work_kinds(
         agent,
@@ -295,5 +354,80 @@ mod quota_plan_tests {
         };
         assert!(plan("claude", "windows").is_some());
         assert!(plan("claude", "buckets").is_none());
+    }
+
+    #[test]
+    fn daily_target_computes_today_used_and_left_from_local_day_start() {
+        let day_start = NOW - 12 * HOUR_MS;
+        let reset = day_start + 4 * DAY_MS;
+        let week = PeriodNow {
+            used: 28.0,
+            resets_at: Some(reset),
+        };
+        let points = [QuotaPacePoint {
+            fetched_at: day_start - 15 * 60_000,
+            last_seen_at: day_start - 15 * 60_000,
+            used_percent: Some(20.0),
+            remaining_amount: None,
+            resets_at: Some(reset),
+        }];
+        let mut plan = json!({});
+        attach_daily_target(&mut plan, NOW, day_start, week, &points);
+        assert_eq!(plan["dailyTargetPercent"], 20.0);
+        assert_eq!(plan["todayUsedPercent"], 8.0);
+        assert_eq!(plan["todayLeftPercent"], 12.0);
+
+        // Overspent today clamps todayLeftPercent to 0.
+        let mut over = json!({});
+        attach_daily_target(
+            &mut over,
+            NOW,
+            day_start,
+            PeriodNow {
+                used: 45.0,
+                resets_at: Some(reset),
+            },
+            &points,
+        );
+        assert_eq!(over["dailyTargetPercent"], 20.0);
+        assert_eq!(over["todayUsedPercent"], 25.0);
+        assert_eq!(over["todayLeftPercent"], 0.0);
+
+        // Cycle reset today treats start-of-day usage as 0%.
+        let reset_today = day_start + WEEK_MS + HOUR_MS;
+        let mut fresh = json!({});
+        attach_daily_target(
+            &mut fresh,
+            NOW,
+            day_start,
+            PeriodNow {
+                used: 7.0,
+                resets_at: Some(reset_today),
+            },
+            &[],
+        );
+        assert_eq!(fresh["todayUsedPercent"], 7.0);
+        assert!(fresh["dailyTargetPercent"].as_f64().unwrap() > 14.0);
+
+        // Without a midnight reading, only dailyTargetPercent is reported.
+        let mut no_baseline = json!({});
+        attach_daily_target(&mut no_baseline, NOW, day_start, week, &[]);
+        assert_eq!(no_baseline["dailyTargetPercent"], one_decimal(72.0 / 3.5));
+        assert!(no_baseline.get("todayUsedPercent").is_none());
+        assert!(no_baseline.get("todayLeftPercent").is_none());
+
+        // Less than 1 day left clamps denominator to 1.0 (target = remaining).
+        let mut last_day = json!({});
+        attach_daily_target(
+            &mut last_day,
+            NOW,
+            day_start,
+            PeriodNow {
+                used: 85.0,
+                resets_at: Some(NOW + 6 * HOUR_MS),
+            },
+            &[],
+        );
+        assert_eq!(last_day["dailyTargetPercent"], 15.0);
     }
 }
