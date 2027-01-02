@@ -1,10 +1,20 @@
 import 'package:flutter/widgets.dart';
 
-/// Where the rows are split while the scroll handle decides what shows: the row
-/// [offset] places after the row [key] begins [anchor] of the height below the
-/// upper edge. Rows that are only estimated never take part, and rows that come
-/// in above or below move nothing.
-typedef ManagementTranscriptPivot = ({String key, int offset, double anchor});
+/// Where the rows are split while the scroll handle decides what shows: before
+/// the row [offset] places after the row [key], of which the part [within] lies
+/// above the upper edge. [serial] counts the placements, so that each one is
+/// applied once and the reader can scroll on from it.
+typedef ManagementTranscriptPivot = ({
+  String key,
+  int offset,
+  double within,
+  int serial,
+});
+
+/// A place for the viewport to take up: the part [within] of the first row
+/// below its center above the upper edge. [lead] is room that belongs to that
+/// row, above it.
+typedef ManagementPlacement = ({double within, double lead, int serial});
 
 /// The rows of both directions, split again before the row [at].
 ({SliverChildBuilderDelegate older, SliverChildBuilderDelegate newer})

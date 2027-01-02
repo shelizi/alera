@@ -39,6 +39,7 @@ class ManagementTranscriptScroll {
   /// How far down the handle is while it is held.
   final handle = ValueNotifier<double?>(null);
   bool dragging = false;
+  int _placements = 0;
 
   /// A saved place is about to be shown again.
   bool restoring = false;
@@ -98,23 +99,52 @@ class ManagementTranscriptScroll {
         pos.extentAfter > ManagementFollowPhysics.jumpDistance;
   }
 
-  /// The first row, counted with those before it, that begins as far down as
-  /// its place in all [count] rows says. The handle stands for that one.
-  int rowAtHandle(int count, int leading) {
+  /// Which row is at the upper edge, counted with those before it, and how
+  /// much of it lies above: 2.5 is the middle of the third row. [top] is the
+  /// room above the first row, which belongs to it.
+  double rowAtHandle(int count, int leading, double top) {
     final (pos, viewport) = (position, _viewport);
-    if (pos == null || viewport == null) return count;
-    if (pos.extentAfter <= ManagementFollowPhysics.rearmDistance) return count;
+    if (pos == null || viewport == null) return count.toDouble();
     if (pos.extentBefore <= 0.5) return 0;
-    var after = 0;
+    var after = 0.0;
     for (final (index, key) in rowKeys.indexed) {
-      final box = _box(key);
+      final box = _itemBox(key);
       if (box == null) continue;
       final row = index + leading;
-      final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
-      if (top >= row * viewport.size.height / count - 0.5) return row;
-      after = row + 1;
+      final lead = row == 0 ? top : 0.0;
+      final edge = box.localToGlobal(Offset.zero, ancestor: viewport).dy - lead;
+      final height = box.size.height + lead;
+      // Rows without a key, such as the button for older ones, lie above.
+      if (edge > 0.01) {
+        return index == 0
+            ? row * pos.extentBefore / (pos.extentBefore + edge)
+            : row.toDouble();
+      }
+      if (edge + height > 0.01) {
+        return row + (-edge / height).clamp(0.0, 1.0);
+      }
+      after = row + 1.0;
     }
-    return after.clamp(0, count);
+    return after.clamp(0, count.toDouble());
+  }
+
+  /// The row of the list that holds [key], with the space that belongs to it.
+  RenderBox? _itemBox(String key) {
+    RenderObject? part = _box(key);
+    while (part != null &&
+        part.parentData is! SliverMultiBoxAdaptorParentData) {
+      part = part.parent;
+    }
+    return part is RenderBox ? part : null;
+  }
+
+  /// Whether the last row ends in view.
+  bool get showsEnd {
+    if (atEnd) return true;
+    final height = _viewport?.size.height;
+    if (height == null || rowKeys.isEmpty) return false;
+    final bottom = _bottomOf(rowKeys.last);
+    return bottom != null && bottom <= height + 0.5;
   }
 
   void startDrag() {
@@ -125,45 +155,22 @@ class ManagementTranscriptScroll {
     setFollowing(false);
   }
 
-  /// Shows the rows from [row] on, of the [count] there were with [keys].
+  /// Shows the rows from [place] on, as [rowAtHandle] counts them, of the
+  /// [count] there were with [keys].
   void showRow(
-    int row,
+    double place,
     List<String> keys, {
     required int count,
     required int leading,
   }) {
+    final row = place.floor().clamp(0, count);
     final known = (row - leading).clamp(0, keys.length - 1);
-    position?.jumpTo(0);
     pivot.value = (
       key: keys[known],
       offset: row - leading - known,
-      anchor: row / count,
+      within: row == count ? 0 : place - row,
+      serial: ++_placements,
     );
-    _fill(first: row == 0);
-  }
-
-  /// A short list must not leave a part of the view empty. At the [first] row
-  /// the room above it shows.
-  void _fill({required bool first}) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final (pos, viewport) = (position, _viewport);
-      if (pos == null || viewport == null || rowKeys.isEmpty) return;
-      if (first) return pos.jumpTo(pos.minScrollExtent);
-      final height = viewport.size.height;
-      final start = _box(rowKeys.first)
-          ?.localToGlobal(Offset.zero, ancestor: viewport);
-      final last = _bottomOf(rowKeys.last);
-      final gap = start != null && start.dy > height / 3
-          ? start.dy
-          : last != null && last < height * 2 / 3
-          ? last - height
-          : null;
-      if (gap != null) {
-        pos.jumpTo(
-          (pos.pixels + gap).clamp(pos.minScrollExtent, pos.maxScrollExtent),
-        );
-      }
-    });
   }
 
   void endDrag({required bool atEnd}) {
@@ -171,10 +178,32 @@ class ManagementTranscriptScroll {
     handle.value = null;
     if (atEnd) {
       jumpToLatest();
-    } else {
-      setFollowing(false);
-      remember();
+      return;
     }
+    setFollowing(false);
+    // The last placement may still wait for its layout.
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (dragging) return;
+        remember();
+        updateJump();
+      })
+      ..ensureVisualUpdate();
+  }
+
+  /// Moves by the height of the view, as the reader's own scroll.
+  void page(int direction) {
+    final pos = position;
+    if (pos == null) return;
+    _interaction++;
+    stopShowing();
+    restoring = stays = false;
+    pos.jumpTo(
+      (pos.pixels + direction * pos.viewportDimension).clamp(
+        pos.minScrollExtent,
+        pos.maxScrollExtent,
+      ),
+    );
   }
 
   void jumpToLatest() {

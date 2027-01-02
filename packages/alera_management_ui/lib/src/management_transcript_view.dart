@@ -221,6 +221,7 @@ class ManagementTranscriptView extends StatelessWidget {
       count: count,
       leading: leading,
       touch: touch,
+      top: top,
       onRelease: () => WidgetsBinding.instance.addPostFrameCallback((_) {
         final position = scroll.position;
         if (position != null && position.extentBefore < nearStart) {
@@ -238,7 +239,14 @@ class ManagementTranscriptView extends StatelessWidget {
           keyboardDismissBehavior: dismissesKeyboard
               ? ScrollViewKeyboardDismissBehavior.onDrag
               : ScrollViewKeyboardDismissBehavior.manual,
-          anchor: at == null ? (hangsAtEnd ? 1.0 : 0.0) : pivot!.anchor,
+          anchor: at == null && hangsAtEnd ? 1 : 0,
+          placement: at == null
+              ? null
+              : (
+                  within: pivot!.within,
+                  lead: at == 0 ? top : 0,
+                  serial: pivot.serial,
+                ),
           center: center,
           holding: () => !scroll.restoring && !scroll.following,
           covered: () => view.viewInsets.bottom / view.devicePixelRatio,

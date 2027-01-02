@@ -15,6 +15,7 @@ class ManagementScrollHandle extends StatefulWidget {
     required this.count,
     required this.leading,
     required this.touch,
+    required this.top,
     required this.child,
     this.onRelease,
   });
@@ -24,6 +25,9 @@ class ManagementScrollHandle extends StatefulWidget {
   /// has a key.
   final int count;
   final int leading;
+
+  /// The room above the first row.
+  final double top;
 
   /// For a finger: larger, and it only takes touches while it is large.
   final bool touch;
@@ -55,8 +59,16 @@ class _ManagementScrollHandleState extends State<ManagementScrollHandle> {
   Timer? _press;
 
   /// Taken when the drag begins, so that the range stays the same.
-  ({List<String> keys, int count, int leading, int start, double from})? _drag;
-  int _row = 0;
+  ({
+    List<String> keys,
+    int count,
+    int leading,
+    double place,
+    double handle,
+    double from,
+  })?
+  _drag;
+  double _place = 0;
 
   ManagementTranscriptScroll get _scroll => widget.scroll;
 
@@ -96,7 +108,10 @@ class _ManagementScrollHandleState extends State<ManagementScrollHandle> {
                 position.maxScrollExtent - position.minScrollExtent <= 0 ||
                 widget.count == 0
             ? null
-            : _scroll.rowAtHandle(widget.count, widget.leading) / widget.count;
+            : _scroll.showsEnd
+            ? 1
+            : _scroll.rowAtHandle(widget.count, widget.leading, widget.top) /
+                  widget.count;
       })
       ..ensureVisualUpdate();
   }
@@ -139,34 +154,51 @@ class _ManagementScrollHandleState extends State<ManagementScrollHandle> {
     _shrink();
   }
 
+  /// One page up or down.
+  void _turn(int direction) {
+    _scroll.page(direction);
+    widget.onRelease?.call();
+  }
+
   void _start(DragStartDetails details) {
     final keys = List.of(_scroll.rowKeys);
-    if (keys.isEmpty || widget.count == 0) return;
+    final handle = _at.value;
+    if (keys.isEmpty || widget.count == 0 || handle == null) return;
     _hold();
-    _row = _scroll.rowAtHandle(widget.count, widget.leading);
+    _place = _scroll.rowAtHandle(widget.count, widget.leading, widget.top);
     _drag = (
       keys: keys,
       count: widget.count,
       leading: widget.leading,
-      start: _row,
+      place: _place,
+      handle: handle,
       from: details.globalPosition.dy,
     );
     _scroll.startDrag();
-    _at.value = _row / widget.count;
-    _scroll.handle.value = _at.value;
+    _scroll.handle.value = handle;
   }
 
   void _update(DragUpdateDetails details, double track) {
     final drag = _drag;
     if (drag == null || track <= 0) return;
     final moved = (details.globalPosition.dy - drag.from) / track;
-    final row = (drag.start + moved * drag.count).round().clamp(0, drag.count);
+    final handle = (drag.handle + moved).clamp(0.0, 1.0);
+    // Where the drag began stays where it was, and both ends are reached from
+    // there. At the end, the handle is lower than its row would put it.
+    final place = handle <= drag.handle
+        ? drag.handle == 0
+              ? drag.place
+              : drag.place * handle / drag.handle
+        : drag.place +
+              (drag.count - drag.place) *
+                  (handle - drag.handle) /
+                  (1 - drag.handle);
     // A finger that holds still changes nothing.
-    if (row == _row) return;
-    _row = row;
-    _at.value = row / drag.count;
-    _scroll.showRow(row, drag.keys, count: drag.count, leading: drag.leading);
-    _scroll.handle.value = _at.value;
+    if ((place - _place).abs() < 1e-6) return;
+    _place = place;
+    _at.value = handle;
+    _scroll.showRow(place, drag.keys, count: drag.count, leading: drag.leading);
+    _scroll.handle.value = handle;
   }
 
   void _end() {
@@ -175,7 +207,8 @@ class _ManagementScrollHandleState extends State<ManagementScrollHandle> {
     if (drag == null) return _up();
     _drag = null;
     _touched = false;
-    _scroll.endDrag(atEnd: _row == drag.count);
+    // A handle at the bottom may be ahead of the layout of its last place.
+    _scroll.endDrag(atEnd: _at.value == 1 || _scroll.showsEnd);
     setState(() => _pressed = false);
     _shrink();
     widget.onRelease?.call();
@@ -233,6 +266,23 @@ class _ManagementScrollHandleState extends State<ManagementScrollHandle> {
                     );
                     return Stack(
                       children: [
+                        if (!widget.touch)
+                          Positioned.fill(
+                            child: GestureDetector(
+                              key: const Key('management-scroll-track'),
+                              behavior: HitTestBehavior.opaque,
+                              onTapUp: (details) {
+                                final y = details.localPosition.dy;
+                                final top = at * track;
+                                if (y < top) {
+                                  _turn(-1);
+                                } else if (y >
+                                    top + ManagementScrollHandle.height) {
+                                  _turn(1);
+                                }
+                              },
+                            ),
+                          ),
                         Positioned(
                           top: at * track,
                           left: 0,

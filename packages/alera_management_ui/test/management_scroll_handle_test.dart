@@ -16,6 +16,8 @@ class _Chat {
   var split = 200;
   var nearStart = 0;
   var pressed = <int>[];
+  var platform = TargetPlatform.android;
+  double Function(int row) heightOf = height;
   late final scroll = ManagementTranscriptScroll(
     followsEnd: () => follows,
     saveFollowsEnd: (value) => follows = value,
@@ -31,7 +33,7 @@ class _Chat {
     anchors: scroll.anchors,
     marked: false,
     child: SizedBox(
-      height: height(row),
+      height: heightOf(row),
       child: SizedBox.expand(
         child: TextButton(
           onPressed: () => pressed.add(row),
@@ -44,7 +46,7 @@ class _Chat {
   Widget view() {
     scroll.rowKeys = [for (var row = first; row < last; row++) '$row'];
     return MaterialApp(
-      theme: ThemeData(platform: TargetPlatform.android),
+      theme: ThemeData(platform: platform),
       home: Scaffold(
         body: ManagementTranscriptView(
           scroll: scroll,
@@ -71,12 +73,13 @@ class _Chat {
   }
 }
 
-Future<_Chat> _open(WidgetTester tester) async {
+Future<_Chat> _open(WidgetTester tester, [void Function(_Chat)? set]) async {
   tester.view
     ..physicalSize = const Size(360, 800)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final chat = _Chat();
+  set?.call(chat);
   addTearDown(chat.scroll.dispose);
   await tester.pumpWidget(chat.view());
   chat.scroll.jumpToLatest();
@@ -153,6 +156,86 @@ void main() {
     await tester.pumpAndSettle();
     expect(chat.top, seen);
     expect(chat.follows, isFalse);
+  });
+
+  testWidgets('a drag stops in the middle of a message, without jumps', (
+    tester,
+  ) async {
+    // Among a few rows, one is three times as high as the view.
+    final chat = await _open(tester, (chat) {
+      chat
+        ..last = 12
+        ..split = 12
+        ..heightOf = (row) => row == 5 ? 2400 : 60;
+    });
+    await _wake(tester);
+    final finger = await tester.startGesture(tester.getCenter(_handle));
+    // The slop of the drag, after which nothing has moved yet.
+    await finger.moveBy(const Offset(0, -20));
+    await tester.pumpAndSettle();
+    final tall = find.byKey(const ValueKey('5'));
+    final view = tester.getRect(find.byType(Scrollable).first);
+    final track = view.height - ManagementScrollHandle.height;
+    // How far each step of the same length moves the tall row.
+    final moved = <double>[];
+    final inside = <double>[];
+    double? before;
+    for (var step = 0; step < 120; step++) {
+      await finger.moveBy(const Offset(0, -2));
+      await tester.pump();
+      if (tall.evaluate().isEmpty) {
+        before = null;
+        continue;
+      }
+      final top = tester.getTopLeft(tall).dy - view.top;
+      if (before case final last?) moved.add(top - last);
+      before = top;
+      if (top < -800 && top > -1600) inside.add(top);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.getTopLeft(tall).dy - view.top, top, reason: 'held $step');
+    }
+    expect(inside, isNotEmpty);
+    // One way only, and never more than the tall row gives for one step.
+    final most = 2400 * 12 / track * 2;
+    for (final step in moved) {
+      expect(step, inInclusiveRange(-0.5, most * 1.2));
+    }
+    // The same point shows the same place, and letting go keeps it.
+    await finger.moveBy(const Offset(0, 120));
+    await tester.pumpAndSettle();
+    final seen = chat.top;
+    await finger.moveBy(const Offset(0, -60));
+    await tester.pumpAndSettle();
+    await finger.moveBy(const Offset(0, 60));
+    await tester.pumpAndSettle();
+    expect(chat.top.$1, seen.$1);
+    expect(chat.top.$2, moreOrLessEquals(seen.$2, epsilon: 0.5));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(chat.top.$2, moreOrLessEquals(seen.$2, epsilon: 0.5));
+  });
+
+  testWidgets('a press on the track turns a page on the desktop', (
+    tester,
+  ) async {
+    final chat = await _open(tester, (chat) {
+      chat.platform = TargetPlatform.windows;
+    });
+    final track = tester.getRect(
+      find.byKey(const Key('management-scroll-track')),
+    );
+    final position = chat.scroll.position!;
+    final end = position.pixels;
+    await tester.tapAt(Offset(track.center.dx, track.top + 20));
+    await tester.pumpAndSettle();
+    expect(
+      position.pixels,
+      moreOrLessEquals(end - position.viewportDimension, epsilon: 1),
+    );
+    expect(chat.follows, isFalse);
+    await tester.tapAt(Offset(track.center.dx, track.bottom - 2));
+    await tester.pumpAndSettle();
+    expect(position.pixels, moreOrLessEquals(end, epsilon: 1));
   });
 
   testWidgets('the end is followed again once the handle is let go there', (
