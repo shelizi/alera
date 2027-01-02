@@ -91,6 +91,41 @@ pub(super) fn format_reset_time(period: &Value) -> String {
     "unknown".to_owned()
 }
 
+fn crossed_threshold(remaining_percent: f64) -> Option<i64> {
+    if remaining_percent <= 0.0 {
+        Some(0)
+    } else if remaining_percent <= 10.0 {
+        Some(10)
+    } else if remaining_percent <= 25.0 {
+        Some(25)
+    } else if remaining_percent <= 50.0 {
+        Some(50)
+    } else if remaining_percent <= 75.0 {
+        Some(75)
+    } else {
+        None
+    }
+}
+
+/// Only notify threshold crossings that affect dispatch decisions. Non-blocking
+/// paid credit periods never trigger alerts, model-only limits only alert when
+/// exhausted, and 75%/50% crossings stay silent unless the period will run out
+/// before its reset.
+fn should_notify_threshold(period: &Value, remaining_percent: f64) -> bool {
+    let Some(threshold) = crossed_threshold(remaining_percent) else {
+        return false;
+    };
+    let scope = period
+        .get("scope")
+        .and_then(Value::as_str)
+        .unwrap_or("blocking");
+    match scope {
+        "extra" => false,
+        "model" => threshold == 0,
+        _ => threshold <= 25 || period["pace"]["runsOutBeforeReset"] == true,
+    }
+}
+
 fn format_alert_body(
     agent: &str,
     account: Option<&str>,
@@ -106,21 +141,16 @@ fn format_alert_body(
     let remaining = format_remaining_percent(remaining_percent);
     let reset = format_reset_time(period);
     let pace = format_pace(period);
-    // A period used too fast stops the work before its reset.
-    let advice = if period["pace"]["runsOutBeforeReset"] == true {
-        "\n  At this pace it runs out before its reset. Give new work to another Agent first."
-    } else {
-        ""
-    };
-    let reason = if threshold == 0 {
-        "quota exhausted".to_owned()
-    } else {
-        format!("crossed {threshold}% threshold")
-    };
-    format!(
-        "- Agent: {owner}\n  Period: {}\n  Remaining: {remaining} ({reason})\n  Resets at: {reset}\n  Estimated usable time: {pace}{advice}",
-        line(period_label),
-    )
+    let label = line(period_label);
+    if threshold == 0 {
+        return format!("{owner} {label}: blocked, {remaining} (quota exhausted) | resets {reset}");
+    }
+    if period["pace"]["runsOutBeforeReset"] == true {
+        return format!(
+            "{owner} {label}: {remaining} (crossed {threshold}% threshold) | runs out before reset (~{pace}) | resets {reset} | prefer another Agent"
+        );
+    }
+    format!("{owner} {label}: {remaining} (crossed {threshold}% threshold) | resets {reset}")
 }
 
 /// What the quota checks of one tick work from. None of them changes it, so it
@@ -223,6 +253,9 @@ impl ServerActor {
                 else {
                     continue;
                 };
+                if !should_notify_threshold(period, remaining) {
+                    continue;
+                }
                 let label = period
                     .get("label")
                     .and_then(Value::as_str)
@@ -383,6 +416,9 @@ impl ServerActor {
                         request_id: 0,
                         environment_signature: signature,
                         enabled_providers: enabled,
+                        details: false,
+                        dispatch_order_mode: alera_core::runtime::DispatchOrderMode::Auto,
+                        dispatch_order: Vec::new(),
                         generation: String::new(),
                         token: String::new(),
                         result,

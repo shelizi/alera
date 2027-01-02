@@ -9,6 +9,7 @@ use crate::management_mcp::ExtraRequest;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::{error_response, ok_response};
 
+use super::bot_quota_pacing::compact_quota_view;
 use super::client_delivery::LocalClientRole;
 use super::deferred_admission::DeferredRequestClass;
 use super::host_service_agent_quota::{
@@ -26,6 +27,9 @@ pub(super) struct ManagementQuotasFinished<'a> {
     pub(super) request_id: i64,
     pub(super) environment_signature: u64,
     pub(super) enabled_providers: Vec<String>,
+    pub(super) details: bool,
+    pub(super) dispatch_order_mode: alera_core::runtime::DispatchOrderMode,
+    pub(super) dispatch_order: Vec<alera_core::agent_order::AgentOrderEntry>,
     pub(super) generation: &'a str,
     pub(super) token: &'a str,
     pub(super) result: HostResult<Value>,
@@ -48,9 +52,28 @@ impl ServerActor {
         if ExtraRequest::parse("alera.list_agent_quotas", &payload["arguments"]).is_err() {
             return Err(HostError::format("Unknown management argument"));
         }
+        let details = payload["arguments"]
+            .get("details")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         if self.quota_cache_is_fresh() {
             let view = self.cached_quota_view().await?;
-            self.finish_quota_view(client_id, request_id, &generation, &token, view);
+            let formatted = if details {
+                with_quota_rule(view)
+            } else {
+                let mode = self
+                    .runtime_store
+                    .bot_dispatch_order_mode()
+                    .await
+                    .unwrap_or_default();
+                let order = self
+                    .runtime_store
+                    .bot_dispatch_order()
+                    .await
+                    .unwrap_or_default();
+                compact_quota_view(&view, mode, &order, chrono::Utc::now().timestamp_millis())
+            };
+            self.finish_quota_view_raw(client_id, request_id, &generation, &token, formatted);
             return Ok(());
         }
         let settings = self
@@ -63,6 +86,16 @@ impl ServerActor {
         // used that caller's credentials.
         let signature = quota_environment_signature(&json!({}));
         let enabled = settings.enabled_providers.clone();
+        let dispatch_order_mode = self
+            .runtime_store
+            .bot_dispatch_order_mode()
+            .await
+            .unwrap_or_default();
+        let dispatch_order = self
+            .runtime_store
+            .bot_dispatch_order()
+            .await
+            .unwrap_or_default();
         let store = self.runtime_store.clone();
         let coalescer = self.agent_quota_fetch_coalescer.clone();
         let inbox = self.inbox.clone();
@@ -87,6 +120,9 @@ impl ServerActor {
                     request_id,
                     environment_signature: signature,
                     enabled_providers: enabled,
+                    details,
+                    dispatch_order_mode,
+                    dispatch_order,
                     generation: generation_for_finish,
                     token: token_for_finish,
                     result,
@@ -105,6 +141,9 @@ impl ServerActor {
             request_id,
             environment_signature,
             enabled_providers,
+            details,
+            dispatch_order_mode,
+            dispatch_order,
             generation,
             token,
             result,
@@ -166,7 +205,17 @@ impl ServerActor {
                 }
             }
         };
-        self.finish_quota_view(client_id, request_id, generation, token, view);
+        let formatted = if details {
+            with_quota_rule(view)
+        } else {
+            compact_quota_view(
+                &view,
+                dispatch_order_mode,
+                &dispatch_order,
+                chrono::Utc::now().timestamp_millis(),
+            )
+        };
+        self.finish_quota_view_raw(client_id, request_id, generation, token, formatted);
     }
 
     /// Answers a direct call from the cache. A cold cache names the gap and
@@ -233,11 +282,28 @@ impl ServerActor {
         token: &str,
         view: Value,
     ) {
+        self.finish_quota_view_raw(
+            client_id,
+            request_id,
+            generation,
+            token,
+            with_quota_rule(view),
+        );
+    }
+
+    fn finish_quota_view_raw(
+        &self,
+        client_id: u64,
+        request_id: i64,
+        generation: &str,
+        token: &str,
+        view: Value,
+    ) {
         if !self.management_agent.authorize_mcp(generation, token, true) {
             self.client_write(client_id, error_response(request_id, &denied()));
             return;
         }
-        self.client_write(client_id, ok_response(request_id, with_quota_rule(view)));
+        self.client_write(client_id, ok_response(request_id, view));
     }
 }
 
@@ -285,14 +351,42 @@ mod tests {
             "tool": "alera.list_agent_quotas",
             "arguments": {}
         });
-        let view = actor
+        // Default call returns compact one-line summary with merged unavailable row.
+        let compact = actor
             .handle_management_mcp_request(1, "managementMcp.call", &call)
+            .await
+            .unwrap();
+        let compact_encoded = compact.to_string();
+        assert!(!compact_encoded.contains("ada@example.com"));
+        assert!(!compact_encoded.contains("displayName"));
+        assert!(!compact_encoded.contains("TOKEN"));
+        assert_eq!(compact["fromCache"], true);
+        assert_eq!(compact["stale"], false);
+        assert_eq!(compact["mode"], "auto");
+        assert!(compact.get("howToUse").is_none());
+        let compact_agents = compact["agents"].as_array().unwrap();
+        assert_eq!(compact_agents.len(), 1);
+        assert!(compact_agents[0]
+            .as_str()
+            .unwrap()
+            .starts_with("#1 codex: ok | "));
+        assert!(compact["unavailable"]
+            .as_str()
+            .unwrap()
+            .starts_with("unavailable/not installed: "));
+
+        // details=true returns full raw view without secrets.
+        let mut detailed_call = call.clone();
+        detailed_call["arguments"] = json!({"details": true});
+        let view = actor
+            .handle_management_mcp_request(1, "managementMcp.call", &detailed_call)
             .await
             .unwrap();
         let encoded = view.to_string();
         assert!(!encoded.contains("ada@example.com"));
         assert!(!encoded.contains("displayName"));
         assert!(!encoded.contains("TOKEN"));
+        assert!(compact_encoded.len() < encoded.len());
         assert_eq!(view["fromCache"], true);
         assert_eq!(view["stale"], false);
         assert_eq!(view["howToUse"], WEEKLY_QUOTAS);
@@ -342,6 +436,9 @@ mod tests {
             request_id: 1,
             environment_signature: 0,
             enabled_providers: vec!["codex".into()],
+            details: true,
+            dispatch_order_mode: alera_core::runtime::DispatchOrderMode::Auto,
+            dispatch_order: Vec::new(),
             generation: &generation,
             token: &token,
             result: Ok(first),
@@ -360,6 +457,9 @@ mod tests {
             request_id: 2,
             environment_signature: 0,
             enabled_providers: vec!["codex".into()],
+            details: true,
+            dispatch_order_mode: alera_core::runtime::DispatchOrderMode::Auto,
+            dispatch_order: Vec::new(),
             generation: &generation,
             token: &token,
             result: Ok(second),

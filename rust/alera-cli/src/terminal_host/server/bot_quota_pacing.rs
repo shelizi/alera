@@ -358,6 +358,219 @@ pub(super) fn overview_quota_pacing_line(view: &Value, now_ms: i64) -> Option<St
     (!parts.is_empty()).then(|| parts.join(" | "))
 }
 
+fn fmt_span_ms(ms: i64) -> String {
+    let total_minutes = (ms.max(0) + 30_000) / 60_000;
+    if total_minutes <= 0 {
+        return "0m".to_string();
+    }
+    let days = total_minutes / 1440;
+    let hours = (total_minutes % 1440) / 60;
+    let mins = total_minutes % 60;
+    if days > 0 {
+        if hours > 0 {
+            format!("{days}d {hours}h")
+        } else {
+            format!("{days}d")
+        }
+    } else if hours > 0 {
+        format!("{hours}h")
+    } else {
+        format!("{mins}m")
+    }
+}
+
+fn compact_reason_text(candidate: &PaceCandidate, exhausted: bool, in_list: bool) -> String {
+    if exhausted {
+        return "quota exhausted".to_string();
+    }
+    if !in_list {
+        return "not in dispatch order".to_string();
+    }
+    match candidate.reason_kind {
+        "behindSoonReset" => match (candidate.reason_percent, candidate.resets_in_hours) {
+            (Some(pct), Some(hours)) => format!("{pct}% behind, resets in {hours}h"),
+            (_, Some(hours)) => format!("behind daily target, resets in {hours}h"),
+            _ => "behind pace".to_string(),
+        },
+        "overDailyTarget" => match candidate.over_today_percent {
+            Some(over) => format!("{} over today target", fmt_pct(over)),
+            None => "over today target".to_string(),
+        },
+        "ahead" => match candidate.reason_percent {
+            Some(pct) => format!("{pct}% ahead"),
+            None => "ahead of pace".to_string(),
+        },
+        "behind" => match candidate.reason_percent {
+            Some(pct) => format!("{pct}% behind"),
+            None => "behind pace".to_string(),
+        },
+        "onPace" => "on pace".to_string(),
+        _ => "following list order".to_string(),
+    }
+}
+
+/// Projects the full dispatch quota view into a compact one-line-per-Agent
+/// summary for Bot/Agent callers. Unavailable or not-installed Agents are
+/// merged into a single line.
+pub(super) fn compact_quota_view(
+    view: &Value,
+    mode: DispatchOrderMode,
+    order: &[AgentOrderEntry],
+    now_ms: i64,
+) -> Value {
+    let list_pos: BTreeMap<&str, usize> = order
+        .iter()
+        .enumerate()
+        .filter_map(|(i, entry)| canonical_agent_id(&entry.agent).map(|id| (id, i)))
+        .fold(BTreeMap::new(), |mut acc, (id, i)| {
+            acc.entry(id).or_insert(i);
+            acc
+        });
+
+    let mut unavailable = std::collections::BTreeSet::new();
+    let mut readable: Vec<(String, bool, usize, PaceCandidate, String, String, String)> =
+        Vec::new();
+    let mut seen_readable = std::collections::BTreeSet::new();
+
+    if let Some(rows) = view["agents"].as_array() {
+        for row in rows {
+            let Some(agent) = row["agent"].as_str() else {
+                continue;
+            };
+            let status_ok = row["status"].as_str() == Some("ok");
+            let has_periods = row["periods"]
+                .as_array()
+                .is_some_and(|periods| !periods.is_empty());
+            if !status_ok || !has_periods {
+                unavailable.insert(agent.to_string());
+                continue;
+            }
+            if !seen_readable.insert(agent.to_string()) {
+                continue;
+            }
+            let verdict = agent_quota_verdict(view, agent);
+            let exhausted = matches!(verdict, QuotaVerdict::Exhausted { .. });
+            let verdict_label = match verdict {
+                QuotaVerdict::Available { .. } => "ok",
+                QuotaVerdict::Exhausted { .. } => "blocked",
+                QuotaVerdict::Unknown { .. } => "unknown",
+            };
+            let candidate = quota_pacing_candidate(Some(view), agent, now_ms);
+            let plan = row.get("plan").and_then(Value::as_object);
+            let today = match (
+                plan.and_then(|p| p.get("todayUsedPercent"))
+                    .and_then(Value::as_f64),
+                plan.and_then(|p| p.get("todayLeftPercent"))
+                    .and_then(Value::as_f64),
+                plan.and_then(|p| p.get("dailyTargetPercent"))
+                    .and_then(Value::as_f64),
+            ) {
+                (Some(_), Some(_), Some(_)) if candidate.over_today_percent.is_some() => {
+                    format!(
+                        "today 0% left (+{} over)",
+                        fmt_pct(candidate.over_today_percent.unwrap_or_default())
+                    )
+                }
+                (Some(_), Some(left), _) => format!("today {} left", fmt_pct(left)),
+                (_, _, Some(target)) => format!("target {}/day", fmt_pct(target)),
+                _ => "today unknown".to_string(),
+            };
+            let soonest_period = row["periods"].as_array().and_then(|periods| {
+                periods
+                    .iter()
+                    .find(|p| p["pace"]["runsOutBeforeReset"] == true)
+                    .or_else(|| periods.iter().find(|p| is_weekly_period(p)))
+                    .or_else(|| periods.first())
+            });
+            let horizon = if exhausted {
+                match soonest_period
+                    .and_then(|p| p["resetsAt"].as_i64())
+                    .filter(|at| *at > now_ms)
+                {
+                    Some(at) => format!("resets in {}", fmt_span_ms(at - now_ms)),
+                    None => "reset unknown".to_string(),
+                }
+            } else if let Some(ms) = soonest_period
+                .filter(|p| p["pace"]["runsOutBeforeReset"] == true)
+                .and_then(|p| p["pace"]["estimatedRemainingMs"].as_i64())
+            {
+                format!("runs out in {}", fmt_span_ms(ms))
+            } else if soonest_period.is_some_and(|p| p["rolling"] == true) {
+                "rolling quota".to_string()
+            } else if let Some(at) = soonest_period
+                .and_then(|p| p["resetsAt"].as_i64())
+                .filter(|at| *at > now_ms)
+            {
+                format!("resets in {}", fmt_span_ms(at - now_ms))
+            } else {
+                "reset unknown".to_string()
+            };
+            let pos = list_pos.get(agent).copied().unwrap_or(usize::MAX);
+            readable.push((
+                agent.to_string(),
+                exhausted,
+                pos,
+                candidate,
+                verdict_label.to_string(),
+                today,
+                horizon,
+            ));
+        }
+    }
+
+    // Do not list an agent as unavailable if another account row of it is ok.
+    unavailable.retain(|agent| !seen_readable.contains(agent));
+
+    readable.sort_by(|a, b| {
+        let key_a = if mode == DispatchOrderMode::Auto {
+            (u8::from(a.1), a.3.sort_key(a.2), a.0.as_str())
+        } else {
+            (
+                u8::from(a.1),
+                (PaceTier::Normal, i64::MAX, a.2),
+                a.0.as_str(),
+            )
+        };
+        let key_b = if mode == DispatchOrderMode::Auto {
+            (u8::from(b.1), b.3.sort_key(b.2), b.0.as_str())
+        } else {
+            (
+                u8::from(b.1),
+                (PaceTier::Normal, i64::MAX, b.2),
+                b.0.as_str(),
+            )
+        };
+        key_a.cmp(&key_b)
+    });
+
+    let lines: Vec<String> = readable
+        .into_iter()
+        .enumerate()
+        .map(
+            |(index, (agent, exhausted, pos, candidate, verdict, today, horizon))| {
+                let reason = compact_reason_text(&candidate, exhausted, pos != usize::MAX);
+                format!(
+                    "#{} {agent}: {verdict} | {today} | {horizon} | {reason}",
+                    index + 1
+                )
+            },
+        )
+        .collect();
+
+    let mut out = json!({
+        "fromCache": view["fromCache"].as_bool().unwrap_or(false),
+        "stale": view["stale"].as_bool().unwrap_or(false),
+        "mode": mode.as_str(),
+        "agents": lines,
+        "detailsHint": "Pass details=true for full period readings, samples, and calibration error.",
+    });
+    if !unavailable.is_empty() {
+        let names: Vec<String> = unavailable.into_iter().collect();
+        out["unavailable"] = json!(format!("unavailable/not installed: {}", names.join(", ")));
+    }
+    out
+}
+
 impl ServerActor {
     pub(super) async fn dispatch_order_preview(&self) -> HostResult<Vec<Value>> {
         let order = self
@@ -505,6 +718,53 @@ mod tests {
         assert_eq!(
             codex.selection_reason(DispatchOrderMode::Manual),
             "first available in manual list order"
+        );
+    }
+
+    #[test]
+    fn compact_quota_view_returns_one_line_per_agent_and_merges_unavailable() {
+        let view = json!({
+            "fromCache": true,
+            "stale": false,
+            "agents": [
+                agent_row("codex", 100, 20.0, Some(24.0), 26.0)
+                    .as_object()
+                    .cloned()
+                    .map(|mut o| { o.insert("status".into(), json!("ok")); Value::Object(o) })
+                    .unwrap(),
+                agent_row("claude", 36, 20.0, Some(8.0), -12.0)
+                    .as_object()
+                    .cloned()
+                    .map(|mut o| { o.insert("status".into(), json!("ok")); Value::Object(o) })
+                    .unwrap(),
+                {"agent": "devin", "status": "unavailable", "periods": []},
+                {"agent": "grok", "status": "error", "periods": []},
+                {"agent": "fx", "status": "notConfigured", "periods": []},
+            ]
+        });
+        let entries: Vec<AgentOrderEntry> = ["codex", "claude"]
+            .iter()
+            .map(|agent| AgentOrderEntry {
+                agent: (*agent).to_string(),
+                model: None,
+                effort: None,
+                excluded_work_types: Vec::new(),
+            })
+            .collect();
+        let compact = compact_quota_view(&view, DispatchOrderMode::Auto, &entries, NOW);
+        let lines = compact["agents"].as_array().unwrap();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            lines[0],
+            "#1 claude: ok | today 12% left | resets in 1d 12h | 12% behind, resets in 36h"
+        );
+        assert_eq!(
+            lines[1],
+            "#2 codex: ok | today 0% left (+4% over) | resets in 4d 4h | 26% ahead"
+        );
+        assert_eq!(
+            compact["unavailable"],
+            "unavailable/not installed: devin, fx, grok"
         );
     }
 }

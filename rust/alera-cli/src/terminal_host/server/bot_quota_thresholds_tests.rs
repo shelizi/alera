@@ -214,28 +214,25 @@ async fn a_kept_stale_reading_neither_repeats_nor_hides_an_alert() {
         merge_quota_snapshots(&snapshot_payload(read(used)), fresh)["snapshots"].clone()
     };
 
+    // First reading at 60% used (40% remaining, no run-out warning) does not affect dispatch.
     set_cache(&mut fixture, Instant::now(), read(60.0));
     deliver_thresholds(&mut fixture, now).await;
-    assert_eq!(wake_texts(&fixture).len(), 1);
-    fixture
-        .actor
-        .management_agent
-        .test_end_turn(&fixture.generation);
+    assert_eq!(wake_texts(&fixture).len(), 0);
 
     // A stale row is not evaluated, even with figures past the next threshold.
     set_cache(&mut fixture, Instant::now(), after_timeout(80.0));
     deliver_thresholds(&mut fixture, now + Duration::minutes(1)).await;
-    assert_eq!(wake_texts(&fixture).len(), 1);
+    assert_eq!(wake_texts(&fixture).len(), 0);
 
-    // The next real reading still tells the threshold crossed meanwhile.
+    // The next real reading still tells the dispatch-relevant 25% threshold crossed meanwhile.
     set_cache(&mut fixture, Instant::now(), read(80.0));
     deliver_thresholds(&mut fixture, now + Duration::minutes(2)).await;
     let messages = wake_texts(&fixture);
-    assert_eq!(messages.len(), 2);
+    assert_eq!(messages.len(), 1);
     assert!(
-        messages[1].contains("crossed 25% threshold"),
+        messages[0].contains("crossed 25% threshold"),
         "{}",
-        messages[1]
+        messages[0]
     );
 }
 
@@ -309,7 +306,7 @@ async fn alerts_rearm_after_reset_timestamp_change_and_noreset_recovery() {
                 "accountId": "default",
                 "status": "ok",
                 "updatedAt": (now + Duration::hours(6)).timestamp_millis(),
-                "windows": [{"label": "5 Hour", "usedPercent": 26.0, "resetsAt": reset2}]
+                "windows": [{"label": "5 Hour", "usedPercent": 76.0, "resetsAt": reset2}]
             },
             {
                 "provider": "claude",
@@ -323,19 +320,19 @@ async fn alerts_rearm_after_reset_timestamp_change_and_noreset_recovery() {
     deliver_thresholds(&mut fixture, now + Duration::hours(6)).await;
     let messages = wake_texts(&fixture);
     assert_eq!(messages.len(), 2);
-    assert!(messages[1].contains("Agent: codex"), "{}", messages[1]);
+    assert!(messages[1].contains("codex 5 Hour:"), "{}", messages[1]);
     assert!(
-        messages[1].contains("74% (crossed 75% threshold)"),
+        messages[1].contains("24% (crossed 25% threshold)"),
         "{}",
         messages[1]
     );
-    assert!(!messages[1].contains("Agent: claude"), "{}", messages[1]);
+    assert!(!messages[1].contains("claude"), "{}", messages[1]);
     fixture
         .actor
         .management_agent
         .test_end_turn(&fixture.generation);
 
-    // Next drop on noreset claude period alerts 75% again (new cycle dedupe key).
+    // Next drop on noreset claude period past 25% alerts again (new cycle dedupe key).
     set_cache(
         &mut fixture,
         Instant::now(),
@@ -345,16 +342,16 @@ async fn alerts_rearm_after_reset_timestamp_change_and_noreset_recovery() {
                 "accountId": "default",
                 "status": "ok",
                 "updatedAt": (now + Duration::hours(7)).timestamp_millis(),
-                "windows": [{"label": "Week", "usedPercent": 30.0}]
+                "windows": [{"label": "Week", "usedPercent": 76.0}]
             }
         ]),
     );
     deliver_thresholds(&mut fixture, now + Duration::hours(7)).await;
     let messages = wake_texts(&fixture);
     assert_eq!(messages.len(), 3);
-    assert!(messages[2].contains("Agent: claude"), "{}", messages[2]);
+    assert!(messages[2].contains("claude Week:"), "{}", messages[2]);
     assert!(
-        messages[2].contains("70% (crossed 75% threshold)"),
+        messages[2].contains("24% (crossed 25% threshold)"),
         "{}",
         messages[2]
     );
@@ -463,15 +460,11 @@ async fn alert_includes_account_period_remaining_reset_and_pace_estimate() {
     let reset_iso = DateTime::from_timestamp_millis(reset_ms)
         .unwrap()
         .to_rfc3339();
-    assert!(body.contains("Agent: codex (work)"), "{body}");
-    assert!(body.contains("Period: 5 Hour"), "{body}");
+    assert!(body.contains("codex (work) 5 Hour:"), "{body}");
+    assert!(body.contains("50% (crossed 50% threshold)"), "{body}");
+    assert!(body.contains(&format!("resets {reset_iso}")), "{body}");
     assert!(
-        body.contains("Remaining: 50% (crossed 50% threshold)"),
-        "{body}"
-    );
-    assert!(body.contains(&format!("Resets at: {reset_iso}")), "{body}");
-    assert!(
-        body.contains("Estimated usable time: ~1h 15m (limited by pace)"),
+        body.contains("runs out before reset (~1h 15m (limited by pace))"),
         "{body}"
     );
 }
