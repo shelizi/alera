@@ -122,7 +122,7 @@ impl ServerActor {
             }
             InventoryKind::AgentProfiles=>{
                 let external=self.external_profiles(generation).await?;
-                super::dispatch_profiles::dispatch_profiles(&self.runtime_store).await?
+                super::dispatch_profiles::dispatch_profiles_now(&self.runtime_store).await?
                 .into_iter().map(|p|{
                     let (model,efforts)=super::worker_choices::launch_choices(&p);
                     json!({"id":p.id,"name":p.name,"agentType":p.agent_type,"launchMode":p.launch_mode,"revision":p.revision,
