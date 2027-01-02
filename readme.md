@@ -88,7 +88,7 @@ See what needs your attention and decide when a result is ready to integrate.
 - **Unblock a worker from chat.** Answer a question card with its offered choices or your own words. Review the answers before sending when several questions arrive together. [Questions with choices](docs/management-agent-group-chat.md#questions-with-choices)
 - **Check related branches before integrating them.** A merge batch records verification, review, and test checks for each branch tip. If a branch tip moves, the required checks must cover the new commit before it can merge. [Merge batches](docs/management-agent-bots.md#merge-batches)
 
-![Expanded Codex report in Paper Kite lists six passing CSV checks and offers Ask the Lead to Check](assets/product/group-chat-review.webp)
+![Codex report in Paper Kite lists six passing CSV checks and offers Ask the Lead to Check](assets/product/group-chat-review.webp)
 
 ### Keep context
 
@@ -98,9 +98,7 @@ Carry decisions forward so workers and the lead can pick up where the conversati
 - **Scan a plan or result.** Agents can include Mermaid diagrams and structured cards in chat. [Diagrams and cards](docs/management-agent-chat-visuals.md)
 - **Ask about code in the editor.** Press `Ctrl+I` (`⌘I` on macOS) to ask about the current file or selection and review a proposed edit before applying it. [Editor Assistant](docs/chat-editor-context-20261231.md#editor-assistant-and-ctrli-rules-shared-by-both-apps)
 
-![Browser diff review shows the CSV escaping change before and after in the Paper Kite export worktree](assets/product/desktop-editor-assistant.webp)
-
-The browser view shows the CSV escaping diff for review. The desktop Editor Assistant opens with the shortcut above.
+<!-- Screenshot: desktop-editor-assistant.webp -->
 
 ### Work from anywhere
 
