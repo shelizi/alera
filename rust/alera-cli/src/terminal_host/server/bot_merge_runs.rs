@@ -15,6 +15,8 @@ pub(super) struct Phases {
     began: Instant,
     last: Instant,
     spent: String,
+    /// The files the merge changes, once they were compared.
+    files: Option<usize>,
 }
 
 impl Phases {
@@ -24,6 +26,7 @@ impl Phases {
             began: now,
             last: now,
             spent: String::new(),
+            files: None,
         }
     }
 
@@ -33,16 +36,28 @@ impl Phases {
         self.spent.push_str(&format!("{name}={millis}ms "));
         self.last = now;
     }
+
+    pub(super) fn changes(&mut self, files: usize) {
+        self.files = Some(files);
+    }
+
+    fn line(&self) -> String {
+        let rest = self.last.elapsed().as_millis();
+        let files = self
+            .files
+            .map(|files| format!(" files={files}"))
+            .unwrap_or_default();
+        format!("{}rest={rest}ms{files}", self.spent)
+    }
 }
 
 impl Drop for Phases {
     fn drop(&mut self) {
         let total = self.began.elapsed();
         if total >= SLOW_MERGE {
-            let rest = self.last.elapsed().as_millis();
             tracing::warn!(
                 total_ms = total.as_millis() as u64,
-                phases = %format!("{}rest={rest}ms", self.spent),
+                phases = %self.line(),
                 "a merge took long"
             );
         }

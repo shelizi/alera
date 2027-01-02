@@ -7,7 +7,7 @@ pub(super) fn ensure_checkout_paths_do_not_traverse_links(
     repo: &Repository,
     head_tree: &Tree<'_>,
     merged_tree_id: Oid,
-) -> Result<(), String> {
+) -> Result<usize, String> {
     let workdir = repo
         .workdir()
         .ok_or_else(|| "The integration repository has no worktree.".to_owned())?;
@@ -47,7 +47,7 @@ pub(super) fn ensure_checkout_paths_do_not_traverse_links(
             }
         }
     }
-    Ok(())
+    Ok(diff.deltas().len())
 }
 
 fn first_link_component(root: &Path, relative: &Path) -> Result<Option<PathBuf>, String> {
