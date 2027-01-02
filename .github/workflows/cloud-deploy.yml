@@ -67,8 +67,11 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      authorized: ${{ steps.require.outputs.authorized }}
     steps:
       - name: Require Main And Merged Pull Request
+        id: require
         env:
           GH_TOKEN: ${{ github.token }}
           ROLLBACK_IMAGE: ${{ inputs.rollback_image }}
@@ -85,8 +88,10 @@ jobs:
             if ! jq -e --arg sha "$GITHUB_SHA" \
               'any(.[]; .merged_at != null and .base.ref == "main" and .merge_commit_sha == $sha)' \
               <<<"$pulls" >/dev/null; then
-              echo "Refusing a direct push: $GITHUB_SHA is not the merge commit of a PR merged into main." >&2
-              exit 1
+              # Not a failure of the commit: every later job is skipped.
+              echo "::warning::Nothing is deployed: $GITHUB_SHA is not the merge commit of a PR merged into main."
+              echo "authorized=false" >>"$GITHUB_OUTPUT"
+              exit 0
             fi
           fi
 
@@ -110,16 +115,18 @@ jobs:
             echo "- Mode: \`$DEPLOY_MODE\`"
             echo "- SHA: \`$GITHUB_SHA\`"
           } >>"$GITHUB_STEP_SUMMARY"
+          echo "authorized=true" >>"$GITHUB_OUTPUT"
 
   checks:
     name: Cloud Checks
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode != 'rollback' }}
+    if: ${{ needs.authorize.outputs.authorized == 'true' && (github.event_name != 'workflow_dispatch' || inputs.mode != 'rollback') }}
     needs: authorize
     uses: ./.github/workflows/cloud.yml
 
   gates:
     name: Production Gates
-    if: ${{ always() }}
+    # Skipped after a direct push. A failed authorization still fails here.
+    if: ${{ always() && (needs.authorize.result != 'success' || needs.authorize.outputs.authorized == 'true') }}
     needs:
       - authorize
       - checks
@@ -129,10 +136,11 @@ jobs:
       - name: Require Successful Gates
         env:
           AUTHORIZE_RESULT: ${{ needs.authorize.result }}
+          AUTHORIZED: ${{ needs.authorize.outputs.authorized }}
           CHECKS_RESULT: ${{ needs.checks.result }}
         run: |
           set -euo pipefail
-          if [[ "$AUTHORIZE_RESULT" != "success" ]]; then
+          if [[ "$AUTHORIZE_RESULT" != "success" || "$AUTHORIZED" != "true" ]]; then
             echo "Production authorization failed." >&2
             exit 1
           fi
