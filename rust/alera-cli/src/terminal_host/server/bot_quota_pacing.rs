@@ -149,6 +149,7 @@ pub(super) struct PaceCandidate {
     pub(super) reason_kind: &'static str,
     pub(super) reason_percent: Option<i64>,
     pub(super) status_line: Option<String>,
+    historical_runout_risk: bool,
     over_note_sole: Option<String>,
     over_note_all_ahead: Option<String>,
 }
@@ -164,16 +165,20 @@ impl PaceCandidate {
             reason_kind: "unknown",
             reason_percent: None,
             status_line: None,
+            historical_runout_risk: false,
             over_note_sole: None,
             over_note_all_ahead: None,
         }
     }
 
     pub(super) fn sort_key(&self, original_index: usize) -> (PaceTier, i64, usize) {
-        let reset_key = if self.tier == PaceTier::BehindAndSoonReset {
+        // Forecasts influence preference within a tier, never eligibility.
+        let reset_key = if self.historical_runout_risk {
+            i64::MAX
+        } else if self.tier == PaceTier::BehindAndSoonReset {
             self.resets_at
         } else {
-            i64::MAX
+            i64::MAX - 1
         };
         (self.tier, reset_key, original_index)
     }
@@ -279,7 +284,28 @@ fn evaluate_row(
     if weekly_period.is_some_and(|period| period_is_unconfirmed(period, now_ms)) {
         return None;
     }
-    let plan = row.get("plan")?.as_object()?;
+    let historical_runout_risk = row["periods"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|period| !period_is_unconfirmed(period, now_ms))
+        .any(|period| {
+            let pace = &period["pace"];
+            period
+                .get("scope")
+                .and_then(Value::as_str)
+                .unwrap_or("blocking")
+                == "blocking"
+                && pace["basis"] == "previousPeriods"
+                && pace["runsOutBeforeReset"] == true
+                && pace["runsOutAt"]
+                    .as_i64()
+                    .is_some_and(|end| end > now_ms && end.saturating_sub(now_ms) <= HOUR_MS)
+        });
+    let plan = &row["plan"];
+    if !plan.is_object() && !historical_runout_risk {
+        return None;
+    }
     let daily_target = plan.get("dailyTargetPercent").and_then(Value::as_f64);
     let today_used = plan.get("todayUsedPercent").and_then(Value::as_f64);
     let today_left = plan.get("todayLeftPercent").and_then(Value::as_f64);
@@ -419,6 +445,7 @@ fn evaluate_row(
         reason_kind,
         reason_percent,
         status_line,
+        historical_runout_risk,
         over_note_sole,
         over_note_all_ahead,
     })
@@ -612,7 +639,7 @@ fn latest_blocking_reset(row: &Value, now_ms: i64) -> Option<i64> {
     })
 }
 
-fn earliest_blocking_runout(row: &Value) -> Option<i64> {
+fn earliest_blocking_runout(row: &Value) -> Option<(i64, Option<u64>)> {
     row["periods"].as_array().and_then(|periods| {
         periods
             .iter()
@@ -620,8 +647,14 @@ fn earliest_blocking_runout(row: &Value) -> Option<i64> {
                 p.get("scope").and_then(Value::as_str).unwrap_or("blocking") == "blocking"
                     && p["pace"]["runsOutBeforeReset"] == true
             })
-            .filter_map(|p| p["pace"]["estimatedRemainingMs"].as_i64())
-            .min()
+            .filter_map(|period| {
+                let pace = &period["pace"];
+                Some((
+                    pace["estimatedRemainingMs"].as_i64()?,
+                    pace["previousPeriodCount"].as_u64(),
+                ))
+            })
+            .min_by_key(|(ms, _)| *ms)
     })
 }
 
@@ -784,8 +817,14 @@ pub(super) fn compact_quota_view(
                 Some(at) => format!("resets in {}", fmt_span_ms(at - now_ms)),
                 None => "reset unknown".to_string(),
             }
-        } else if let Some(ms) = earliest_blocking_runout(row) {
-            format!("runs out in {}", fmt_span_ms(ms))
+        } else if let Some((ms, periods)) = earliest_blocking_runout(row) {
+            match periods {
+                Some(count) => format!(
+                    "estimated run-out in {} (from {count} previous periods)",
+                    fmt_span_ms(ms)
+                ),
+                None => format!("runs out in {}", fmt_span_ms(ms)),
+            }
         } else if primary_period.is_some_and(|p| p["rolling"] == true) {
             "rolling quota".to_string()
         } else if let Some(at) = primary_period
@@ -1228,5 +1267,36 @@ mod tests {
         assert!(line.contains("today 10% left"), "{line}");
         assert!(line.contains("runs out in 2h"), "{line}");
         assert!(!line.contains("resets in 3h"), "{line}");
+    }
+}
+
+#[cfg(test)]
+mod previous_period_dispatch_tests {
+    use super::*;
+
+    #[test]
+    fn history_changes_preference_but_preserves_eligibility() {
+        let now = 1_800_000_000_000_i64;
+        let row = json!({
+            "status": "ok",
+            "periods": [{
+                "label": "Session", "scope": "blocking", "remainingPercent": 90.0,
+                "exhausted": false,
+                "resetsAt": now + 2 * HOUR_MS,
+                "pace": {
+                    "basis": "previousPeriods",
+                    "runsOutBeforeReset": true,
+                    "runsOutAt": now + HOUR_MS / 2,
+                    "currentPeriodCorroborated": false,
+                }
+            }]
+        });
+        let candidate = quota_pacing_candidate_for_row(None, "codex", &row, now);
+        assert!(candidate.historical_runout_risk);
+        assert!(PaceCandidate::neutral().sort_key(1) < candidate.sort_key(0));
+        assert!(matches!(
+            row_verdict_at(None, &row, now),
+            QuotaVerdict::Available { .. }
+        ));
     }
 }

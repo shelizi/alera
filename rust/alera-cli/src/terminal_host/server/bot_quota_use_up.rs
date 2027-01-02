@@ -34,7 +34,10 @@ const PERIOD_NEARLY_USED: f64 = 10.0;
 
 /// Which reminder is due: 1, 2 or none.
 fn stage_due(plan: &Value, week_left: f64, time_left: Duration) -> Option<i64> {
-    if plan["leftAtResetPercent"].as_f64()? < WORTH_USING || time_left < TOO_LATE {
+    if plan["leftAtResetBasis"] == "previousPeriods"
+        || plan["leftAtResetPercent"].as_f64()? < WORTH_USING
+        || time_left < TOO_LATE
+    {
         return None;
     }
     if time_left <= LAST_REMINDER {
