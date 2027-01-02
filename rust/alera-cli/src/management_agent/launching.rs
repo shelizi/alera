@@ -133,11 +133,13 @@ async fn run_process(
         let mut process = match &devin {
             Some(model) => {
                 let arguments = devin_editor::arguments(model);
+                let options = devin_editor::settings_arguments(&cwd)?;
                 AcpProcess::spawn_with_arguments(
                     provider,
                     &launch.executable,
                     &cwd,
                     env!("CARGO_PKG_VERSION"),
+                    &options,
                     &arguments,
                 )
                 .await?

@@ -867,7 +867,7 @@ pub(super) fn home_dir() -> anyhow::Result<PathBuf> {
         .ok_or_else(|| anyhow::anyhow!("Could not resolve the user home directory."))
 }
 
-fn devin_user_config_path() -> anyhow::Result<PathBuf> {
+pub(crate) fn devin_user_config_path() -> anyhow::Result<PathBuf> {
     #[cfg(windows)]
     {
         let environment = ["DEVIN_PORTABLE_ROOT", "PATH", "PATHEXT"]

@@ -1094,6 +1094,8 @@ impl AcpProcess {
         executable: &Path,
         cwd: &Path,
         version: &str,
+        // Options of the program itself, which go before the ACP subcommand.
+        options: &[String],
         arguments: &[String],
     ) -> Result<Self, AcpError> {
         Self::spawn_adapter(
@@ -1102,6 +1104,7 @@ impl AcpProcess {
             cwd,
             version,
             &BTreeMap::new(),
+            options,
             arguments,
         )
         .await
@@ -1115,7 +1118,7 @@ impl AcpProcess {
         version: &str,
         environment: &BTreeMap<String, String>,
     ) -> Result<Self, AcpError> {
-        Self::spawn_adapter(provider, executable, cwd, version, environment, &[]).await
+        Self::spawn_adapter(provider, executable, cwd, version, environment, &[], &[]).await
     }
 
     async fn spawn_adapter(
@@ -1124,6 +1127,7 @@ impl AcpProcess {
         cwd: &Path,
         version: &str,
         environment: &BTreeMap<String, String>,
+        options: &[String],
         arguments: &[String],
     ) -> Result<Self, AcpError> {
         if !executable.is_absolute() || !executable.is_file() || !cwd.is_absolute() || !cwd.is_dir()
@@ -1133,6 +1137,7 @@ impl AcpProcess {
         let preset = provider.launch_preset();
         let mut command = Command::new(executable);
         command
+            .args(options)
             .args(preset.arguments)
             .args(arguments)
             .envs(environment)

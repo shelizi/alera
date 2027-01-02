@@ -22,6 +22,7 @@ pub use hook_relay::run_hook_relay;
 pub use session_names::{holds_message, SessionNames};
 pub(crate) use human_question::asked_questions;
 pub use identity::{resolve_agent_status_identity, AGENT_STATUS_IDENTITY_STALE_THRESHOLD};
+pub(crate) use integration_config::devin_user_config_path;
 pub(crate) use integration_config::{agy_cli_history_roots, agy_cli_roots_for_launcher};
 pub use integration_config::{
     claude_hooks_are_missing, reconcile_agent_integrations, start_agent_integrations,

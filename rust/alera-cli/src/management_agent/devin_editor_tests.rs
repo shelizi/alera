@@ -163,3 +163,22 @@ async fn refuses_permissions_reads_json_and_stops_when_the_mode_changes() {
     .await
     .unwrap();
 }
+
+#[test]
+fn the_settings_of_the_editor_assistant_have_no_hooks_and_no_keys() {
+    let own = r#"{"version":1,"model":"swe","max_tokens":9,"hooks":{"Stop":[]},
+        "mcpServers":{"x":{"env":{"A":"b"}}},"apiKey":"sk-1",
+        "providers":[{"name":"p","auth_token":"t","client_secret":"s"}],
+        "read_config_from":{"claude":true}}"#;
+    let copy: Value = serde_json::from_str(&settings_without_hooks(Some(own))).unwrap();
+    assert_eq!(
+        copy,
+        json!({"version":1,"model":"swe","max_tokens":9,"providers":[{"name":"p"}],
+            "read_config_from":{"claude":false,"cursor":false,"windsurf":false,"codex":false}})
+    );
+    for unreadable in [None, Some("// not JSON"), Some("[1]")] {
+        let copy: Value = serde_json::from_str(&settings_without_hooks(unreadable)).unwrap();
+        assert_eq!(copy["version"], 1);
+        assert!(copy.get("hooks").is_none());
+    }
+}

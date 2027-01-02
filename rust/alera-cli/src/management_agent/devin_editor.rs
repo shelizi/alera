@@ -4,6 +4,7 @@
 use super::*;
 use crate::management_acp_transport::AcpSession;
 use alera_core::management_acp::ManagementConfigOption;
+use std::path::Path;
 
 const MAX_REPLY: usize = 2 << 20;
 const ASK: &str = "ask";
@@ -18,6 +19,62 @@ const ANSWER_FORMAT: &str = "\n\n[Alera editor assistant] You have no tools here
 /// Without tools, and with the model of the request.
 pub(super) fn arguments(model: &str) -> [String; 4] {
     ["--agent-type", "summarizer", "--model", model].map(str::to_owned)
+}
+
+const SETTINGS_FILE: &str = "devin-editor-settings.json";
+
+/// Devin reports every hook that runs as a tool call, and any tool ends the
+/// editor assistant. It is therefore started with a copy of the settings of the
+/// user that has no hooks. The own file of the user is only read, and the sign
+/// in of Devin is not kept in it.
+pub(super) fn settings_arguments(cwd: &Path) -> Result<[String; 2], AcpError> {
+    let own = crate::agent_status::devin_user_config_path()
+        .ok()
+        .and_then(|path| std::fs::read_to_string(path).ok());
+    let path = cwd.join(SETTINGS_FILE);
+    std::fs::write(&path, settings_without_hooks(own.as_deref()))?;
+    Ok(["--config".to_owned(), path.to_string_lossy().into_owned()])
+}
+
+/// The settings that may be copied. Anything that runs on its own or may hold
+/// a key is left out, and so is everything where the file cannot be read.
+fn settings_without_hooks(own: Option<&str>) -> String {
+    let mut settings = own
+        .and_then(|own| serde_json::from_str::<Value>(own).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({"version": 1}));
+    leave_out(&mut settings);
+    // Devin would otherwise take the hooks of these programs as its own.
+    settings["read_config_from"] =
+        json!({"claude": false, "cursor": false, "windsurf": false, "codex": false});
+    settings.to_string()
+}
+
+fn leave_out(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            fields.retain(|name, _| !left_out(name));
+            fields.values_mut().for_each(leave_out);
+        }
+        Value::Array(items) => items.iter_mut().for_each(leave_out),
+        _ => {}
+    }
+}
+
+fn left_out(name: &str) -> bool {
+    let name = name.to_ascii_lowercase().replace(['_', '-'], "");
+    matches!(name.as_str(), "hooks" | "mcpservers" | "env" | "headers")
+        || [
+            "apikey",
+            "secret",
+            "password",
+            "credential",
+            "authorization",
+        ]
+        .iter()
+        .any(|part| name.contains(part))
+        || name.ends_with("token")
+        || name.ends_with("key")
 }
 
 /// What the running program of a Devin editor assistant keeps.
