@@ -1919,7 +1919,7 @@ const managementStrings = <String, List<String>>{
     'このプロジェクトに関するメッセージはまだありません。',
   ],
   'OK': ['正常', '正常', '正常'],
-  'Off': ['關', '关', 'オフ'],
+  'Off': ['關閉', '关闭', 'オフ'],
   'Offline. Agent starts on reconnect.': [
     '離線，開新 Agent 要等恢復連線',
     '离线，启动新 Agent 要等恢复连接',

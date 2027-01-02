@@ -88,9 +88,11 @@ void main() {
   testWidgets('a hidden window reads nothing', (tester) async {
     final client = await pumpPane(tester);
     final before = client.requestsOfType('peerAccess.status').length;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     await tester.pump(const Duration(seconds: 61));
     expect(client.requestsOfType('peerAccess.status'), hasLength(before));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   });
 

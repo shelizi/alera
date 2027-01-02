@@ -217,6 +217,14 @@ void main() {
           case 'prompt':
             sent = payload['text'] as String?;
             return {'turnId': 't'};
+          case 'sessionHistory':
+            return {
+              'managementSessionId': payload['managementSessionId'],
+              'items': <Object?>[],
+              'nextBeforeSequence': null,
+              'latestSequence': null,
+              'hasOlder': false,
+            };
           default:
             return <String, Object?>{};
         }

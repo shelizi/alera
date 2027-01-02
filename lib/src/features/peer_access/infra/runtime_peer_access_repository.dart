@@ -37,13 +37,31 @@ class RuntimePeerAccessRepository(
   }
 
   Stream<PeerAccessStatus> watchStatus() {
-    return runtimeSnapshotStream(
-      client: _client,
-      eventNames: _peerAccessEventNames,
-      readSnapshot: status,
-      coalesceKey: 'peerAccessStatus',
-      coalescer: _coalescer,
+    late final StreamController<PeerAccessStatus> controller;
+    StreamSubscription<PeerAccessStatus>? sub;
+    controller = StreamController<PeerAccessStatus>(
+      onListen: () {
+        sub =
+            runtimeSnapshotStream(
+              client: _client,
+              eventNames: _peerAccessEventNames,
+              readSnapshot: status,
+              coalesceKey: 'peerAccessStatus',
+              coalescer: _coalescer,
+              onReadFailure: (failure) {
+                if (!controller.isClosed) {
+                  controller.addError(failure.error);
+                }
+              },
+            ).listen(
+              controller.add,
+              onError: controller.addError,
+              onDone: controller.close,
+            );
+      },
+      onCancel: () => sub?.cancel(),
     );
+    return controller.stream;
   }
 
   /// An empty name goes back to the one of the system.

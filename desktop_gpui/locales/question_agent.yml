@@ -17,7 +17,7 @@ _version: 2
   ja: "送信しない"
 "Words to Send":
   en: "Words to Send"
-  zh-TW: "要傳送的文字"
+  zh-TW: "要送出的文字"
   zh-CN: "要发送的文字"
   ja: "送信する内容"
 "Card Agent: {value}":
@@ -52,12 +52,12 @@ _version: 2
   ja: "内容は送信されませんでした。"
 "It is not known whether the words arrived. Open the Terminal to look.":
   en: "It is not known whether the words arrived. Open the Terminal to look."
-  zh-TW: "無法確定文字是否已送達，請開啟終端機查看。"
+  zh-TW: "不確定文字是否送達。請開啟 Terminal 查看。"
   zh-CN: "无法确定文字是否已送达，请打开终端查看。"
   ja: "内容が届いたかどうかは分かりません。ターミナルを開いて確認してください。"
 "The words could not be sent. Open the Terminal to look.":
   en: "The words could not be sent. Open the Terminal to look."
-  zh-TW: "無法傳送文字，請開啟終端機查看。"
+  zh-TW: "無法送出文字。請開啟 Terminal 查看。"
   zh-CN: "无法发送文字，请打开终端查看。"
   ja: "内容を送信できませんでした。ターミナルを開いて確認してください。"
 "Its Terminal is not running. Open it, then press again.":

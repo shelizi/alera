@@ -322,13 +322,13 @@ _version: 2
   ja: "最長の待ち時間（分）"
 "Counted from the first waiting report. Also applies to reminders that can wait.":
   en: "Counted from the first waiting report. Also applies to reminders that can wait."
-  zh-TW: "從第一件等待的回報起算，也套用在可以等的提醒。"
-  zh-CN: "从第一件等待的回报起算，也适用于可以等的提醒。"
+  zh-TW: "從第一份等待中的回報起算，也適用於可以等的提醒。"
+  zh-CN: "从第一份等待中的回报起算，也适用于可以等的提醒。"
   ja: "最初に待ち始めた報告から数えます。待てるリマインダーにも適用されます。"
 "Send When This Many Reports Wait":
   en: "Send When This Many Reports Wait"
-  zh-TW: "累積幾件就送出"
-  zh-CN: "累积几件就发送"
+  zh-TW: "累積幾份就送出"
+  zh-CN: "累积几份就发送"
   ja: "この件数たまったら送る"
 "The lead is woken as soon as this many reports wait.":
   en: "The lead is woken as soon as this many reports wait."
@@ -337,7 +337,7 @@ _version: 2
   ja: "報告がこの件数たまるとリーダーを起こします。"
 "Send at Once When a Todo Is Waiting":
   en: "Send at Once When a Todo Is Waiting"
-  zh-TW: "有待辦在等時立即送出"
+  zh-TW: "有待辦在等時立刻送出"
   zh-CN: "有待办在等时立即发送"
   ja: "Todo が待っているときはすぐ送る"
 "A report that an open todo waits for is handed over at once.":

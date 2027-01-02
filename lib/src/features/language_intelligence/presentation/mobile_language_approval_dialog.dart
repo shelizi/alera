@@ -64,7 +64,8 @@ class _MobileLanguageApprovalDialogState
       final shown = _snapshot;
       if (!mounted || _busy || _confirming) return;
       if (shown == null || !workspaces.any((item) => item.id == id)) {
-        return _refresh();
+        await _refresh();
+        return;
       }
       setState(() => _workspaces = workspaces);
       final now = await widget.port.snapshot(id!);

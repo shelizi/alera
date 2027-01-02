@@ -2543,7 +2543,7 @@ const mobileStrings = <String, List<String>>{
         '仅当此未使用的本地分支已完全合并至当前 HEAD 时才删除。不删除远程分支。',
         '未使用のローカルブランチが現在の HEAD に完全にマージ済みの場合のみ削除します。リモートブランチは削除しません。',
       ],
-  'Deleted': ['刪除', '删除', '削除'],
+  'Deleted': ['已刪除', '已删除', '削除'],
   'Deleted (D)': ['刪除 (D)', '删除 (D)', '削除 (D)'],
   'Deleted local tag {name}.': [
     '已刪除本機 Tag {name}。',
@@ -6242,7 +6242,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Reply to Review Comment': ['回覆審查留言', '回复审查评论', 'レビューコメントに返信'],
   'Repo file': ['儲存庫檔案', '仓库文件', 'リポジトリのファイル'],
-  'Report': ['報告', '报告', 'レポート'],
+  'Report': ['回報', '回报', 'レポート'],
   'Report direct terminal agent status.': [
     '回報直接終端機 Agent 狀態。',
     '报告直接终端 Agent 状态。',

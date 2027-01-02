@@ -882,8 +882,8 @@ _version: 2
   ja: "他のコンピュータからの作業の受け付けがオフです。"
 "All Agents":
   en: "All Agents"
-  zh-TW: "全部 Agent"
-  zh-CN: "全部 Agent"
+  zh-TW: "所有 Agent"
+  zh-CN: "所有 Agent"
   ja: "すべての Agent"
 "All Agents are currently allowed. You can limit them on this page.":
   en: "All Agents are currently allowed. You can limit them on this page."
@@ -902,8 +902,8 @@ _version: 2
   ja: "現在すべてのプロジェクトを公開しています。このページで制限できます。"
 "Changes files without asking.":
   en: "Changes files without asking."
-  zh-TW: "不經詢問就修改檔案。"
-  zh-CN: "不经询问就修改文件。"
+  zh-TW: "不經詢問就變更檔案。"
+  zh-CN: "不经询问就更改文件。"
   ja: "確認せずにファイルを変更します。"
 "Computer Name":
   en: "Computer Name"

@@ -149,7 +149,6 @@
 | Default terminal typography for new sessions. | 新工作階段的預設終端機字型設定。 | （未收錄） | （未收錄） | 新終端機工作階段的預設字型設定。 | 暫不統一，待人工確認 | 待確認 |
 | Delete Branch? | 要刪除此分支嗎？ | （未收錄） | （未收錄） | 要刪除分支嗎？ | 暫不統一，待人工確認 | 待確認 |
 | Delete {branch} on {remote}? | 要從 {remote} 刪除分支 {branch} 嗎？ | （未收錄） | （未收錄） | 要刪除 {remote} 上的 {branch} 嗎？ | 暫不統一，待人工確認 | 待確認 |
-| Deleted | 已刪除 | 刪除 | （未收錄） | （未收錄） | 暫不統一，待人工確認 | 待確認 |
 | Description | 說明 | 描述 | 說明 | 說明 | 建議參考：說明 | 待確認 |
 | Detached HEAD | （未收錄） | 分離 HEAD | 分離 HEAD | 分離的 HEAD | 建議參考：分離 HEAD | 待確認 |
 | Detaches HEAD at {commit} "{subject}". Commits made in this state do not belong to a branch. | 會在 {commit}「{subject}」進入 detached HEAD 狀態；此後的 Commit 不屬於任何分支。 | （未收錄） | （未收錄） | 會將 HEAD 分離到 {commit}「{subject}」。在此狀態下的 Commit 不屬於任何分支。 | 暫不統一，待人工確認 | 待確認 |
@@ -489,9 +488,8 @@
 | Tag | All tags selected | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
 | Tag | Apply Tags | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
 | Tag | Automation Tags | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Confirm delete assigned tag globally | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Delete assigned tag globally (confirm) | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
-| Tag | Deleting this shared tag affects all assigned Workspaces. Right-click to confirm. | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Delete assigned tag globally… | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
+| Tag | Delete the tag "#{name}"? It will be removed from every workspace that uses it. | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
 | Tag | Manage Tags | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
 | Tag | New Classic tag / workspace section | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |
 | Tag | New shared tag | 否 | 這些字串指工作區、專案或自動化的使用者標籤，不是 Git Tag 參照；保留「標籤」。 |

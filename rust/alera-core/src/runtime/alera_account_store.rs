@@ -68,7 +68,7 @@ impl RuntimeStore {
         expected: Option<&str>,
         still_current: impl Fn() -> bool + Send,
     ) -> Result<bool> {
-        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = self.begin_write().await?;
         if let Some(expected) = expected {
             let stored: Option<(String, String)> =
                 sqlx::query_as("SELECT accountId, cloudBaseUrl FROM aleraAccount WHERE id = 1")

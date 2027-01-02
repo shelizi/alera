@@ -38,6 +38,9 @@ const String aiAssistCustomAgentId = 'custom';
 /// What the editor assistant asks Devin for unless its prompt names a model.
 const String devinEditorAssistModel = 'swe-2-flash-medium';
 
+const Map<String, String> _editorAssistDefaultModelByAgentKey =
+    <String, String>{'devin': devinEditorAssistModel};
+
 String aiAssistAgentIdForType(AgentType type) => type.key;
 
 bool isCustomAiAssistAgentId(String? id) => id == aiAssistCustomAgentId;
@@ -199,9 +202,11 @@ class const AiAssistSettings({
     final agentType = agentTypeFor(operation);
     // The model Devin uses elsewhere is not taken over by the editor
     // assistant, which should answer fast and for free.
-    if (operation == AiAssistOperation.editorAssist &&
-        agentType == AgentType.devin) {
-      return devinEditorAssistModel;
+    if (operation == AiAssistOperation.editorAssist && agentType != null) {
+      final editorDefault = _editorAssistDefaultModelByAgentKey[agentType.key];
+      if (editorDefault != null) {
+        return editorDefault;
+      }
     }
     return agentType == null ? null : modelForType(agentType);
   }

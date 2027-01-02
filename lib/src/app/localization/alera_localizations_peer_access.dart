@@ -252,7 +252,7 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
   'The other computer could not answer. Try again in a moment.':
       '另一台電腦暫時無法回應，請稍後再試。',
   'Selected Projects Only': '只開放選取的專案',
-  'All Agents': '全部 Agent',
+  'All Agents': '所有 Agent',
   'Selected Agents Only': '只開放選取的 Agent',
   'All projects are currently open, including those you add later.':
       '目前開放全部專案，之後新增的專案也會包含在內。',
@@ -540,7 +540,7 @@ const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
   'The other computer could not answer. Try again in a moment.':
       '另一台电脑暂时无法回应，请稍后再试。',
   'Selected Projects Only': '仅开放选中的项目',
-  'All Agents': '全部 Agent',
+  'All Agents': '所有 Agent',
   'Selected Agents Only': '仅开放选中的 Agent',
   'All projects are currently open, including those you add later.':
       '当前开放全部项目，之后添加的项目也包括在内。',

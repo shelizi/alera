@@ -837,13 +837,6 @@
       }
     },
     {
-      "source": "Deleted",
-      "translations": {
-        "classic": "已刪除",
-        "mobile": "刪除"
-      }
-    },
-    {
       "source": "Description",
       "translations": {
         "classic": "說明",

@@ -31,8 +31,8 @@ void main() {
     expect(
       _catalogFingerprint(catalogs),
       // Audited Settings search metadata/order including merge-conflict
-      // resolution and other entries from the integrated main branch.
-      '50b65e2c60eecf604b3550859a71d29dd888d6428fb412e8fb29612874057b11',
+      // resolution, other integrated main entries, and 1.40 report combining.
+      'f852104456373126b9a51f8696e2db105c46b3f36b067d8fd07d1b01c23c2c68',
     );
   });
 
