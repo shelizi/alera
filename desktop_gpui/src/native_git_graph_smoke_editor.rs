@@ -579,7 +579,7 @@ pub(super) fn advance_search_workbench(
         }
         18 => {
             if !window.has_active_dialog(cx) { return Ok(false); }
-            key("enter", window, cx);
+            if !click_replace_control("question", "confirm", window, cx)? { return Ok(false); }
         }
         19 => {
             let actual = std::fs::read_to_string(sub.join("replace-check.rs")).map_err(|e| e.to_string())?;

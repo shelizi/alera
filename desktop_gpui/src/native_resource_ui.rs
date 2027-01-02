@@ -458,12 +458,12 @@ impl StatusBar {
             dialog
                 .title(tr(locale, "Close Terminal Session"))
                 .width(px(420.0))
-                .confirm()
-                .ok_text(tr(locale, "Close"))
-                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-                .cancel_text(tr(locale, "Cancel"))
                 .description(div().min_w_0().text_sm().child(description.clone()))
-                .on_ok(move |_, _, cx| {
+                .footer(crate::native_delete_question::question_footer(
+                    locale,
+                    tr(locale, "Close"),
+                    true,
+                    std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
                     let _ = owner.update(cx, |view, cx| {
                         view.start_resource_session_termination(
                             vec![target.clone()],
@@ -472,8 +472,9 @@ impl StatusBar {
                             cx,
                         );
                     });
-                    true
-                })
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
     }
 

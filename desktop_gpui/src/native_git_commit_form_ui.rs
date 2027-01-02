@@ -348,17 +348,19 @@ impl Workbench {
         let generation = self.workspace_generation;
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let owner = owner.clone();
-            dialog.title(tr(locale, "Abort Merge?")).width(px(420.)).confirm()
-                .ok_text(tr(locale, "Abort Merge"))
-                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-                .cancel_text(tr(locale, "Cancel"))
+            dialog.title(tr(locale, "Abort Merge?")).width(px(420.))
                 .description(tr(locale, "Aborting restores the repository to its pre-merge state."))
-                .on_ok(move |_, _, cx| {
+                .footer(crate::native_delete_question::question_footer(
+                    locale,
+                    tr(locale, "Abort Merge"),
+                    true,
+                    std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
                     let _ = owner.update(cx, |view, cx| {
                         if view.workspace_generation == generation { view.abort_merge_from_source_control(cx); }
                     });
-                    true
-                })
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
     }
 

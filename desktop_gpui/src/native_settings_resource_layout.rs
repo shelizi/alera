@@ -181,18 +181,19 @@ pub(super) fn confirm_settings_action(
         let dialog = dialog
             .title(title.clone())
             .width(px(420.))
-            .confirm()
-            .ok_text(confirm.clone())
-            .cancel_text(cancel.clone())
             .description(div().text_sm().child(message.clone()));
-        let dialog = if destructive {
-            dialog.ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-        } else {
-            dialog
-        };
-        dialog.on_ok(move |_, window, cx| {
-            let _ = owner.update(cx, |view, cx| on_confirm(view, window, cx));
-            true
-        })
+        let on_confirm: std::rc::Rc<dyn Fn(&mut Window, &mut gpui::App)> =
+            std::rc::Rc::new(move |window: &mut Window, cx: &mut gpui::App| {
+                let _ = owner.update(cx, |view, cx| on_confirm(view, window, cx));
+            });
+        dialog
+            .footer(crate::native_delete_question::guarded_footer(
+                cancel.clone(),
+                confirm.clone(),
+                destructive,
+                on_confirm,
+                None,
+            ))
+            .on_ok(|_, _, _| false)
     });
 }

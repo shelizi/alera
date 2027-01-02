@@ -3,7 +3,6 @@
 use super::*;
 use alera_gpui_desktop::terminal::TerminalSession;
 use alera_gpui_desktop::worktree_progress::{WorktreeOperation, WorktreeProgress, WorktreeStep};
-use gpui_kit::component::button::ButtonVariant;
 
 const SHOWN_AGENTS: usize = 8;
 
@@ -156,23 +155,24 @@ impl Workbench {
                     SleepScope::Project => "Sleep Project?",
                 }))
                 .width(px(460.0))
-                .confirm()
-                .ok_text(tr(locale, match scope {
-                    SleepScope::Workspace => "Sleep",
-                    SleepScope::Project => "Sleep All",
-                }))
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(tr(locale, "Cancel"))
                 .description(div().min_w_0().flex().flex_col().gap_2().text_sm()
                     .child(message.clone())
                     .child(div().text_color(rgb(TEXT)).child(tabs.clone()))
                     .child(div().text_color(rgb(TEXT)).child(agents.clone()))
                     .children(listed.iter().map(|agent| div().pl_3().truncate().child(agent.clone())))
                     .child(tr(locale, "Files open in the editor stay open.")))
-                .on_ok(move |_, _, cx| {
+                .footer(crate::native_delete_question::question_footer(
+                    locale,
+                    tr(locale, match scope {
+                        SleepScope::Workspace => "Sleep",
+                        SleepScope::Project => "Sleep All",
+                    }),
+                    true,
+                    std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
                     let _ = owner.update(cx, |view, cx| view.run_sidebar_sleep(scope, workspaces.clone(), cx));
-                    true
-                })
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
     }
 

@@ -183,17 +183,20 @@ impl Workbench {
             let owner=owner.clone();
             let ids=ids.clone();
             let confirmed=confirmed.clone();
-            dialog.title(tr(locale,"Close Busy Terminals?")).width(px(480.)).confirm()
-                .ok_text(tr(locale,"Stop And Close"))
-                .cancel_text(tr(locale, "Cancel"))
+            dialog.title(tr(locale,"Close Busy Terminals?")).width(px(480.))
                 .description(div().flex().flex_col().gap_2()
                     .child(tr_message(locale, &format!("Closing {} selected tab(s) will terminate their terminal sessions. Stop and close?",ids.len())))
                     .children(warnings.iter().take(12).cloned().map(|warning|div().text_sm().child(warning)))
                     .children((warnings.len()>12).then(||div().text_sm().child(tr_message(locale, &format!("{} more busy or unverified terminal(s)",warnings.len()-12))))))
-                .on_ok(move|_,_,cx|{
+                .footer(crate::native_delete_question::question_footer(
+                    locale,
+                    tr(locale, "Stop And Close"),
+                    false,
+                    std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
                     let _=owner.update(cx,|view,cx|view.close_reviewed_tabs(&ids,&confirmed,cx));
-                    true
-                })
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
         cx.notify();
     }

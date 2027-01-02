@@ -267,16 +267,24 @@ impl Workbench {
                 dialog
                     .title(tr(locale, "Reload Document?"))
                     .width(px(440.))
-                    .confirm()
-                    .ok_text(tr(locale, "Reload Document"))
-                    .on_ok(move |_, _, cx| {
-                        let _ = owner.update(cx, |view, cx| {
-                            if view.workspace_generation == generation {
-                                view.finish_reload_mixed_editor(&target, &path, Some(&content), cx);
-                            }
-                        });
-                        true
-                    })
+                    .footer(crate::native_delete_question::question_footer(
+                        locale,
+                        tr(locale, "Reload Document"),
+                        true,
+                        std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
+                            let _ = owner.update(cx, |view, cx| {
+                                if view.workspace_generation == generation {
+                                    view.finish_reload_mixed_editor(
+                                        &target,
+                                        &path,
+                                        Some(&content),
+                                        cx,
+                                    );
+                                }
+                            });
+                        }),
+                    ))
+                    .on_ok(|_, _, _| false)
                     .description(div().child(tr(
                         locale,
                         "Unsaved changes will be discarded before reloading from disk.",

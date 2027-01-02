@@ -2538,19 +2538,8 @@ impl Workbench {
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let confirm_owner = owner.clone();
             let confirm_target = target.clone();
-            let close_owner = owner.clone();
-            let close_target = target.clone();
-            dialog
-                .confirm()
-                .title(tr(locale, title))
-                .description(tr(locale, description))
-                .ok_text(if terminate {
-                    tr(locale, "Terminate session")
-                } else {
-                    tr(locale, "Interrupt turn")
-                })
-                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-                .on_ok(move |_, _, cx| {
+            let confirm: std::rc::Rc<dyn Fn(&mut Window, &mut gpui::App)> =
+                std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
                     let _ = confirm_owner.update(cx, |view, cx| {
                         if view.global_agent_maximized
                             && !view.global_agent_history_open
@@ -2564,19 +2553,42 @@ impl Workbench {
                             );
                         }
                     });
-                    true
-                })
-                .on_close(move |_, _, cx| {
-                    let _ = close_owner.update(cx, |view, cx| {
+                });
+            let disarm = {
+                let (owner, target) = (owner.clone(), target.clone());
+                move |cx: &mut gpui::App| {
+                    let _ = owner.update(cx, |view, cx| {
                         if view.global_agent_control_armed.as_ref()
-                            == Some(&(close_target.clone(), terminate))
+                            == Some(&(target.clone(), terminate))
                         {
                             view.global_agent_control_armed = None;
                             view.global_agent_control_status = "Agent control cancelled".into();
                             cx.notify();
                         }
                     });
-                })
+                }
+            };
+            let cancel: std::rc::Rc<dyn Fn(&mut Window, &mut gpui::App)> = {
+                let disarm = disarm.clone();
+                std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| disarm(cx))
+            };
+            let ok = if terminate {
+                tr(locale, "Terminate session")
+            } else {
+                tr(locale, "Interrupt turn")
+            };
+            dialog
+                .title(tr(locale, title))
+                .description(tr(locale, description))
+                .footer(crate::native_delete_question::guarded_footer(
+                    tr(locale, "Cancel"),
+                    ok,
+                    true,
+                    confirm,
+                    Some(cancel),
+                ))
+                .on_ok(|_, _, _| false)
+                .on_close(move |_, _, cx| disarm(cx))
         });
     }
 

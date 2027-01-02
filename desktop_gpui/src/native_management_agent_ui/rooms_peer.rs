@@ -151,21 +151,31 @@ impl NativeManagementPanel {
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let (owner, then) = (owner.clone(), then.clone());
             let (cancelled, otherwise) = (owner.clone(), otherwise.clone());
-            dialog
-                .title(title.clone())
-                .width(px(420.))
-                .confirm()
-                .ok_text(ok.clone())
-                .cancel_text(cancel.clone())
-                .description(div().text_sm().child(text.clone()))
-                .on_ok(move |_, _, cx| {
+            let confirm: std::rc::Rc<dyn Fn(&mut Window, &mut gpui::App)> =
+                std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
                     let _ = owner.update(cx, |panel, cx| then(panel, cx));
-                    true
-                })
-                .on_cancel(move |_, _, cx| {
+                });
+            let refuse: std::rc::Rc<dyn Fn(&mut Window, &mut gpui::App)> =
+                std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
                     if let Some(otherwise) = &otherwise {
                         let _ = cancelled.update(cx, |panel, cx| otherwise(panel, cx));
                     }
+                });
+            let escape = refuse.clone();
+            dialog
+                .title(title.clone())
+                .width(px(420.))
+                .description(div().text_sm().child(text.clone()))
+                .footer(crate::native_delete_question::guarded_footer(
+                    cancel.clone(),
+                    ok.clone(),
+                    false,
+                    confirm,
+                    Some(refuse),
+                ))
+                .on_ok(|_, _, _| false)
+                .on_cancel(move |_, window, cx| {
+                    escape(window, cx);
                     true
                 })
         });

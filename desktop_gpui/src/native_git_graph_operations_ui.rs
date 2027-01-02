@@ -3,7 +3,6 @@
 use super::*;
 use alera_gpui_desktop::git_actions::{GraphOperation, GraphResetMode};
 use alera_gpui_desktop::native_i18n::UiLocale;
-use gpui_kit::component::button::ButtonVariant;
 use std::{cell::Cell, rc::Rc};
 
 /// Where a new workspace takes its branch from.
@@ -140,19 +139,21 @@ impl Workbench {
         let owner = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let (owner, target, operation, head) = (owner.clone(), target.clone(), operation.clone(), head.clone());
-            dialog.title(question.title.clone()).width(px(420.)).confirm()
-                .ok_text(tr(locale, question.action))
-                .ok_variant(if question.destructive { ButtonVariant::Danger } else { ButtonVariant::Primary })
-                .cancel_text(tr(locale, "Cancel"))
+            dialog.title(question.title.clone()).width(px(420.))
                 .description(div().min_w_0().text_sm().child(question.body.clone()))
-                .on_ok(move |_, window, cx| {
+                .footer(crate::native_delete_question::question_footer(
+                    locale,
+                    tr(locale, question.action),
+                    question.destructive,
+                    std::rc::Rc::new(move |window: &mut Window, cx: &mut gpui::App| {
                     let (owner, target, operation, head) = (owner.clone(), target.clone(), operation.clone(), head.clone());
                     // A merge may open the conflict resolver, so this dialog closes first.
                     window.defer(cx, move |window, cx| {
                         let _ = owner.update(cx, |view, cx| view.run_graph_operation(target, operation, head, window, cx));
                     });
-                    true
-                })
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
     }
 
@@ -383,12 +384,13 @@ impl Workbench {
         let owner = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let (owner, deletion, name, operation) = (owner.clone(), deletion.clone(), name.clone(), operation.clone());
-            dialog.title(question.title.clone()).width(px(420.)).confirm()
-                .ok_text(tr(locale, question.action))
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(tr(locale, "Cancel"))
+            dialog.title(question.title.clone()).width(px(420.))
                 .description(div().min_w_0().text_sm().child(question.body.clone()))
-                .on_ok(move |_, _, cx| {
+                .footer(crate::native_delete_question::question_footer(
+                    locale,
+                    tr(locale, question.action),
+                    true,
+                    std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
                     let _ = owner.update(cx, |view, cx| {
                         if view.git_action_busy { return; }
                         if view.workspace_generation != deletion.generation || view.git_scope() != deletion.repository {
@@ -401,8 +403,9 @@ impl Workbench {
                             repository: deletion.repository.clone(), guard: deletion.guard.clone(), operation: operation.clone(),
                         }, cx);
                     });
-                    true
-                })
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
         cx.notify();
     }

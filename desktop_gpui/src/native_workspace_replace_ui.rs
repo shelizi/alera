@@ -473,20 +473,25 @@ impl Workbench {
             let plan = plan.clone();
             let items = items.clone();
             dialog.title(tr(locale, "Apply workspace replacements?"))
-                .width(px(480.0)).confirm().ok_text(tr(locale, "Apply replacements"))
+                .width(px(480.0))
                 .description(div().flex().flex_col().gap_2()
                     .child(format!("{}: {root_label}", tr(locale, "Current worktree")))
                     .child(div().text_xs().child(filter_summary.clone()))
                     .child(format!("{}: {file_count} · {}: {matches}", tr(locale, "Files"), tr(locale, "Matches")))
                     .child(tr(locale, "Only previewed matches will be replaced. Changed or dirty files are refused. Writes are atomic per file, not across the workspace.")))
-                .on_ok(move |_, _, cx| {
-                    let _ = owner.update(cx, |view, cx| {
-                        if view.workspace_generation == generation {
-                            view.start_workspace_replace(ticket, plan.clone(), items.clone(), cx);
-                        }
-                    });
-                    true
-                })
+                .footer(crate::native_delete_question::question_footer(
+                    locale,
+                    tr(locale, "Apply replacements"),
+                    false,
+                    std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
+                        let _ = owner.update(cx, |view, cx| {
+                            if view.workspace_generation == generation {
+                                view.start_workspace_replace(ticket, plan.clone(), items.clone(), cx);
+                            }
+                        });
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
     }
 

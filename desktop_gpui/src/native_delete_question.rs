@@ -25,13 +25,32 @@ pub(super) fn question_footer(
     destructive: bool,
     on_confirm: Rc<dyn Fn(&mut Window, &mut gpui::App)>,
 ) -> gpui::Div {
-    div()
+    guarded_footer(tr(locale, "Cancel"), confirm, destructive, on_confirm, None)
+}
+
+/// A dialog runs `on_ok` both for its own button and for Enter, so a question
+/// that Enter must not answer brings its buttons along and answers `on_ok` with
+/// `false`. Closing through `Cancel` here runs no dialog callback.
+pub(super) fn guarded_footer(
+    cancel: impl Into<gpui::SharedString>,
+    confirm: impl Into<gpui::SharedString>,
+    destructive: bool,
+    on_confirm: Rc<dyn Fn(&mut Window, &mut gpui::App)>,
+    on_cancel: Option<Rc<dyn Fn(&mut Window, &mut gpui::App)>>,
+) -> gpui::Div {
+    // The smoke runs press these buttons where they were painted.
+    crate::native_git_compare_viewport::compare_toolbar_row("question", &["cancel", "confirm"])
         .flex()
         .justify_end()
         .gap_2()
         .child(
-            action_button("delete-question-cancel", tr(locale, "Cancel"), false, false)
-                .on_click(|_, window, cx| window.close_dialog(cx)),
+            action_button("delete-question-cancel", cancel, false, false)
+                .on_click(move |_, window, cx| {
+                    window.close_dialog(cx);
+                    if let Some(on_cancel) = &on_cancel {
+                        on_cancel(window, cx);
+                    }
+                }),
         )
         .child(
             action_button("delete-question-confirm", confirm, !destructive, destructive).on_click(
@@ -208,6 +227,29 @@ mod tests {
         let tag = ask(SidebarWorkspaceAction::DeleteTag { id: "t".into() });
         assert!(tag.message.contains("\"#ui\""));
         assert_eq!(tag.workspaces, ["one", "two"]);
+    }
+
+    /// The buttons of `confirm()` share their handler with Enter.
+    #[test]
+    fn no_question_is_confirmed_by_enter() {
+        fn visit(directory: &std::path::Path, found: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(directory).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    visit(&path, found);
+                } else if path.extension().is_some_and(|extension| extension == "rs")
+                    && std::fs::read_to_string(&path)
+                        .unwrap()
+                        .contains(concat!(".confirm", "()"))
+                {
+                    found.push(path);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        visit(&source, &mut found);
+        assert!(found.is_empty(), "use guarded_footer in {found:?}");
     }
 
     #[test]

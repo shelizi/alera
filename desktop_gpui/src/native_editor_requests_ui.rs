@@ -22,7 +22,7 @@ impl Workbench {
     /// Close exactly these tabs. Unsaved editors are named first, then busy
     /// terminals get their own review.
     pub(super) fn request_close_tabs(&mut self, ids: Vec<WorkbenchTabIdentity>, window: &mut Window, cx: &mut Context<Self>) {
-        use gpui_kit::component::{button::ButtonVariant, WindowExt as _};
+        use gpui_kit::component::WindowExt as _;
         if ids.is_empty() || self.host_tab_close_review_pending || window.has_active_dialog(cx) {
             return;
         }
@@ -53,12 +53,12 @@ impl Workbench {
             dialog
                 .title(title.clone())
                 .width(px(420.))
-                .confirm()
-                .ok_text(tr(locale, "Close"))
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(tr(locale, "Cancel"))
                 .description(div().text_sm().child(message.clone()))
-                .on_ok(move |_, window, cx| {
+                .footer(crate::native_delete_question::question_footer(
+                    locale,
+                    tr(locale, "Close"),
+                    true,
+                    std::rc::Rc::new(move |window: &mut Window, cx: &mut gpui::App| {
                     let (owner, ids, confirmed) = (owner.clone(), ids.clone(), confirmed.clone());
                     let handle = window.window_handle();
                     // This dialog closes before the terminal review may open its own.
@@ -71,8 +71,9 @@ impl Workbench {
                             });
                         });
                     });
-                    true
-                })
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
         cx.notify();
     }

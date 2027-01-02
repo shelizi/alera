@@ -8,7 +8,7 @@ use alera_gpui_desktop::runtime_host_status::{
     RuntimeHostTone,
 };
 use alera_gpui_desktop::visual_tokens::{ACCENT, FAINT};
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{hover_card::HoverCard, popover::Popover};
 
 const PANEL_WIDTH: f32 = 240.0;
@@ -277,20 +277,21 @@ impl StatusBar {
             dialog
                 .title(tr(locale, "Force Stop Runtime"))
                 .width(px(440.))
-                .confirm()
-                .ok_text(tr(locale, "Force Stop"))
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(tr(locale, "Cancel"))
                 .description(div().min_w_0().flex().flex_col().gap_2()
                     .child(div().text_sm().child(tr_message(locale, &reason)))
                     .child(div().text_sm().text_color(rgb(AGENT_BLOCKED))
                         .child(tr(locale, "Force stop terminates them."))))
-                .on_ok(move |_, window, cx| {
+                .footer(crate::native_delete_question::question_footer(
+                    locale,
+                    tr(locale, "Force Stop"),
+                    true,
+                    std::rc::Rc::new(move |window: &mut Window, cx: &mut gpui::App| {
                     let _ = owner.update(cx, |view, cx| {
                         view.run_runtime_host_action(action.forced(), window, cx);
                     });
-                    true
-                })
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
         cx.notify();
     }

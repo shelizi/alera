@@ -417,15 +417,16 @@ impl Workbench {
             dialog
                 .title(title.clone())
                 .width(px(420.))
-                .confirm()
-                .ok_text(tr(locale, "Delete"))
-                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-                .cancel_text(tr(locale, "Cancel"))
                 .description(div().text_sm().child(message.clone()))
-                .on_ok(move |_, _, cx| {
+                .footer(crate::native_delete_question::question_footer(
+                    locale,
+                    tr(locale, "Delete"),
+                    true,
+                    std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
                     let _ = owner.update(cx, |view, cx| view.trash_explorer_items(batch.clone(), cx));
-                    true
-                })
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
     }
 

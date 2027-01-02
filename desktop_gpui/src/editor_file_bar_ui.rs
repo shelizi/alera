@@ -6,7 +6,7 @@ use alera_gpui_desktop::markdown_references::is_previewable;
 use alera_gpui_desktop::native_i18n::{tr, UiLocale};
 use gpui::{AnyWindowHandle, EventEmitter};
 use std::path::PathBuf;
-use gpui_kit::component::{button::{ButtonVariant, ButtonVariants as _}, menu::DropdownMenu as _, WindowExt as _};
+use gpui_kit::component::{button::ButtonVariants as _, menu::DropdownMenu as _, WindowExt as _};
 
 /// Beyond these sizes wrapping, folding and guides cost more than they help.
 const RICH_EDITOR_MAX_LINES: usize = 5_000;
@@ -144,19 +144,20 @@ impl NativeEditor {
             dialog
                 .title(tr(locale, title))
                 .width(px(420.))
-                .confirm()
-                .ok_text(tr(locale, ok))
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(tr(locale, "Cancel"))
                 .description(div().text_sm().child(tr(locale, message)))
-                .on_ok(move |_, _, cx| {
+                .footer(crate::native_delete_question::question_footer(
+                    locale,
+                    tr(locale, ok),
+                    true,
+                    std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
                     let _ = owner.update(cx, |editor, cx| {
                         if editor.active_tab_instance() == Some(instance) {
                             editor.reload_active(Some(&content), encoding, cx);
                         }
                     });
-                    true
-                })
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
     }
 

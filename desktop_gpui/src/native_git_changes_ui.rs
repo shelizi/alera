@@ -140,21 +140,22 @@ impl Workbench {
             dialog
                 .title(title.clone())
                 .width(px(420.))
-                .confirm()
-                .ok_text(tr(locale, "Discard"))
-                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-                .cancel_text(tr(locale, "Cancel"))
                 .description(div().min_w_0().flex().flex_col().gap_2().text_sm()
                     .child(scope.clone())
                     .children(effects.iter().map(|effect| div().text_color(rgb(MUTED)).child(effect.clone()))))
-                .on_ok(move |_, _, cx| {
+                .footer(crate::native_delete_question::question_footer(
+                    locale,
+                    tr(locale, "Discard"),
+                    true,
+                    std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
                     let _ = owner.update(cx, |view, cx| {
                         if view.workspace_generation == generation {
                             view.run_git_action(GitUiAction::Discard(selection.clone()), cx);
                         }
                     });
-                    true
-                })
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
     }
 

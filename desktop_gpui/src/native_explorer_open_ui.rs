@@ -176,9 +176,6 @@ impl Workbench {
             dialog
                 .title(tr(locale, "Open with Default Application"))
                 .width(px(440.))
-                .confirm()
-                .ok_text(tr(locale, "Open with Default Application"))
-                .cancel_text(tr(locale, "Cancel"))
                 .description(
                     div()
                         .min_w_0()
@@ -198,14 +195,19 @@ impl Workbench {
                                 .child(tr_message(locale, &reason)),
                         ),
                 )
-                .on_ok(move |_, _, cx| {
+                .footer(crate::native_delete_question::question_footer(
+                    locale,
+                    tr(locale, "Open with Default Application"),
+                    false,
+                    std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
                     let _ = owner.update(cx, |view, cx| {
                         if view.workspace_generation == generation {
                             view.open_default_workspace_file(&path, cx);
                         }
                     });
-                    true
-                })
+                    }),
+                ))
+                .on_ok(|_, _, _| false)
         });
     }
 
