@@ -32,6 +32,7 @@ pub mod detached_viewport;
 pub mod dropped_files;
 pub mod edition;
 pub mod editor;
+pub mod host_errors;
 pub mod editor_assist;
 pub mod editor_assist_hunks;
 pub mod editor_assist_queue;

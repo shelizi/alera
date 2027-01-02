@@ -1,6 +1,7 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_host_error.dart';
 import 'management_adapter_labels.dart';
 import 'management_localizations.dart';
 import 'management_native_problem.dart';
@@ -290,7 +291,7 @@ List<Widget> buildManagementChatBanners(
   else if (status['error'] is String)
     Padding(
       padding: const EdgeInsets.all(8),
-      child: Text(status['error'] as String),
+      child: ManagementHostError(status['error'] as String),
     ),
   if (status['historyError'] == true)
     Row(

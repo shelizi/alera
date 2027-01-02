@@ -2614,6 +2614,11 @@ const managementStrings = <String, List<String>>{
     '无法启动 agent，worktree 可能正在使用中。',
     'エージェントを起動できませんでした。worktree が使用中の可能性があります。',
   ],
+  'The Agent did not answer in time. Try again.': [
+    'Agent 沒有及時回應。請再試一次。',
+    'Agent 没有及时响应。请再试一次。',
+    'Agent から時間内に応答がありませんでした。もう一度お試しください。',
+  ],
   'The Agent has not read the messages before this one yet.': [
     'Agent 還沒讀完前面的訊息，讀了就會送出這一則。',
     'Agent 还没读完前面的消息，读了就会发送这一条。',
@@ -2714,6 +2719,11 @@ const managementStrings = <String, List<String>>{
     'Agent 在完成前停止了。',
     'Agent 在完成前停止了。',
     'エージェントが完了前に停止しました。',
+  ],
+  'The Agent stopped before it was ready. Try again.': [
+    'Agent 還沒準備好就停止了。請再試一次。',
+    'Agent 还没准备好就停止了。请再试一次。',
+    'Agent は準備が整う前に停止しました。もう一度お試しください。',
   ],
   'The Agent waits for an answer. The message is sent after that.': [
     'Agent 正在等你回答，之後才會送出這則訊息。',
@@ -2869,6 +2879,11 @@ const managementStrings = <String, List<String>>{
         '执行工作的电脑无法确认它的 Agent 有没有模型 {model}。请查看它的 Terminal。',
         '作業を行うコンピューターは、その Agent にモデル {model} があるか確認できませんでした。その Terminal を確認してください。',
       ],
+  'The connection to the Agent failed. Try again.': [
+    '與 Agent 的連線失敗。請再試一次。',
+    '与 Agent 的连接失败。请再试一次。',
+    'Agent との接続に失敗しました。もう一度お試しください。',
+  ],
   'The conversation of the lead could not be renewed. Try again.': [
     '組長的對話沒有換成，請再試一次。',
     '组长的对话没有换成，请再试一次。',
@@ -2911,6 +2926,12 @@ const managementStrings = <String, List<String>>{
     '无法加载差异。',
     '差分を読み込めませんでした。',
   ],
+  'The editor assistant can only limit Claude Code itself, with Alera\'s tools on. Update Claude Code, or continue in chat.':
+      [
+        '編輯助手只能在開啟 Alera 工具時限制 Claude Code 本身。請更新 Claude Code，或改用聊天繼續。',
+        '编辑助手只能在开启 Alera 工具时限制 Claude Code 本身。请更新 Claude Code，或改用聊天继续。',
+        'エディターアシスタントが制限できるのは、Alera のツールを有効にした Claude Code 本体だけです。Claude Code を更新するか、チャットで続けてください。',
+      ],
   'The file changed on the other computer. Refresh the list.': [
     '另一台電腦上的檔案已變更。請重新整理清單。',
     '另一台电脑上的文件已更改。请刷新列表。',
@@ -4847,6 +4868,27 @@ const managementStrings = <String, List<String>>{
     '上下文剩余 {percent}%，已使用 {used}／{size} tokens',
     'コンテキスト残り {percent}%、{used}／{size} トークン使用済み',
   ],
+  '{program} did not say its version in time. Try again in a moment.': [
+    '{program} 沒有及時回報版本。請稍後再試一次。',
+    '{program} 没有及时报告版本。请稍后再试一次。',
+    '{program} が時間内にバージョンを返しませんでした。しばらくしてからもう一度お試しください。',
+  ],
+  '{program} does not start. Install it again, then try again.': [
+    '{program} 無法啟動。請重新安裝後再試一次。',
+    '{program} 无法启动。请重新安装后再试一次。',
+    '{program} を起動できません。再インストールしてからもう一度お試しください。',
+  ],
+  '{program} was not found on this computer. Install it, then try again.': [
+    '這台電腦找不到 {program}。請安裝後再試一次。',
+    '这台电脑找不到 {program}。请安装后再试一次。',
+    'このコンピューターに {program} が見つかりません。インストールしてからもう一度お試しください。',
+  ],
+  '{program} {found} is too old. Update it to {needed} or newer, then try again.':
+      [
+        '{program} {found} 版本太舊。請更新到 {needed} 以上再試一次。',
+        '{program} {found} 版本太旧。请更新到 {needed} 以上再试一次。',
+        '{program} {found} は古すぎます。{needed} 以上に更新してからもう一度お試しください。',
+      ],
   '{status} · {count} event': [
     '{status} · {count} 個事件',
     '{status} · {count} 个事件',

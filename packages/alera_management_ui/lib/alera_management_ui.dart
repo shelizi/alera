@@ -17,6 +17,7 @@ import 'src/management_chat_finder.dart';
 import 'src/management_chat_name.dart';
 export 'src/management_chat_name.dart';
 export 'src/management_markdown_emphasis.dart';
+export 'src/management_host_error.dart';
 import 'src/management_chat_platform.dart';
 import 'src/management_diagrams.dart';
 import 'src/management_editor_context_card.dart';

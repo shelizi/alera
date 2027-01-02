@@ -81,6 +81,7 @@ mod dock_place_smoke;
 mod effort_slider;
 mod external_work;
 mod floating;
+mod host_error_view;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod floating_smoke;
 mod floating_system;
@@ -275,6 +276,7 @@ struct PendingSend {
 pub(super) struct NativeManagementPanel {
     bots: NativeBots,
     locale: UiLocale,
+    error_details: bool,
     relay: ManagementRelay,
     attention: ManagementAttention,
     cache_due: cache_time::CacheDue,
@@ -616,6 +618,7 @@ impl NativeManagementPanel {
             expanded: false,
             mode: Mode::Chat,
             busy: false,
+            error_details: false,
             polling: false,
             fresh: false,
             epoch: 0,
