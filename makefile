@@ -75,7 +75,7 @@ test-changed:
 # Run project policy guards (incremental builds and dependency pinning/age).
 check-guards:
 	$(PYTHON) -m unittest discover -s tool/quality -p 'test_incremental_build_guard.py'
-	$(PYTHON) tool/quality/incremental_build_guard.py
+	$(PYTHON) tool/quality/incremental_build_guard.py --check-env
 	$(PYTHON) -m unittest discover -s tool/quality -p 'test_dependency_guard.py'
 	$(PYTHON) tool/quality/dependency_guard.py --base "$(BASE)"
 

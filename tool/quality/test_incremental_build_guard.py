@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from incremental_build_guard import (
+    _is_script_file,
     check_repo,
     scan_cargo_config,
     scan_cargo_toml,
@@ -67,9 +68,26 @@ cargo rustc -- -C incremental=no
 cargo build --no-incremental
 $cfg = "incremental = false"
 $legacy = "[build]`nincremental = false`n"
+env['CARGO_INCREMENTAL'] = '0'
+[Environment]::SetEnvironmentVariable('CARGO_INCREMENTAL','0')
+cmd.env("CARGO_INCREMENTAL", "0")
+env["CARGO_PROFILE_DEV_INCREMENTAL"] = "false"
 """
         violations = scan_script_text("tool/build.ps1", script)
-        self.assertEqual(len(violations), 6)
+        self.assertEqual(len(violations), 10)
+
+    def test_script_scope_covers_root_packages_lib_rust_builder_cmake_and_gradle(self):
+        for rel in (
+            "build.ps1",
+            "lib/helper.dart",
+            "packages/alera_management/tool/check.dart",
+            "rust_builder/android/build.gradle",
+            "rust_builder/windows/CMakeLists.txt",
+            "rust_builder/windows/extra.cmake",
+            "mobile/android/app/build.gradle.kts",
+        ):
+            self.assertTrue(_is_script_file(rel), rel)
+        self.assertFalse(_is_script_file("docs/guide.md"))
 
     def test_check_repo_enforces_exceptions_max_matches_and_stale_entries(self):
         with tempfile.TemporaryDirectory() as tmp:

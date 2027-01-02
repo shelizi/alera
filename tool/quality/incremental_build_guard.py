@@ -41,14 +41,34 @@ SCRIPT_ROOTS = (
     ".github/",
     "tool/",
     "scripts/",
+    "lib/",
+    "packages/",
     "rust/",
+    "rust_builder/",
     "desktop_gpui/",
     "cloud/",
     "native_preview/",
     "mobile/",
 )
 SCRIPT_SUFFIXES = frozenset(
-    {".sh", ".bash", ".ps1", ".psm1", ".bat", ".cmd", ".yml", ".yaml", ".py", ".dart", ".mjs", ".js", ".ts"}
+    {
+        ".sh",
+        ".bash",
+        ".ps1",
+        ".psm1",
+        ".bat",
+        ".cmd",
+        ".yml",
+        ".yaml",
+        ".py",
+        ".dart",
+        ".mjs",
+        ".js",
+        ".ts",
+        ".cmake",
+        ".gradle",
+        ".kts",
+    }
 )
 CARGO_CONFIG_NAMES = frozenset({"config", "config.toml"})
 
@@ -56,21 +76,21 @@ SCRIPT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "CARGO_INCREMENTAL disabled",
         re.compile(
-            r"""\bCARGO_INCREMENTAL\b["']?\s*(?:=|:)\s*["']?(?:0|false)\b""",
+            r"""\bCARGO_INCREMENTAL\b["']?\s*(?:\]\s*=|=|:|,)\s*["']?(?:0|false)\b""",
             re.IGNORECASE,
         ),
     ),
     (
         "CARGO_PROFILE_DEV_INCREMENTAL disabled",
         re.compile(
-            r"""\bCARGO_PROFILE_DEV_INCREMENTAL\b["']?\s*(?:=|:)\s*["']?(?:0|false)\b""",
+            r"""\bCARGO_PROFILE_DEV_INCREMENTAL\b["']?\s*(?:\]\s*=|=|:|,)\s*["']?(?:0|false)\b""",
             re.IGNORECASE,
         ),
     ),
     (
         "CARGO_PROFILE_TEST_INCREMENTAL disabled",
         re.compile(
-            r"""\bCARGO_PROFILE_TEST_INCREMENTAL\b["']?\s*(?:=|:)\s*["']?(?:0|false)\b""",
+            r"""\bCARGO_PROFILE_TEST_INCREMENTAL\b["']?\s*(?:\]\s*=|=|:|,)\s*["']?(?:0|false)\b""",
             re.IGNORECASE,
         ),
     ),
@@ -131,9 +151,13 @@ def _is_cargo_config(rel_path: str) -> bool:
 def _is_script_file(rel_path: str) -> bool:
     normalized = rel_path.replace("\\", "/")
     pure = PurePosixPath(normalized)
+    lower_name = pure.name.lower()
     if pure.name in ("Makefile", "makefile") or pure.name.startswith("Makefile."):
         return True
-    if not any(normalized.startswith(root) for root in SCRIPT_ROOTS):
+    if lower_name == "cmakelists.txt":
+        return True
+    in_root = pure.parent == PurePosixPath(".")
+    if not in_root and not any(normalized.startswith(root) for root in SCRIPT_ROOTS):
         return False
     return pure.suffix.lower() in SCRIPT_SUFFIXES
 
