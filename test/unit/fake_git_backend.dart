@@ -70,6 +70,9 @@ class FakeGitBackend
   /// Live worktrees reported by [listWorktrees], keyed by path → branch.
   Map<String, String> liveBranchByPath = <String, String>{};
 
+  /// Runs after [listWorktrees] built its answer, to change what comes next.
+  void Function()? afterListWorktrees;
+
   /// When set, [listWorktrees] throws (callers treat the listing as untrusted).
   bool worktreeListFails = false;
 
@@ -315,12 +318,14 @@ class FakeGitBackend
     if (worktreeListFails) {
       throw const GitInternalException('not a git repository');
     }
-    return <GitWorktreeEntry>[
+    final entries = <GitWorktreeEntry>[
       if (includeQueriedRepoAsMain)
         GitWorktreeEntry(path: repoPath, branch: headBranch),
       for (final entry in liveBranchByPath.entries)
         GitWorktreeEntry(path: entry.key, branch: entry.value),
     ];
+    afterListWorktrees?.call();
+    return entries;
   }
 
   @override

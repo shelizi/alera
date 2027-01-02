@@ -25,6 +25,18 @@ extension WorkspaceServiceReconciliation on WorkspaceService {
         liveWorktrees != null && liveWorktrees.containsKey(mainPath);
     final trackedCanonicalPaths = <String>{mainPath};
     var changed = false;
+    // The Host can record a new worktree between the two reads above, so one
+    // that is missing from the first listing is looked for again.
+    final looksGone =
+        canPrune &&
+        workspaces.any(
+          (workspace) =>
+              workspace.id != mainWorkspace.id &&
+              !liveWorktrees.containsKey(_canonicalPath(workspace.path)),
+        );
+    final secondLook = looksGone
+        ? await _listLiveWorktrees(project.repoPath)
+        : null;
     for (final workspace in workspaces) {
       if (workspace.id == mainWorkspace.id) {
         continue;
@@ -32,7 +44,9 @@ extension WorkspaceServiceReconciliation on WorkspaceService {
       final canonical = _canonicalPath(workspace.path);
       final live = liveWorktrees?[canonical];
       if (live == null) {
-        if (canPrune) {
+        if (canPrune &&
+            secondLook != null &&
+            !secondLook.containsKey(canonical)) {
           await _repository.removeWorkspace(workspace.id, cascadeTabs: true);
           changed = true;
         } else {

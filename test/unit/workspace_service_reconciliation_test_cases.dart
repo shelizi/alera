@@ -105,6 +105,34 @@ void _reconciliationTests() {
     },
   );
 
+  test('a worktree created while it was being listed is not pruned', () async {
+    gitBackend.headBranch = 'main';
+    gitBackend.sourceBranches = <String>['main'];
+    final mainWorkspace = await service.ensureMainWorkspace(project);
+    final linked = (await service.createLinkedWorkspace(
+      project: project,
+      sourceBranch: 'main',
+      newBranchName: 'feature/just-made',
+    )).workspace;
+    // The first listing was taken before the worktree existed.
+    gitBackend.liveBranchByPath = <String, String>{project.repoPath: 'main'};
+    gitBackend.afterListWorktrees = () {
+      gitBackend.liveBranchByPath = <String, String>{
+        project.repoPath: 'main',
+        linked.path: 'feature/just-made',
+      };
+    };
+    repository.removeWorkspaceCalls = 0;
+
+    final workspaces = await service.reconcile(project);
+
+    expect(workspaces.map((workspace) => workspace.id), <String>[
+      mainWorkspace.id,
+      linked.id,
+    ]);
+    expect(repository.removeWorkspaceCalls, 0);
+  });
+
   test(
     'reconcile keeps the main workspace and removes missing linked ones',
     () async {
