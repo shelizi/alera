@@ -56,7 +56,9 @@ class const _QuotaProviderSummary({
               const SizedBox(width: AleraTokens.space6),
               if (readings.isEmpty)
                 Text(
-                  '-',
+                  snapshot.status == AgentQuotaStatus.ok
+                      ? '-'
+                      : context.tr('Unavailable'),
                   style: AleraTokens.monoStyle.copyWith(
                     fontSize: 10,
                     color: _quotaColor(snapshot.status, null),
@@ -86,6 +88,7 @@ class const _CollapsedQuotaBar({
   required final String hostId,
   final AgentQuotaInlineActions actions = const AgentQuotaInlineActions(),
   required final List<AgentQuotaSnapshot> snapshots,
+  required final List<AgentQuotaSnapshot> unset,
   required final AgentQuotaHostSettings settings,
   required final bool loading,
   required final String? error,
@@ -117,6 +120,7 @@ class const _CollapsedQuotaBar({
               semanticsLabel: semanticsLabel,
               card: _AgentQuotaOverviewPanel(
                 snapshots: snapshots,
+                unset: unset,
                 settings: settings,
                 emptyMessage: error ?? 'No quota data',
                 hostId: hostId,

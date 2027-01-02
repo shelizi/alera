@@ -5,6 +5,7 @@ const double _quotaOverviewPanelMaxHeight = 480;
 
 class const _QuotaOverviewButton({
   required final List<AgentQuotaSnapshot> snapshots,
+  final List<AgentQuotaSnapshot> unset = const <AgentQuotaSnapshot>[],
   required final AgentQuotaHostSettings settings,
   required final String hostId,
   final AgentQuotaInlineActions actions = const AgentQuotaInlineActions(),
@@ -23,6 +24,7 @@ class const _QuotaOverviewButton({
         semanticsLabel: 'All Agent Quotas',
         card: _AgentQuotaOverviewPanel(
           snapshots: snapshots,
+          unset: unset,
           settings: settings,
           hostId: hostId,
           actions: actions,
@@ -52,6 +54,7 @@ class const _QuotaOverviewButton({
 
 class const _AgentQuotaOverviewPanel({
   required final List<AgentQuotaSnapshot> snapshots,
+  final List<AgentQuotaSnapshot> unset = const <AgentQuotaSnapshot>[],
   required final AgentQuotaHostSettings settings,
   required final String hostId,
   final AgentQuotaInlineActions actions = const AgentQuotaInlineActions(),
@@ -90,7 +93,7 @@ class const _AgentQuotaOverviewPanel({
               mainAxisSize: .min,
               crossAxisAlignment: .stretch,
               children: <Widget>[
-                if (snapshots.isEmpty)
+                if (snapshots.isEmpty && unset.isEmpty)
                   Padding(
                     padding: const EdgeInsets.all(AleraTokens.space12),
                     child: Text(
@@ -112,6 +115,11 @@ class const _AgentQuotaOverviewPanel({
                     enabled: snapshotRefreshEnabled,
                     onRefreshSnapshot: onRefreshSnapshot,
                     onTogglePinned: onTogglePinned,
+                  ),
+                if (unset.isNotEmpty)
+                  AleraDisclosureRow(
+                    title: _unsetProvidersTitle(context, unset),
+                    children: <Widget>[_UnsetProviderList(unset: unset)],
                   ),
                 if (onOpenUsage != null) ...<Widget>[
                   const Divider(height: 1, color: AleraTokens.borderSubtle),
@@ -230,6 +238,14 @@ class const _QuotaOverviewRow({
               ),
             ],
           ),
+          // Why it cannot be read stays on screen, not only in the tooltip.
+          if (snapshot.status != AgentQuotaStatus.ok)
+            if (snapshot.error case final error?)
+              Text(
+                _normalizeQuotaText(error),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: AleraTokens.warning),
+              ),
           AgentQuotaForecastSection(
             key: ValueKey<String>('quota-overview-forecast:${snapshot.key}'),
             snapshot: snapshot,

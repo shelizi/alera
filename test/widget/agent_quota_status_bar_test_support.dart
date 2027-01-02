@@ -35,6 +35,7 @@ AgentQuotaSnapshot _snapshot({
   String displayName = 'Default',
   AgentQuotaStatus status = AgentQuotaStatus.ok,
   String? error,
+  bool notSetUp = false,
   DateTime? updatedAt,
   List<AgentQuotaWindow> windows = const <AgentQuotaWindow>[],
   List<AgentQuotaBucket> buckets = const <AgentQuotaBucket>[],
@@ -46,6 +47,7 @@ AgentQuotaSnapshot _snapshot({
     status: status,
     updatedAt: updatedAt ?? .utc(2026),
     error: error,
+    notSetUp: notSetUp,
     windows: windows,
     buckets: buckets,
   );

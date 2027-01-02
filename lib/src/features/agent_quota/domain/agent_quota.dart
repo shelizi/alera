@@ -195,6 +195,10 @@ class const AgentQuotaSnapshot({
   bool get hasUsage =>
       windows.isNotEmpty || buckets.isNotEmpty || amounts.isNotEmpty;
 
+  /// Never set up and with nothing to show, so it may share one entry with
+  /// the other such providers.
+  bool get isUnset => notSetUp && !hasUsage;
+
   double? get remainingPercent {
     final values = <double>[
       for (final window in windows) window.remainingPercent,

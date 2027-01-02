@@ -5,6 +5,7 @@ import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/badges/alera_badge.dart';
 import 'package:alera/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
+import 'package:alera/src/design_system/layout/alera_disclosure_row.dart';
 import 'package:alera/src/design_system/layout/alera_horizontal_scroll_view.dart';
 import 'package:alera/src/design_system/surfaces/alera_hover_card.dart';
 import 'package:alera/src/features/agent_quota/domain/agent_quota.dart';
@@ -19,6 +20,7 @@ part 'agent_quota_status_bar_menus.dart';
 part 'agent_quota_hover_card.dart';
 part 'agent_quota_status_bar_readings.dart';
 part 'agent_quota_overview_panel.dart';
+part 'agent_quota_unset_providers.dart';
 
 typedef AgentQuotaPinToggle = void Function(String pinKey, bool pinned);
 
@@ -42,7 +44,15 @@ class const AgentQuotaStatusBarContent({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final enabled = _enabledSnapshots();
+    final all = _enabledSnapshots();
+    final enabled = <AgentQuotaSnapshot>[
+      for (final snapshot in all)
+        if (!snapshot.isUnset) snapshot,
+    ];
+    final unset = <AgentQuotaSnapshot>[
+      for (final snapshot in all)
+        if (snapshot.isUnset) snapshot,
+    ];
     final pinned = _pinnedSnapshots(enabled);
     final showClaudeDefaultLabel =
         enabled
@@ -66,6 +76,7 @@ class const AgentQuotaStatusBarContent({
               hostId: hostId,
               actions: actions,
               snapshots: enabled,
+              unset: unset,
               settings: settings,
               loading: loading,
               error: error,
@@ -104,6 +115,7 @@ class const AgentQuotaStatusBarContent({
               const VerticalDivider(width: 1, color: AleraTokens.borderSubtle),
               _QuotaOverviewButton(
                 snapshots: enabled,
+                unset: unset,
                 settings: settings,
                 hostId: hostId,
                 actions: actions,
@@ -129,7 +141,8 @@ class const AgentQuotaStatusBarContent({
                           enabled: !loading,
                           onRefreshSnapshot: onRefreshSnapshot,
                         ),
-                      if (enabled.isEmpty)
+                      if (unset.isNotEmpty) _UnsetProvidersChip(unset: unset),
+                      if (all.isEmpty)
                         Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: AleraTokens.space8,

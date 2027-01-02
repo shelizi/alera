@@ -54,7 +54,7 @@ QuotaProviderSummary quotaProviderSummary({
   }
   final problems = <String>[];
   for (final snapshot in snapshots) {
-    if (snapshot.notSetUp && !snapshot.hasUsage) continue;
+    if (snapshot.isUnset) continue;
     final String problem;
     if (snapshot.status != AgentQuotaStatus.ok) {
       problem =
@@ -73,9 +73,7 @@ QuotaProviderSummary quotaProviderSummary({
       : words.translate(
           snapshots.isEmpty
               ? (loading ? 'Checking' : 'Not checked')
-              : snapshots.every(
-                  (snapshot) => snapshot.notSetUp && !snapshot.hasUsage,
-                )
+              : snapshots.every((snapshot) => snapshot.isUnset)
               ? 'Not set up'
               : 'OK',
         );

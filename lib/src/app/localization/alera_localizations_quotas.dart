@@ -62,6 +62,8 @@ const Map<String, String> _traditionalChineseQuotas = <String, String>{
   'Not set up': '尚未設定',
   'OK': '正常',
   'The quota could not be read': '無法讀取額度',
+  'Other providers: {count}': '其他 {count} 家',
+  'Unavailable': '無法讀取',
 };
 
 const Map<String, String> _simplifiedChineseQuotas = <String, String>{
@@ -126,6 +128,8 @@ const Map<String, String> _simplifiedChineseQuotas = <String, String>{
   'Not set up': '尚未设置',
   'OK': '正常',
   'The quota could not be read': '无法读取配额',
+  'Other providers: {count}': '其他 {count} 家',
+  'Unavailable': '无法读取',
 };
 
 const Map<String, String> _japaneseQuotas = <String, String>{
@@ -193,4 +197,6 @@ const Map<String, String> _japaneseQuotas = <String, String>{
   'Not set up': '未セットアップ',
   'OK': '正常',
   'The quota could not be read': 'クォータを読み取れませんでした',
+  'Other providers: {count}': 'その他のプロバイダー: {count} 件',
+  'Unavailable': '取得できません',
 };

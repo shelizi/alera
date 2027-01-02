@@ -12,6 +12,45 @@ import 'package:flutter_test/flutter_test.dart';
 part 'agent_quota_status_bar_test_support.dart';
 
 void main() {
+  testWidgets('only providers that were never set up share one entry', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        settings: const AgentQuotaHostSettings(
+          enabledProviders: <AgentQuotaProviderId>[.codex, .kimi, .devin],
+        ),
+        snapshots: <AgentQuotaSnapshot>[
+          _snapshot(
+            provider: .codex,
+            status: .error,
+            error: 'Codex did not answer',
+          ),
+          _snapshot(
+            provider: .devin,
+            windows: <AgentQuotaWindow>[_window('Weekly', 100)],
+          ),
+          _snapshot(
+            provider: .kimi,
+            status: .unavailable,
+            error: 'KIMI_API_KEY is not configured',
+            notSetUp: true,
+          ),
+        ],
+      ),
+    );
+
+    expect(find.text('Other providers: 1'), findsOneWidget);
+    expect(find.text('Unavailable'), findsOneWidget);
+    expect(find.text('0%'), findsOneWidget);
+    expect(find.textContaining('KIMI_API_KEY'), findsNothing);
+
+    await tester.tap(find.text('Other providers: 1'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kimi - KIMI_API_KEY is not configured'), findsOneWidget);
+  });
+
   testWidgets('shows each Codex account with its own quota and pin identity', (
     tester,
   ) async {
