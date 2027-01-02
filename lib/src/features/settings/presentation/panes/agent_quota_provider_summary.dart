@@ -75,7 +75,7 @@ QuotaProviderSummary quotaProviderSummary({
               ? (loading ? 'Checking' : 'Not checked')
               : snapshots.every((snapshot) => snapshot.isUnset)
               ? 'Not set up'
-              : 'OK',
+              : 'No problems',
         );
   return (
     text: <String>[...parts, state].join(' · '),
