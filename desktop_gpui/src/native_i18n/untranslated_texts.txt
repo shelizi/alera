@@ -311,3 +311,13 @@
 # The Host says these in English, and they are only compared with what it says.
 "Bad state: "
 ": version control holds keys or credentials: "
+
+# Endings and beginnings of Host errors that are only compared with what arrived.
+" did not say its version in time."
+" does not start."
+"ACP adapter "
+"ACP connection "
+"ACP protocol "
+
+# A server time, which is given in UTC everywhere.
+"{} UTC"

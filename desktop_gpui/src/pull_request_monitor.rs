@@ -432,7 +432,7 @@ pub fn refresh(targets: &[Target], old: &Snapshot) -> Refresh {
                 };
                 let mut found = nodes.iter().find_map(|node| summary(node,&repo,&target.branch));
                 if found.is_none() {
-                    if let Some(prior) = old.get(&target.path).filter(|o| o.target == **target && o.repository == repo)
+                    if let Some(prior) = old.get(&target.path).filter(|o| o.target == *target && o.repository == repo)
                         .and_then(|o| o.summary.as_ref()) {
                         if let Some(index) = previous.iter().position(|number| *number == prior.number) {
                             found = summary(&data[format!("p{index}")], &repo, &target.branch);

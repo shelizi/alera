@@ -55,7 +55,8 @@ impl Workbench {
             .partition(|(id, _)| access.project(id).is_some() || state.refused.contains_key(id));
         let count = access.projects.len().to_string();
         let mut add = Vec::new();
-        if !others.is_empty() {
+        let none_offered = others.is_empty();
+        if !none_offered {
             let mut offered = choices(locale, &[("", "Share A Project")]);
             offered.extend(
                 others
@@ -92,7 +93,7 @@ impl Workbench {
                 ),
             ));
         }
-        let none = (shown.is_empty() && others.is_empty())
+        let none = (shown.is_empty() && none_offered)
             .then(|| (tr(locale, "No projects found."), MUTED));
         let header = line(
             fill(locale, "Shared: {count}", &[("count", &count)]),

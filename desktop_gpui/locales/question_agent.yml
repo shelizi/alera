@@ -5,6 +5,21 @@ _version: 2
   zh-TW: "待確認"
   zh-CN: "待确认"
   ja: "確認待ち"
+"Send to Agent":
+  en: "Send to Agent"
+  zh-TW: "傳給 Agent"
+  zh-CN: "发给 Agent"
+  ja: "Agent に送る"
+"Don't Send":
+  en: "Don't Send"
+  zh-TW: "不傳送"
+  zh-CN: "不发送"
+  ja: "送信しない"
+"Words to Send":
+  en: "Words to Send"
+  zh-TW: "要傳送的文字"
+  zh-CN: "要发送的文字"
+  ja: "送信する内容"
 "Card Agent: {value}":
   en: "Agent: {value}"
   zh-TW: "Agent：{value}"
@@ -30,6 +45,21 @@ _version: 2
   zh-TW: "已送出"
   zh-CN: "已发送"
   ja: "送信済み"
+"The words were not sent.":
+  en: "The words were not sent."
+  zh-TW: "文字沒有送出。"
+  zh-CN: "文字没有发送。"
+  ja: "内容は送信されませんでした。"
+"It is not known whether the words arrived. Open the Terminal to look.":
+  en: "It is not known whether the words arrived. Open the Terminal to look."
+  zh-TW: "無法確定文字是否已送達，請開啟終端機查看。"
+  zh-CN: "无法确定文字是否已送达，请打开终端查看。"
+  ja: "内容が届いたかどうかは分かりません。ターミナルを開いて確認してください。"
+"The words could not be sent. Open the Terminal to look.":
+  en: "The words could not be sent. Open the Terminal to look."
+  zh-TW: "無法傳送文字，請開啟終端機查看。"
+  zh-CN: "无法发送文字，请打开终端查看。"
+  ja: "内容を送信できませんでした。ターミナルを開いて確認してください。"
 "Its Terminal is not running. Open it, then press again.":
   en: "Its Terminal is not running. Open it, then press again."
   zh-TW: "它的終端機沒有在執行。請開啟後再按一次。"
@@ -65,3 +95,23 @@ _version: 2
   zh-TW: "只有使用者本人能在 Alera App 裡送出。"
   zh-CN: "只有用户本人能在 Alera App 里发送。"
   ja: "これはユーザー本人が Alera アプリでのみ送信できます。"
+"Previous Question":
+  en: "Previous Question"
+  zh-TW: "上一題"
+  zh-CN: "上一题"
+  ja: "前の質問"
+"Next Question":
+  en: "Next Question"
+  zh-TW: "下一題"
+  zh-CN: "下一题"
+  ja: "次の質問"
+"Question {number} of {total}":
+  en: "Question {number} of {total}"
+  zh-TW: "第 {number} 題，共 {total} 題"
+  zh-CN: "第 {number} 题，共 {total} 题"
+  ja: "{total} 件中 {number} 件目"
+"Pasted, not sent yet.":
+  en: "Pasted, not sent yet."
+  zh-TW: "已貼上，尚未送出。"
+  zh-CN: "已粘贴，尚未发送。"
+  ja: "貼り付けましたが、まだ送信されていません。"

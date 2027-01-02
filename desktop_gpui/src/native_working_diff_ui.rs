@@ -6,10 +6,11 @@
 
 use super::*;
 use alera_gpui_desktop::git_working_diff_tabs::{
-    is_plain_relative_path, working_diff_area_from_key, working_diff_area_key, WorkingDiffKey, WorkingDiffOpen,
+    working_diff_area_from_key, working_diff_area_key, WorkingDiffKey, WorkingDiffOpen,
     WorkingDiffTarget,
 };
 use alera_gpui_desktop::git_inspect::GitPatchPage;
+use alera_gpui_desktop::plain_relative_path::is_plain_relative_path;
 use alera_gpui_desktop::workbench_layout_store::SavedGitDiffTab;
 use native_action_dialog_ui::{git_patch_line_color, parse_git_diff_rows};
 use native_branch_range_ui::reading_ui::Reading;

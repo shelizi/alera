@@ -662,7 +662,7 @@ mod tests {
             "fn run_sidebar_modal_action",
             "view.submit_sidebar_create(cx)",
             "view.submit_sidebar_rename(cx)",
-            "view.create_worktree_in_window(window, cx)",
+            "create_worktree_in_window(window, cx)",
             "SidebarWorkspaceAction::Remove",
             "SidebarModalAction::Sleep",
             "SidebarWorkspaceAction::DeleteTag",
@@ -954,7 +954,7 @@ mod tests {
             .find("settings_catalog_scroll.scroll_to_item")
             .expect("typing a new query still jumps to the matching group");
         assert!(unchanged < scroll, "guard must run before scroll");
-        assert!(observer.contains("view.settings_menu_last_query = query.clone();"));
+        assert!(observer.contains("view.settings_menu_last_query, query.clone()"));
     }
 
     #[test]

@@ -223,7 +223,7 @@ impl NativeManagementPanel {
             .filter(|_| state.can("reportFormat"))
     }
 
-    fn report_format_request(&self) -> Option<Value> {
+    pub(super) fn report_format_request(&self) -> Option<Value> {
         let chosen = self.rooms.lead_form.as_ref()?.report_format.as_deref()?;
         (self.report_format().as_deref() != Some(chosen)).then(|| json!({"format": chosen}))
     }
@@ -241,7 +241,7 @@ impl NativeManagementPanel {
             .filter(|_| state.can("dispatchOrder"))
     }
 
-    fn dispatch_order_request(&self, cx: &gpui::App) -> Result<Option<Value>, &'static str> {
+    pub(super) fn dispatch_order_request(&self, cx: &gpui::App) -> Result<Option<Value>, &'static str> {
         let Some(form) = &self.rooms.lead_form else {
             return Ok(None);
         };

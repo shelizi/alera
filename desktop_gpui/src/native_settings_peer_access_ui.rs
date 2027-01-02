@@ -88,6 +88,7 @@ fn checkbox_row(
         .into_any_element()
 }
 
+impl Workbench {
     /// A search that newly points into a folded group opens it once, so the
     /// user can still fold it while the words stay.
     pub(crate) fn open_searched_folds(&mut self, previous: &str, query: &str) {

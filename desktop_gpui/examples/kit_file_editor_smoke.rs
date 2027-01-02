@@ -10,6 +10,18 @@ mod native_editor_assist {
         }
     }
 }
+// This window never reloads over unsaved changes, so the buttons of that
+// question stay out.
+mod native_delete_question {
+    pub(crate) fn question_footer(
+        _: alera_gpui_desktop::native_i18n::UiLocale,
+        _: impl Into<gpui::SharedString>,
+        _: bool,
+        _: std::rc::Rc<dyn Fn(&mut gpui::Window, &mut gpui::App)>,
+    ) -> gpui::Div {
+        gpui::div()
+    }
+}
 #[path = "../src/editor_ui.rs"]
 mod editor_ui;
 #[path = "../src/native_components.rs"]

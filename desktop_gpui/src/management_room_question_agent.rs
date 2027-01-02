@@ -2,7 +2,7 @@
 //! the user types there, and what became of them.
 use serde_json::Value;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RoomQuestionAgent {
     pub project_name: String,
     pub workspace_id: String,
@@ -14,14 +14,14 @@ pub struct RoomQuestionAgent {
     pub sent: Option<RoomSentWords>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RoomSentWords {
     pub state: RoomSentState,
     /// A sentence of the Host.
     pub problem: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RoomSentState {
     Sending,
     Sent,
