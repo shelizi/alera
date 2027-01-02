@@ -974,7 +974,11 @@ impl Workbench {
                                 .bg(rgb(PANEL))
                                 .text_xs()
                                 .text_color(rgb(TEXT))
-                                .child(details.body),
+                                .child(self.markdown_long_text(
+                                    format!("pr-description:{}#{number}", details.repository),
+                                    &details.body,
+                                    cx,
+                                )),
                         ),
                 )
             })

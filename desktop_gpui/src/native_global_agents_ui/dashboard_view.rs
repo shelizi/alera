@@ -956,7 +956,7 @@ fn render_dashboard_agent_card(
                                     tr(locale, label),
                                     event.at
                                 )))
-                                .child(div().min_w_0().text_xs().child(event.text.clone()))
+                                .child(div().min_w_0().text_xs().child(gpui_kit::base::SelectableText::new(("global-agent-timeline-text", event_index), event.text.clone())))
                         }),
                 ),
             );

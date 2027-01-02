@@ -211,6 +211,7 @@ mod native_workspace_unsaved_files_ui;
 mod native_worktree_progress_ui;
 mod native_worktree_removal_dialog_ui;
 mod native_delete_question;
+mod native_long_text;
 mod pasted_picture;
 mod quick_open_ui;
 mod win_ime;
@@ -1129,6 +1130,8 @@ struct Workbench {
     global_agent_transcript_target: Option<native_global_agents_ui::GlobalAgentPromptTarget>,
     global_agent_transcript_messages: Vec<native_global_agents_ui::OriginalConversationMessage>,
     global_agent_transcript_list: gpui::ListState,
+    /// Long texts the user opened, by the key of their place.
+    open_long_texts: HashSet<String>,
     global_agent_transcript_message_origin: i64,
     global_agent_transcript_dialog_ticket: u64,
     global_agent_transcript_before: Option<u64>,

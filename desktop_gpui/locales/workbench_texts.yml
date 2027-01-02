@@ -5817,3 +5817,13 @@ _version: 2
   zh-TW: "受影響的工作區：{count}"
   zh-CN: "受影响的工作区：{count}"
   ja: "影響するワークスペース：{count}"
+"Show More":
+  en: "Show More"
+  zh-TW: "顯示更多"
+  zh-CN: "显示更多"
+  ja: "もっと見る"
+"Show Less":
+  en: "Show Less"
+  zh-TW: "顯示較少"
+  zh-CN: "收起"
+  ja: "閉じる"

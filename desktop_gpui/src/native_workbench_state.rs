@@ -782,6 +782,7 @@ pub(super) fn workbench_state(
         global_agent_transcript_list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(64.0)),
         global_agent_transcript_message_origin: 0,
         global_agent_transcript_dialog_ticket: 0,
+        open_long_texts: Default::default(),
         global_agent_transcript_before: None,
         global_agent_transcript_busy: false,
         global_agent_transcript_request: 0,

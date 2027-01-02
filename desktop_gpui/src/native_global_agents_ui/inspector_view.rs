@@ -97,7 +97,7 @@ pub(crate) fn inspector_overlay(view: &Workbench, cx: &mut Context<Workbench>) -
                             .text_color(rgb(MUTED))
                             .child(event.at.clone()),
                     )
-                    .child(div().text_xs().child(event.text.clone())),
+                    .child(div().text_xs().child(gpui_kit::base::SelectableText::new(("global-inspector-timeline-text", index), event.text.clone()))),
             );
         }
         summary = summary.child(events);
