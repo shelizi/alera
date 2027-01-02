@@ -1,9 +1,11 @@
+mod admin;
 mod configuration;
 mod devices;
 mod lead_settings;
 mod relay_proof;
 #[cfg(test)]
 mod lead_settings_tests;
+pub(crate) use admin::AccountAdminChange;
 pub(crate) use devices::DeviceChange;
 pub(crate) use lead_settings::LeadAgents;
 

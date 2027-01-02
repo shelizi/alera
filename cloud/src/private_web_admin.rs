@@ -359,6 +359,10 @@ fn router_with_ops<S: PrivateStore>(
             post(operations::revoke_account::<S>),
         )
         .route(
+            "/api/accounts/{account}/admin",
+            post(operations::set_account_admin::<S>),
+        )
+        .route(
             "/api/accounts/{account}/device-revoke",
             post(operations::revoke_device::<S>),
         )

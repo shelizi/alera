@@ -148,6 +148,8 @@ const mobileStrings = <String, List<String>>{
   ],
   'About': ['關於', '关于', '情報'],
   'Account': ['帳號', '账号', 'アカウント'],
+  'Account Actions': ['帳號動作', '账号操作', 'アカウント操作'],
+  'Account Management': ['帳號管理', '账号管理', 'アカウント管理'],
   'Account added': ['已新增帳號', '已添加账号', 'アカウントを追加しました'],
   'Account refreshed': ['已重新整理帳號', '已刷新账号', 'アカウントを更新しました'],
   'Accounts': ['帳號', '账号', 'アカウント'],
@@ -214,6 +216,7 @@ const mobileStrings = <String, List<String>>{
   'Added (A)': ['新增 (A)', '新增 (A)', '追加 (A)'],
   'Added at': ['新增時間', '添加时间', '追加日時'],
   'Added or untracked': ['新增或未追蹤', '新增或未跟踪', '追加または未追跡'],
+  'Administrator': ['管理者', '管理员', '管理者'],
   'Advanced': ['進階', '高级', '詳細設定'],
   'After': ['修改後', '修改后', '変更後'],
   'After: {text}': ['變更後：{text}', '更改后：{text}', '変更後：{text}'],
@@ -2379,6 +2382,7 @@ const mobileStrings = <String, List<String>>{
     '已创建：/{path} · {size}',
     '作成済み：/{path} · {size}',
   ],
+  'Created: {time}': ['建立時間：{time}', '创建时间：{time}', '作成日時：{time}'],
   'Creates a new file only. Existing files are never replaced. Up to 64 MiB.': [
     '僅建立新檔案，不會覆寫現有檔案。上限為 64 MiB。',
     '仅创建新文件，不会覆盖现有文件。上限为 64 MiB。',
@@ -2645,6 +2649,7 @@ const mobileStrings = <String, List<String>>{
   'Device ID': ['裝置 ID', '设备 ID', 'デバイス ID'],
   'Device Name (Optional)': ['裝置名稱（選填）', '设备名称（选填）', 'デバイス名（任意）'],
   'Devices': ['裝置', '设备', 'デバイス'],
+  'Devices: {count}': ['裝置數：{count}', '设备数：{count}', 'デバイス数：{count}'],
   'Diagnostics': ['診斷', '诊断', '診断'],
   'Diff: {path}': ['差異：{path}', '差异：{path}', '差分: {path}'],
   'Different objects (no overwrite)': [
@@ -4060,6 +4065,7 @@ const mobileStrings = <String, List<String>>{
   ],
   'Last connected': ['最後連線', '最后连接', '最終接続'],
   'Last nested repository': ['最近的巢狀儲存庫', '最近的嵌套仓库', '最後に開いたネストリポジトリ'],
+  'Last sign-in: {time}': ['最後登入：{time}', '最后登录：{time}', '最終サインイン：{time}'],
   'Later': ['稍後', '稍后', 'あとで'],
   'Latest output': ['最新輸出', '最新输出', '最新の出力'],
   'Latest revision unavailable.': ['無法取得最新版本。', '无法获取最新版本。', '最新版を取得できません。'],
@@ -4280,6 +4286,12 @@ const mobileStrings = <String, List<String>>{
     '主線父提交：{index}',
     '主线父提交：{index}',
     'メインラインの親：{index}',
+  ],
+  'Make Administrator': ['設為管理者', '设为管理员', '管理者にする'],
+  'Make {email} an administrator?': [
+    '要將 {email} 設為管理者嗎？',
+    '要将 {email} 设为管理员吗？',
+    '{email} を管理者にしますか？',
   ],
   'Manage': ['管理', '管理', '管理'],
   'Manage Git tags': ['管理 Git Tag', '管理 Git 标签', 'Git タグを管理'],
@@ -4770,6 +4782,7 @@ const mobileStrings = <String, List<String>>{
   'No copy rules': ['沒有複製規則', '没有复制规则', 'コピー規則はありません'],
   'No default': ['無預設', '无默认', '既定値なし'],
   'No description.': ['沒有描述。', '没有描述。', '説明はありません。'],
+  'No devices': ['沒有裝置', '没有设备', 'デバイスはありません'],
   'No devices found.': ['找不到任何裝置。', '找不到任何设备。', 'デバイスが見つかりません。'],
   'No displayable changed files.': [
     '沒有可顯示的異動檔案。',
@@ -5102,6 +5115,11 @@ const mobileStrings = <String, List<String>>{
     '只能建立不含 NUL 字元且大小不超過 256 KiB 的 UTF-8 文字檔。',
     '只能创建不含 NUL 字符且大小不超过 256 KiB 的 UTF-8 文本文件。',
     'NUL 文字を含まない、256 KiB 以下の UTF-8 テキストのみ作成できます。',
+  ],
+  'Only an administrator of this server can manage accounts.': [
+    '只有此伺服器的管理者能管理帳號。',
+    '只有此服务器的管理员可以管理账号。',
+    'アカウントを管理できるのは、このサーバーの管理者だけです。',
   ],
   'Only complete UTF-8 working files up to 256 KiB can be edited.': [
     '只能編輯完整的 UTF-8 工作檔案，大小上限為 256 KiB。',
@@ -5978,6 +5996,7 @@ const mobileStrings = <String, List<String>>{
   'Remote: {value}': ['遠端：{value}', '远程：{value}', 'リモート: {value}'],
   'Remove': ['移除', '移除', '削除'],
   'Remove Account': ['移除帳號', '移除账号', 'アカウントを削除'],
+  'Remove Administrator': ['取消管理者', '取消管理员', '管理者を解除'],
   'Remove From This Phone': ['從此手機移除', '从此手机移除', 'このスマートフォンから削除'],
   'Remove Host': ['移除主機', '移除主机', 'ホストを削除'],
   'Remove Model': ['移除模型', '移除模型', 'モデルを削除'],
@@ -5992,6 +6011,11 @@ const mobileStrings = <String, List<String>>{
         '移除非初始、非合并的提交并重放其线性后续提交。仅影响本地历史。',
         'ルートでもマージでもないコミットを削除し、後続の直線状のコミットを再適用します。ローカル履歴のみが対象です。',
       ],
+  'Remove administrator rights of {email}?': [
+    '要取消 {email} 的管理者身分嗎？',
+    '要取消 {email} 的管理员身份吗？',
+    '{email} の管理者権限を解除しますか？',
+  ],
   'Remove current folder from favorites': [
     '從收藏移除目前資料夾',
     '从收藏移除当前文件夹',
@@ -6044,6 +6068,7 @@ const mobileStrings = <String, List<String>>{
     '从此手机移除 {email} 及其推送订阅？',
     'このスマートフォンから {email} とそのプッシュ通知購読を削除しますか？',
   ],
+  'Remove {email}?': ['要移除 {email} 嗎？', '要移除 {email} 吗？', '{email} を削除しますか？'],
   'Remove {path} from the Git staging area? Working files will not be changed.':
       [
         '從 Git 暫存區移除 {path}？工作檔案不會變更。',
@@ -6670,6 +6695,11 @@ const mobileStrings = <String, List<String>>{
         '保存在此手机。各主机额度及桌面设置不受影响。新主机默认显示。',
         'この端末に保存します。各ホストの利用枠やデスクトップ設定は変更されません。新規ホストは既定で表示されます。',
       ],
+  'Saved settings: {settings}, saved Bot settings: {bots}': [
+    '已儲存的設定版本：{settings}，Bot 設定版本：{bots}',
+    '已保存的设置版本：{settings}，Bot 设置版本：{bots}',
+    '保存済みの設定バージョン：{settings}、Bot 設定バージョン：{bots}',
+  ],
   'Saved stashes ({count})': [
     '已儲存的 Stash（{count}）',
     '已保存的 Stash（{count}）',
@@ -7166,6 +7196,11 @@ const mobileStrings = <String, List<String>>{
     '請從 Alera 帳號登入以同步設定。',
     '请从 Alera 账号登录以同步设置。',
     'Alera アカウントからサインインして設定を同期してください。',
+  ],
+  'Sign out, sign in again and repeat this within ten minutes.': [
+    '請登出後重新登入，並在十分鐘內再做一次。',
+    '请退出后重新登录，并在十分钟内再操作一次。',
+    'サインアウトして再度サインインし、10分以内にやり直してください。',
   ],
   'Sign-in or connection review required': [
     '需要登入或檢查連線',
@@ -7795,6 +7830,7 @@ const mobileStrings = <String, List<String>>{
     '原文件保持不变，不覆盖现有文件。',
     '元のファイルは変更せず、既存ファイルを上書きしません。',
   ],
+  'The password is wrong.': ['密碼錯誤。', '密码错误。', 'パスワードが違います。'],
   'The phone did not allow the background connection.': [
     '手機不允許背景連線。',
     '手机不允许后台连接。',
@@ -7946,6 +7982,7 @@ const mobileStrings = <String, List<String>>{
     '这些变更仅应用至 {target}。',
     'これらの変更は {target} にのみ適用されます。',
   ],
+  'This Account': ['目前帳號', '当前账号', 'このアカウント'],
   'This Codex reset was already applied.': [
     '此 Codex 重設已套用。',
     '此 Codex 重置已应用。',
@@ -7974,6 +8011,12 @@ const mobileStrings = <String, List<String>>{
     '这个分支不是随 Worktree 一起创建的。',
     'このブランチは Worktree と一緒に作成されたものではありません。',
   ],
+  'This cannot be undone. The account can no longer sign in, and these are lost with it:':
+      [
+        '此操作無法復原。這個帳號將無法再登入，下列項目會一起失去：',
+        '此操作无法撤销。该账号将无法再登录，以下内容会一起失去：',
+        'この操作は元に戻せません。このアカウントはサインインできなくなり、次のものも失われます：',
+      ],
   'This changes the selected desktop window, not the phone. No external application or command is launched.':
       [
         '此操作只會變更所選桌面視窗，手機畫面不受影響。系統不會啟動外部應用程式或執行指令。',
@@ -8032,6 +8075,12 @@ const mobileStrings = <String, List<String>>{
     '这是当前的文件夹，请选择其他目的地。',
     '現在のフォルダーです。別の保存先を選択してください。',
   ],
+  'This is the last administrator. Make another account an administrator first.':
+      [
+        '這是最後一位管理者。請先將另一個帳號設為管理者。',
+        '这是最后一位管理员。请先将另一个账号设为管理员。',
+        'これは最後の管理者です。先に別のアカウントを管理者にしてください。',
+      ],
   'This media uses on-demand streaming.': [
     '此媒體採用隨選串流播放。',
     '此媒体采用按需流式播放。',
@@ -8798,6 +8847,7 @@ const mobileStrings = <String, List<String>>{
         '{total} ファイルに {count} 件の変更を書き込みます。プレビュー後に変更されたファイルと未検証の {issues} 件はスキップします。キャンセル後も現在のファイルは完了し、保存済みファイルはロールバックされません。',
       ],
   'You': ['您', '您', 'あなた'],
+  'Your Password': ['你的密碼', '你的密码', 'あなたのパスワード'],
   'Your current draft is not empty. Replace it or insert the history at the cursor? Nothing will be sent.':
       [
         '目前草稿不為空。要取代草稿或在游標處插入歷史輸入？不會傳送任何內容。',

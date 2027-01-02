@@ -357,6 +357,7 @@ pub(super) async fn audit_request(
         Some("/api/accounts") => "account_create",
         Some("/api/accounts/{account}/password") => "password_reset",
         Some("/api/accounts/{account}/revoke") => "account_revoke",
+        Some("/api/accounts/{account}/admin") => "account_admin",
         Some("/api/accounts/{account}/policy") => "device_policy",
         Some("/api/accounts/{account}/device-revoke") => "device_revoke",
         Some("/api/accounts/{account}/devices") => "device_reset",
@@ -477,6 +478,31 @@ pub(super) async fn revoke_account<S: PrivateStore>(
         return Err(StatusCode::BAD_REQUEST);
     }
     result(admin(&state.store, &["account-revoke".into(), id.to_string()]).await)
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct AccountAdmin {
+    admin: bool,
+    confirmation: String,
+}
+/// The first administrator is named here or on the command line.
+pub(super) async fn set_account_admin<S: PrivateStore>(
+    State(state): State<WebState<S>>,
+    Path(account): Path<String>,
+    Json(body): Json<AccountAdmin>,
+) -> ApiResult {
+    let id = account_id(&account).map_err(|_| StatusCode::BAD_REQUEST)?;
+    if body.confirmation != "CHANGE ADMIN" {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let value = if body.admin { "on" } else { "off" };
+    result(
+        admin(
+            &state.store,
+            &["account-admin".into(), id.to_string(), value.into()],
+        )
+        .await,
+    )
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

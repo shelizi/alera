@@ -134,3 +134,24 @@ fn reviewed_scripts_have_exact_canonical_lf_and_only_exact_crlf_aliases() {
         assert!(select_applied(&prefix, false).is_err());
     }
 }
+
+#[tokio::test]
+async fn an_upgrade_makes_nobody_an_administrator() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("before-admins.sqlite");
+    let mut connection = fixture(&path, &[], 10).await;
+    sqlx::query(
+        "INSERT INTO accounts(id,primary_email,created_at) VALUES('a','fixture@example.test',1)",
+    )
+    .execute(&mut connection)
+    .await
+    .unwrap();
+    connection.close().await.unwrap();
+    let store = SqliteStore::open(&path).await.unwrap();
+    let admins: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts WHERE is_admin")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(admins, 0);
+    store.close().await;
+}

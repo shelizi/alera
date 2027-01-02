@@ -1,3 +1,4 @@
+mod account_admin;
 pub mod accounts;
 pub mod api;
 pub mod api_models;

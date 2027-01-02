@@ -88,6 +88,18 @@ fn valid_account_device_change(payload: &Value) -> bool {
         && valid_id(&payload["id"], 256)
 }
 
+/// The password is optional: a provider account has none.
+fn valid_account_admin_change(payload: &Value) -> bool {
+    valid_id(&payload["accountId"], 64)
+        && matches!(
+            payload["action"].as_str(),
+            Some("grantAdmin" | "revokeAdmin" | "remove")
+        )
+        && payload
+            .get("password")
+            .is_none_or(|value| value.as_str().is_some_and(|text| text.len() <= 1024))
+}
+
 /// Whether the private cloud is on and signed in, without saying who signed in.
 fn project_account_status(data: &Value) -> Option<Value> {
     Some(json!({
@@ -448,7 +460,8 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "project.rename" => &["id", "name"],
         "projectConfig.effective" | "projectConfig.remove" => &["projectId"],
         "projectConfig.upsert" => &["projectId", "config"],
-        "account.status" | "account.devices.list" => &[],
+        "account.status" | "account.devices.list" | "account.admin.list" => &[],
+        "account.admin.change" => &["accountId", "action", "password"],
         "account.devices.change" => &["action", "kind", "id", "value"],
         "peerAccess.status" | "peerAccess.audit" => &[],
         "peerAccess.update" => &["expected", "settings", "activeWork"],
@@ -727,6 +740,11 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 return Err(anyhow!("Invalid project config upsert payload"));
             }
         }
+        "account.admin.change" => {
+            if !valid_account_admin_change(payload) {
+                return Err(anyhow!("Invalid account change"));
+            }
+        }
         "account.devices.change" => {
             if !valid_account_device_change(payload) {
                 return Err(anyhow!("Invalid account device change"));
@@ -848,6 +866,8 @@ fn translate_method(method: &str) -> &'static str {
         "account.status" => "account.status",
         "account.devices.list" => "account.devices.list",
         "account.devices.change" => "account.devices.change",
+        "account.admin.list" => "account.admin.list",
+        "account.admin.change" => "account.admin.change",
         "peerAccess.status" => "peerAccess.status",
         "peerAccess.audit" => "peerAccess.audit",
         "peerAccess.update" => "peerAccess.update",
@@ -1342,6 +1362,14 @@ mod tests {
         let key = "A".repeat(43);
         assert!(accepts("account.status", json!({})));
         assert!(accepts("account.devices.list", json!({})));
+        assert!(accepts(
+            "account.admin.change",
+            json!({"accountId":"a","action":"remove","password":"twelve chars long"})
+        ));
+        assert!(!accepts(
+            "account.admin.change",
+            json!({"accountId":"a","action":"delete"})
+        ));
         assert!(accepts(
             "account.devices.change",
             json!({"action":"approve","kind":"mobile","id":"web-1","value":key}),

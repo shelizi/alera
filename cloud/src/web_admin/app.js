@@ -216,7 +216,7 @@ async function renderAccounts(current) {
   if (!rows.length) { p.append(el('p','尚無帳號。')); return [create,p]; }
   if (!rows.some(row => row.id === account)) account = rows[0].id;
   for (const row of rows) {
-    const button = el('button',row.email + (row.revokedAt != null ? '（已撤銷）' : ''),'account');
+    const button = el('button',row.email + (row.revokedAt != null ? '（已撤銷）' : row.admin ? '（管理者）' : ''),'account');
     button.setAttribute('aria-pressed',String(row.id === account));
     button.addEventListener('click', () => { account = row.id; navigate('accounts'); });
     p.append(button);
@@ -231,6 +231,7 @@ async function renderAccounts(current) {
       return ()=>{if(password.value!==repeat.value){note('密碼不一致。',true);return null;}const value=password.value;password.value='';repeat.value='';return {password:value};};
     }));
     else actions.append(el('p','此帳號使用外部登入，請由身分提供者重設密碼。','muted'));
+    actions.append(el('p','管理者可以在 Alera 的帳號設定裡管理帳號，看不到別人的內容。','muted'),actionForm(selected.admin ? '取消管理者' : '設為管理者','CHANGE ADMIN','accounts/'+encodeURIComponent(selected.id)+'/admin','已變更管理者身分。',()=>()=>({admin:!selected.admin})));
     actions.append(el('p','停用為永久撤銷，將使帳號、裝置與登入授權失效。','muted'),actionForm('停用帳號（不可逆）','REVOKE ACCOUNT','accounts/'+encodeURIComponent(selected.id)+'/revoke','已永久撤銷帳號。'));
   }
   const devices = await api('accounts/' + encodeURIComponent(selected.id) + '/devices');
@@ -261,7 +262,7 @@ function renderHistory(data) {
 }
 const driverName = driver => ({sqlite:'SQLite',postgres:'PostgreSQL'})[driver] || '未知';
 const databaseStates = {ready:'來源結構正確',empty:'目標已初始化且無資料',notEmpty:'目標含資料，不可直接遷移',notConfigured:'尚未設定目標',notChecked:'來源異常，未檢查目標',timeout:'連線或查詢逾時',unavailableOrInvalidSchema:'無法連線或結構版本不符'};
-const migrationTables = {accounts:'帳號',account_identities:'OAuth 身分',local_credentials:'本機登入憑證',relay_devices:'裝置及權限',configuration_revisions:'設定版本',bots_configuration_revisions:'Bot 設定版本',configuration_request_limits:'設定請求限額',auth_transactions:'登入交易',refresh_token_families:'更新憑證家族',refresh_tokens:'更新憑證',mobile_enrollments:'手機配對碼',relay_issued_grants:'Relay 授權',relay_used_grants:'已使用授權'};
+const migrationTables = {accounts:'帳號',account_identities:'OAuth 身分',local_credentials:'本機登入憑證',relay_devices:'裝置及權限',configuration_revisions:'設定版本',bots_configuration_revisions:'Bot 設定版本',configuration_request_limits:'設定請求限額',account_admin_audit:'帳號管理紀錄',auth_transactions:'登入交易',refresh_token_families:'更新憑證家族',refresh_tokens:'更新憑證',mobile_enrollments:'手機配對碼',relay_issued_grants:'Relay 授權',relay_used_grants:'已使用授權'};
 function inventoryRows(values) {
   return Object.entries(values || {}).map(([key,count]) => [migrationTables[key] || key,count]);
 }
@@ -454,7 +455,7 @@ function renderBackups(data) {
   });
   return [p,manual,el('h2','備份清單'),...(cards.length?cards:[el('p','尚無備份。')])];
 }
-const auditActions={login:'管理員登入',logout:'登出',account_create:'新增帳號',password_reset:'密碼重設',account_revoke:'帳號停用',device_policy:'停用裝置',device_revoke:'撤銷裝置',device_reset:'重設裝置核准',settings_save:'儲存設定',backup_action:'備份操作',database_preflight:'資料庫預檢',maintenance_queue:'提交維護任務',maintenance_cancel:'取消維護任務',supervisor_restart:'請求服務重啟',oauth_client_create:'新增外部應用',oauth_client_revoke:'停用外部應用',oauth_grant_revoke:'撤銷外部授權'};
+const auditActions={login:'管理員登入',logout:'登出',account_create:'新增帳號',password_reset:'密碼重設',account_revoke:'帳號停用',account_admin:'管理者身分',device_policy:'停用裝置',device_revoke:'撤銷裝置',device_reset:'重設裝置核准',settings_save:'儲存設定',backup_action:'備份操作',database_preflight:'資料庫預檢',maintenance_queue:'提交維護任務',maintenance_cancel:'取消維護任務',supervisor_restart:'請求服務重啟',oauth_client_create:'新增外部應用',oauth_client_revoke:'停用外部應用',oauth_grant_revoke:'撤銷外部授權'};
 function renderSecurity(data) {
   const p=panel('管理員安全');
   p.append(details([['身分','獨立管理員金鑰'],['工作階段','30 分鐘'],['稽核儲存',data.persistent?'持久化檔案':'程序記憶體（重啟消失）'],['近期事件上限',data.recentLimit]]));

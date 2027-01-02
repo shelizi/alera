@@ -1,0 +1,72 @@
+# Accounts of the private server. Same words as Classic.
+_version: 2
+"Account Management":
+  en: "Account Management"
+  zh-TW: "帳號管理"
+  zh-CN: "账号管理"
+  ja: "アカウント管理"
+"Accounts of your private server. You cannot see what they hold.":
+  en: "Accounts of your private server. You cannot see what they hold."
+  zh-TW: "自架伺服器上的帳號。你看不到帳號裡的內容。"
+  zh-CN: "自建服务器上的账号。你看不到账号里的内容。"
+  ja: "プライベートサーバーのアカウントです。中身は表示されません。"
+"Administrator":
+  en: "Administrator"
+  zh-TW: "管理者"
+  zh-CN: "管理员"
+  ja: "管理者"
+"Created":
+  en: "Created"
+  zh-TW: "建立時間"
+  zh-CN: "创建时间"
+  ja: "作成日時"
+"Last sign-in":
+  en: "Last sign-in"
+  zh-TW: "最後登入"
+  zh-CN: "最后登录"
+  ja: "最終サインイン"
+"This Account":
+  en: "This Account"
+  zh-TW: "目前帳號"
+  zh-CN: "当前账号"
+  ja: "このアカウント"
+"Make Administrator":
+  en: "Make Administrator"
+  zh-TW: "設為管理者"
+  zh-CN: "设为管理员"
+  ja: "管理者にする"
+"Remove Administrator":
+  en: "Remove Administrator"
+  zh-TW: "取消管理者"
+  zh-CN: "取消管理员"
+  ja: "管理者を解除"
+"This cannot be undone. The account can no longer sign in, and these are lost with it:":
+  en: "This cannot be undone. The account can no longer sign in, and these are lost with it:"
+  zh-TW: "此操作無法復原。這個帳號將無法再登入，下列項目會一起失去："
+  zh-CN: "此操作无法撤销。该账号将无法再登录，以下内容会一起失去："
+  ja: "この操作は元に戻せません。このアカウントはサインインできなくなり、次のものも失われます："
+"No devices":
+  en: "No devices"
+  zh-TW: "沒有裝置"
+  zh-CN: "没有设备"
+  ja: "デバイスはありません"
+"Saved settings versions":
+  en: "Saved settings versions"
+  zh-TW: "已儲存的設定版本"
+  zh-CN: "已保存的设置版本"
+  ja: "保存済みの設定バージョン"
+"Saved Bot settings versions":
+  en: "Saved Bot settings versions"
+  zh-TW: "已儲存的 Bot 設定版本"
+  zh-CN: "已保存的 Bot 设置版本"
+  ja: "保存済みの Bot 設定バージョン"
+"Your Password":
+  en: "Your Password"
+  zh-TW: "你的密碼"
+  zh-CN: "你的密码"
+  ja: "あなたのパスワード"
+"The account was not changed. Check the password and the list, then try again.":
+  en: "The account was not changed. Check the password and the list, then try again."
+  zh-TW: "帳號沒有變更。請檢查密碼和清單後再試一次。"
+  zh-CN: "账号没有更改。请检查密码和列表后重试。"
+  ja: "アカウントは変更されませんでした。パスワードと一覧を確認して、もう一度お試しください。"

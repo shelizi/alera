@@ -31,6 +31,7 @@ pub(super) struct AccountDevicesUi {
     /// Something changed while a refresh was already on its way.
     refresh_again: bool,
     changes: usize,
+    pub(super) admin: crate::native_account_admin_ui::AccountAdminUi,
 }
 
 fn window_shown() -> bool {
@@ -318,6 +319,7 @@ impl Workbench {
                     .map(|device| self.render_account_device(report, device, cx)),
             ),
         }
+        rows.extend(self.render_account_admin(cx));
         divided_rows(rows).into_any_element()
     }
 

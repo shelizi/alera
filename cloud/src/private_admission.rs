@@ -111,7 +111,8 @@ impl Lane {
             "/health" | "/.well-known/jwks.json" => Self::Public,
             "/v1/auth/transactions" => Self::Start,
             "/v1/auth/exchange" => Self::Exchange,
-            "/v1/auth/local/login" => Self::LocalLogin,
+            // An account change carries a password, so it is limited like a sign-in.
+            "/v1/auth/local/login" | "/v1/account/admin/change" => Self::LocalLogin,
             "/v1/configuration"
             | "/v1/configuration/history"
             | "/v1/configuration/revisions/{revision}"

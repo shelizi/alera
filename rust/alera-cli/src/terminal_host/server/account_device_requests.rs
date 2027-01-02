@@ -1,4 +1,5 @@
-//! Local-only device list and approvals of the private cloud account.
+//! Local-only requests about the private cloud account: its devices and their
+//! approval, and the accounts an administrator manages.
 use serde_json::{json, Value};
 
 use super::account_push_state::account_error;
@@ -6,7 +7,7 @@ use super::account_requests::AccountCommand;
 use super::deferred_admission::DeferredRequestClass;
 use super::request_payloads::parse_payload;
 use super::{ClientKind, ServerActor, ServerCommand};
-use crate::terminal_host::alera_account::DeviceChange;
+use crate::terminal_host::alera_account::{AccountAdminChange, DeviceChange};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::{error_response, event, ok_response};
 
@@ -31,6 +32,10 @@ impl ServerActor {
         let change: Option<DeviceChange> = (request_type == "account.devices.change")
             .then(|| parse_payload(payload))
             .transpose()?;
+        let admin_change: Option<AccountAdminChange> = (request_type == "account.admin.change")
+            .then(|| parse_payload(payload))
+            .transpose()?;
+        let admin_list = request_type == "account.admin.list";
         let service = self.account_push.service.clone();
         let inbox = self.inbox.clone();
         self.deferred_admission.schedule(
@@ -39,9 +44,11 @@ impl ServerActor {
             Some(client_id),
             async move {
                 let changed = change.is_some();
-                let result = match change {
-                    Some(change) => service.change_device(change).await,
-                    None => service.devices().await,
+                let result = match (change, admin_change) {
+                    (Some(change), _) => service.change_device(change).await,
+                    (None, Some(change)) => service.change_admin_account(change).await,
+                    (None, None) if admin_list => service.admin_accounts().await,
+                    (None, None) => service.devices().await,
                 };
                 let _ = inbox.send(ServerCommand::Account(AccountCommand::DevicesFinished {
                     client_id,

@@ -25,11 +25,11 @@ pub(super) struct MigrationReport {
 macro_rules! tables {
     ($copy:ident,$source:ident,$target:ident,$rows:ident) => {
         $copy!($source,$target,$rows,"accounts",
-            (id:String, email:String, created:i64, revoked:Option<i64>),
-            "SELECT id,primary_email,created_at,revoked_at FROM accounts ORDER BY id COLLATE BINARY LIMIT ? OFFSET ?",
-            "SELECT id,primary_email,created_at,revoked_at FROM accounts ORDER BY id COLLATE \"C\" LIMIT $1 OFFSET $2",
-            "INSERT INTO accounts(id,primary_email,created_at,revoked_at) VALUES(?,?,?,?)",
-            "INSERT INTO accounts(id,primary_email,created_at,revoked_at) VALUES($1,$2,$3,$4)");
+            (id:String, email:String, created:i64, revoked:Option<i64>, admin:bool),
+            "SELECT id,primary_email,created_at,revoked_at,is_admin FROM accounts ORDER BY id COLLATE BINARY LIMIT ? OFFSET ?",
+            "SELECT id,primary_email,created_at,revoked_at,is_admin FROM accounts ORDER BY id COLLATE \"C\" LIMIT $1 OFFSET $2",
+            "INSERT INTO accounts(id,primary_email,created_at,revoked_at,is_admin) VALUES(?,?,?,?,?)",
+            "INSERT INTO accounts(id,primary_email,created_at,revoked_at,is_admin) VALUES($1,$2,$3,$4,$5)");
         $copy!($source,$target,$rows,"account_identities",
             (provider:String, subject:String, account:String, email:Option<String>, verified:bool),
             "SELECT provider,provider_user_id,account_id,email,email_verified FROM account_identities ORDER BY provider COLLATE BINARY,provider_user_id COLLATE BINARY LIMIT ? OFFSET ?",
@@ -72,6 +72,12 @@ macro_rules! tables {
             "SELECT id,name,secret_hash,redirect_uris,created_at,revoked_at FROM external_oauth_clients ORDER BY id COLLATE \"C\" LIMIT $1 OFFSET $2",
             "INSERT INTO external_oauth_clients(id,name,secret_hash,redirect_uris,created_at,revoked_at) VALUES(?,?,?,?,?,?)",
             "INSERT INTO external_oauth_clients(id,name,secret_hash,redirect_uris,created_at,revoked_at) VALUES($1,$2,$3,$4,$5,$6)");
+        $copy!($source,$target,$rows,"account_admin_audit",
+            (id:String, at:i64, actor:Option<String>, action:String, target:String, email:String),
+            "SELECT id,at,actor_account_id,action,target_account_id,target_email FROM account_admin_audit ORDER BY id COLLATE BINARY LIMIT ? OFFSET ?",
+            "SELECT id,at,actor_account_id,action,target_account_id,target_email FROM account_admin_audit ORDER BY id COLLATE \"C\" LIMIT $1 OFFSET $2",
+            "INSERT INTO account_admin_audit(id,at,actor_account_id,action,target_account_id,target_email) VALUES(?,?,?,?,?,?)",
+            "INSERT INTO account_admin_audit(id,at,actor_account_id,action,target_account_id,target_email) VALUES($1,$2,$3,$4,$5,$6)");
     };
 }
 macro_rules! copy_table {
@@ -155,7 +161,7 @@ macro_rules! check_schema {
 }
 macro_rules! destination_empty {
     ($connection:expr) => {{
-        let occupied:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts) OR EXISTS(SELECT 1 FROM account_identities) OR EXISTS(SELECT 1 FROM local_credentials) OR EXISTS(SELECT 1 FROM relay_devices) OR EXISTS(SELECT 1 FROM configuration_revisions) OR EXISTS(SELECT 1 FROM bots_configuration_revisions) OR EXISTS(SELECT 1 FROM configuration_request_limits) OR EXISTS(SELECT 1 FROM auth_transactions) OR EXISTS(SELECT 1 FROM refresh_token_families) OR EXISTS(SELECT 1 FROM refresh_tokens) OR EXISTS(SELECT 1 FROM mobile_enrollments) OR EXISTS(SELECT 1 FROM relay_issued_grants) OR EXISTS(SELECT 1 FROM relay_used_grants) OR EXISTS(SELECT 1 FROM external_oauth_clients) OR EXISTS(SELECT 1 FROM external_oauth_requests) OR EXISTS(SELECT 1 FROM external_oauth_codes) OR EXISTS(SELECT 1 FROM external_oauth_grants) OR EXISTS(SELECT 1 FROM external_oauth_refresh_tokens)")
+        let occupied:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts) OR EXISTS(SELECT 1 FROM account_identities) OR EXISTS(SELECT 1 FROM local_credentials) OR EXISTS(SELECT 1 FROM relay_devices) OR EXISTS(SELECT 1 FROM configuration_revisions) OR EXISTS(SELECT 1 FROM bots_configuration_revisions) OR EXISTS(SELECT 1 FROM configuration_request_limits) OR EXISTS(SELECT 1 FROM auth_transactions) OR EXISTS(SELECT 1 FROM refresh_token_families) OR EXISTS(SELECT 1 FROM refresh_tokens) OR EXISTS(SELECT 1 FROM mobile_enrollments) OR EXISTS(SELECT 1 FROM relay_issued_grants) OR EXISTS(SELECT 1 FROM relay_used_grants) OR EXISTS(SELECT 1 FROM external_oauth_clients) OR EXISTS(SELECT 1 FROM external_oauth_requests) OR EXISTS(SELECT 1 FROM external_oauth_codes) OR EXISTS(SELECT 1 FROM external_oauth_grants) OR EXISTS(SELECT 1 FROM external_oauth_refresh_tokens) OR EXISTS(SELECT 1 FROM account_admin_audit)")
             .fetch_one($connection).await?;
         !occupied
     }};

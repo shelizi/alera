@@ -1091,6 +1091,7 @@ impl Workbench {
                 self.refresh_account_mobile(true, cx);
                 self.refresh_private_cloud(cx);
                 self.refresh_account_devices(cx);
+                self.refresh_account_admin(cx);
             }
             "mobileDevices" => {
                 self.refresh_account_mobile(false, cx);

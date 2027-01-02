@@ -153,6 +153,8 @@ impl ServerActor {
                     | "account.signOut"
                     | "account.devices.list"
                     | "account.devices.change"
+                    | "account.admin.list"
+                    | "account.admin.change"
                     | "mobile.cloudEnrollment.create"
             ) {
                 return Err(HostError::state(
@@ -161,7 +163,11 @@ impl ServerActor {
             }
             if !matches!(
                 request_type,
-                "account.signIn.cancel" | "account.devices.list" | "account.devices.change"
+                "account.signIn.cancel"
+                    | "account.devices.list"
+                    | "account.devices.change"
+                    | "account.admin.list"
+                    | "account.admin.change"
             ) && self.account_push.cloud_jobs != 0
             {
                 return Err(HostError::state(
@@ -171,7 +177,10 @@ impl ServerActor {
         }
         match request_type {
             "account.signIn.cancel" => Ok(false),
-            "account.devices.list" | "account.devices.change" => {
+            "account.devices.list"
+            | "account.devices.change"
+            | "account.admin.list"
+            | "account.admin.change" => {
                 self.start_account_devices_request(client_id, request_id, request_type, payload)?;
                 Ok(true)
             }
