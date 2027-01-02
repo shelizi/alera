@@ -60,7 +60,7 @@ fn fold_toggle(
 ) -> gpui_kit::component::button::Button {
     native_components::action_button(
         id,
-        tr(locale, if open { "Hide" } else { "Show" }),
+        tr(locale, if open { "Collapse" } else { "Expand" }),
         false,
         false,
     )
@@ -585,7 +585,7 @@ impl Workbench {
                     ))
                 } else if selected {
                     Some(native_components::status_tag(
-                        tr(locale, "Needs Confirmation"),
+                        tr(locale, "Needs Reconfirmation"),
                         AGENT_WAITING,
                         PANEL,
                     ))
@@ -676,7 +676,7 @@ impl Workbench {
                             line.child(div().text_xs().text_color(rgb(AGENT_WAITING)).child(
                                 format!(
                                     "{}: {}",
-                                    tr(locale, "Needs Confirmation"),
+                                    tr(locale, "Needs Reconfirmation"),
                                     unconfirmed.join(", ")
                                 ),
                             ))

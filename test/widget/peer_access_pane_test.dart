@@ -303,13 +303,13 @@ void main() {
     await pumpPane(tester, client: client);
 
     // Named on the folded line too.
-    expect(find.textContaining('Needs Confirmation: '), findsOneWidget);
+    expect(find.textContaining('Needs Reconfirmation: '), findsOneWidget);
     await tester.ensureVisible(
       find.byKey(const ValueKey('peer-agents-toggle')),
     );
     await tester.tap(find.byKey(const ValueKey('peer-agents-toggle')));
     await tester.pumpAndSettle();
-    expect(find.text('Needs Confirmation'), findsOneWidget);
+    expect(find.text('Needs Reconfirmation'), findsOneWidget);
     expect(find.text('Review Risks'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Limit Access'));

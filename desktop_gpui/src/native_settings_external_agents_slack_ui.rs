@@ -95,7 +95,7 @@ impl Workbench {
         controls.push(
             native_components::action_button(
                 "external-slack-toggle",
-                tr(locale, if open { "Hide" } else { "Show" }),
+                tr(locale, if open { "Collapse" } else { "Expand" }),
                 false,
                 false,
             )

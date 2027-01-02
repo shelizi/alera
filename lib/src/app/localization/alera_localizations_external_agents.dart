@@ -141,8 +141,6 @@ const Map<String, String> _traditionalChineseExternalAgents = <String, String>{
   'Share': '開放',
   'Advanced': '進階',
   'Hidden Files And Recent Calls': '不給看的檔名與最近呼叫',
-  'Show': '展開',
-  'Hide': '收合',
   'More Hidden File Names': '自訂不給看的檔名',
   'One pattern per line, such as *.local. Keys, credentials and ignored files are always hidden.':
       '一行一個樣式，例如 *.local。金鑰、憑證和被忽略的檔案一律不給看。',
@@ -356,8 +354,6 @@ const Map<String, String> _simplifiedChineseExternalAgents = <String, String>{
   'Share': '开放',
   'Advanced': '高级',
   'Hidden Files And Recent Calls': '不给看的文件名与最近调用',
-  'Show': '展开',
-  'Hide': '收起',
   'More Hidden File Names': '自定义不给看的文件名',
   'One pattern per line, such as *.local. Keys, credentials and ignored files are always hidden.':
       '一行一个模式，例如 *.local。密钥、凭证和被忽略的文件一律不给看。',
@@ -571,8 +567,6 @@ const Map<String, String> _japaneseExternalAgents = <String, String>{
   'Share': '公開する',
   'Advanced': '詳細',
   'Hidden Files And Recent Calls': '隠すファイル名と最近の呼び出し',
-  'Show': '表示',
-  'Hide': '隠す',
   'More Hidden File Names': '追加で隠すファイル名',
   'One pattern per line, such as *.local. Keys, credentials and ignored files are always hidden.':
       '1 行に 1 パターン（例：*.local）。鍵、認証情報、無視対象のファイルは常に隠されます。',

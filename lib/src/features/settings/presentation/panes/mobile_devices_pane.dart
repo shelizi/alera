@@ -186,7 +186,7 @@ class _MobileDevicesSettingsPaneState
             child: OutlinedButton(
               key: const ValueKey('mobile-link-toggle'),
               onPressed: () => setState(() => _linkOpen = !_linkOpen),
-              child: Text(context.tr(_linkOpen ? 'Hide' : 'Show')),
+              child: Text(context.tr(_linkOpen ? 'Collapse' : 'Expand')),
             ),
           ),
         ),

@@ -190,8 +190,8 @@ _version: 2
   zh-TW: "無已知風險"
   zh-CN: "无已知风险"
   ja: "既知のリスクなし"
-"Needs Confirmation":
-  en: "Needs Confirmation"
+"Needs Reconfirmation":
+  en: "Needs Reconfirmation"
   zh-TW: "需要重新確認"
   zh-CN: "需要重新确认"
   ja: "再確認が必要"
@@ -875,16 +875,6 @@ _version: 2
   zh-TW: "顯示全部（{count}）"
   zh-CN: "显示全部（{count}）"
   ja: "すべて表示（{count}）"
-"Show":
-  en: "Show"
-  zh-TW: "展開"
-  zh-CN: "展开"
-  ja: "表示"
-"Hide":
-  en: "Hide"
-  zh-TW: "收合"
-  zh-CN: "收起"
-  ja: "隠す"
 "Request Expired":
   en: "Request Expired"
   zh-TW: "請求已過期"

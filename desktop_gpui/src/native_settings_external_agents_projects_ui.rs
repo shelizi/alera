@@ -23,7 +23,7 @@ fn fold_button(
 ) -> gpui::AnyElement {
     native_components::action_button(
         id,
-        tr(locale, if open { "Hide" } else { "Show" }),
+        tr(locale, if open { "Collapse" } else { "Expand" }),
         false,
         false,
     )

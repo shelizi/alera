@@ -26,7 +26,7 @@ class const ExternalFold({
           TextButton(
             key: ValueKey('external-$id-toggle'),
             onPressed: onToggle,
-            child: Text(context.tr(open ? 'Hide' : 'Show')),
+            child: Text(context.tr(open ? 'Collapse' : 'Expand')),
           ),
         ],
       ),

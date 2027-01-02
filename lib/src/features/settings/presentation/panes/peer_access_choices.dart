@@ -31,7 +31,7 @@ class const _PeerChoiceSummary({
         if (title != null) ExternalNote(count),
         if (attention.isNotEmpty)
           ExternalNote(
-            '${context.tr('Needs Confirmation')}: ${attention.join(', ')}',
+            '${context.tr('Needs Reconfirmation')}: ${attention.join(', ')}',
             color: AleraTokens.error,
           ),
       ],
@@ -39,7 +39,7 @@ class const _PeerChoiceSummary({
         TextButton(
           key: toggleKey,
           onPressed: onToggle,
-          child: Text(context.tr(open ? 'Hide' : 'Show')),
+          child: Text(context.tr(open ? 'Collapse' : 'Expand')),
         ),
       ],
     );
@@ -251,7 +251,7 @@ class const PeerAgentsGroup({
           )
         : selected
         ? AleraBadge(
-            label: context.tr('Needs Confirmation'),
+            label: context.tr('Needs Reconfirmation'),
             foregroundColor: AleraTokens.error,
           )
         : null;

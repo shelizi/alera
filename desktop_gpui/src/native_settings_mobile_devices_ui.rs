@@ -473,7 +473,7 @@ impl Workbench {
             "mobile-link-toggle",
             tr(
                 self.settings_menu_locale,
-                if open { "Hide" } else { "Show" },
+                if open { "Collapse" } else { "Expand" },
             ),
             false,
             false,
