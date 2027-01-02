@@ -30,8 +30,7 @@ async fn told(fixture: &mut Fixture, at: DateTime<Utc>, readings: Value) -> Vec<
         .test_end_turn(&fixture.generation);
     let before = wake_texts(fixture).len();
     set_cache(fixture, Instant::now(), readings);
-    tick(fixture, at).await;
-    tick(fixture, at + Duration::seconds(3)).await;
+    deliver_thresholds(fixture, at).await;
     wake_texts(fixture).split_off(before)
 }
 

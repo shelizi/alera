@@ -4,10 +4,11 @@ use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
     lead_todo_batch_has_actionable_todo, lead_todo_batch_key_from_dedupe_key,
-    lead_todo_batch_reminder_key, lead_todo_dedupe_key, lead_todo_listed, lead_todo_reminder_key,
-    lead_todo_stale_due, lead_todo_standing, lead_todo_work_ended, next_lead_todo_stale_at,
-    plan_lead_todo_reminders, BotAssignment, BotReminderKind, LeadTodo, LeadTodoPatch,
-    LeadTodoReminderBatch, LeadTodoStatus, LEAD_TODO_BATCH_REMINDER_REF_ID,
+    lead_todo_batch_reminder_key, lead_todo_changed_since_told, lead_todo_dedupe_key,
+    lead_todo_listed, lead_todo_reminder_key, lead_todo_stale_due, lead_todo_standing,
+    lead_todo_work_ended, next_lead_todo_stale_at, plan_lead_todo_reminders, BotAssignment,
+    BotReminderKind, LeadTodo, LeadTodoPatch, LeadTodoReminderBatch, LeadTodoStatus,
+    LEAD_TODO_BATCH_REMINDER_REF_ID,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -187,26 +188,10 @@ fn reminder_body(
     now: DateTime<Utc>,
 ) -> String {
     let mut lines = vec![
-        "Todo order is only a reference; choose any item that fits the current situation. Alera starts none of them. Set waitForAssignmentId for one that waits for a worker, and inProgress for one that waits for the user."
+        "Todo order is only a reference; choose any item that fits the current situation. Alera starts none of them. Listed are those that changed or can start now; read details with alera.list_todos. Set waitForAssignmentId for one that waits for a worker, and inProgress for one that waits for the user."
             .to_owned(),
-        "Unfinished todos:".to_owned(),
     ];
-    let left: Vec<String> = batch
-        .todos
-        .iter()
-        .enumerate()
-        .filter(|(_, todo)| lead_todo_stale_due(todo, assignments, now))
-        .map(|(index, _)| (index + 1).to_string())
-        .collect();
-    if !left.is_empty() {
-        lines.insert(
-            1,
-            format!(
-                "Not updated for over 24 hours: {}. Decide about each now: do it, merge it into another, delete it, or write in it what it waits for.",
-                left.join(", ")
-            ),
-        );
-    }
+    let mut others = 0;
     for (index, todo) in batch.todos.iter().enumerate() {
         let waiting = todo
             .wait_for_assignment_id
@@ -285,19 +270,29 @@ fn reminder_body(
         } else {
             ("Ready to start", None)
         };
+        let stale = lead_todo_stale_due(todo, assignments, now);
+        if !(stale || state == "Ready to start" || lead_todo_changed_since_told(todo, assignments))
+        {
+            others += 1;
+            continue;
+        }
         let title: String = todo
             .title
             .chars()
             .filter(|character| !character.is_control())
             .collect();
-        lines.push(format!("{}. [{state}] {title}", index + 1));
+        let mut line = format!("{}. [{state}] {title}", index + 1);
         if let Some(note) = note {
-            lines.push(format!("   {note}"));
+            line.push_str(" - ");
+            line.push_str(&note);
         }
-        if !todo.content.is_empty() {
-            lines.push("   Details:".to_owned());
-            lines.extend(todo.content.lines().map(|line| format!("     {line}")));
+        if stale {
+            line.push_str(" Not updated for over 24 hours: do it, merge it into another, delete it, or write in it what it waits for.");
         }
+        lines.push(line);
+    }
+    if others > 0 {
+        lines.push(format!("Other open todos: {others}."));
     }
     lines.push(
         "Use alera.upsert_todo to update the list; its order is only a reference.".to_owned(),
@@ -701,7 +696,7 @@ mod tests {
     }
 
     #[test]
-    fn todo_reminders_include_full_details() {
+    fn todo_reminders_name_what_can_start_without_details() {
         let item = todo("Review build", "Check every target\nRecord the full report");
         let batch = LeadTodoReminderBatch {
             todos: vec![item],
@@ -716,9 +711,7 @@ mod tests {
         assert!(body.contains("waitForAssignmentId for one"), "{body}");
         assert!(body.contains("inProgress for one"), "{body}");
         assert!(body.contains("1. [Ready to start] Review build"), "{body}");
-        assert!(
-            body.contains("Details:\n     Check every target\n     Record the full report"),
-            "{body}"
-        );
+        assert!(!body.contains("Check every target"), "{body}");
+        assert!(body.contains("alera.list_todos"), "{body}");
     }
 }

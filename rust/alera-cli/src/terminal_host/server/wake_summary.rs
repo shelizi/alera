@@ -10,8 +10,8 @@ pub(crate) fn wake(items: Vec<Value>) -> Value {
     json!({"items":items,"at":Utc::now().to_rfc3339()})
 }
 
-pub(super) fn worker_item(update: &Update) -> Value {
-    let kind = match update.cause {
+pub(super) fn wake_kind(cause: BotWakeCause) -> &'static str {
+    match cause {
         BotWakeCause::Reported => "report",
         BotWakeCause::Answered => "reply",
         BotWakeCause::Progress => "progress",
@@ -31,13 +31,16 @@ pub(super) fn worker_item(update: &Update) -> Value {
         BotWakeCause::UserTyped => "typed",
         BotWakeCause::TerminalAnswered => "terminalAnswer",
         BotWakeCause::UnconfirmedInput => "unconfirmedInput",
-    };
-    json!({"kind":kind,"agent":line(&update.assignment.profile_name),
+    }
+}
+
+pub(super) fn worker_item(update: &Update) -> Value {
+    json!({"kind":wake_kind(update.cause),"agent":line(&update.assignment.profile_name),
         "title":line(&update.assignment.title)})
 }
 
-pub(super) fn reminder_item(reminder: &BotReminder) -> Value {
-    let kind = match reminder.kind {
+pub(super) fn reminder_kind(kind: BotReminderKind) -> &'static str {
+    match kind {
         BotReminderKind::Schedule => "timer",
         BotReminderKind::Todo => "todo",
         BotReminderKind::IdleDispatch => "idle",
@@ -45,10 +48,19 @@ pub(super) fn reminder_item(reminder: &BotReminder) -> Value {
         BotReminderKind::PeerWork => "peerWork",
         BotReminderKind::MergeBatch => "merge",
         BotReminderKind::DiskSpace => "diskSpace",
-    };
+    }
+}
+
+pub(super) fn reminder_item(reminder: &BotReminder) -> Value {
+    let kind = reminder_kind(reminder.kind);
     let mut item = json!({"kind":kind,"title":line(&reminder.title)});
     if reminder.kind == BotReminderKind::Todo {
-        let open = reminder.body.lines().filter(|text| numbered(text)).count();
+        let others = reminder.body.lines().find_map(|text| {
+            let count = text.strip_prefix("Other open todos: ")?;
+            count.strip_suffix('.')?.parse::<usize>().ok()
+        });
+        let listed = reminder.body.lines().filter(|text| numbered(text)).count();
+        let open = listed + others.unwrap_or(0);
         if open > 0 {
             item["count"] = json!(open);
         }

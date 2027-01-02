@@ -174,6 +174,7 @@ managementAgent.events	local	Core	Available	None	-
 managementAgent.flushHistory	local	Core	Available	None	-
 managementAgent.followRoomAgent	local	Core	Available	None	-
 managementAgent.forkBotSession	local	Core	Available	None	-
+managementAgent.handLeadReportNow	local	Core	Available	None	-
 managementAgent.leadTodos	local	Core	Available	None	-
 managementAgent.markRoomRead	local	Core	Available	None	-
 managementAgent.permission	local	Core	Available	None	-
@@ -219,6 +220,7 @@ managementAgent.setBotWakesADay	local	Core	Available	None	-
 managementAgent.setBotWorkPaused	local	Core	Available	None	-
 managementAgent.setBotWorkerLimit	local	Core	Available	None	-
 managementAgent.setConfigOption	local	Core	Available	None	-
+managementAgent.setLeadReportDelay	local	Core	Available	None	-
 managementAgent.setPreferences	local	Core	Available	None	-
 managementAgent.setRoomKeepWarm	local	Core	Available	None	-
 managementAgent.setRoomLead	local	Core	Available	None	-
@@ -298,6 +300,7 @@ mobile.management.flushHistory	phone	Core	Available	None	-
 mobile.management.followRoomAgent	phone	Core	Conflicts	None	-
 mobile.management.forkBotSession	phone	Core	Conflicts	None	-
 mobile.management.handBackPeerWork	phone	Core	Conflicts	None	-
+mobile.management.handLeadReportNow	phone	Core	Available	None	-
 mobile.management.leadTodos	phone	Core	Available	None	-
 mobile.management.markRoomRead	phone	Core	Available	None	-
 mobile.management.permission	phone	Core	Available	None	-
@@ -345,6 +348,7 @@ mobile.management.setBotReportFormat	phone	Core	Available	None	-
 mobile.management.setBotWakesADay	phone	Core	Available	None	-
 mobile.management.setBotWorkerLimit	phone	Core	Available	None	-
 mobile.management.setConfigOption	phone	Core	Conflicts	None	-
+mobile.management.setLeadReportDelay	phone	Core	Available	None	-
 mobile.management.setPreferences	local	Core	Available	None	-
 mobile.management.setRoomKeepWarm	phone	Core	Available	None	-
 mobile.management.setRoomLead	phone	Core	Conflicts	None	-

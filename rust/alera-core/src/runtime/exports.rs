@@ -37,7 +37,9 @@ pub use super::bot_reminder_store::{
 };
 pub use super::bot_report_format_store::{BotReportFormat, REPORT_FORMAT_KEY};
 pub use super::bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};
-pub use super::bot_wake_limit_store::{BotWakeNotice, BOT_WAKES_A_DAY};
+pub use super::bot_wake_limit_store::{
+    BotWakeNotice, LeadReportDelay, LeadReportDelayChange, LeadWake, BOT_WAKES_A_DAY,
+};
 pub use super::bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
 pub use super::bot_worker_limit_store::{BotWorkerLimit, BOT_WORKER_LIMIT};
 pub use super::context_compaction::{
@@ -66,10 +68,11 @@ pub use super::lead_todo_standing::{
 };
 pub use super::lead_todo_store::{
     lead_todo_batch_dedupe_key, lead_todo_batch_has_actionable_todo,
-    lead_todo_batch_key_from_dedupe_key, lead_todo_batch_reminder_key, lead_todo_dedupe_key,
-    lead_todo_reminder_key, plan_lead_todo_reminders, LeadTodo, LeadTodoPatch,
-    LeadTodoReminderBatch, LeadTodoStatus, LEAD_TODO_BATCH_REMINDER_REF_ID, MAX_LEAD_TODOS,
-    MAX_LEAD_TODO_CONTENT_CHARS, MAX_LEAD_TODO_TITLE_CHARS,
+    lead_todo_batch_key_from_dedupe_key, lead_todo_batch_reminder_key,
+    lead_todo_changed_since_told, lead_todo_dedupe_key, lead_todo_reminder_key,
+    plan_lead_todo_reminders, LeadTodo, LeadTodoPatch, LeadTodoReminderBatch, LeadTodoStatus,
+    LEAD_TODO_BATCH_REMINDER_REF_ID, MAX_LEAD_TODOS, MAX_LEAD_TODO_CONTENT_CHARS,
+    MAX_LEAD_TODO_TITLE_CHARS,
 };
 pub use super::management_bot_store::{
     group_chat_title, BotScheduleResult, ManagementBot, ManagementBotSchedule, ManagementBots,

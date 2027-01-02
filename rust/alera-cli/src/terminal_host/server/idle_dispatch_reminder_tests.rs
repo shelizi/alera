@@ -347,8 +347,15 @@ async fn a_free_lead_is_reminded_once_and_again_after_ten_minutes() {
     assert_eq!(queued.len(), 1);
     assert_eq!(queued[0].kind, BotReminderKind::IdleDispatch);
 
-    tick(&mut fixture, start + Duration::seconds(11)).await;
+    // The chat has to be free for a moment before the report and reminder go.
     tick(&mut fixture, start + Duration::seconds(14)).await;
+    assert!(sent(&fixture).is_empty());
+    tick(&mut fixture, start + Duration::minutes(5)).await;
+    tick(
+        &mut fixture,
+        start + Duration::minutes(5) + Duration::seconds(3),
+    )
+    .await;
     let messages = sent(&fixture);
     assert_eq!(messages.len(), 1, "{messages:?}");
     let text = messages[0]["text"].as_str().unwrap();

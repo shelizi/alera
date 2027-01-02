@@ -351,7 +351,7 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
         queued[0].body
     );
     assert!(
-        queued[0].body.contains("Check build output"),
+        !queued[0].body.contains("Check build output"),
         "{}",
         queued[0].body
     );
@@ -382,14 +382,19 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
     assert!(queued[0]
         .body
         .contains("3. [Ready to start] Delegated check"));
-    assert!(queued[0].body.contains(
-        "3. [Ready to start] Delegated check\n   Wait condition resolved: Build feature"
-    ));
-    assert!(queued[0].body.contains("Review the worker's result"));
+    assert!(queued[0]
+        .body
+        .contains("3. [Ready to start] Delegated check - Wait condition resolved: Build feature"));
+    assert!(!queued[0].body.contains("Review the worker's result"));
 
-    // Deliver the reminder and reply ALERA_OK -> not posted to group chat and not re-reminded.
-    tick(&mut fixture, now + Duration::seconds(11)).await;
-    tick(&mut fixture, now + Duration::seconds(14)).await;
+    // A todo reminder wakes the lead on its own only after a day. Reply
+    // ALERA_OK -> not posted to group chat and not re-reminded.
+    tick(&mut fixture, now + Duration::hours(24)).await;
+    tick(
+        &mut fixture,
+        now + Duration::hours(24) + Duration::seconds(3),
+    )
+    .await;
     let wake_events = [
         ManagementStoredEvent {
             cursor: 4,
@@ -441,7 +446,8 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
     let queued = store.queued_bot_reminders().await.unwrap();
     assert_eq!(queued.len(), 1);
     assert!(queued[0].body.contains("1. [Ready to start] Draft summary"));
-    assert!(queued[0].body.contains("2. [In progress] Delegated check"));
+    // Unchanged and not ready to start, so only counted.
+    assert!(queued[0].body.contains("Other open todos: 1."));
 
     // Reorder and delete via RPC.
     let reordered = call(

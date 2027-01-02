@@ -204,6 +204,10 @@ impl ServerActor {
             "omittedCount": filtered.omitted_ended_count,
             "openQuestions": self.asked_by(&bot).await?,
         });
+        let woken = self.lead_wake_summary(&bot, 7).await.map_err(stored)?;
+        if woken.as_array().is_some_and(|days| !days.is_empty()) {
+            response["wakeLog"] = woken;
+        }
         if !filtered.omitted_by_state.is_empty() {
             response["omittedByState"] = json!(filtered.omitted_by_state);
         }
@@ -487,8 +491,9 @@ impl ServerActor {
                 listed[index]["external"] = external;
             }
         }
+        let woken = self.lead_wake_summary(bot, 7).await?;
         Ok(
-            json!({"botId":bot,"assignments":listed,"waitingNotices":waiting,
+            json!({"botId":bot,"assignments":listed,"wakeLog":woken,"waitingNotices":waiting,
             "quotaPauses":quota_pauses,
             "dispatch":store.bot_dispatch_state(bot).await?,
             "maxWorkers":store.bot_worker_limit().await?,"maxWakesADay":store.bot_wakes_a_day().await?,

@@ -22,6 +22,7 @@ flushHistory	managementSessionId	session	-	Control,Review
 followRoomAgent	workspaceId,tabId	-	-	Control,Review
 forkBotSession	sourceSessionId,managementSessionId,title,generation,cursor	session	-	Control,Review
 handBackPeerWork	assignmentId	-	-	Control,Review
+handLeadReportNow	assignmentId	-	-	Control,Review
 leadTodos	botId	-	-	ReadOnly,Control,Review
 markRoomRead	projectId,sequence	-	-	Control,Review
 permission	managementSessionId,generation,turnId,permissionKey,optionId	session	generation	Review
@@ -68,6 +69,7 @@ setBotReportFormat	format	-	-	Control,Review
 setBotWakesADay	limit	-	-	Control,Review
 setBotWorkerLimit	limit	-	-	Control,Review
 setConfigOption	managementSessionId,generation,configId,value	session	generation	Control,Review
+setLeadReportDelay	combineReports,mergeMinutes,reportCount,todoNow	-	-	Control,Review
 setRoomKeepWarm	enabled,idleHours,silentMinutes,agents	-	-	Control,Review
 setRoomLead	projectId,botId	-	-	Control,Review
 setRoomLeadOption	configId,value	-	-	Control,Review

@@ -120,7 +120,7 @@ async fn quiet_notices_keep_their_deadline_after_queue_restart() {
     let mut fixture = waking().await;
     let at = Utc::now();
     queue_quiet_report_reminder(&fixture, at).await;
-    tick(&mut fixture, at + Duration::minutes(10)).await;
+    tick(&mut fixture, at + Duration::minutes(3)).await;
     assert!(sent(&fixture).is_empty());
 
     fixture.actor.bot_wakes = Default::default();
@@ -131,15 +131,15 @@ async fn quiet_notices_keep_their_deadline_after_queue_restart() {
         .settle_interrupted_bot_wakes()
         .await
         .unwrap();
-    tick(&mut fixture, at + Duration::minutes(29)).await;
+    tick(&mut fixture, at + Duration::minutes(4)).await;
     assert!(sent(&fixture).is_empty());
-    tick(&mut fixture, at + Duration::minutes(30)).await;
+    tick(&mut fixture, at + Duration::minutes(5)).await;
     assert_eq!(sent(&fixture).len(), 1);
     assert!(waiting(&fixture).await.is_empty());
 
     fixture.actor.bot_wakes = Default::default();
     fixture.actor.bot_wakes.enabled = true;
-    tick(&mut fixture, at + Duration::minutes(31)).await;
+    tick(&mut fixture, at + Duration::minutes(6)).await;
     assert_eq!(sent(&fixture).len(), 1);
 }
 

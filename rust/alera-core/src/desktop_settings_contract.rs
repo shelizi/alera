@@ -2,7 +2,7 @@
 //! This contract is intentionally free of the runtime/sqlite feature so the
 //! Native frontend, CLI and Host can all depend on one Rust Core vocabulary.
 //! Adding a path requires a Rust owner/validator and Classic migration test.
-pub const SHARED_DESKTOP_PATHS: [&str; 57] = [
+pub const SHARED_DESKTOP_PATHS: [&str; 61] = [
     "general.language",
     "general.autoGitFetchEnabled",
     "general.autoGitFetchIntervalMinutes",
@@ -60,11 +60,37 @@ pub const SHARED_DESKTOP_PATHS: [&str; 57] = [
     "aiDictation.rewriteMode",
     "aiDictation.timeoutSeconds",
     crate::whisper_models::LOCAL_MODEL_PATH,
+    COMBINE_REPORTS_PATH,
+    MERGE_MINUTES_PATH,
+    REPORT_COUNT_PATH,
+    TODO_REPORTS_NOW_PATH,
 ];
+
+/// When the lead is told about reports and other notices that can wait.
+pub const COMBINE_REPORTS_PATH: &str = "agents.combineWorkerReports";
+pub const MERGE_MINUTES_PATH: &str = "agents.leadWakeMergeMinutes";
+pub const REPORT_COUNT_PATH: &str = "agents.reportMergeCount";
+pub const TODO_REPORTS_NOW_PATH: &str = "agents.sendReportsForWaitingTodos";
+
+pub fn lead_wake_preference(path: &str) -> bool {
+    matches!(
+        path,
+        COMBINE_REPORTS_PATH | MERGE_MINUTES_PATH | REPORT_COUNT_PATH | TODO_REPORTS_NOW_PATH
+    )
+}
+
+pub fn valid_lead_wake_preference(path: &str, value: &serde_json::Value) -> bool {
+    match path {
+        COMBINE_REPORTS_PATH | TODO_REPORTS_NOW_PATH => value.is_boolean(),
+        MERGE_MINUTES_PATH => value.as_u64().is_some_and(|n| n <= 60),
+        REPORT_COUNT_PATH => value.as_u64().is_some_and(|n| (1..=20).contains(&n)),
+        _ => false,
+    }
+}
 
 /// CLI/Agent-facing writes stay narrower than owner-backed Classic Settings.
 /// An Agent cannot silently disable destructive confirmation switches.
-pub const CLI_WRITABLE_PATHS: [&str; 54] = [
+pub const CLI_WRITABLE_PATHS: [&str; 58] = [
     "general.language",
     "general.autoGitFetchEnabled",
     "general.autoGitFetchIntervalMinutes",
@@ -119,6 +145,10 @@ pub const CLI_WRITABLE_PATHS: [&str; 54] = [
     "aiDictation.rewriteMode",
     "aiDictation.timeoutSeconds",
     crate::whisper_models::LOCAL_MODEL_PATH,
+    COMBINE_REPORTS_PATH,
+    MERGE_MINUTES_PATH,
+    REPORT_COUNT_PATH,
+    TODO_REPORTS_NOW_PATH,
 ];
 
 pub const HOST_SCROLLBACK_PATH: &str = "terminal.hostScrollbackBytes";
@@ -375,7 +405,9 @@ pub fn cli_set_value_allowed(path: &str, value: &serde_json::Value) -> bool {
     if !cli_writable(path) {
         return false;
     }
-    if path == "editor.externalEditor" {
+    if lead_wake_preference(path) {
+        valid_lead_wake_preference(path, value)
+    } else if path == "editor.externalEditor" {
         value
             .as_str()
             .is_some_and(|editor| matches!(editor, "zed" | "vscode"))
