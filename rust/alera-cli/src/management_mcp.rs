@@ -1210,7 +1210,7 @@ pub(crate) async fn dispatch(
             match call_host(runtime, auth, client, "managementMcp.catalog", None, None).await {
                 Ok(mut result) => {
                     if program.loads_first {
-                        management_mcp_guide::mark_loaded_first(&mut result);
+                        management_mcp_guide::mark_loaded_first(&mut result, program.caller);
                     }
                     client_catalog(result, compat)
                 }
