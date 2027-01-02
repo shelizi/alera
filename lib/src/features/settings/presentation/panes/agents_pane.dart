@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
@@ -309,7 +311,7 @@ class const AgentsSettingsPane({
   }
 }
 
-/// Explicit refresh avoids adding another idle Host polling loop.
+/// Read on request, which avoids another idle Host polling loop.
 class _BuiltinMcpDiagnostics extends ConsumerStatefulWidget {
   const _BuiltinMcpDiagnostics();
 
@@ -321,6 +323,28 @@ class _BuiltinMcpDiagnostics extends ConsumerStatefulWidget {
 class _BuiltinMcpDiagnosticsState
     extends ConsumerState<_BuiltinMcpDiagnostics> {
   Future<Map<Object?, Object?>>? _snapshot;
+  StreamSubscription<Object?>? _changes;
+
+  @override
+  void dispose() {
+    unawaited(_changes?.cancel());
+    super.dispose();
+  }
+
+  /// Once shown, it follows the Host's change notices instead of polling.
+  void _show() {
+    _changes ??= ref
+        .read(runtimeHostClientProvider)
+        .runtimeEvents
+        .where(
+          (event) => const <String>{
+            'runtimeSettingsChanged',
+            'managementSessionChanged',
+          }.contains(event.name),
+        )
+        .listen((_) => setState(() => _snapshot = _load()));
+    setState(() => _snapshot = _load());
+  }
 
   Future<Map<Object?, Object?>> _load() async {
     final response = await ref
@@ -346,9 +370,7 @@ class _BuiltinMcpDiagnosticsState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             OutlinedButton(
-              onPressed: waiting
-                  ? null
-                  : () => setState(() => _snapshot = _load()),
+              onPressed: waiting ? null : _show,
               child: Text(context.tr('Refresh MCP diagnostics')),
             ),
             if (waiting)

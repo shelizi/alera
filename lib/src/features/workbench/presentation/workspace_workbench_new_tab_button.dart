@@ -126,7 +126,18 @@ class const _NewTabButton({
       minSize: 28,
       hoverColor: AleraTokens.surfaceElevated,
       borderRadius: AleraTokens.radiusSm,
-      onPressed: () => unawaited(_openMenu(context, detectedAgents)),
+      onPressed: () async {
+        // An Agent may have been installed since; a slow look keeps the old
+        // list and is there at the next opening.
+        final agents = await ref
+            .refresh(installedAgentClisProvider.future)
+            .timeout(
+              const Duration(milliseconds: 500),
+              onTimeout: () => detectedAgents,
+            )
+            .catchError((Object _) => detectedAgents);
+        if (context.mounted) await _openMenu(context, agents);
+      },
     );
   }
 }

@@ -28,6 +28,15 @@ class _GlobalAgentLaunchDialogState
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    // An Agent may have been installed since the app started.
+    Future<void>.microtask(() {
+      if (mounted) ref.invalidate(installedAgentClisProvider);
+    });
+  }
+
+  @override
   void dispose() {
     _projectFilter.dispose();
     _workspaceFilter.dispose();
