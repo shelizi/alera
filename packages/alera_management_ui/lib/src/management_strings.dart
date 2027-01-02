@@ -2062,6 +2062,7 @@ const managementStrings = <String, List<String>>{
     '额度等太久时换 Agent 接手',
     'クォータ待ちが長いときの引き継ぎ',
   ],
+  'Quota Pacing': ['額度配速派工', '额度配速派工', 'クォータ配分ディスパッチ'],
   'Quota reminder: {agent} has {remaining} left': [
     '額度提醒：{agent} 剩 {remaining}',
     '额度提醒：{agent} 剩 {remaining}',
@@ -4393,6 +4394,12 @@ const managementStrings = <String, List<String>>{
         '回報還在等組長檢查時就提醒，仍未處理會每隔同樣時間再提醒。組長正在忙時延後 10 分鐘。',
         '报告还在等组长检查时就提醒，仍未处理会每隔同样时间再提醒。组长正在忙时延后 10 分钟。',
         '報告がまだリーダーの確認待ちのとき知らせ、同じ間隔で繰り返します。リーダーが作業中のときは10分延ばします。',
+      ],
+  'When enabled, auto-dispatch pushes Agents over their daily target behind and pulls behind-pace Agents resetting soon forward. Dispatch Order, allowlists, and named Agents always take precedence.':
+      [
+        '開啟後，自動派工會把超過今日目標的 Agent 往後排，並優先派給進度落後且即將重置的 Agent。派工順序、允許清單與使用者點名仍優先。',
+        '开启后，自动派工会把超过今日目标的 Agent 往后排，并优先派给进度落后且即将重置的 Agent。派工顺序、允许清单与用户点名仍优先。',
+        '有効にすると、自動ディスパッチで今日の目標を超えたエージェントを後回しにし、進捗が遅れていてまもなくリセットされるエージェントを優先します。ディスパッチ順序、許可リスト、指定されたエージェントが常に優先されます。',
       ],
   'When enabled, matching historical user-message titles and session IDs may be sent to the management Agent.':
       [

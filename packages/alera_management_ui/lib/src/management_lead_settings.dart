@@ -79,6 +79,8 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   late final int? _knownQuotaHandoverAfterMinutes =
       widget.rooms.quotaHandoverAfterMinutes;
   late int? _quotaHandoverAfterMinutes = _knownQuotaHandoverAfterMinutes;
+  late final bool? _knownQuotaPacing = widget.rooms.quotaPacing;
+  late bool? _quotaPacing = _knownQuotaPacing;
   late final Map<String, int>? _knownDiskThresholds =
       widget.rooms.diskSpaceThresholds;
   late final List<(TextEditingController, TextEditingController)> _diskRows = [
@@ -206,6 +208,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
         _quotaAutoResume != _knownQuotaAutoResume ||
         _quotaHandover != _knownQuotaHandover ||
         _quotaHandoverAfterMinutes != _knownQuotaHandoverAfterMinutes ||
+        _quotaPacing != _knownQuotaPacing ||
         (_knownDiskThresholds != null &&
             (() {
               final next = _parseDiskThresholds();
@@ -349,6 +352,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
           _quotaHandoverAfterMinutes == _knownQuotaHandoverAfterMinutes
           ? null
           : _quotaHandoverAfterMinutes,
+      quotaPacing: _quotaPacing == _knownQuotaPacing ? null : _quotaPacing,
       diskSpaceThresholds: diskUpdate,
       dispatchOrder: orderUpdate,
       restrictDispatch: _restrictDispatch == _knownRestriction
@@ -480,6 +484,19 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
             onChanged: _saving
                 ? null
                 : (value) => setState(() => _quotaAutoResume = value),
+          ),
+        if (_knownQuotaPacing != null)
+          SwitchListTile(
+            key: const Key('management-quota-pacing'),
+            contentPadding: EdgeInsets.zero,
+            title: const ManagementText('Quota Pacing'),
+            subtitle: const ManagementText(
+              'When enabled, auto-dispatch pushes Agents over their daily target behind and pulls behind-pace Agents resetting soon forward. Dispatch Order, allowlists, and named Agents always take precedence.',
+            ),
+            value: _quotaPacing ?? true,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() => _quotaPacing = value),
           ),
         if (_knownQuotaHandover != null)
           ListTile(

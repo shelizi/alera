@@ -208,6 +208,7 @@ class ManagementRoomLeadSetup {
     bool? quotaAutoResume,
     String? quotaHandover,
     int? quotaHandoverAfterMinutes,
+    bool? quotaPacing,
     Map<String, int>? diskSpaceThresholds,
     List<ManagementDispatchOrderEntry>? dispatchOrder,
     bool? restrictDispatch,
@@ -225,6 +226,7 @@ class ManagementRoomLeadSetup {
               quotaAutoResume == null &&
               quotaHandover == null &&
               quotaHandoverAfterMinutes == null &&
+              quotaPacing == null &&
               diskSpaceThresholds == null &&
               dispatchOrder == null &&
               restrictDispatch == null &&
@@ -251,6 +253,9 @@ class ManagementRoomLeadSetup {
           mode: quotaHandover,
           afterMinutes: quotaHandoverAfterMinutes,
         );
+      }
+      if (quotaPacing != null) {
+        await client().setBotQuotaPacing(enabled: quotaPacing);
       }
       if (diskSpaceThresholds != null) {
         await client().setBotDiskSpaceThresholds(diskSpaceThresholds);

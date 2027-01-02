@@ -226,9 +226,35 @@ List<String> quotaForecastDetails(
   AgentQuotaForecast forecast,
 ) {
   final ahead = forecast.aheadPercent;
+  final dailyTarget = forecast.dailyTargetPercent;
+  final todayUsed = forecast.todayUsedPercent;
+  final todayLeft = forecast.todayLeftPercent;
+  final breakdown = forecast.usageBreakdown;
   final periods = forecast.fiveHourPeriodsLeft;
   final share = forecast.usePerPeriodPercent;
   return <String>[
+    if (dailyTarget != null && todayUsed != null && todayLeft != null)
+      context.trTemplate(
+        'Today: {used}% used, {left}% left (target {target}%)',
+        <String, String>{
+          'used': _plain(todayUsed),
+          'left': _plain(todayLeft),
+          'target': _plain(dailyTarget),
+        },
+      )
+    else if (dailyTarget != null)
+      context.trTemplate('Daily target: about {target}%', <String, String>{
+        'target': _plain(dailyTarget),
+      }),
+    if (breakdown != null)
+      context.trTemplate(
+        'Usage (estimate): Lead {lead}, Workers {workers}, Other {other}',
+        <String, String>{
+          'lead': _percentOrDash(breakdown.leadPercent),
+          'workers': _percentOrDash(breakdown.workersPercent),
+          'other': _percentOrDash(breakdown.otherPercent),
+        },
+      ),
     if (ahead != null)
       ahead.abs().round() == 0
           ? context.tr('On an even pace')
@@ -328,3 +354,6 @@ String _span(BuildContext context, Duration span, {required bool short}) {
 String _plain(double value) => value == value.roundToDouble()
     ? '${value.round()}'
     : value.toStringAsFixed(1);
+
+String _percentOrDash(double? value) =>
+    value == null ? '-' : '${_plain(value)}%';

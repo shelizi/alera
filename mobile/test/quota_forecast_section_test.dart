@@ -107,6 +107,32 @@ void main() {
     expect(find.textContaining('Resets'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('shows daily target and usage breakdown when provided', (
+    tester,
+  ) async {
+    await _pump(tester, <String, Object?>{
+      'conclusion': 'enough',
+      'dailyTargetPercent': 20.0,
+      'todayUsedPercent': 8.5,
+      'todayLeftPercent': 11.5,
+      'usageBreakdown': <String, Object?>{
+        'estimated': true,
+        'workersPercent': 10.0,
+        'otherPercent': 6.0,
+      },
+    });
+    await tester.tap(find.text('Enough at this pace'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Today: 8.5% used, 11.5% left (target 20%)'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Usage (estimate): Lead -, Workers 10%, Other 6%'),
+      findsOneWidget,
+    );
+  });
 }
 
 String _english(String source, [Map<String, Object?> values = const {}]) =>

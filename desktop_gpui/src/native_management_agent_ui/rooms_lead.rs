@@ -71,6 +71,8 @@ pub(super) struct LeadForm {
     /// None from an older Host.
     pub quota_auto_resume: Option<bool>,
     /// None from an older Host.
+    pub quota_pacing: Option<bool>,
+    /// None from an older Host.
     pub quota_handover: Option<String>,
     /// None from an older Host.
     pub quota_handover_after_minutes: Option<u64>,
@@ -273,6 +275,7 @@ impl NativeManagementPanel {
             worker_limit: self.worker_limit(),
             report_format: self.report_format(),
             quota_auto_resume: self.quota_auto_resume(),
+            quota_pacing: self.quota_pacing(),
             quota_handover: self.quota_handover(),
             quota_handover_after_minutes: self.quota_handover_after_minutes(),
             disk_thresholds,
@@ -329,6 +332,16 @@ impl NativeManagementPanel {
     fn quota_auto_resume_request(&self) -> Option<Value> {
         let chosen = self.rooms.lead_form.as_ref()?.quota_auto_resume?;
         (self.quota_auto_resume() != Some(chosen)).then(|| json!({"enabled": chosen}))
+    }
+
+    fn quota_pacing(&self) -> Option<bool> {
+        let state = self.rooms.state.as_ref()?;
+        state.quota_pacing.filter(|_| state.can("quotaPacing"))
+    }
+
+    fn quota_pacing_request(&self) -> Option<Value> {
+        let chosen = self.rooms.lead_form.as_ref()?.quota_pacing?;
+        (self.quota_pacing() != Some(chosen)).then(|| json!({"enabled": chosen}))
     }
 
     fn quota_handover(&self) -> Option<String> {
@@ -553,6 +566,7 @@ impl NativeManagementPanel {
         let limit = self.limit_request();
         let report_format = self.report_format_request();
         let quota_auto_resume = self.quota_auto_resume_request();
+        let quota_pacing = self.quota_pacing_request();
         let quota_handover = self.quota_handover_request();
         let disk_thresholds = match self.disk_thresholds_request(cx) {
             Ok(req) => req,
@@ -571,6 +585,7 @@ impl NativeManagementPanel {
             && (limit.is_some()
                 || report_format.is_some()
                 || quota_auto_resume.is_some()
+                || quota_pacing.is_some()
                 || quota_handover.is_some()
                 || disk_thresholds.is_some()
                 || order.is_some())
@@ -584,6 +599,9 @@ impl NativeManagementPanel {
             }
             if let Some(quota_auto_resume) = quota_auto_resume {
                 self.change_checks("setBotQuotaAutoResume", quota_auto_resume, cx);
+            }
+            if let Some(quota_pacing) = quota_pacing {
+                self.change_checks("setBotQuotaPacing", quota_pacing, cx);
             }
             if let Some(quota_handover) = quota_handover {
                 self.change_checks("setBotQuotaHandover", quota_handover, cx);
@@ -614,6 +632,9 @@ impl NativeManagementPanel {
                 }
                 if let Some(quota_auto_resume) = quota_auto_resume {
                     panel.change_checks("setBotQuotaAutoResume", quota_auto_resume, cx);
+                }
+                if let Some(quota_pacing) = quota_pacing {
+                    panel.change_checks("setBotQuotaPacing", quota_pacing, cx);
                 }
                 if let Some(quota_handover) = quota_handover {
                     panel.change_checks("setBotQuotaHandover", quota_handover, cx);
@@ -774,6 +795,34 @@ impl NativeManagementPanel {
                 )
                 .child(caption(self.t(
                     "When enabled, paused Agents resume automatically once quota recovers or reset time passes. When disabled, Alera only notifies you.",
+                )))
+        });
+        let quota_pacing = form.quota_pacing.map(|enabled| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(label("Quota Pacing"))
+                        .child(
+                            Switch::new("management-quota-pacing")
+                                .checked(enabled)
+                                .disabled(busy)
+                                .on_change(cx.listener(|panel, on: &bool, _, cx| {
+                                    if let Some(form) = panel.rooms.lead_form.as_mut() {
+                                        form.quota_pacing = Some(*on);
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(caption(self.t(
+                    "When enabled, auto-dispatch pushes Agents over their daily target behind and pulls behind-pace Agents resetting soon forward. Dispatch Order, allowlists, and named Agents always take precedence.",
                 )))
         });
         let quota_handover = form.quota_handover.as_deref().map(|chosen| {
@@ -944,6 +993,7 @@ impl NativeManagementPanel {
             .children(limits)
             .children(report_format)
             .children(quota_auto_resume)
+            .children(quota_pacing)
             .children(quota_handover)
             .children(lead_order)
             .children(order)

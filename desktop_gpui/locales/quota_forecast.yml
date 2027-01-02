@@ -65,6 +65,21 @@ _version: 2
   zh-TW: "推估"
   zh-CN: "推估"
   ja: "推定"
+"Daily target: about {target}%":
+  en: "Daily target: about {target}%"
+  zh-TW: "每日目標：約 {target}%"
+  zh-CN: "每日目标：约 {target}%"
+  ja: "1 日の目標：約 {target}%"
+"Today: {used}% used, {left}% left (target {target}%)":
+  en: "Today: {used}% used, {left}% left (target {target}%)"
+  zh-TW: "今天：已用 {used}%，還剩 {left}%（目標 {target}%）"
+  zh-CN: "今天：已用 {used}%，还剩 {left}%（目标 {target}%）"
+  ja: "今日：{used}% 使用、残り {left}%（目標 {target}%）"
+"Usage (estimate): Lead {lead}, Workers {workers}, Other {other}":
+  en: "Usage (estimate): Lead {lead}, Workers {workers}, Other {other}"
+  zh-TW: "用量占比（估計）：組長 {lead}、派工 {workers}、其他 {other}"
+  zh-CN: "用量占比（估计）：组长 {lead}、派工 {workers}、其他 {other}"
+  ja: "使用量の内訳（推定）：リード {lead}、ワーカー {workers}、その他 {other}"
 "On an even pace":
   en: "On an even pace"
   zh-TW: "與平均進度相同"

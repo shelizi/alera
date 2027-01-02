@@ -22,6 +22,11 @@ const Map<String, String> _traditionalChineseQuotas = <String, String>{
   '1 minute': '1 分鐘',
   '{count} minutes': '{count} 分鐘',
   'Estimate': '推估',
+  'Daily target: about {target}%': '每日目標：約 {target}%',
+  'Today: {used}% used, {left}% left (target {target}%)':
+      '今天：已用 {used}%，還剩 {left}%（目標 {target}%）',
+  'Usage (estimate): Lead {lead}, Workers {workers}, Other {other}':
+      '用量占比（估計）：組長 {lead}、派工 {workers}、其他 {other}',
   'On an even pace': '與平均進度相同',
   '{percent}% ahead of an even pace': '比平均進度快 {percent}%',
   '{percent}% behind an even pace': '比平均進度慢 {percent}%',
@@ -88,6 +93,11 @@ const Map<String, String> _simplifiedChineseQuotas = <String, String>{
   '1 minute': '1 分钟',
   '{count} minutes': '{count} 分钟',
   'Estimate': '推估',
+  'Daily target: about {target}%': '每日目标：约 {target}%',
+  'Today: {used}% used, {left}% left (target {target}%)':
+      '今天：已用 {used}%，还剩 {left}%（目标 {target}%）',
+  'Usage (estimate): Lead {lead}, Workers {workers}, Other {other}':
+      '用量占比（估计）：组长 {lead}、派工 {workers}、其他 {other}',
   'On an even pace': '与平均进度相同',
   '{percent}% ahead of an even pace': '比平均进度快 {percent}%',
   '{percent}% behind an even pace': '比平均进度慢 {percent}%',
@@ -154,6 +164,11 @@ const Map<String, String> _japaneseQuotas = <String, String>{
   '1 minute': '1 分',
   '{count} minutes': '{count} 分',
   'Estimate': '推定',
+  'Daily target: about {target}%': '1 日の目標：約 {target}%',
+  'Today: {used}% used, {left}% left (target {target}%)':
+      '今日：{used}% 使用、残り {left}%（目標 {target}%）',
+  'Usage (estimate): Lead {lead}, Workers {workers}, Other {other}':
+      '使用量の内訳（推定）：リード {lead}、ワーカー {workers}、その他 {other}',
   'On an even pace': '平均ペースどおりです',
   '{percent}% ahead of an even pace': '平均ペースより {percent}% 速いです',
   '{percent}% behind an even pace': '平均ペースより {percent}% 遅いです',

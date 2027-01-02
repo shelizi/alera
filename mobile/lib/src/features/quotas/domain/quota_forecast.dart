@@ -19,6 +19,10 @@ class const QuotaForecast({
   final Duration? earlyBy,
   final double? leftAtResetPercent,
   final double? aheadPercent,
+  final double? dailyTargetPercent,
+  final double? todayUsedPercent,
+  final double? todayLeftPercent,
+  final QuotaUsageBreakdown? usageBreakdown,
   final double? fiveHourPeriodsLeft,
   final double? usePerPeriodPercent,
   final bool workSamplesNeeded = false,
@@ -47,6 +51,15 @@ class const QuotaForecast({
       earlyBy: earlyBy is int ? Duration(milliseconds: earlyBy) : null,
       leftAtResetPercent: _number(json['leftAtResetPercent']),
       aheadPercent: _number(json['aheadPercent']),
+      dailyTargetPercent: _number(json['dailyTargetPercent']),
+      todayUsedPercent: _number(json['todayUsedPercent']),
+      todayLeftPercent: _number(json['todayLeftPercent']),
+      usageBreakdown: switch (json['usageBreakdown']) {
+        final Map value => QuotaUsageBreakdown.fromJson(
+          Map<String, Object?>.from(value),
+        ),
+        _ => null,
+      },
       fiveHourPeriodsLeft: _number(json['fiveHourPeriodsLeft']),
       usePerPeriodPercent: _number(json['usePerPeriodPercent']),
       workSamplesNeeded: json['workSamplesNeeded'] != null,
@@ -88,6 +101,22 @@ class const QuotaAccuracy({
       changedAt: changedAt is int
           ? DateTime.fromMillisecondsSinceEpoch(changedAt, isUtc: true)
           : null,
+    );
+  }
+}
+
+class const QuotaUsageBreakdown({
+  final bool estimated = true,
+  final double? leadPercent,
+  final double? workersPercent,
+  final double? otherPercent,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    return QuotaUsageBreakdown(
+      estimated: json['estimated'] != false,
+      leadPercent: _number(json['leadPercent']),
+      workersPercent: _number(json['workersPercent']),
+      otherPercent: _number(json['otherPercent']),
     );
   }
 }

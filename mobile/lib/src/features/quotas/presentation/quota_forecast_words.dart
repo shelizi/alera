@@ -71,9 +71,35 @@ List<String> quotaForecastDetails(
   QuotaForecast forecast,
 ) {
   final ahead = forecast.aheadPercent;
+  final dailyTarget = forecast.dailyTargetPercent;
+  final todayUsed = forecast.todayUsedPercent;
+  final todayLeft = forecast.todayLeftPercent;
+  final breakdown = forecast.usageBreakdown;
   final periods = forecast.fiveHourPeriodsLeft;
   final share = forecast.usePerPeriodPercent;
   return <String>[
+    if (dailyTarget != null && todayUsed != null && todayLeft != null)
+      translate(
+        'Today: {used}% used, {left}% left (target {target}%)',
+        <String, Object?>{
+          'used': _plain(todayUsed),
+          'left': _plain(todayLeft),
+          'target': _plain(dailyTarget),
+        },
+      )
+    else if (dailyTarget != null)
+      translate('Daily target: about {target}%', <String, Object?>{
+        'target': _plain(dailyTarget),
+      }),
+    if (breakdown != null)
+      translate(
+        'Usage (estimate): Lead {lead}, Workers {workers}, Other {other}',
+        <String, Object?>{
+          'lead': _percentOrDash(breakdown.leadPercent),
+          'workers': _percentOrDash(breakdown.workersPercent),
+          'other': _percentOrDash(breakdown.otherPercent),
+        },
+      ),
     if (ahead != null)
       ahead.abs().round() == 0
           ? translate('On an even pace')
@@ -172,3 +198,6 @@ String _span(QuotaTranslate translate, Duration span, {required bool short}) {
 String _plain(double value) => value == value.roundToDouble()
     ? '${value.round()}'
     : value.toStringAsFixed(1);
+
+String _percentOrDash(double? value) =>
+    value == null ? '-' : '${_plain(value)}%';

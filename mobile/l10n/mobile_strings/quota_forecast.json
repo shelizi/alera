@@ -29,6 +29,11 @@
     "按目前速度，约 {date} 用完，比重置早 {span}",
     "現在のペースでは {date} 頃に使い切り、リセットより {span} 早くなります"
   ],
+  "Daily target: about {target}%": [
+    "每日目標：約 {target}%",
+    "每日目标：约 {target}%",
+    "1 日の目標：約 {target}%"
+  ],
   "Defaults were restored on {date}": [
     "{date} 已還原成預設",
     "{date} 已还原为默认",
@@ -129,10 +134,20 @@
     "额度已用完",
     "割り当てを使い切りました"
   ],
+  "Today: {used}% used, {left}% left (target {target}%)": [
+    "今天：已用 {used}%，還剩 {left}%（目標 {target}%）",
+    "今天：已用 {used}%，还剩 {left}%（目标 {target}%）",
+    "今日：{used}% 使用、残り {left}%（目標 {target}%）"
+  ],
   "Unknown model": [
     "未知模型",
     "未知模型",
     "不明なモデル"
+  ],
+  "Usage (estimate): Lead {lead}, Workers {workers}, Other {other}": [
+    "用量占比（估計）：組長 {lead}、派工 {workers}、其他 {other}",
+    "用量占比（估计）：组长 {lead}、派工 {workers}、其他 {other}",
+    "使用量の内訳（推定）：リード {lead}、ワーカー {workers}、その他 {other}"
   ],
   "Use about {percent}% of each five-hour period": [
     "建議每個五小時用約 {percent}%",

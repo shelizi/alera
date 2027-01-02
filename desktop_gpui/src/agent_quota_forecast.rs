@@ -20,6 +20,10 @@ pub struct QuotaForecast {
     pub early_by_ms: Option<i64>,
     pub left_at_reset_percent: Option<f64>,
     pub ahead_percent: Option<f64>,
+    pub daily_target_percent: Option<f64>,
+    pub today_used_percent: Option<f64>,
+    pub today_left_percent: Option<f64>,
+    pub usage_breakdown: Option<QuotaUsageBreakdown>,
     pub five_hour_periods_left: Option<f64>,
     pub use_per_period_percent: Option<f64>,
     pub work_samples_needed: Option<u32>,
@@ -62,6 +66,15 @@ impl QuotaAccuracy {
         }
         lines
     }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct QuotaUsageBreakdown {
+    pub estimated: bool,
+    pub lead_percent: Option<f64>,
+    pub workers_percent: Option<f64>,
+    pub other_percent: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -156,6 +169,20 @@ fn percent(value: f64) -> String {
     format!("{}", value.round() as i64)
 }
 
+fn plain(value: f64) -> String {
+    if (value - value.round()).abs() < f64::EPSILON {
+        format!("{}", value.round() as i64)
+    } else {
+        format!("{value:.1}")
+    }
+}
+
+fn percent_or_dash(value: Option<f64>) -> String {
+    value
+        .map(|v| format!("{}%", plain(v)))
+        .unwrap_or_else(|| "-".to_string())
+}
+
 impl QuotaForecast {
     /// Whether the quota ends before it is given again.
     pub fn is_warning(&self) -> bool {
@@ -222,6 +249,38 @@ impl QuotaForecast {
     /// What the line opens to, all of it estimates.
     pub fn detail_lines(&self, locale: UiLocale) -> Vec<String> {
         let mut lines = Vec::new();
+        match (
+            self.daily_target_percent,
+            self.today_used_percent,
+            self.today_left_percent,
+        ) {
+            (Some(target), Some(used), Some(left)) => lines.push(filled(
+                locale,
+                "Today: {used}% used, {left}% left (target {target}%)",
+                &[
+                    ("used", plain(used)),
+                    ("left", plain(left)),
+                    ("target", plain(target)),
+                ],
+            )),
+            (Some(target), _, _) => lines.push(filled(
+                locale,
+                "Daily target: about {target}%",
+                &[("target", plain(target))],
+            )),
+            _ => {}
+        }
+        if let Some(breakdown) = &self.usage_breakdown {
+            lines.push(filled(
+                locale,
+                "Usage (estimate): Lead {lead}, Workers {workers}, Other {other}",
+                &[
+                    ("lead", percent_or_dash(breakdown.lead_percent)),
+                    ("workers", percent_or_dash(breakdown.workers_percent)),
+                    ("other", percent_or_dash(breakdown.other_percent)),
+                ],
+            ));
+        }
         if let Some(ahead) = self.ahead_percent {
             let size = percent(ahead.abs());
             lines.push(if size == "0" {
@@ -379,6 +438,43 @@ mod tests {
         assert_eq!(
             known.detail_lines(UiLocale::English),
             vec!["Recent 12 estimates were off by 6% on average"]
+        );
+    }
+
+    #[test]
+    fn details_include_daily_target_and_usage_breakdown() {
+        let full = forecast(serde_json::json!({
+            "dailyTargetPercent": 20.0,
+            "todayUsedPercent": 8.5,
+            "todayLeftPercent": 11.5,
+            "usageBreakdown": {
+                "estimated": true,
+                "leadPercent": 4.0,
+                "workersPercent": 10.5,
+                "otherPercent": 5.5,
+            },
+        }));
+        assert_eq!(
+            full.detail_lines(UiLocale::English),
+            vec![
+                "Today: 8.5% used, 11.5% left (target 20%)",
+                "Usage (estimate): Lead 4%, Workers 10.5%, Other 5.5%",
+            ]
+        );
+        let partial = forecast(serde_json::json!({
+            "dailyTargetPercent": 15.0,
+            "usageBreakdown": {
+                "estimated": true,
+                "workersPercent": 6.0,
+                "otherPercent": 9.0,
+            },
+        }));
+        assert_eq!(
+            partial.detail_lines(UiLocale::English),
+            vec![
+                "Daily target: about 15%",
+                "Usage (estimate): Lead -, Workers 6%, Other 9%",
+            ]
         );
     }
 

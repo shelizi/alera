@@ -2448,6 +2448,11 @@ const mobileStrings = <String, List<String>>{
   'Current: {text}': ['目前：{text}', '当前：{text}', '現在：{text}'],
   'Custom Key': ['自訂按鍵', '自定义按键', 'カスタムキー'],
   'Cut': ['剪下', '剪切', '切り取り'],
+  'Daily target: about {target}%': [
+    '每日目標：約 {target}%',
+    '每日目标：约 {target}%',
+    '1 日の目標：約 {target}%',
+  ],
   'Dashboard unavailable': ['儀表板無法使用', '仪表板不可用', 'ダッシュボードを利用できません'],
   'Date: {date}': ['日期：{date}', '日期：{date}', '日付: {date}'],
   'Days (0–365)': ['天數（0–365）', '天数（0–365）', '日数（0–365）'],
@@ -8119,6 +8124,11 @@ const mobileStrings = <String, List<String>>{
   'To folder: {path}': ['目的資料夾：{path}', '目标文件夹：{path}', '宛先フォルダー: {path}'],
   'To: /{path}': ['至：/{path}', '至：/{path}', '宛先：/{path}'],
   'To: {path}': ['目的地：{path}', '目标：{path}', '先: {path}'],
+  'Today: {used}% used, {left}% left (target {target}%)': [
+    '今天：已用 {used}%，還剩 {left}%（目標 {target}%）',
+    '今天：已用 {used}%，还剩 {left}%（目标 {target}%）',
+    '今日：{used}% 使用、残り {left}%（目標 {target}%）',
+  ],
   'Toggle Torch': ['切換手電筒', '切换手电筒', 'ライトを切り替え'],
   'Toggle comment': ['切換註解', '切换注释', 'コメントを切り替え'],
   'Token status could not be read: {error}': [
@@ -8508,6 +8518,11 @@ const mobileStrings = <String, List<String>>{
     '未取得の上流：{name}',
   ],
   'Upstream: {name}': ['上游：{name}', '上游：{name}', '上流：{name}'],
+  'Usage (estimate): Lead {lead}, Workers {workers}, Other {other}': [
+    '用量占比（估計）：組長 {lead}、派工 {workers}、其他 {other}',
+    '用量占比（估计）：组长 {lead}、派工 {workers}、其他 {other}',
+    '使用量の内訳（推定）：リード {lead}、ワーカー {workers}、その他 {other}',
+  ],
   'Use Automatic Title': ['使用自動標題', '使用自动标题', '自動タイトルを使用'],
   'Use Base': ['使用基準版本', '使用基准版本', '共通祖先を使用'],
   'Use Codex Reset': ['使用 Codex 重設額度', '使用 Codex 重置额度', 'Codex リセットを使用'],

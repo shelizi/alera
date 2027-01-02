@@ -148,6 +148,10 @@ extension ManagementCacheRequests on ManagementAgentClient {
         if (afterMinutes != null) 'afterMinutes': afterMinutes,
       });
 
+  /// Whether auto-dispatch reorders candidates against daily quota targets.
+  Future<void> setBotQuotaPacing({required bool enabled}) =>
+      request('setBotQuotaPacing', {'enabled': enabled});
+
   /// Per-drive disk space reminder thresholds in GB.
   Future<void> setBotDiskSpaceThresholds(Map<String, int> thresholds) =>
       request('setBotDiskSpaceThresholds', {'thresholds': thresholds});
