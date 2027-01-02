@@ -358,6 +358,8 @@ void main() {
 
   testWidgets('a phone sees the board but closes nothing', (tester) async {
     await _enter(tester, Board(features: ['board']), width: 360, phone: true);
+    await tester.tap(find.byKey(const Key('management-room-more')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('management-room-panel-board')));
     await settle(tester);
     expect(card('starts'), findsOneWidget);

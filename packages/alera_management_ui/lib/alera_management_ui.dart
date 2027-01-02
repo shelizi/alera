@@ -632,82 +632,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           clipBehavior: _single || widget.page ? Clip.none : Clip.antiAlias,
           child: Column(
             children: [
-              if (_listed && !_sheet)
-                Padding(
-                  padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
-                  child: Row(
-                    children: [
-                      ?widget.leading,
-                      Icon(
-                        _touch ? Icons.support_agent : Icons.smart_toy_outlined,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, box) => Row(
-                            children: [
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: widget.openPlace == null
-                                      ? box.maxWidth
-                                      : box.maxWidth * 0.6,
-                                ),
-                                child: Tooltip(
-                                  message: managementText(
-                                    context,
-                                    'Management Agent',
-                                  ),
-                                  child: ManagementText(
-                                    'Management Agent',
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium,
-                                  ),
-                                ),
-                              ),
-                              if (widget.openPlace case final place?) ...[
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: place,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                      _refreshButton(),
-                      if (!_mobile)
-                        IconButton(
-                          tooltip: managementText(context, 'Settings'),
-                          onPressed: _busy
-                              ? null
-                              : () {
-                                  _place.remember();
-                                  _place.restoring = true;
-                                  setState(() {
-                                    _settings = !_settings;
-                                    _showReceiptArchive = false;
-                                  });
-                                  _settingsController.invalidateProbePolling();
-                                  if (_settings)
-                                    unawaited(_run(_loadPreferences));
-                                  else
-                                    _restoreScroll();
-                                },
-                          icon: const Icon(Icons.settings_outlined, size: 18),
-                        ),
-                      ..._panelButtons(),
-                      ?widget.trailing,
-                    ],
-                  ),
-                ),
-              if (_mobile && !_canRead)
+              if (_listed && !_sheet) _titleRow(),
+              // Offline, the line by the composer says it, and once is enough.
+              if (_mobile && !_canRead && !_composerSaysOffline)
                 Padding(
                   padding: const EdgeInsets.all(6),
                   child: ManagementText(widget.disconnectedMessage),

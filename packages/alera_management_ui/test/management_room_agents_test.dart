@@ -93,7 +93,15 @@ void main() {
       tester,
     ) async {
       await open(tester, phone: phone);
-      await tester.tap(_button);
+      if (phone) {
+        await tester.tap(find.byKey(const Key('management-room-more')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('management-room-panel-agents')),
+        );
+      } else {
+        await tester.tap(_button);
+      }
       await settle(tester);
       expect(
         find.descendant(

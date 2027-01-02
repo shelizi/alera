@@ -65,6 +65,18 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a narrow tab of Classic does not name the panel twice', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_panel(420, place: _long));
+    await settle(tester);
+    expect(find.text('Management Agent'), findsNothing);
+    expect(open, findsOneWidget);
+    expect(find.byTooltip('Refresh'), findsOneWidget);
+    expect(find.byTooltip('Settings'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('a long place gives way and its tooltip has all of it', (
     tester,
   ) async {
