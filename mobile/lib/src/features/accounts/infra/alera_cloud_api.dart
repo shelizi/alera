@@ -77,8 +77,9 @@ class const AleraCloudConfiguration({
 
   bool get isPrivateOrigin {
     try {
-      final host = normalizeCloudOrigin(baseUri.toString())
-          .host.toLowerCase().replaceFirst(RegExp(r'\.+$'), '');
+      final host = normalizeCloudOrigin(baseUri.toString()).host
+          .toLowerCase()
+          .replaceFirst(RegExp(r'\.+$'), '');
       return host != 'alera.build' && !host.endsWith('.alera.build');
     } on FormatException {
       return false;
@@ -260,9 +261,8 @@ class HttpAleraCloudApi({
       },
     );
     // As with enrollment, only our transport establishes the origin.
-    return CloudAccountSession.fromJson(
-      payload,
-    ).copyWith(cloudOrigin: _origin.toString());
+    return CloudAccountSession.fromJson(payload)
+        .copyWith(cloudOrigin: _origin.toString());
   }
 
   @override
@@ -285,7 +285,9 @@ class HttpAleraCloudApi({
     final payload = await _sendJson(
       'POST',
       'v1/auth/refresh',
-      body: <String, Object?>{'refreshToken': _boundSession(session).refreshToken},
+      body: <String, Object?>{
+        'refreshToken': _boundSession(session).refreshToken,
+      },
     );
     final tokenPayload = _map(payload['session']);
     final source = tokenPayload.isEmpty ? payload : tokenPayload;
@@ -305,7 +307,9 @@ class HttpAleraCloudApi({
     await _sendJson(
       'POST',
       'v1/auth/revoke',
-      body: <String, Object?>{'refreshToken': _boundSession(session).refreshToken},
+      body: <String, Object?>{
+        'refreshToken': _boundSession(session).refreshToken,
+      },
     );
   }
 
@@ -545,10 +549,10 @@ class HttpAleraCloudApi({
     } on FormatException {
       // A missing or rejected deployment never becomes a network destination.
     }
-      throw const AleraCloudException(
-        'Cloud is disabled until an explicit self-hosted HTTPS endpoint is configured.',
-        code: 'self_hosted_cloud_required',
-      );
+    throw const AleraCloudException(
+      'Cloud is disabled until an explicit self-hosted HTTPS endpoint is configured.',
+      code: 'self_hosted_cloud_required',
+    );
   }
 
   CloudAccountSession _boundSession(CloudAccountSession session) {

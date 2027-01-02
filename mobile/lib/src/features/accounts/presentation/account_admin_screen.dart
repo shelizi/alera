@@ -59,9 +59,8 @@ class _AccountAdminScreenState extends State<AccountAdminScreen> {
       await widget.change(account.id, action, passwordRequired ? answer : null);
     } on Object catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_errorText(error))),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(_errorText(error))));
       }
     } finally {
       if (mounted) {

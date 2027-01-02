@@ -29,6 +29,7 @@ class const CloudAdminAccount({
 
 class const CloudAdminAccounts({
   required final List<CloudAdminAccount> accounts,
+
   /// False for an administrator who signs in with a provider only.
   required final bool passwordRequired,
 }) {

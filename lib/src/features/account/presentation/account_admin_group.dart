@@ -6,9 +6,9 @@ import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/forms/alera_setting_row.dart';
 import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/account/application/alera_account_providers.dart';
+import 'package:alera/src/features/account/domain/account_device.dart';
 import 'package:alera/src/features/account/domain/admin_account.dart';
 import 'package:alera/src/features/account/presentation/account_admin_confirmation.dart';
-import 'package:alera/src/features/account/presentation/account_device_review.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -79,7 +79,8 @@ class _AccountAdminGroupState extends ConsumerState<AccountAdminGroup> {
       padding: const EdgeInsets.only(top: AleraTokens.space16),
       child: AleraSettingsGroup(
         title: 'Account Management',
-        description: 'Accounts of your private server. You cannot see what they hold.',
+        description:
+            'Accounts of your private server. You cannot see what they hold.',
         children: <Widget>[
           for (final account in report.accounts)
             _row(context, account, report.passwordRequired),
