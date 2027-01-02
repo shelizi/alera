@@ -106,7 +106,11 @@ class _ProjectSettingsPaneState extends ConsumerState<ProjectSettingsPane> {
                       onGitHostingProviderChanged: _setGitHostingProvider,
                     ),
                     const SizedBox(height: AleraTokens.space16),
-                    AutomationProjectPolicySection(projectId: selected.id),
+                    AutomationProjectPolicySection(
+                      // It reads its policy once, so each project gets its own.
+                      key: ValueKey<String>('automation-policy-${selected.id}'),
+                      projectId: selected.id,
+                    ),
                   ],
                 ),
               ),
