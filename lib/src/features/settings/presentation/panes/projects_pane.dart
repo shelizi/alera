@@ -99,6 +99,7 @@ class _ProjectSettingsPaneState extends ConsumerState<ProjectSettingsPane> {
                       removeSetupCommand: _removeSetupCommand,
                       addSetupCommand: _addSetupCommand,
                       onPromptAppendChanged: _setPromptAppend,
+                      onDispatchInstructionsChanged: _setDispatchInstructions,
                       saveOverride: _saveOverride,
                       useRepoFile: overrides.containsKey(selected.id)
                           ? () => _useRepoFile(selected)
@@ -143,6 +144,7 @@ class _ProjectSettingsPaneState extends ConsumerState<ProjectSettingsPane> {
     List<EditableCopyRule> copyRules,
     List<String> setupCommands,
     String promptAppend,
+    String dispatchInstructions,
     GitHostingProvider? gitHostingProvider,
   })
   _seedEditor({required Project project, required ProjectConfig config}) {
@@ -152,6 +154,7 @@ class _ProjectSettingsPaneState extends ConsumerState<ProjectSettingsPane> {
       copyRules: draft.copyRules,
       setupCommands: draft.setupCommands,
       promptAppend: draft.promptAppend,
+      dispatchInstructions: draft.dispatchInstructions,
       gitHostingProvider: draft.gitHostingProvider,
     );
   }
@@ -169,6 +172,10 @@ class _ProjectSettingsPaneState extends ConsumerState<ProjectSettingsPane> {
 
   void _setPromptAppend(String value) {
     _edit((draft) => draft.promptAppend = value);
+  }
+
+  void _setDispatchInstructions(String value) {
+    _edit((draft) => draft.dispatchInstructions = value);
   }
 
   void _updateCopyRule(int index, EditableCopyRule rule) {
@@ -296,6 +303,9 @@ class _ProjectSettingsPaneState extends ConsumerState<ProjectSettingsPane> {
       ),
       newWorkspace: NewWorkspaceConfig(promptAppend: draft.promptAppend.trim()),
       gitHostingProvider: draft.gitHostingProvider,
+      dispatchInstructions: draft.dispatchInstructions.trim().isEmpty
+          ? null
+          : draft.dispatchInstructions.trim(),
     );
   }
 }

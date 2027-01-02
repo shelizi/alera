@@ -43,12 +43,17 @@ ProjectConfig parseProjectConfigToml(String contents) {
   }
   final root = Map<String, Object?>.from(decoded);
   final provider = _gitHostingProviderFrom(root['git_hosting_provider']);
+  final dispatchInstructions = _optionalString(
+    root['dispatch_instructions'],
+    'dispatch_instructions',
+  );
   final newWorkspace = _newWorkspaceConfigFrom(root['new_workspace']);
   final worktreeValue = root['worktree'];
   if (worktreeValue == null) {
     return ProjectConfig(
       newWorkspace: newWorkspace,
       gitHostingProvider: provider,
+      dispatchInstructions: dispatchInstructions,
     );
   }
   if (worktreeValue is! Map) {
@@ -62,6 +67,7 @@ ProjectConfig parseProjectConfigToml(String contents) {
     worktree: WorktreeSetupConfig(copy: copyRules, setup: setup),
     newWorkspace: newWorkspace,
     gitHostingProvider: provider,
+    dispatchInstructions: dispatchInstructions,
   );
 }
 

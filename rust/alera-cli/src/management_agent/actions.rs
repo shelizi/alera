@@ -31,6 +31,20 @@ impl ManagementAgent {
         Ok(proposal)
     }
 
+    pub(crate) fn set_action_dispatch_instructions(
+        &self,
+        generation: &str,
+        id: &str,
+        instructions: Option<String>,
+    ) {
+        let Ok(run) = self.exact(generation) else {
+            return;
+        };
+        let mut s = state(&run.shared);
+        s.actions.set_dispatch_instructions(id, instructions);
+        s.notify_changed();
+    }
+
     pub(crate) fn action_status(&self, generation: &str, id: &str) -> Result<Value, ManagerError> {
         let run = self.exact(generation)?;
         state(&run.shared)

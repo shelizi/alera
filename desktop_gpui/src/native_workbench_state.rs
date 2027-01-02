@@ -361,6 +361,7 @@ pub(super) fn workbench_state(
         project_settings_editing: false,
         project_settings_draft_provider: None,
         project_settings_prompt_input: cx.new(|cx| QuickOpenInput::profile_multiline(cx)),
+        project_settings_dispatch_input: cx.new(|cx| QuickOpenInput::profile_multiline(cx)),
         project_settings_copy_inputs: Vec::new(),
         project_settings_setup_inputs: Vec::new(),
         project_settings_save_busy: false,

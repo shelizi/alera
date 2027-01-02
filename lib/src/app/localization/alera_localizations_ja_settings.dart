@@ -317,6 +317,11 @@ const Map<String, String> _japaneseSettings = <String, String>{
   'Search syntax themes': 'シンタックステーマを検索',
   'Prompt Append': 'プロンプトへの追記',
   'Add project-specific agent instructions': 'プロジェクト固有の Agent 指示を追加します',
+  'Dispatch Instructions': '派工指示',
+  'Project instructions appended to every dispatched worker task.':
+      '各派工タスクの末尾に追加されるプロジェクトの指示です。',
+  'Add instructions attached to every dispatched worker task':
+      '各派工タスクに追加する指示を入力',
   'From': '変換元',
   'To': '変換先',
   'Defaults to from': '既定では変換元と同じ',

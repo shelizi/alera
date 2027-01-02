@@ -221,6 +221,15 @@ Widget _buildReviewCard(
         ),
       const ManagementText('Task (sent once):'),
       SelectableText(action['text'] as String),
+      if (action['dispatchInstructions'] case final String instructions
+          when instructions.trim().isNotEmpty) ...[
+        const SizedBox(height: 6),
+        const ManagementText(
+          'Project dispatch instructions:',
+          style: TextStyle(fontWeight: FontWeight.w500),
+        ),
+        SelectableText(instructions),
+      ],
       const ManagementText(
         'A delivered receipt does not confirm Agent task completion.',
       ),

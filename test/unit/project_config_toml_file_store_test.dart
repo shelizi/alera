@@ -13,6 +13,14 @@ void main() {
     expect(config.gitHostingProvider, GitHostingProvider.gitlab);
   });
 
+  test('parses project dispatch_instructions', () {
+    final config = parseProjectConfigToml(
+      'dispatch_instructions = "  Keep the activity log.  "',
+    );
+    expect(config.dispatchInstructions, 'Keep the activity log.');
+    expect(config.isEmpty, isFalse);
+  });
+
   test('parses GitHub Enterprise aliases as the GitHub provider', () {
     for (final alias in <String>[
       'githubEnterprise',

@@ -212,6 +212,7 @@ struct Entry {
     phase: Phase,
     result: Option<Value>,
     authorization_source: Option<&'static str>,
+    dispatch_instructions: Option<String>,
 }
 
 impl Entry {
@@ -236,10 +237,16 @@ impl Entry {
         } else {
             self.result.clone()
         };
-        json!({"actionId":self.id,"turnId":self.turn,"status":phase.as_str(),"action":self.action,
+        let mut value = json!({"actionId":self.id,"turnId":self.turn,"status":phase.as_str(),"action":self.action,
             "expiresInSeconds":if phase==Phase::Pending{TTL.saturating_sub(self.created.elapsed()).as_secs()}else{0},
             "result":result,"requiresDesktopApproval":self.authorization_source!=Some("automaticMcp"),
-            "authorizationSource":self.authorization_source})
+            "authorizationSource":self.authorization_source});
+        if let Some(instructions) = &self.dispatch_instructions {
+            if let Some(action) = value.get_mut("action").and_then(Value::as_object_mut) {
+                action.insert("dispatchInstructions".to_owned(), json!(instructions));
+            }
+        }
+        value
     }
 }
 
@@ -270,6 +277,8 @@ pub(crate) struct SavedAction {
     phase: Phase,
     result: Option<Value>,
     automatic: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dispatch_instructions: Option<String>,
 }
 
 impl ActionBook {
@@ -284,6 +293,7 @@ impl ActionBook {
                 phase: e.phase,
                 result: e.result.clone(),
                 automatic: e.authorization_source.map(|s| s == "automaticMcp"),
+                dispatch_instructions: e.dispatch_instructions.clone(),
             })
             .collect()
     }
@@ -321,6 +331,7 @@ impl ActionBook {
                 authorization_source: saved
                     .automatic
                     .map(|yes| if yes { "automaticMcp" } else { "userReview" }),
+                dispatch_instructions: saved.dispatch_instructions,
             }
         });
         Self {
@@ -396,11 +407,18 @@ impl ActionBook {
             phase: Phase::Pending,
             result: None,
             authorization_source: None,
+            dispatch_instructions: None,
         };
         let result = entry.wire();
         self.entries.push_back(entry);
         Ok(result)
     }
+    pub(crate) fn set_dispatch_instructions(&mut self, id: &str, instructions: Option<String>) {
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.id == id) {
+            entry.dispatch_instructions = instructions;
+        }
+    }
+
     pub(crate) fn decide(
         &mut self,
         id: &str,

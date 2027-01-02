@@ -8,6 +8,7 @@ class const ProjectConfig({
   this.worktree = WorktreeSetupConfig.defaults,
   this.newWorkspace = NewWorkspaceConfig.defaults,
   this.gitHostingProvider,
+  this.dispatchInstructions,
 }) with ProjectConfigMappable {
   final WorktreeSetupConfig worktree;
   final NewWorkspaceConfig newWorkspace;
@@ -16,8 +17,14 @@ class const ProjectConfig({
   /// Null means auto-detect from the repository's remote.
   final GitHostingProvider? gitHostingProvider;
 
+  /// Project instructions appended to every dispatched worker task.
+  final String? dispatchInstructions;
+
   bool get isEmpty =>
-      worktree.isEmpty && newWorkspace.isEmpty && gitHostingProvider == null;
+      worktree.isEmpty &&
+      newWorkspace.isEmpty &&
+      gitHostingProvider == null &&
+      (dispatchInstructions == null || dispatchInstructions!.trim().isEmpty);
 
   static const ProjectConfig empty = ProjectConfig();
 

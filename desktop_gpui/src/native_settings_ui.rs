@@ -335,10 +335,11 @@ impl Workbench {
             .iter()
             .map(|input| input.read(cx).query().to_owned())
             .collect::<Vec<_>>();
-        alera_gpui_desktop::project_settings_preview::updated_project_config_with_worktree(
+        alera_gpui_desktop::project_settings_preview::updated_project_config_with_dispatch(
             saved,
             self.project_settings_draft_provider.as_deref(),
             self.project_settings_prompt_input.read(cx).query(),
+            self.project_settings_dispatch_input.read(cx).query(),
             &copy,
             &setup,
         )
@@ -348,6 +349,8 @@ impl Workbench {
         self.project_settings_editing = false;
         self.project_settings_draft_provider = None;
         self.project_settings_prompt_input
+            .update(cx, |input, cx| input.clear(cx));
+        self.project_settings_dispatch_input
             .update(cx, |input, cx| input.clear(cx));
         self.project_settings_copy_inputs.clear();
         self.project_settings_setup_inputs.clear();
@@ -398,6 +401,8 @@ impl Workbench {
         self.project_settings_copy_inputs.clear();
         self.project_settings_setup_inputs.clear();
         self.project_settings_prompt_input
+            .update(cx, |input, cx| input.clear(cx));
+        self.project_settings_dispatch_input
             .update(cx, |input, cx| input.clear(cx));
         self.refresh_host_project_settings(cx);
     }
@@ -650,6 +655,11 @@ impl Workbench {
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_owned();
+        let dispatch = config
+            .get("dispatchInstructions")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
         if let Err(error) = alera_gpui_desktop::project_settings_preview::updated_project_config(
             config,
             provider.as_deref(),
@@ -706,6 +716,21 @@ impl Workbench {
         );
         self.project_settings_prompt_input
             .update(cx, |input, cx| input.set_placeholder(hint, cx));
+        if !self
+            .project_settings_dispatch_input
+            .update(cx, |input, cx| input.set_query(&dispatch, cx))
+        {
+            self.project_settings_save_status =
+                "The prompt is too long for this editor. Edit it in Alera Classic.".into();
+            cx.notify();
+            return;
+        }
+        let dispatch_hint = tr(
+            self.settings_menu_locale,
+            "Add instructions attached to every dispatched worker task",
+        );
+        self.project_settings_dispatch_input
+            .update(cx, |input, cx| input.set_placeholder(dispatch_hint, cx));
         self.project_settings_copy_inputs = copy_inputs;
         self.project_settings_setup_inputs = setup_inputs;
         self.project_settings_draft_provider = provider;
@@ -726,6 +751,7 @@ impl Workbench {
             return;
         }
         if self.project_settings_prompt_input.read(cx).composing()
+            || self.project_settings_dispatch_input.read(cx).composing()
             || self
                 .project_settings_copy_inputs
                 .iter()

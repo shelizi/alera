@@ -66,7 +66,9 @@ impl NativeManagementPanel {
         let kind = live
             .as_ref()
             .and_then(|live| live["action"]["kind"].as_str())
-            .or(saved.as_ref().and_then(|saved| saved["actionKind"].as_str()));
+            .or(saved
+                .as_ref()
+                .and_then(|saved| saved["actionKind"].as_str()));
         let status = self.status_text(&message.text);
         let known = live.is_some() || saved.is_some();
         let open = local.chat.open_actions.contains(action);
@@ -109,8 +111,13 @@ impl NativeManagementPanel {
             cx,
         );
         let receipt = saved.map(|saved| self.receipt_text(&saved).into_any_element());
-        body.child(opened(cards.into_iter().chain(receipt)).w_full().py_1().gap_2())
-            .into_any_element()
+        body.child(
+            opened(cards.into_iter().chain(receipt))
+                .w_full()
+                .py_1()
+                .gap_2(),
+        )
+        .into_any_element()
     }
 
     pub(super) fn receipt_text(&self, receipt: &Value) -> gpui::Div {
@@ -168,36 +175,57 @@ impl NativeManagementPanel {
                         Some("startWorker") => start_worker_review_complete(&item["action"]),
                         _ => true,
                     };
-                let mut card =
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .rounded(px(10.))
-                        .border_1()
-                        .border_color(rgb(BORDER_ACTIVE))
-                        .bg(rgb(ELEVATED))
-                        .p_3()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(self.tf(
-                            "Management action: {status}",
-                            &[("status", &self.t(&status))],
-                        ))
-                        .child(
-                            div()
-                                .id(gpui::SharedString::from(format!("management-review-{id}")))
-                                .text_xs()
-                                // The buttons stay in sight below a long review.
-                                .when(pending, |review| {
-                                    review
-                                        .max_h((self.half_height - px(90.)).max(px(80.)))
-                                        .overflow_y_scroll()
-                                })
-                                .child(details.unwrap_or_else(|| {
+                let mut card = div()
+                    .w_full()
+                    .min_w_0()
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(rgb(BORDER_ACTIVE))
+                    .bg(rgb(ELEVATED))
+                    .p_3()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(self.tf(
+                        "Management action: {status}",
+                        &[("status", &self.t(&status))],
+                    ))
+                    .child(
+                        div()
+                            .id(gpui::SharedString::from(format!("management-review-{id}")))
+                            .text_xs()
+                            // The buttons stay in sight below a long review.
+                            .when(pending, |review| {
+                                review
+                                    .max_h((self.half_height - px(90.)).max(px(80.)))
+                                    .overflow_y_scroll()
+                            })
+                            .child(
+                                details.unwrap_or_else(|| {
                                     self.t("Incomplete review; do not approve.")
-                                })),
-                        );
+                                }),
+                            ),
+                    )
+                    .children(
+                        item["action"]["dispatchInstructions"]
+                            .as_str()
+                            .filter(|text| !text.trim().is_empty())
+                            .map(|instructions| {
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .text_xs()
+                                    .child(
+                                        div()
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .child(self.t("Project dispatch instructions:")),
+                                    )
+                                    .child(
+                                        div().text_color(rgb(MUTED)).child(instructions.to_owned()),
+                                    )
+                            }),
+                    );
                 if !item["result"].is_null() {
                     card = card.child(
                         div().text_xs().child(

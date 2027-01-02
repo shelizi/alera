@@ -1350,6 +1350,21 @@ _version: 2
   zh-TW: "附加提示詞"
   zh-CN: "附加提示词"
   ja: "プロンプトへの追記"
+"Dispatch Instructions":
+  en: "Dispatch Instructions"
+  zh-TW: "派工說明"
+  zh-CN: "派工说明"
+  ja: "派工指示"
+"Project instructions appended to every dispatched worker task.":
+  en: "Project instructions appended to every dispatched worker task."
+  zh-TW: "附加到每項派工任務後方的專案說明。"
+  zh-CN: "附加到每项派工任务后方的项目说明。"
+  ja: "各派工タスクの末尾に追加されるプロジェクトの指示です。"
+"Add instructions attached to every dispatched worker task":
+  en: "Add instructions attached to every dispatched worker task"
+  zh-TW: "新增會附加到每項派工任務的說明"
+  zh-CN: "添加会附加到每项派工任务的说明"
+  ja: "各派工タスクに追加する指示を入力"
 "Prompt Delivery":
   en: "Prompt Delivery"
   zh-TW: "提示詞傳遞方式"

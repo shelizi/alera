@@ -67,6 +67,10 @@ pub fn project_settings_summary(value: &Value) -> Result<Vec<(String, String)>, 
         .and_then(|item| item.get("promptAppend"))
         .and_then(Value::as_str)
         .is_some_and(|s| !s.trim().is_empty());
+    let dispatch = config
+        .get("dispatchInstructions")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.trim().is_empty());
     let hosting = match config.get("gitHostingProvider") {
         None | Some(Value::Null) => "Auto-detect",
         Some(Value::String(s)) if matches!(s.as_str(), "github" | "gitlab" | "azureDevops") => {
@@ -77,6 +81,10 @@ pub fn project_settings_summary(value: &Value) -> Result<Vec<(String, String)>, 
                 (
                     "New-workspace prompt".into(),
                     if prompt { "Configured" } else { "Default" }.into(),
+                ),
+                (
+                    "Dispatch instructions".into(),
+                    if dispatch { "Configured" } else { "Default" }.into(),
                 ),
             ]);
         }
@@ -89,6 +97,10 @@ pub fn project_settings_summary(value: &Value) -> Result<Vec<(String, String)>, 
         (
             "New-workspace prompt".into(),
             if prompt { "Configured" } else { "Default" }.into(),
+        ),
+        (
+            "Dispatch instructions".into(),
+            if dispatch { "Configured" } else { "Default" }.into(),
         ),
     ])
 }
@@ -388,6 +400,50 @@ pub fn updated_project_config_with_worktree(
             .as_object_mut()
             .ok_or("Invalid ProjectConfig root")?
             .insert("worktree".to_owned(), next_worktree);
+    }
+    let _: SafeHostProjectConfig = serde_json::from_value(updated.clone())
+        .map_err(|_| "Edited ProjectConfig does not match Runtime Host schema")?;
+    if serde_json::to_string(&updated)
+        .map_err(|_| "Could not encode ProjectConfig")?
+        .len()
+        > 32 * 1024
+    {
+        return Err("Edited ProjectConfig exceeds Host size limit");
+    }
+    Ok(updated)
+}
+
+/// Applies `dispatchInstructions` on top of [updated_project_config_with_worktree],
+/// validating bounds and removing the key when blank.
+pub fn updated_project_config_with_dispatch(
+    original: &Value,
+    provider: Option<&str>,
+    prompt_append: &str,
+    dispatch_instructions: &str,
+    copy_rules: &[ProjectCopyRuleDraft],
+    setup_commands: &[String],
+) -> Result<Value, &'static str> {
+    if dispatch_instructions.len() > 8 * 1024 || dispatch_instructions.contains('\0') {
+        return Err("Dispatch instructions must be at most 8 KiB and contain no NUL");
+    }
+    let mut updated = updated_project_config_with_worktree(
+        original,
+        provider,
+        prompt_append,
+        copy_rules,
+        setup_commands,
+    )?;
+    let map = updated
+        .as_object_mut()
+        .ok_or("Invalid ProjectConfig root")?;
+    let trimmed = dispatch_instructions.trim();
+    if trimmed.is_empty() {
+        map.remove("dispatchInstructions");
+    } else {
+        map.insert(
+            "dispatchInstructions".to_owned(),
+            Value::String(trimmed.to_owned()),
+        );
     }
     let _: SafeHostProjectConfig = serde_json::from_value(updated.clone())
         .map_err(|_| "Edited ProjectConfig does not match Runtime Host schema")?;
@@ -724,7 +780,7 @@ mod tests {
         });
         let rows = project_settings_summary(&value).unwrap();
         let rendered = format!("{rows:?}");
-        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.len(), 5);
         assert!(rendered.contains("Worktree setup commands"));
         assert!(rendered.contains("Configured"));
         for forbidden in [
@@ -735,5 +791,48 @@ mod tests {
             assert!(!rendered.contains(forbidden));
         }
         assert!(project_settings_summary(&serde_json::json!([])).is_err());
+    }
+
+    #[test]
+    fn dispatch_instructions_round_trip_and_clear_without_touching_other_fields() {
+        let initial = serde_json::json!({
+            "gitHostingProvider": "github",
+            "newWorkspace": {"promptAppend": "keep"},
+            "worktree": {"copy": [], "setup": ["cargo check"]},
+        });
+        let updated = updated_project_config_with_dispatch(
+            &initial,
+            Some("github"),
+            "keep",
+            "  Keep the activity log.  ",
+            &[],
+            &["cargo check".into()],
+        )
+        .unwrap();
+        assert_eq!(updated["dispatchInstructions"], "Keep the activity log.");
+        assert_eq!(updated["worktree"], initial["worktree"]);
+        let cleared = updated_project_config_with_dispatch(
+            &updated,
+            Some("github"),
+            "keep",
+            "   ",
+            &[],
+            &["cargo check".into()],
+        )
+        .unwrap();
+        assert!(cleared.get("dispatchInstructions").is_none());
+        assert!(updated_project_config_with_dispatch(
+            &initial,
+            None,
+            "",
+            &"x".repeat(8193),
+            &[],
+            &[],
+        )
+        .is_err());
+        let rows = project_settings_summary(&updated).unwrap();
+        let rendered = format!("{rows:?}");
+        assert!(rendered.contains("Dispatch instructions"));
+        assert!(!rendered.contains("Keep the activity log."));
     }
 }

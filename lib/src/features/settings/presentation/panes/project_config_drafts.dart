@@ -17,6 +17,7 @@ class ProjectConfigDraft {
       ],
       setupCommands = <String>[...config.worktree.setup],
       promptAppend = config.newWorkspace.promptAppend,
+      dispatchInstructions = config.dispatchInstructions ?? '',
       gitHostingProvider = config.gitHostingProvider {
     savedState = state;
   }
@@ -30,6 +31,7 @@ class ProjectConfigDraft {
   List<EditableCopyRule> copyRules;
   List<String> setupCommands;
   String promptAppend;
+  String dispatchInstructions;
   GitHostingProvider? gitHostingProvider;
   String? saveError;
 
@@ -44,6 +46,8 @@ class ProjectConfigDraft {
     for (final command in setupCommands) ...<Object?>['setup', command],
     'prompt',
     promptAppend,
+    'dispatch',
+    dispatchInstructions,
     gitHostingProvider?.name,
   ].join('\u{1f}');
 

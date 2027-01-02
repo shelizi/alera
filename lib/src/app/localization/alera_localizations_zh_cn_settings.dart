@@ -307,6 +307,11 @@ const Map<String, String> _simplifiedChineseSettings = <String, String>{
   'Search syntax themes': '搜索语法主题',
   'Prompt Append': '附加提示词',
   'Add project-specific agent instructions': '添加项目专属的 Agent 指示',
+  'Dispatch Instructions': '派工说明',
+  'Project instructions appended to every dispatched worker task.':
+      '附加到每项派工任务后方的项目说明。',
+  'Add instructions attached to every dispatched worker task':
+      '添加会附加到每项派工任务的说明',
   'From': '来源',
   'To': '目标',
   'Defaults to from': '默认与来源相同',

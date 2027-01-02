@@ -20,6 +20,8 @@ class const ProjectConfigEditor({
   required final List<String> setupCommands,
   required final String promptAppend,
   required final ValueChanged<String> onPromptAppendChanged,
+  required final String dispatchInstructions,
+  required final ValueChanged<String> onDispatchInstructionsChanged,
   required final String? saveError,
   required final bool saving,
   required final void Function(int index, EditableCopyRule rule) updateCopyRule,
@@ -81,6 +83,26 @@ class const ProjectConfigEditor({
                 minLines: 3,
                 maxLines: 6,
                 onChanged: onPromptAppendChanged,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AleraTokens.space16),
+        AleraSettingsGroup(
+          title: 'Dispatch Instructions',
+          description:
+              'Project instructions appended to every dispatched worker task.',
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.all(AleraTokens.space16),
+              child: _ProjectConfigTextField(
+                value: dispatchInstructions,
+                labelText: 'Dispatch Instructions',
+                hintText:
+                    'Add instructions attached to every dispatched worker task',
+                minLines: 3,
+                maxLines: 6,
+                onChanged: onDispatchInstructionsChanged,
               ),
             ),
           ],
@@ -430,6 +452,8 @@ String projectConfigSignature(ProjectConfig config) {
     ..write('\u{1d}')
     ..write(config.gitHostingProvider?.name ?? '')
     ..write('\u{1d}')
-    ..write(config.newWorkspace.promptAppend);
+    ..write(config.newWorkspace.promptAppend)
+    ..write('\u{1d}')
+    ..write(config.dispatchInstructions ?? '');
   return buffer.toString();
 }

@@ -317,6 +317,11 @@ const Map<String, String> _traditionalChineseSettings = <String, String>{
   'Search syntax themes': '搜尋語法主題',
   'Prompt Append': '附加提示詞',
   'Add project-specific agent instructions': '新增專案專屬的 Agent 指示',
+  'Dispatch Instructions': '派工說明',
+  'Project instructions appended to every dispatched worker task.':
+      '附加到每項派工任務後方的專案說明。',
+  'Add instructions attached to every dispatched worker task':
+      '新增會附加到每項派工任務的說明',
   'From': '來源',
   'To': '目的地',
   'Defaults to from': '預設與來源相同',

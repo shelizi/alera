@@ -210,6 +210,7 @@ impl ServerActor {
                 self.refuse_low_memory()?;
             }
         }
+        let project_id = workspace.project_id.clone();
         let target = WorkerTarget {
             workspace,
             provider: profile.agent_type,
@@ -219,6 +220,7 @@ impl ServerActor {
             dispatch: Some(dispatch),
             choice,
         };
+        let instructions = self.dispatch_instructions(&project_id).await;
         let mut proposal = self
             .management_agent
             .propose_action(
@@ -230,6 +232,18 @@ impl ServerActor {
                 },
             )
             .map_err(action_error)?;
+        if let Some(instructions) = &instructions {
+            if let Some(action_id) = proposal["actionId"].as_str() {
+                self.management_agent.set_action_dispatch_instructions(
+                    generation,
+                    action_id,
+                    Some(instructions.clone()),
+                );
+            }
+            if let Some(action) = proposal.get_mut("action").and_then(Value::as_object_mut) {
+                action.insert("dispatchInstructions".to_owned(), json!(instructions));
+            }
+        }
         self.show_agents_beside(&mut proposal, workspace_id, None);
         if let Some(note) = model_note {
             proposal["modelNote"] = json!(note);

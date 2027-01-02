@@ -124,7 +124,11 @@ impl Workbench {
         self.submit_worktree_creation(None, cx);
     }
 
-    pub(super) fn create_worktree_in_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn create_worktree_in_window(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.submit_worktree_creation(Some(window.window_handle()), cx);
     }
 
@@ -151,7 +155,9 @@ impl Workbench {
         let source = if use_existing {
             WorkspaceBranch::Existing
         } else {
-            WorkspaceBranch::New { source: self.source_branches.chosen(cx) }
+            WorkspaceBranch::New {
+                source: self.source_branches.chosen(cx),
+            }
         };
         self.create_workspace_for_branch(root, branch, source, dialog, cx);
     }
@@ -162,7 +168,11 @@ impl Workbench {
 
     /// Existing-workspace MCP navigation must not create an initial PTY.
     /// Keep manual selection and new Workspace creation unchanged.
-    pub(super) fn switch_workspace_without_terminal(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn switch_workspace_without_terminal(
+        &mut self,
+        root: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
         self.switch_workspace_with_history(root, None, false, cx);
     }
 
@@ -562,6 +572,8 @@ impl Workbench {
         self.project_settings_copy_inputs.clear();
         self.project_settings_setup_inputs.clear();
         self.project_settings_prompt_input
+            .update(cx, |input, cx| input.clear(cx));
+        self.project_settings_dispatch_input
             .update(cx, |input, cx| input.clear(cx));
         self.host_pin_snapshots.clear();
         self.host_pins_loading = false;

@@ -5,10 +5,9 @@ mod native_agent_context_ui;
 mod native_agent_dashboard_ui;
 mod native_agent_hook_status;
 mod native_agent_quota_ui;
-mod native_codex_reset_ui;
-mod native_quota_forecast_ui;
 mod native_branch_picker_ui;
 mod native_branch_range_ui;
+mod native_codex_reset_ui;
 mod native_compared_file_ui;
 mod native_components;
 mod native_content_search_ui;
@@ -40,7 +39,6 @@ mod native_git_graph_compare_ui;
 mod native_git_graph_history;
 mod native_git_graph_menu_ui;
 mod native_git_graph_operations_ui;
-mod native_source_branch_ui;
 mod native_git_graph_rows_ui;
 mod native_git_graph_sidebar_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
@@ -55,25 +53,28 @@ mod native_git_working_boundary_ui;
 mod native_markdown_preview_ui;
 mod native_markdown_view;
 mod native_merge_resolution_ui;
+mod native_quota_forecast_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_render_metrics;
 mod native_resource_ui;
+mod native_source_branch_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_terminal_select_smoke;
-mod native_working_diff_ui;
-mod native_web_preview_ui;
 mod native_web_preview_tabs_ui;
+mod native_web_preview_ui;
+mod native_working_diff_ui;
 mod web_preview_tabs;
+use native_explorer_actions_ui::{ExplorerAction, ExplorerContextMenu, ExplorerMenuAction};
+use native_git_actions_ui::{GitSourceControlMenuAction, GitUiAction};
+use native_git_changes_selection_ui::GitChangeMenuAction;
 use native_git_commit_ops_ui::GraphCommitTarget;
 use native_git_graph_operations_ui::WorkspaceBranch;
 use native_git_ref_menu_ui::GraphRefTarget;
-use native_mixed_tabs_ui::{MixedTabDrag, TerminalTabDrag, TerminalTabDragPreview};
 use native_mixed_tab_actions_ui::MixedContextAction;
-use native_explorer_actions_ui::{ExplorerAction, ExplorerContextMenu, ExplorerMenuAction};
-use native_git_changes_selection_ui::GitChangeMenuAction;
-use native_git_actions_ui::{GitSourceControlMenuAction, GitUiAction};
-use native_workbench_state::{WorkbenchStart, workbench_state};
+use native_mixed_tabs_ui::{MixedTabDrag, TerminalTabDrag, TerminalTabDragPreview};
+use native_workbench_state::{workbench_state, WorkbenchStart};
 mod dashboard_lane_ui;
+mod detached_web_preview_tab;
 #[path = "../../rust/src/api/keep_alive.rs"]
 mod keep_alive_backend;
 mod native_account_devices_ui;
@@ -87,10 +88,10 @@ mod native_chat_file_spot_ui;
 mod native_chat_file_ui;
 mod native_chat_review_ui;
 mod native_command_palette_ui;
+mod native_delete_question;
 mod native_detached_editor_ui;
-mod detached_web_preview_tab;
-mod native_detached_web_preview_ui;
 mod native_detached_terminal_ui;
+mod native_detached_web_preview_ui;
 mod native_diagnostics;
 mod native_diagnostics_ui;
 #[cfg(windows)]
@@ -111,12 +112,11 @@ mod native_host_pins_ui;
 mod native_host_terminal_create;
 mod native_host_terminal_sessions;
 mod native_host_title_ui;
-#[path = "native_scratch_title_ui.rs"]
-mod native_scratch_title_ui;
 mod native_keep_alive_ui;
 mod native_keyboard_settings_ui;
 mod native_lead_settings_ui;
 mod native_local_dictation_ui;
+mod native_long_text;
 mod native_management_agent_ui;
 mod native_mcp_editor_ui;
 mod native_mcp_requests_ui;
@@ -140,11 +140,13 @@ mod native_remote_dictation_ui;
 mod native_remote_hosts_ui;
 mod native_review_links;
 mod native_review_page_ui;
-mod native_room_agents_ui;
 mod native_right_sidebar;
+mod native_room_agents_ui;
 mod native_runtime_host_ui;
 mod native_runtime_quit_ui;
 mod native_saved_settings_ui;
+#[path = "native_scratch_title_ui.rs"]
+mod native_scratch_title_ui;
 mod native_semantic_navigation_ui;
 mod native_settings_agent_profiles_ui;
 mod native_settings_agents_ui;
@@ -178,7 +180,6 @@ mod native_terminal_resize_ui;
 mod native_terminal_selection_ui;
 mod native_terminal_session_state_ui;
 mod native_terminal_stream_pump;
-mod terminal_pump_tally;
 mod native_terminal_tab_strip_ui;
 mod native_terminal_toolbar_ui;
 mod native_terminal_tools_ui;
@@ -198,9 +199,6 @@ mod native_workbench_shortcuts;
 mod native_workbench_state;
 mod native_workbench_terminal_render;
 mod native_workbench_view;
-mod workbench_idle_timers;
-#[cfg(test)]
-mod workbench_sources;
 mod native_workbench_window_setup;
 mod native_workspace_directory_ui;
 mod native_workspace_leaving_ui;
@@ -211,11 +209,13 @@ mod native_workspace_switch_smoke;
 mod native_workspace_unsaved_files_ui;
 mod native_worktree_progress_ui;
 mod native_worktree_removal_dialog_ui;
-mod native_delete_question;
-mod native_long_text;
 mod pasted_picture;
 mod quick_open_ui;
+mod terminal_pump_tally;
 mod win_ime;
+mod workbench_idle_timers;
+#[cfg(test)]
+mod workbench_sources;
 use alera_gpui_desktop::sidebar_manual_order::SidebarReorderHoldGate;
 use native_explorer_list_ui::{ExplorerListContext, ExplorerListRows};
 use native_history_sync_ui::AgyAccountEdit;
@@ -667,6 +667,7 @@ struct Workbench {
     project_settings_editing: bool,
     project_settings_draft_provider: Option<String>,
     project_settings_prompt_input: Entity<QuickOpenInput>,
+    project_settings_dispatch_input: Entity<QuickOpenInput>,
     project_settings_copy_inputs: Vec<ProjectCopyRowInputs>,
     project_settings_setup_inputs: Vec<Entity<QuickOpenInput>>,
     project_settings_save_busy: bool,
@@ -1428,7 +1429,11 @@ fn main() {
             let no_project = session_store
                 .as_ref()
                 .is_some_and(|store| store.is_no_project_folder(root));
-            if no_project { Vec::new() } else { vec![root.to_path_buf()] }
+            if no_project {
+                Vec::new()
+            } else {
+                vec![root.to_path_buf()]
+            }
         });
     let saved_projects = session_store
         .as_ref()

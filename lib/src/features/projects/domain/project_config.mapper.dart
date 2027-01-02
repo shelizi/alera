@@ -43,12 +43,20 @@ class ProjectConfigMapper extends ClassMapperBase<ProjectConfig> {
       v.gitHostingProvider;
   static const Field<ProjectConfig, GitHostingProvider> _f$gitHostingProvider =
       Field('gitHostingProvider', _$gitHostingProvider, opt: true);
+  static String? _$dispatchInstructions(ProjectConfig v) =>
+      v.dispatchInstructions;
+  static const Field<ProjectConfig, String> _f$dispatchInstructions = Field(
+    'dispatchInstructions',
+    _$dispatchInstructions,
+    opt: true,
+  );
 
   @override
   final MappableFields<ProjectConfig> fields = const {
     #worktree: _f$worktree,
     #newWorkspace: _f$newWorkspace,
     #gitHostingProvider: _f$gitHostingProvider,
+    #dispatchInstructions: _f$dispatchInstructions,
   };
 
   static ProjectConfig _instantiate(DecodingData data) {
@@ -56,6 +64,7 @@ class ProjectConfigMapper extends ClassMapperBase<ProjectConfig> {
       worktree: data.dec(_f$worktree),
       newWorkspace: data.dec(_f$newWorkspace),
       gitHostingProvider: data.dec(_f$gitHostingProvider),
+      dispatchInstructions: data.dec(_f$dispatchInstructions),
     );
   }
 
@@ -129,6 +138,7 @@ abstract class ProjectConfigCopyWith<$R, $In extends ProjectConfig, $Out>
     WorktreeSetupConfig? worktree,
     NewWorkspaceConfig? newWorkspace,
     GitHostingProvider? gitHostingProvider,
+    String? dispatchInstructions,
   });
   ProjectConfigCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
@@ -153,11 +163,14 @@ class _ProjectConfigCopyWithImpl<$R, $Out>
     WorktreeSetupConfig? worktree,
     NewWorkspaceConfig? newWorkspace,
     Object? gitHostingProvider = $none,
+    Object? dispatchInstructions = $none,
   }) => $apply(
     FieldCopyWithData({
       if (worktree != null) #worktree: worktree,
       if (newWorkspace != null) #newWorkspace: newWorkspace,
       if (gitHostingProvider != $none) #gitHostingProvider: gitHostingProvider,
+      if (dispatchInstructions != $none)
+        #dispatchInstructions: dispatchInstructions,
     }),
   );
   @override
@@ -167,6 +180,10 @@ class _ProjectConfigCopyWithImpl<$R, $Out>
     gitHostingProvider: data.get(
       #gitHostingProvider,
       or: $value.gitHostingProvider,
+    ),
+    dispatchInstructions: data.get(
+      #dispatchInstructions,
+      or: $value.dispatchInstructions,
     ),
   );
 

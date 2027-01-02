@@ -172,6 +172,10 @@ async fn a_new_worker_assignment_records_project_dispatch_instructions() {
         .await
         .unwrap();
     let proposal = fixture.propose().await.unwrap();
+    assert_eq!(
+        proposal["action"]["dispatchInstructions"],
+        "Keep the activity log."
+    );
     fixture.approve(&proposal).await;
     let assignments = fixture.assignments().await;
     assert_eq!(assignments.len(), 1);

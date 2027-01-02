@@ -1,11 +1,11 @@
 //! Projects page: the registered projects on the left, one editor on the right.
-use crate::native_settings_ui::native_settings_scrolling::{scrolls_before_page, with_scrollbar};
 use super::*;
 use crate::native_settings_resource_layout::{
     confirm_settings_action, detail_group, empty_state, master_detail, master_header, master_item,
     stacked_field,
 };
 use crate::native_settings_row::{setting_dropdown, setting_note, setting_row, CONTROL_WIDTH};
+use crate::native_settings_ui::native_settings_scrolling::{scrolls_before_page, with_scrollbar};
 use gpui::SharedString;
 use gpui_kit::{base::ScrollbarAxis, component::checkbox::Checkbox};
 
@@ -35,12 +35,7 @@ impl Workbench {
         )
     }
 
-    fn choose_settings_project(
-        &mut self,
-        id: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn choose_settings_project(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings_project_id() == Some(id.as_str())
             && self.project_settings_project_id.as_deref() == Some(id.as_str())
         {
@@ -53,7 +48,10 @@ impl Workbench {
         let locale = self.settings_menu_locale;
         confirm_settings_action(
             tr(locale, "Discard Unsaved Changes?"),
-            tr(locale, "The changes to this project's settings have not been saved."),
+            tr(
+                locale,
+                "The changes to this project's settings have not been saved.",
+            ),
             tr(locale, "Discard"),
             tr(locale, "Cancel"),
             true,
@@ -95,7 +93,11 @@ impl Workbench {
                     .projects
                     .iter()
                     .map(|project| {
-                        (project.id.clone(), project.name.clone(), project.root.display().to_string())
+                        (
+                            project.id.clone(),
+                            project.name.clone(),
+                            project.root.display().to_string(),
+                        )
                     })
                     .collect::<Vec<_>>()
             })
@@ -129,38 +131,44 @@ impl Workbench {
                 .child(div().flex().child(refresh))
                 .into_any_element();
         };
-        let rows = projects.into_iter().enumerate().map(|(index, (project, name, root))| {
-            master_item(
-                ("host-project-settings-choice", index),
-                name,
-                root,
-                project == id,
-                !self.project_settings_save_busy,
-            )
-            .on_click(cx.listener(move |view, _, window, cx| {
-                view.choose_settings_project(project.clone(), window, cx)
-            }))
-        });
+        let rows = projects
+            .into_iter()
+            .enumerate()
+            .map(|(index, (project, name, root))| {
+                master_item(
+                    ("host-project-settings-choice", index),
+                    name,
+                    root,
+                    project == id,
+                    !self.project_settings_save_busy,
+                )
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.choose_settings_project(project.clone(), window, cx)
+                }))
+            });
         let master = div()
             .flex()
             .flex_col()
             .gap_1()
             .child(master_header(tr(locale, "Projects"), refresh))
-            .child(scrolls_before_page(with_scrollbar(
-                div()
-                    .id("host-project-settings-project-list")
-                    .track_scroll(&self.settings_projects_scroll)
-                    .max_h(px(420.0))
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .pr(px(16.0))
-                    .children(rows),
-                "host-project-settings-project-scrollbar",
+            .child(scrolls_before_page(
+                with_scrollbar(
+                    div()
+                        .id("host-project-settings-project-list")
+                        .track_scroll(&self.settings_projects_scroll)
+                        .max_h(px(420.0))
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .pr(px(16.0))
+                        .children(rows),
+                    "host-project-settings-project-scrollbar",
+                    &self.settings_projects_scroll,
+                    ScrollbarAxis::Vertical,
+                ),
                 &self.settings_projects_scroll,
-                ScrollbarAxis::Vertical,
-            ), &self.settings_projects_scroll));
+            ));
         let loaded = self.project_settings_project_id.as_deref() == Some(id.as_str())
             && !self.project_settings_loading
             && self.project_settings_error.is_none();
@@ -220,7 +228,9 @@ impl Workbench {
         .map(|(value, label)| (value.to_owned(), SharedString::from(label)));
         let provider = setting_dropdown(
             "host-project-config-provider",
-            self.project_settings_draft_provider.as_deref().unwrap_or_default(),
+            self.project_settings_draft_provider
+                .as_deref()
+                .unwrap_or_default(),
             providers,
             ready,
             cx.listener(|view, provider: &str, _, cx| {
@@ -230,8 +240,7 @@ impl Workbench {
             }),
         );
         let status = &self.project_settings_save_status;
-        let is_override =
-            self.project_settings_source == Some(HostProjectConfigOrigin::UiOverride);
+        let is_override = self.project_settings_source == Some(HostProjectConfigOrigin::UiOverride);
         div()
             .flex()
             .flex_col()
@@ -248,6 +257,16 @@ impl Workbench {
                     tr(locale, "Prompt Append"),
                     SharedString::default(),
                     self.project_settings_prompt_input.clone(),
+                )
+                .into_any_element()],
+            ))
+            .child(detail_group(
+                tr(locale, "Dispatch Instructions"),
+                tr(locale, "Project instructions appended to every dispatched worker task."),
+                vec![stacked_field(
+                    tr(locale, "Dispatch Instructions"),
+                    SharedString::default(),
+                    self.project_settings_dispatch_input.clone(),
                 )
                 .into_any_element()],
             ))
@@ -352,7 +371,12 @@ impl Workbench {
             })
             .collect::<Vec<_>>();
         if rows.is_empty() {
-            rows.push(div().p_4().child(setting_note(tr(locale, "No copy rules"))).into_any_element());
+            rows.push(
+                div()
+                    .p_4()
+                    .child(setting_note(tr(locale, "No copy rules")))
+                    .into_any_element(),
+            );
         }
         rows.push(
             div()
@@ -429,9 +453,9 @@ impl Workbench {
                         false,
                     )
                     .disabled(!ready)
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.add_host_project_setup_command(cx)
-                    })),
+                    .on_click(
+                        cx.listener(|view, _, _, cx| view.add_host_project_setup_command(cx)),
+                    ),
                 )
                 .into_any_element(),
         );
