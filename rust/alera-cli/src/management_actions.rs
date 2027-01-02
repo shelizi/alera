@@ -64,8 +64,6 @@ pub(crate) struct ResumeTarget {
     pub profile_id: String,
     pub profile_revision: i64,
     pub profile_name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dispatch: Option<DispatchRequest>,
 }
 
 /// Optional dispatch policy inputs carried through manual worker approval.
