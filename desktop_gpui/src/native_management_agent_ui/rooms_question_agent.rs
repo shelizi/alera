@@ -56,7 +56,9 @@ impl NativeManagementPanel {
         }
         if let Some(sent) = &agent.sent {
             let color = match sent.state {
-                RoomSentState::Failed | RoomSentState::Unknown => AGENT_WAITING,
+                RoomSentState::Pasted | RoomSentState::Failed | RoomSentState::Unknown => {
+                    AGENT_WAITING
+                }
                 RoomSentState::Sending | RoomSentState::Sent => MUTED,
             };
             let state = tr(self.locale, sent.state.sentence());

@@ -25,6 +25,7 @@ pub struct RoomSentWords {
 pub enum RoomSentState {
     Sending,
     Sent,
+    Pasted,
     Failed,
     Unknown,
 }
@@ -35,6 +36,7 @@ impl RoomSentState {
         match self {
             Self::Sending => "Card Words Sending",
             Self::Sent => "Card Words Sent",
+            Self::Pasted => "Pasted, not sent yet.",
             Self::Failed => "The words were not sent.",
             Self::Unknown => {
                 "It is not known whether the words arrived. Open the Terminal to look."
@@ -64,6 +66,7 @@ impl RoomQuestionAgent {
                 state: match sent["state"].as_str() {
                     Some("sending") => RoomSentState::Sending,
                     Some("sent") => RoomSentState::Sent,
+                    Some("pasted") => RoomSentState::Pasted,
                     Some("failed") => RoomSentState::Failed,
                     _ => RoomSentState::Unknown,
                 },
@@ -108,6 +111,9 @@ mod tests {
         value["sent"] = json!({"state":"something new"});
         let sent = RoomQuestionAgent::read(&value).unwrap().sent.unwrap();
         assert_eq!(sent.state, RoomSentState::Unknown);
+        value["sent"] = json!({"state":"pasted"});
+        let sent = RoomQuestionAgent::read(&value).unwrap().sent.unwrap();
+        assert_eq!(sent.state, RoomSentState::Pasted);
         assert_eq!(RoomQuestionAgent::read(&Value::Null), None);
     }
 }

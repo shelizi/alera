@@ -86,6 +86,10 @@ class ManagementQuestionAgentBlock extends StatelessWidget {
     final (sentence, color) = switch (sent.state) {
       ManagementSentState.sending => ('Sending…', ManagementColors.working),
       ManagementSentState.sent => ('Sent', null),
+      ManagementSentState.pasted => (
+        'Pasted, not sent yet.',
+        ManagementColors.waiting,
+      ),
       ManagementSentState.failed => (
         'The words were not sent.',
         ManagementColors.waiting,
@@ -101,7 +105,8 @@ class ManagementQuestionAgentBlock extends StatelessWidget {
       children: [
         ManagementText(sentence, style: style),
         // The reason is the sentence of the Host.
-        if (sent.problem case final problem?) Text(problem, style: style),
+        if (sent.problem case final problem?)
+          ManagementText(problem, style: style),
       ],
     );
   }

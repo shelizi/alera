@@ -264,6 +264,12 @@ const managementStrings = <String, List<String>>{
     'Alera 会在到期前确认一次。',
     '期限が切れる前に Alera が確認します。',
   ],
+  'Alera cannot tell whether the Agent got these words. Open its Terminal and look before you send anything again.':
+      [
+        'Alera 無法確認 Agent 是否收到這些文字。重新傳送前，請先開啟它的 Terminal 查看。',
+        'Alera 无法确认 Agent 是否收到这些文字。重新发送前，请先打开它的 Terminal 查看。',
+        'Agent が内容を受け取ったか確認できません。再送する前に Terminal を開いて確認してください。',
+      ],
   'Alera closed before it was finished, so it is not certain whether this work will be accepted. Check it and ask again.':
       [
         '還沒完成 Alera 就關閉了，不確定這項工作是否會驗收。請查看後再操作一次。',
@@ -1922,6 +1928,7 @@ const managementStrings = <String, List<String>>{
     '部分内容过长，未保留。',
     '長すぎる部分は保存されていません。',
   ],
+  'Pasted, not sent yet.': ['已貼上，尚未送出。', '已粘贴，尚未发送。', '貼り付けましたが、まだ送信されていません。'],
   'Pending approval · expires in {seconds}s': [
     '待審核 · {seconds} 秒後到期',
     '待审核 · {seconds} 秒后到期',
@@ -2640,6 +2647,11 @@ const managementStrings = <String, List<String>>{
     'Agent 還沒讀完前面的訊息，讀了就會送出這一則。',
     'Agent 还没读完前面的消息，读了就会发送这一条。',
     'エージェントは前のメッセージをまだ読んでいません。',
+  ],
+  'The Agent in this Terminal is no longer the one this card was written for, so nothing was sent. Open its Terminal, or ask for a new card and confirm again.': [
+    '這個 Terminal 裡的 Agent 已不是這張卡片原本的對象，沒有送出任何內容。請開啟它的 Terminal，或要一張新卡片後重新確認。',
+    '这个 Terminal 里的 Agent 已不是这张卡片原本的对象，没有发送任何内容。请打开它的 Terminal，或要一张新卡片后重新确认。',
+    'この Terminal の Agent はこのカードの対象とは変わったため、何も送信していません。Terminal を開くか、新しいカードを依頼して確認し直してください。',
   ],
   'The Agent is still starting. Try again in a moment.': [
     'Agent 還在啟動，請稍後再試。',
@@ -3572,6 +3584,17 @@ const managementStrings = <String, List<String>>{
     '内容を送信できませんでした。Terminal を開いて確認してください。',
   ],
   'The words were not sent.': ['文字沒有送出。', '文字未发送。', '内容は送信されませんでした。'],
+  'The words were not written into the Terminal.': [
+    '文字沒有寫入 Terminal。',
+    '文字未写入 Terminal。',
+    '内容は Terminal に書き込まれませんでした。',
+  ],
+  'The words were pasted into the Terminal but not submitted. Open it to submit or remove them.':
+      [
+        '文字已貼到 Terminal 但沒有送出。請開啟後送出或刪除。',
+        '文字已粘贴到 Terminal 但未提交。请打开后提交或删除。',
+        '内容は Terminal に貼り付けられましたが、送信されていません。開いて送信するか削除してください。',
+      ],
   'The work changed meanwhile. Look at it again.': [
     '這期間工作有變動，請重新查看。',
     '这期间工作有变动，请重新查看。',

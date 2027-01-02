@@ -1,6 +1,6 @@
 import 'management_assignment.dart';
 
-enum ManagementSentState { sending, sent, failed, unknown }
+enum ManagementSentState { sending, sent, pasted, failed, unknown }
 
 /// What became of the words after the user pressed the button, once.
 typedef ManagementSentWords = ({
