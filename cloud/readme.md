@@ -4,15 +4,16 @@
 
 ## Private SQLite Deployment
 
-For a single-instance self-hosted mobile relay, use the separate
+Use the private deployment to connect paired phones, serve the optional browser client, or dispatch work between approved computers on the same account. See [browser setup](deploy/private/README.md#browser-client-optional) and [peer access](../docs/peer-access.md).
+
+For a single-instance self-hosted server, use the separate
 [`docker-compose.private.yml`](docker-compose.private.yml) and
 [private deployment guide](deploy/private/README.md). It runs the private
 Rust/SQLite API and a Caddy sidecar with file-based secrets and an isolated
 persistent volume. The default only publishes a loopback gateway for an
 existing HTTPS proxy. An optional HTTPS override supports a standalone
 allowlisted listener. It does not require or start PostgreSQL, Cloudflare,
-FCM, or public MCP (the [opt-in external authorization](#external-authorization-private-mode) adds it). Keep access restricted to trusted clients until the
-remaining public-service hardening and real-device checks are complete.
+FCM, or public MCP (the [opt-in external authorization](#external-authorization-private-mode) adds it). Keep the private deployment restricted to trusted clients.
 
 The original Dockerfile default target and PostgreSQL development Compose
 file below are unchanged in behavior.
@@ -128,7 +129,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-With the Compose database running:
+With the local Compose test database running, use its development-only connection string:
 
 ```sh
 TEST_DATABASE_URL=postgres://alera:alera@127.0.0.1:5433/alera_cloud cargo test --workspace -- --ignored

@@ -6,7 +6,7 @@ An external Agent is an Agent that does not run on your computer, such as one in
 
 Nothing is open until each of these is done:
 
-1. The operator of the server turns external authorization on and registers the application. See [External Authorization](../cloud/deploy/private/README.md).
+1. The operator of the server turns external authorization on and registers the application. See [External Authorization](../cloud/deploy/private/README.md#external-authorization-optional).
 2. The operator gives the computer `read` or `full` access in its device policy.
 3. The owner of the account consents for one computer, read only or with writing.
 4. The user of that computer turns external access on in the desktop app and chooses the projects. No project is shared until chosen, and each one is read only unless writing is allowed.

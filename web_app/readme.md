@@ -1,6 +1,6 @@
 # Alera Web (prototype)
 
-A browser client for a self-hosted Alera private cloud. Sign in with a local account, pick one of your Hosts, and work in a desktop-style layout: terminals and Agents, files, Git changes and workspaces.
+A browser client for a self-hosted Alera server. Sign in with a local account, choose an approved Host, and continue Group Chat or use its terminals, workspaces, files, and Git changes. Group Chat actions follow the Host's paired-device management permissions.
 
 The package lives in `web_app/`, not `web/`: Flutter reserves `web/` at the repository root as the web platform folder of the desktop package.
 
@@ -111,7 +111,7 @@ Add `?renderer=canvaskit` to the address to keep one browser on JavaScript, also
 
 ## Deploy
 
-The private cloud's own proxy can serve `build/web` over HTTPS from the same origin as the API. It is an opt-in Compose file, described under "Browser client" in `cloud/deploy/private/README.md`. `node tool/check_gateway.mjs <caddy>` checks the real gateway configuration on loopback, without containers.
+The private cloud's own proxy can serve `build/web` over HTTPS from the same origin as the API. Enable it with the [optional browser deployment](../cloud/deploy/private/README.md#browser-client-optional). `node tool/check_gateway.mjs <caddy>` checks the real gateway configuration on loopback, without containers.
 
 ## What it can do
 
@@ -126,6 +126,7 @@ The private cloud's own proxy can serve `build/web` over HTTPS from the same ori
 - Right-click projects, workspaces, tabs, files and changes for their actions.
 - See every Agent of the Host in one list. What has been read is shared with the desktop and the phone.
 - Chat with Bots from the sidebar, rename and pin them, manage their schedules, and open the group chat from the rail, as far as the Management Agent settings on the desktop allow paired devices to.
+- With full management access and a compatible Host, use Group Chat to answer question cards, review reports, and dispatch or follow up on work on an approved peer computer. See [peer access](../docs/peer-access.md#phones).
 - The group chat is pinned before the tabs of the workspace, as on the desktop, and counts new messages or Agents that wait for you. Other chats are chosen in the list beside it. `Ctrl+Alt+M` opens the group chat and leaves it again. Files of messages open in tabs beside it and can be downloaded; a reload does not bring them back.
 - Paste files or a picture into a message or drop them on the page while a chat is open. Drag a project, workspace or Agent from the sidebar into the message of the group chat to choose what it is about or who gets it. Any other path that is dropped there is written into the message. In the chat of a Bot whose worktree was chosen with Choose Worktree, `@` finds its files.
 - Global Agents, in the rail at the far left, lists every Agent (Needs You first, then Working, then Finished) and supports multi-select filtering by Agent type. Supported terminal tabs also expose a model and effort quick menu.

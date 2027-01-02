@@ -1,6 +1,6 @@
 # Alera
 
-Alera is the Android/iOS companion app for remote Alera work. It is a separate Flutter app so mobile plugins and platform manifests do not leak into the desktop app package.
+Alera is the mobile companion for a paired Runtime Host. This fork publishes Android APKs, including [0.68.1](https://github.com/shelizi/alera/releases/tag/v0.68.1-mobile). iOS is a source target with no published build.
 
 Build with Flutter 3.47.2 / Dart 3.13.2 using Dart language 3.13. The minimum iOS version is 15.0, as required by the new Flutter toolchain; iOS dependencies continue to use CocoaPods rather than Swift Package Manager. See the [Dart modernization conventions](../docs/dart-3.13-modernization.md) for source and generator guidance.
 
@@ -26,7 +26,7 @@ Build with Flutter 3.47.2 / Dart 3.13.2 using Dart language 3.13. The minimum iO
 - Switch a supported running Agent's model and effort directly from the terminal tab quick menu when the connected Host supports it.
 - Filter the Agents list and the group chat board by multiple Agent types. The activity list orders items as Needs You, Working, and Finished.
 - Search group chat messages (including fuzzy search when allowed by the Host) and view device names, last connected IPs, added timestamps, and last connected timestamps in the account Devices screen.
-- Open Bots with the chat button of a paired host: chats, new Bots, editing, archiving, schedules, attachments, and changing the agent of a chat. The group chat of all projects is there too, with its project filter, `@` recipients that stand in the text (deleting the name sends the message to the lead again), new workers, questions with choices or an own answer, and **Send Now**. An Agent that was opened by hand can be added to the group chat from the actions of its tab, its row on the Agents page, or the group chat itself, and taken out again. Accepting a report and stopping a worker stay on the desktop. Access follows **Paired mobile management access** in the desktop's Management Agent settings, which is off by default and can also be read-only. See [Bots](../docs/classic-bots-v1.md).
+- Open Bots with the chat button of a paired host: chats, new Bots, editing, archiving, schedules, attachments, and changing the agent of a chat. The group chat of all projects is there too, with its project filter, `@` recipients that stand in the text (deleting the name sends the message to the lead again), new workers, questions with choices or an own answer, and **Send Now**. An Agent that was opened by hand can be added to the group chat from the actions of its tab, its row on the Agents page, or the group chat itself, and taken out again. With full management access, use the actions the card offers to ask the lead to check a report or accept work you control. Compatible Hosts also let you start, follow up on, and stop work on an approved peer computer. See [peer access from a phone](../docs/peer-access.md#phones). Access follows **Paired mobile management access** in the desktop's Management Agent settings, which is off by default and can also be read-only. See [Bots](../docs/classic-bots-v1.md).
 - List, create, edit, run, and pause the automations of a host.
 - Keep multiple Alera account sessions in platform secure storage. Settings > Accounts asks a selected paired runtime for a one-time delegation and redeems it directly, without asking the phone to repeat Google or GitHub sign-in or making the user copy a second code. Enrolled runtimes are grouped under each account and control Attention, Done, and Terminal Exit notifications independently. Attention is enabled by default; Done and Terminal Exit are opt-in.
 - On iOS, get notifications of the group chat while the app is open and, on return, for what was missed (**Settings > Notifications**). Nothing arrives while the app stays closed: push needs a paid Apple developer account.
@@ -366,7 +366,7 @@ Run the unified **Cut Release** GitHub Actions workflow to create releases. It d
 
 iOS publishing remains disabled until Apple signing and provisioning are configured; the generated iOS icon and splash resources continue to be maintained in the project.
 
-Release APKs are signed with the stable upload keystore stored in the `ALERA_ANDROID_*` repository secrets (see `docs/release-trust.md`), and the workflow fails if they are missing. Local `flutter build apk --release` without `android/key.properties` falls back to the debug key; such APKs cannot update over release-signed installs.
+Release APKs are signed with the stable upload keystore stored in the `ALERA_ANDROID_*` repository secrets (see [release trust](../docs/release-trust.md)), and the workflow fails if they are missing. Local `flutter build apk --release` without `android/key.properties` falls back to the debug key; such APKs cannot update over release-signed installs.
 
 Pairing payloads come from the runtime profile:
 
