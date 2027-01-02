@@ -283,6 +283,8 @@ void _registerSettingsDialogEditorTests() {
             .structuralParserEnabled,
         isTrue,
       );
+      await _openLanguageRow(tester, 'C#');
+      await _openLanguageRow(tester, 'Rust');
       final rustParserSwitch = find.byKey(
         const ValueKey<String>('language-intelligence-rust-parser'),
       );
@@ -367,6 +369,8 @@ void _registerSettingsDialogEditorTests() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
+    expect(find.text('Language server missing'), findsOneWidget);
+    await _openLanguageRow(tester, 'Rust');
     expect(find.text('Status: Missing'), findsOneWidget);
     expect(find.textContaining('Install Node.js'), findsOneWidget);
     expect(find.text('Check Again'), findsOneWidget);
@@ -401,6 +405,7 @@ void _registerSettingsDialogEditorTests() {
       ],
     );
 
+    await _openLanguageRow(tester, 'Rust');
     final rustParserSwitch = find.byKey(
       const ValueKey<String>('language-intelligence-rust-parser'),
     );
@@ -446,4 +451,11 @@ final class _MissingLanguageIntelligenceStatusPort
         'Node.js was not found. Install Node.js, make sure node and npm work '
         'on PATH, then choose Check Again.',
   );
+}
+
+Future<void> _openLanguageRow(WidgetTester tester, String language) async {
+  await tester.ensureVisible(find.text(language));
+  await tester.pump();
+  await tester.tap(find.text(language));
+  await tester.pump(const Duration(milliseconds: 50));
 }

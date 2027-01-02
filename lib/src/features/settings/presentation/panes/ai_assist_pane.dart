@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
+import 'package:alera/src/design_system/layout/alera_disclosure_row.dart';
 import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/ai_assist/application/ai_assist_providers.dart';
 import 'package:alera/src/features/ai_assist/application/ai_assist_diff_only_execution.dart';
@@ -10,6 +12,9 @@ import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
 import 'package:alera/src/features/ai_assist/presentation/ai_assist_agent_choice.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/settings/presentation/panes/ai_assist_setting_rows.dart';
+import 'package:alera/src/features/settings/presentation/panes/ai_assist_operation_summary.dart';
+import 'package:alera/src/features/settings/presentation/settings_search_entries.dart';
+import 'package:alera/src/features/settings/presentation/settings_search_expand.dart';
 import 'package:alera/src/features/settings/presentation/panes/ai_assist_custom_command_dialog.dart';
 import 'package:alera/src/features/settings/presentation/rows/settings_rows.dart';
 import 'package:alera/src/design_system/forms/alera_setting_row.dart';
@@ -23,6 +28,7 @@ class const AiAssistSettingsPane({
   required final ValueChanged<AiAssistSettings Function(AiAssistSettings)>
   onChanged,
   final Map<String, GlobalKey> groupKeys = const <String, GlobalKey>{},
+  final String query = '',
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<AiAssistSettingsPane> createState() =>
@@ -192,34 +198,70 @@ class _AiAssistSettingsPaneState extends ConsumerState<AiAssistSettingsPane> {
             ],
           ),
         ),
-        for (final operation in _configuredOperations) ...<Widget>[
-          KeyedSubtree(
-            key: widget.groupKeys[operation.key],
-            child: AleraSettingsGroup(
-              title: operation.label,
-              description: 'Configure the agent, model, reasoning and instructions for this prompt.',
-              children: <Widget>[
-                if (operation == AiAssistOperation.agentWorkReport)
-                  SettingsSwitchRow(
-                    title: 'Auto-Summarize Agent Work Reports',
-                    description: 'Send completed model replies to Codex, Claude, Pi or Vibe. Off by default; existing summaries are retained when disabled. Original replies stay in history.',
-                    value: settings.autoSummarizeAgentReports,
-                    onChanged: (value) => widget.onChanged(
-                      (settings) =>
-                          settings.copyWith(autoSummarizeAgentReports: value),
-                    ),
-                  ),
-                ..._promptOverrideRows(settings, operation),
-                ..._thinkingRows(settings, operation),
-                if (operation == AiAssistOperation.agentWorkReport)
-                  _summaryTestRow(settings),
-                _instructionRow(settings, operation),
-              ],
+        AleraSettingsGroup(
+          title: 'Prompts',
+          description: 'Open a prompt to configure its agent, model, reasoning and instructions.',
+          children: <Widget>[
+            for (final operation in _configuredOperations)
+              KeyedSubtree(
+                key: widget.groupKeys[operation.key],
+                child: _operationRow(context, settings, operation),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _operationRow(
+    BuildContext context,
+    AiAssistSettings settings,
+    AiAssistOperation operation,
+  ) {
+    final agentType =
+        operation == AiAssistOperation.readingDiff ||
+            operation == AiAssistOperation.mergeConflicts
+        ? restrictedAgentTypeForOperation(settings, operation)
+        : settings.agentTypeFor(operation);
+    final summary = aiAssistOperationSummary(
+      context.aleraLocalizations,
+      settings,
+      operation,
+      discoveryError: _discovery[agentType]?.error,
+      testFailed:
+          operation == AiAssistOperation.agentWorkReport &&
+          (_summaryTestMessage?.startsWith('Test failed') ?? false) &&
+          _summaryTestIdentity == _summaryIdentity(settings),
+    );
+    return AleraDisclosureRow(
+      key: ValueKey<String>('ai-assist-operation-${operation.key}'),
+      title: operation.label,
+      summary: summary.text,
+      needsAttention: summary.needsAttention,
+      expand: settingsSearchOpens(context, widget.query, <String>[
+        operation.label,
+        for (final entry in aiAssistSearchEntries)
+          if (entry.groupId == operation.key) ...<String>[
+            entry.title,
+            ?entry.description,
+            ...entry.keywords,
+          ],
+      ], sectionWords: 'ai assist'),
+      children: <Widget>[
+        if (operation == AiAssistOperation.agentWorkReport)
+          SettingsSwitchRow(
+            title: 'Auto-Summarize Agent Work Reports',
+            description: 'Send completed model replies to Codex, Claude, Pi or Vibe. Off by default; existing summaries are retained when disabled. Original replies stay in history.',
+            value: settings.autoSummarizeAgentReports,
+            onChanged: (value) => widget.onChanged(
+              (settings) => settings.copyWith(autoSummarizeAgentReports: value),
             ),
           ),
-          if (operation != _configuredOperations.last)
-            const SizedBox(height: AleraTokens.space16),
-        ],
+        ..._promptOverrideRows(settings, operation),
+        ..._thinkingRows(settings, operation),
+        if (operation == AiAssistOperation.agentWorkReport)
+          _summaryTestRow(settings),
+        _instructionRow(settings, operation),
       ],
     );
   }

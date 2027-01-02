@@ -30,6 +30,7 @@ class const EditorSettingsPane({
   required final LanguageIntelligenceActivityPort languageActivity,
   required final ValueChanged<EditorSettings Function(EditorSettings)>
   onChanged,
+  final String query = '',
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -131,6 +132,7 @@ class const EditorSettingsPane({
           statusPort: languageStatusPort,
           activity: languageActivity,
           onChanged: onChanged,
+          query: query,
         ),
         const SizedBox(height: AleraTokens.space16),
         AleraSettingsGroup(

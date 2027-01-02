@@ -27,6 +27,10 @@ void _registerSettingsDialogAgentsTests() {
     expect(find.text('Extra Skills'), findsWidgets);
     expect(find.text('Agent Profiles Skill'), findsOneWidget);
     expect(find.text('Agent Executables'), findsOneWidget);
+    expect(find.text('Devin Executable'), findsNothing);
+    await tester.ensureVisible(find.text('Executable Paths'));
+    await tester.tap(find.text('Executable Paths'));
+    await tester.pumpAndSettle();
     expect(find.text('Devin Executable'), findsOneWidget);
     expect(find.text('Git Bash Executable'), findsOneWidget);
 

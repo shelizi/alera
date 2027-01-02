@@ -4,6 +4,7 @@ import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera/src/design_system/forms/alera_text_field.dart';
+import 'package:alera/src/design_system/layout/alera_disclosure_row.dart';
 import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/language_intelligence/application/language_intelligence_activity.dart';
 import 'package:alera/src/features/language_intelligence/application/language_intelligence_status_port.dart';
@@ -14,6 +15,7 @@ import 'package:alera/src/features/language_intelligence/domain/language_intelli
 import 'package:alera/src/features/language_intelligence/domain/language_provider_descriptor.dart';
 import 'package:alera/src/features/language_intelligence/domain/language_server_session_state.dart';
 import 'package:alera/src/features/settings/domain/alera_settings.dart';
+import 'package:alera/src/features/settings/presentation/settings_search_expand.dart';
 import 'package:flutter/material.dart';
 
 class const LanguageIntelligenceSettingsGroup({
@@ -24,6 +26,7 @@ class const LanguageIntelligenceSettingsGroup({
   required final LanguageIntelligenceActivityPort activity,
   required final ValueChanged<EditorSettings Function(EditorSettings)>
   onChanged,
+  final String query = '',
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -40,6 +43,7 @@ class const LanguageIntelligenceSettingsGroup({
             registry: registry,
             statusPort: statusPort,
             activity: activity,
+            query: query,
             activation: settings.languageIntelligence.forLanguage(
               language.id,
               structuralParserDefaultEnabled:
@@ -68,6 +72,7 @@ class _LanguageIntelligenceLanguageSetting extends StatefulWidget {
     required this.activity,
     required this.activation,
     required this.onChanged,
+    required this.query,
   });
 
   final LanguageExtensionDescriptor language;
@@ -76,6 +81,7 @@ class _LanguageIntelligenceLanguageSetting extends StatefulWidget {
   final LanguageIntelligenceActivityPort activity;
   final LanguageActivationSettings activation;
   final ValueChanged<LanguageActivationSettings> onChanged;
+  final String query;
 
   @override
   State<_LanguageIntelligenceLanguageSetting> createState() =>
@@ -86,6 +92,7 @@ class _LanguageIntelligenceLanguageSettingState
     extends State<_LanguageIntelligenceLanguageSetting> {
   late final TextEditingController _executableController;
   Future<LanguageIntelligenceProviderStatus>? _statusFuture;
+  LanguageIntelligenceProviderStatus? _status;
   late LanguageIntelligenceActivitySnapshot _activity;
   StreamSubscription<LanguageIntelligenceActivitySnapshot>?
   _activitySubscription;
@@ -135,7 +142,21 @@ class _LanguageIntelligenceLanguageSettingState
         preferredProviderId: widget.activation.semanticProviderId,
       );
 
+  /// Keeps the result for the line of the closed row as well.
   void _refreshStatus() {
+    _status = null;
+    _resolveStatus();
+    final future = _statusFuture!;
+    unawaited(
+      future.then((status) {
+        if (mounted && identical(future, _statusFuture)) {
+          setState(() => _status = status);
+        }
+      }, onError: (Object _) {}),
+    );
+  }
+
+  void _resolveStatus() {
     final provider = _provider;
     if (!widget.activation.enabled) {
       _statusFuture = Future<LanguageIntelligenceProviderStatus>.value(
@@ -178,49 +199,23 @@ class _LanguageIntelligenceLanguageSettingState
         provider == null || provider.executableCandidates.isEmpty
         ? null
         : provider.executableCandidates.first;
-    return Padding(
+    final summary = _summary(context, provider);
+    final details = Padding(
       padding: const EdgeInsets.all(AleraTokens.space16),
       child: Column(
         crossAxisAlignment: .stretch,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: .start,
-                  children: <Widget>[
-                    Text(
-                      widget.language.displayName,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: AleraTokens.foreground,
-                        fontWeight: .w600,
-                      ),
-                    ),
-                    const SizedBox(height: AleraTokens.space4),
-                    Text(
-                      context.tr(
-                        'Semantic navigation is disabled until you enable this language.',
-                      ),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: AleraTokens.foregroundMuted,
-                      ),
-                    ),
-                  ],
-                ),
+          if (!widget.activation.enabled) ...<Widget>[
+            Text(
+              context.tr(
+                'Semantic navigation is disabled until you enable this language.',
               ),
-              const SizedBox(width: AleraTokens.space16),
-              Switch(
-                key: ValueKey<String>(
-                  'language-intelligence-${widget.language.id.value}-enabled',
-                ),
-                value: widget.activation.enabled,
-                onChanged: (enabled) => widget.onChanged(
-                  widget.activation.copyWith(enabled: enabled),
-                ),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AleraTokens.foregroundMuted,
               ),
-            ],
-          ),
-          const SizedBox(height: AleraTokens.space12),
+            ),
+            const SizedBox(height: AleraTokens.space12),
+          ],
           _LabeledLanguageControl(
             label: 'Structural Parser',
             helperText: 'Retained parser for syntax, outline, folding, and structural editing.',
@@ -299,6 +294,69 @@ class _LanguageIntelligenceLanguageSettingState
           ),
         ],
       ),
+    );
+    return AleraDisclosureRow(
+      title: widget.language.displayName,
+      summary: summary.text,
+      needsAttention: summary.needsAttention,
+      expand: settingsSearchOpens(context, widget.query, <String>[
+        widget.language.displayName,
+        'Structural Parser',
+        'Semantic Server',
+        'Executable Override',
+        ...?provider?.executableCandidates,
+      ], sectionWords: 'editor'),
+      trailing: <Widget>[
+        Switch(
+          key: ValueKey<String>(
+            'language-intelligence-${widget.language.id.value}-enabled',
+          ),
+          value: widget.activation.enabled,
+          onChanged: (enabled) =>
+              widget.onChanged(widget.activation.copyWith(enabled: enabled)),
+        ),
+      ],
+      children: <Widget>[details],
+    );
+  }
+
+  ({String text, bool needsAttention}) _summary(
+    BuildContext context,
+    LanguageProviderDescriptor? provider,
+  ) {
+    final enabled = widget.activation.enabled;
+    final server = provider == null ? null : _activity.serverFor(provider.id);
+    final acquisition = provider == null
+        ? null
+        : _activity.acquisitionFor(provider.id);
+    final String? problem;
+    if (_activity.parserFor(widget.language.id)?.state ==
+        StructuralParserActivityState.failed) {
+      problem = 'Parser failed';
+    } else if (!enabled) {
+      problem = null;
+    } else if (acquisition?.state ==
+        ManagedLanguageServerAcquisitionState.failed) {
+      problem = 'Download failed';
+    } else if (server?.state == LanguageServerSessionState.missingExecutable ||
+        _status?.kind == LanguageIntelligenceStatusKind.missing) {
+      problem = 'Language server missing';
+    } else if (server?.state == LanguageServerSessionState.failed ||
+        _status?.kind == LanguageIntelligenceStatusKind.failed) {
+      problem = 'Language server failed';
+    } else {
+      problem = null;
+    }
+    return (
+      text: context.tr(
+        problem ??
+            (!enabled
+                ? 'Off'
+                : _status == null
+                ? 'Checking'
+                : 'Ready'),
+      ),
+      needsAttention: problem != null,
     );
   }
 

@@ -310,6 +310,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         builder: (_) => AgentsSettingsPane(
           agents: settings.agents,
           groupKeys: _paneKeys('agents', agentsGroups),
+          query: _query,
         ),
       ),
       SettingsSectionData(
@@ -337,6 +338,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         builder: (_) => AiAssistSettingsPane(
           settings: settings.aiAssist,
           groupKeys: _paneKeys('aiAssist', aiAssistGroups),
+          query: _query,
           onChanged: (aiAssist) => controller.updateAiAssist(aiAssist),
         ),
       ),
@@ -382,6 +384,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
           languageRegistry: languageRegistry,
           languageStatusPort: languageStatusPort,
           languageActivity: languageActivity,
+          query: _query,
           onChanged: (editor) => controller.updateEditor(editor),
         ),
       ),

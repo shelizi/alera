@@ -3,6 +3,7 @@ import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/forms/alera_setting_row.dart';
+import 'package:alera/src/design_system/layout/alera_disclosure_row.dart';
 import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/agent_profiles/domain/agent_profile_adapters.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
@@ -12,6 +13,7 @@ import 'package:alera/src/features/settings/presentation/panes/alera_all_skills_
 import 'package:alera/src/features/settings/presentation/panes/agents_cli_skill_control.dart';
 import 'package:alera/src/features/settings/presentation/panes/alera_orchestration_skill_control.dart';
 import 'package:alera/src/features/settings/presentation/rows/settings_rows.dart';
+import 'package:alera/src/features/settings/presentation/settings_search_expand.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,7 +23,21 @@ class const AgentsSettingsPane({
   super.key,
   required final AgentSettings agents,
   final Map<String, GlobalKey> groupKeys = const <String, GlobalKey>{},
+  final String query = '',
 }) extends ConsumerWidget {
+  String _executablePathsSummary(BuildContext context) {
+    final count = <String?>[
+      for (final agentType in spawnableAgentProfileAdapters)
+        agents.executablePathFor(agentType.key),
+      agents.gitBashExecutablePath,
+    ].where((path) => path?.isNotEmpty ?? false).length;
+    return count == 0
+        ? context.tr('All default')
+        : context.trTemplate('{count} custom paths', <String, String>{
+            'count': '$count',
+          });
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(settingsControllerProvider.notifier);
@@ -84,25 +100,39 @@ class const AgentsSettingsPane({
           title: 'Agent Executables',
           description: 'Override a supported agent CLI executable on this device. Leave a path blank to use the default command from PATH.',
           children: <Widget>[
-            for (final agentType in spawnableAgentProfileAdapters)
-              SettingsTextRow(
-                key: ValueKey<String>('agent-executable-path-${agentType.key}'),
-                title: '${agentDisplayName(agentType)} Executable',
-                description:
-                    'Full path to the ${agentDisplayName(agentType)} executable. Default: ${agentProfileDefaultCommands[agentType] ?? agentType.key}',
-                value: agents.executablePathFor(agentType.key) ?? '',
-                hintText:
-                    agentProfileDefaultCommands[agentType] ?? agentType.key,
-                onChanged: (value) =>
-                    controller.setAgentExecutablePath(agentType.key, value),
-              ),
-            SettingsTextRow(
-              key: const ValueKey<String>('git-bash-executable-path'),
-              title: 'Git Bash Executable',
-              description: 'Full path to git-bash.exe used when Windows Terminal is unavailable. Leave blank to auto-detect Git for Windows.',
-              value: agents.gitBashExecutablePath ?? '',
-              hintText: r'C:\Program Files\Git\git-bash.exe',
-              onChanged: controller.setGitBashExecutablePath,
+            AleraDisclosureRow(
+              title: 'Executable Paths',
+              summary: _executablePathsSummary(context),
+              expand: settingsSearchOpens(context, query, <String>[
+                'Executable Paths',
+                'Git Bash Executable',
+                for (final agentType in spawnableAgentProfileAdapters)
+                  '${agentDisplayName(agentType)} Executable',
+              ], sectionWords: 'agents'),
+              children: <Widget>[
+                for (final agentType in spawnableAgentProfileAdapters)
+                  SettingsTextRow(
+                    key: ValueKey<String>(
+                      'agent-executable-path-${agentType.key}',
+                    ),
+                    title: '${agentDisplayName(agentType)} Executable',
+                    description:
+                        'Full path to the ${agentDisplayName(agentType)} executable. Default: ${agentProfileDefaultCommands[agentType] ?? agentType.key}',
+                    value: agents.executablePathFor(agentType.key) ?? '',
+                    hintText:
+                        agentProfileDefaultCommands[agentType] ?? agentType.key,
+                    onChanged: (value) =>
+                        controller.setAgentExecutablePath(agentType.key, value),
+                  ),
+                SettingsTextRow(
+                  key: const ValueKey<String>('git-bash-executable-path'),
+                  title: 'Git Bash Executable',
+                  description: 'Full path to git-bash.exe used when Windows Terminal is unavailable. Leave blank to auto-detect Git for Windows.',
+                  value: agents.gitBashExecutablePath ?? '',
+                  hintText: r'C:\Program Files\Git\git-bash.exe',
+                  onChanged: controller.setGitBashExecutablePath,
+                ),
+              ],
             ),
           ],
         ),

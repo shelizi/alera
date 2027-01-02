@@ -12,6 +12,8 @@ void _registerSettingsDialogAiAssistTests() {
     // in the content viewport before the dropdown opens.
     await tester.tap(find.text('Commit Messages').first);
     await tester.pumpAndSettle();
+    await _openAiAssistRow(tester, 'pullRequestDetails');
+    await _openAiAssistRow(tester, 'commitMessage');
 
     final commitReasoning = find.byKey(
       const ValueKey<String>('ai-assist-commitMessage-reasoning-low'),
@@ -133,7 +135,7 @@ void _registerSettingsDialogAiAssistTests() {
     await tester.ensureVisible(find.text('Commit Messages').last);
     expect(find.text('Pull Request Details'), findsWidgets);
     expect(find.text('Branch Names'), findsNothing);
-    await tester.pump();
+    await _openAiAssistRow(tester, 'commitMessage');
     await tester.enterText(
       find.widgetWithText(TextField, 'Optional instructions').first,
       'Use conventional commits.',
@@ -161,6 +163,7 @@ void _registerSettingsDialogAiAssistTests() {
 
     await _selectAiAssistSectionByNav(tester);
     await tester.pump();
+    await _openAiAssistRow(tester, 'commitMessage');
     await tester.enterText(
       find.widgetWithText(TextField, 'Optional instructions').first,
       'Draft that should not survive reset.',
@@ -182,4 +185,13 @@ void _registerSettingsDialogAiAssistTests() {
       isEmpty,
     );
   });
+}
+
+Future<void> _openAiAssistRow(WidgetTester tester, String operation) async {
+  final row = find.byKey(ValueKey<String>('ai-assist-operation-$operation'));
+  await tester.ensureVisible(row);
+  await tester.pump();
+  final header = find.descendant(of: row, matching: find.byType(InkWell));
+  await tester.tap(header.first);
+  await tester.pumpAndSettle();
 }

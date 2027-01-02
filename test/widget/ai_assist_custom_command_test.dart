@@ -59,6 +59,16 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      if (operation != null) {
+        final row = find.byKey(
+          ValueKey<String>('ai-assist-operation-${operation.key}'),
+        );
+        await tester.ensureVisible(row);
+        await tester.tap(
+          find.descendant(of: row, matching: find.byType(InkWell)).first,
+        );
+        await tester.pumpAndSettle();
+      }
       final selector = find.byKey(
         ValueKey<String>(
           operation == null

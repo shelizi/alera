@@ -13,6 +13,7 @@ part 'alera_localizations_agent_board.dart';
 part 'alera_localizations_agent_history.dart';
 part 'alera_localizations_agent_context.dart';
 part 'alera_localizations_quotas.dart';
+part 'alera_localizations_settings_fold.dart';
 part 'alera_localizations_lead_settings.dart';
 part 'alera_localizations_peer_access.dart';
 part 'alera_localizations_merge_conflicts.dart';
@@ -159,6 +160,7 @@ class AleraLocalizations {
             _traditionalChineseAgentHistory[source] ??
             _traditionalChineseAgentContext[source] ??
             _traditionalChineseQuotas[source] ??
+            _traditionalChineseSettingsFold[source] ??
             _traditionalChineseLeadSettings[source] ??
             _traditionalChinesePeerAccess[source] ??
             _traditionalChineseExternalAgents[source] ??
@@ -177,6 +179,7 @@ class AleraLocalizations {
             _simplifiedChineseAgentHistory[source] ??
             _simplifiedChineseAgentContext[source] ??
             _simplifiedChineseQuotas[source] ??
+            _simplifiedChineseSettingsFold[source] ??
             _simplifiedChineseLeadSettings[source] ??
             _simplifiedChinesePeerAccess[source] ??
             _simplifiedChineseExternalAgents[source] ??
@@ -195,6 +198,7 @@ class AleraLocalizations {
             _japaneseAgentHistory[source] ??
             _japaneseAgentContext[source] ??
             _japaneseQuotas[source] ??
+            _japaneseSettingsFold[source] ??
             _japaneseLeadSettings[source] ??
             _japanesePeerAccess[source] ??
             _japaneseExternalAgents[source] ??
