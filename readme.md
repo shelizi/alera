@@ -98,6 +98,8 @@ Carry decisions forward so workers and the lead can pick up where the conversati
 - **Scan a plan or result.** Agents can include Mermaid diagrams and structured cards in chat. [Diagrams and cards](docs/management-agent-chat-visuals.md)
 - **Ask about code in the editor.** Press `Ctrl+I` (`⌘I` on macOS) to ask about the current file or selection and review a proposed edit before applying it. [Editor Assistant](docs/chat-editor-context-20261231.md#editor-assistant-and-ctrli-rules-shared-by-both-apps)
 
+![Editor Assistant in Paper Kite proposes a fold rewrite of the selected Dart method, shown as a diff with Accept and Discard buttons](assets/product/desktop-editor-assistant.webp)
+
 ### Work from anywhere
 
 Step away from the desktop and pick up work from another screen.
