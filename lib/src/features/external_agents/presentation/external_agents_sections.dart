@@ -360,19 +360,72 @@ class const ExternalProjectsGroup({
   Widget build(BuildContext context) {
     final access = controller.access!;
     final known = <String>{for (final project in projects) project.id};
-    // A project that is gone is still listed, so it can be removed.
-    final all = <({String id, String name})>[
-      ...projects,
+    bool listed(String id) =>
+        access.project(id) != null || controller.refused.containsKey(id);
+    // Only what is shared or was refused. A project that is gone is still
+    // listed, so it can be removed.
+    final shown = <({String id, String name})>[
+      for (final project in projects)
+        if (listed(project.id)) project,
       for (final shared in access.projects)
         if (!known.contains(shared.projectId))
           (id: shared.projectId, name: shared.projectId),
+    ];
+    final others = <({String id, String name})>[
+      for (final project in projects)
+        if (!listed(project.id)) project,
     ];
     return AleraSettingsGroup(
       title: 'Shared Projects',
       description: 'No project is shared until you choose it here.',
       children: <Widget>[
-        if (all.isEmpty) ExternalRow(title: context.tr('No projects found.')),
-        for (final project in all)
+        ExternalRow(
+          title: context.trTemplate('Shared: {count}', <String, String>{
+            'count': '${access.projects.length}',
+          }),
+          details: <Widget>[
+            if (projects.isEmpty && shown.isEmpty)
+              ExternalNote(context.tr('No projects found.')),
+          ],
+          controls: <Widget>[
+            if (others.isNotEmpty)
+              SizedBox(
+                width: 220,
+                child: AleraDropdownField<String>(
+                  key: const ValueKey('external-project-add'),
+                  value: '',
+                  enabled: !controller.busy,
+                  entries: <AleraDropdownFieldEntry<String>>[
+                    const AleraDropdownFieldEntry<String>(
+                      value: '',
+                      label: 'Share A Project',
+                    ),
+                    for (final project in others)
+                      AleraDropdownFieldEntry<String>(
+                        value: project.id,
+                        label: project.name,
+                        localizeLabel: false,
+                      ),
+                  ],
+                  // It starts read only. Writing is asked for on its row.
+                  onChanged: (id) {
+                    for (final project in others) {
+                      if (project.id == id) {
+                        _share(
+                          context,
+                          project.id,
+                          project.name,
+                          _Sharing.none,
+                          _Sharing.read,
+                        );
+                      }
+                    }
+                  },
+                ),
+              ),
+          ],
+        ),
+        for (final project in shown)
           _row(context, project, access.project(project.id)),
       ],
     );

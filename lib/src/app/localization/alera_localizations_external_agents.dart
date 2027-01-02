@@ -3,6 +3,8 @@ part of 'alera_localizations.dart';
 /// External Agents, such as Dot. The wake sentences stay in Chinese because the
 /// Host sends them as they are.
 const Map<String, String> _traditionalChineseExternalAgents = <String, String>{
+  'Shared: {count}': '已開放：{count}',
+  'Share A Project': '開放專案',
   'Running commands stays off until you also allow it for this Agent and for a project.':
       '要另外對這個 Agent 和專案開啟，才能執行指令。',
   'No Commands': '不執行指令',
@@ -216,6 +218,8 @@ const Map<String, String> _traditionalChineseExternalAgents = <String, String>{
 };
 
 const Map<String, String> _simplifiedChineseExternalAgents = <String, String>{
+  'Shared: {count}': '已开放：{count}',
+  'Share A Project': '开放项目',
   'Running commands stays off until you also allow it for this Agent and for a project.':
       '要另外对这个 Agent 和项目开启，才能执行指令。',
   'No Commands': '不执行指令',
@@ -429,6 +433,8 @@ const Map<String, String> _simplifiedChineseExternalAgents = <String, String>{
 };
 
 const Map<String, String> _japaneseExternalAgents = <String, String>{
+  'Shared: {count}': '公開中：{count}',
+  'Share A Project': 'プロジェクトを公開',
   'Running commands stays off until you also allow it for this Agent and for a project.':
       'コマンドは、この Agent とプロジェクトで別途許可するまで実行できません。',
   'No Commands': 'コマンドなし',
