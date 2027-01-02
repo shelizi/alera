@@ -213,9 +213,9 @@ When planning is needed, use a spec-driven development flow. Do not jump straigh
 
 ## Project Guards
 
-- `python3 tool/quality/dependency_guard.py` compares lockfiles (`Cargo.lock`, `pubspec.lock`, and npm-family lockfiles including `package-lock.json`, `npm-shrinkwrap.json`, `bun.lock`, `yarn.lock`, and `pnpm-lock.yaml`) against the base branch and checks only added or changed third-party packages. Direct manifests and lockfile entries must pin exact versions (or 40-char commit SHAs for git dependencies), and registry entries must carry a checksum/integrity hash. Release age must be at least 30 days, queried only from the ecosystem's official registry (`crates.io`, `pub.dev`, or `registry.npmjs.org`) sending only package name (and version where supported). Offline, missing, or unverified lookups fail as unverified (`無法確認`) and never pass. Exceptions live in `tool/quality/dependency_exceptions.json` and require a non-empty `reason`, a future `expires` date (`YYYY-MM-DD`), and explicit `allow` rules (`age`, `unpinned`, `unverified`).
-- `python3 tool/quality/incremental_build_guard.py` checks `Cargo.toml`, Cargo config files (tracked and local `.cargo/config(.toml)`), and project/local/CI scripts to ensure debug and test Cargo incremental compilation is not disabled via profile settings, `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_INCREMENTAL=0`, `CARGO_PROFILE_TEST_INCREMENTAL=0`, `-C incremental=no`, or `--no-incremental`. Release profiles are allowed, and explicit CI, benchmark, migration, and fixture exceptions live in `tool/quality/incremental_build_exceptions.json` with a `kind`, `pattern`, `reason`, and `max_matches`.
-- Both guards and their unit tests run in the `static` job of `PR Checks` and locally via `make check-guards` (override base ref with `BASE=<branch>`).
+- `dependency_guard.py` blocks unpinned, unverified (`無法確認`), or under-30-day added/changed third-party packages.
+- `incremental_build_guard.py` blocks disabling debug or test Cargo incremental compilation.
+- Run both via `make check-guards` (also in `PR Checks`); details and exceptions are in `docs/testing.md`.
 
 ## Build Flavors
 
