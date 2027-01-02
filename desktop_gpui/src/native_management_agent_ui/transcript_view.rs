@@ -258,6 +258,7 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .gap_2()
+            .children(self.room_origin(id, message, cx))
             .children(attached.as_ref().map(|context| {
                 self.editor_context_card(&format!("{key}-editor"), context, cx)
             }))
@@ -313,6 +314,71 @@ impl NativeManagementPanel {
             .child(bubble)
             .child(self.message_actions(&key, message, None, cx))
             .into_any_element()
+    }
+
+    /// A small line on a message of the group chat. It opens to everything
+    /// that was sent, and is remembered beside the opened long prompts.
+    fn room_origin(
+        &self,
+        id: &str,
+        message: &ManagementMessage,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        let origin = message.room.as_ref()?;
+        let opened = format!("room:{}", message.key);
+        let open = self
+            .local
+            .get(id)
+            .is_some_and(|local| local.chat.full_prompts.contains(&opened));
+        let label = match &origin.lead {
+            Some(lead) => chat_template(self.locale, "From {name}", "name", lead),
+            None => chat_text(self.locale, "Group Chat"),
+        };
+        let (chat, target) = (id.to_owned(), message.key.clone());
+        let line = TranscriptLine {
+            id: format!("management-room-origin-{id}-{}", message.key),
+            label,
+            open: Some(open),
+            ..Default::default()
+        }
+        .render()
+        .on_click(cx.listener(move |panel, _, _, cx| {
+            if let Some(local) = panel.local.get_mut(&chat) {
+                if !local.chat.full_prompts.remove(&opened) {
+                    local.chat.full_prompts.insert(opened.clone());
+                }
+                let row = format!("message:{target}");
+                local
+                    .history_dirty
+                    .extend(local.history_rows.iter().position(|item| item.key == row));
+            }
+            cx.notify();
+        }));
+        let sent = open.then(|| {
+            div()
+                .id(gpui::SharedString::from(format!(
+                    "management-room-sent-{id}-{}",
+                    message.key
+                )))
+                .max_h(px(240.))
+                .overflow_y_scroll()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(markdown_view::plain_web_links(
+                    self.locale,
+                    format!("management-room-words-{id}-{}", message.key),
+                    origin.sent.clone(),
+                    cx,
+                ))
+        });
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .items_end()
+                .child(line)
+                .children(sent),
+        )
     }
 
     /// `index` is the place of the row in the list.

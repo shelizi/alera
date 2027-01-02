@@ -20,6 +20,7 @@ export 'src/management_remote_work.dart';
 export 'src/management_review.dart';
 export 'src/management_fresh_chat.dart';
 export 'src/management_room.dart';
+export 'src/management_room_prompt.dart';
 export 'src/management_question_agent.dart';
 export 'src/management_room_outbound.dart';
 export 'src/management_room_question_state.dart';

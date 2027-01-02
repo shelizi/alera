@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'management_waiting.dart';
 import 'management_editor_context.dart';
+import 'management_room_prompt.dart';
 import 'management_places.dart';
 import 'management_reminder.dart';
 import 'management_room.dart';
@@ -205,6 +206,8 @@ class ManagementMessage {
     this.sent,
     this.reminder,
     this.at,
+    this.fromRoom = false,
+    this.roomLead,
   });
 
   /// A message of a person, with what was attached to it set apart.
@@ -214,11 +217,20 @@ class ManagementMessage {
     List<ManagementAttachment> attachments = const [],
     ManagementProjectRef? project,
     DateTime? at,
+    Object? origin,
   }) {
-    final parts = managementSplitEditorContext(sent);
+    final room = origin == 'room' ? managementRoomPromptWords(sent) : null;
+    // Files without words say so to the Agent; here the files are shown.
+    final onlyFiles =
+        room?.words == managementRoomOnlyFiles && attachments.isNotEmpty;
+    final parts = managementSplitEditorContext(
+      room == null ? sent : (onlyFiles ? '' : room.words),
+    );
     return ManagementMessage(
       'user',
       parts.words,
+      fromRoom: room != null,
+      roomLead: room?.lead,
       key: key,
       attachments: attachments,
       project: project,
@@ -229,6 +241,12 @@ class ManagementMessage {
   }
 
   final String kind;
+
+  /// Came from the group chat, so [sent] holds what Alera wrote around [text].
+  final bool fromRoom;
+
+  /// The lead that wrote it, when it is not from the user.
+  final String? roomLead;
 
   /// What a message of Alera is about, on a `notice`. Null when unknown.
   final ManagementReminder? reminder;
@@ -797,7 +815,10 @@ class ManagementSessionCache {
           );
           final project = managementProjectRef(event['project']);
           final text = event['text'];
-          if (attachments.isEmpty && project == null) {
+          // A message of the group chat is taken apart below.
+          if (attachments.isEmpty &&
+              project == null &&
+              event['origin'] != 'room') {
             if (event['origin'] != 'wake') {
               add(e, 'user', text);
             } else if (text is String && text.isNotEmpty) {
@@ -821,6 +842,7 @@ class ManagementSessionCache {
                 attachments: attachments,
                 project: project,
                 at: _saidAt(event),
+                origin: event['origin'],
               ),
             );
           }

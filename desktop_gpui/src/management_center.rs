@@ -244,7 +244,39 @@ pub struct ManagementMessage {
     /// When it was sent, or when a reply began, in milliseconds since 1970.
     /// Older Hosts do not say it.
     pub at: Option<i64>,
+    /// Set for a message of the group chat, whose words are all that `text`
+    /// holds.
+    pub room: Option<Box<RoomOrigin>>,
 }
+
+/// Where a message of a Bot chat came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoomOrigin {
+    /// None for the user.
+    pub lead: Option<String>,
+    /// Everything the Agent got, with what Alera wrote around the words.
+    pub sent: String,
+}
+
+/// The words of a message of the group chat, and what was sent with them.
+fn room_words(value: &Value, files: bool) -> Option<(String, Box<RoomOrigin>)> {
+    if value["origin"] != "room" {
+        return None;
+    }
+    let sent = value["text"].as_str()?;
+    let found = room_prompt_words(sent)?;
+    // Files without words say so to the Agent; here the files are shown.
+    let words = match found.words {
+        "(Only files, without words.)" if files => "",
+        words => words,
+    };
+    let origin = RoomOrigin {
+        lead: found.lead.map(str::to_owned),
+        sent: sent.to_owned(),
+    };
+    Some((words.to_owned(), Box::new(origin)))
+}
+
 impl ManagementMessage {
     /// Written by a person, or by Alera to tell a Bot about its workers.
     pub fn starts_turn(&self) -> bool {
@@ -640,6 +672,7 @@ impl ManagementCache {
                 tool_generation = Some(&event.generation);
             }
             let mut attachments = Vec::new();
+            let mut room = None;
             let (kind, text, merge) = match value["kind"].as_str().unwrap_or_default() {
                 "userPrompt" => {
                     attachments = value["attachments"]
@@ -649,13 +682,20 @@ impl ManagementCache {
                         .take(32)
                         .filter_map(ManagementAttachment::from_value)
                         .collect();
+                    let text = match room_words(value, !attachments.is_empty()) {
+                        Some((words, origin)) => {
+                            room = Some(origin);
+                            words
+                        }
+                        None => value["text"].as_str().unwrap_or_default().to_owned(),
+                    };
                     (
                         if value["origin"] == "wake" {
                             "Notice"
                         } else {
                             "You"
                         },
-                        value["text"].as_str().unwrap_or_default().to_owned(),
+                        text,
                         false,
                     )
                 }
@@ -778,7 +818,7 @@ impl ManagementCache {
                 ),
                 _ => continue,
             };
-            if text.is_empty() && attachments.is_empty() {
+            if text.is_empty() && attachments.is_empty() && room.is_none() {
                 continue;
             }
             if value["kind"] == "managementActionResult" {
@@ -821,6 +861,7 @@ impl ManagementCache {
                         .as_str()
                         .zip(value["project"]["name"].as_str())
                         .map(|(id, name)| (id.to_owned(), name.to_owned())),
+                    room,
                 });
             }
             prior_generation = Some(&event.generation);
@@ -1833,4 +1874,13 @@ mod tests {
         saved.append_tail(&s, &json!({"managementSessionId":s,"items":items,"nextBeforeSequence":1,"latestSequence":6}), None).unwrap();
         assert_eq!(saved.messages(), live);
     }
+}
+
+#[test]
+fn management_bot_chat_shows_only_the_words_of_the_group_chat() {
+    let sent = "[Alera] The user wrote to you in the group chat, which covers all projects. Writing @ and a name reaches nobody.\n\nMessage from the user:\nFix the build";
+    let (words, origin) = room_words(&json!({"origin":"room","text":sent}), false).unwrap();
+    assert_eq!((&*words, origin.sent.as_str()), ("Fix the build", sent));
+    // What was typed in the chat itself is never taken apart.
+    assert!(room_words(&json!({"text":sent}), false).is_none());
 }

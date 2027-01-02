@@ -23,6 +23,7 @@ pub mod mcp_tab_index;
 pub mod native_ai_assist_contract;
 pub mod process_shell;
 pub mod reading_diff;
+pub mod room_prompt_words;
 #[cfg(feature = "runtime")]
 pub mod runtime;
 pub mod sensitive_names;
