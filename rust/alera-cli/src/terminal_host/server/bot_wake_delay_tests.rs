@@ -297,3 +297,34 @@ async fn what_came_while_the_lead_was_at_work_goes_in_one_message() {
         told[1]
     );
 }
+
+#[tokio::test]
+async fn waiting_reports_of_lead_omits_stale_report_after_acceptance() {
+    let (fixture, start) = busy_lead().await;
+    report(&fixture, 1, "First", start).await;
+    assert!(fixture
+        .actor
+        .waiting_reports_of_lead()
+        .await
+        .unwrap()
+        .contains_key("work-1"));
+    fixture
+        .actor
+        .runtime_store
+        .advance_bot_assignment(
+            "work-1",
+            BotAssignmentEvent::Accepted {
+                by: alera_core::runtime::BotAssignmentAccepter::User,
+                evidence: "Checked".into(),
+            },
+            start + Duration::minutes(1),
+        )
+        .await
+        .unwrap();
+    assert!(fixture
+        .actor
+        .waiting_reports_of_lead()
+        .await
+        .unwrap()
+        .is_empty());
+}

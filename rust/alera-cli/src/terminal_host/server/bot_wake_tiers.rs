@@ -108,10 +108,10 @@ impl LeadView {
     }
 }
 
-/// A quota that is back, or that will be lost at its reset, is worth nothing
-/// when it comes late. A crossed threshold can wait.
+/// A quota that is back, predicted to run out early, or about to be lost at
+/// its reset is worth nothing when it comes late. A crossed threshold can wait.
 fn quota_tier(alert: &QuotaThresholdAlert) -> Tier {
-    if alert.is_recovery() || alert.is_use_up() {
+    if alert.is_recovery() || alert.is_use_up() || alert.is_run_out() {
         Tier::Merge
     } else {
         Tier::Hold
@@ -221,12 +221,14 @@ impl PendingWakes {
             .wakes
             .iter()
             .filter(|wake| self.view.wake_tier(wake) == Tier::Now)
+            .filter(|wake| wake.hurried || wake.created_at + COLLECT_FOR <= now)
             .map(|wake| super::super::super::wake_summary::wake_kind(wake.cause))
             .next()
             .or_else(|| {
                 self.reminders
                     .iter()
                     .filter(|reminder| self.view.reminder_tier(reminder) == Tier::Now)
+                    .filter(|reminder| reminder.created_at + COLLECT_FOR <= now)
                     .map(|reminder| super::super::super::wake_summary::reminder_kind(reminder.kind))
                     .next()
             });
@@ -312,6 +314,7 @@ mod tests {
         for key in [
             "recovered:codex:a:w:none:0",
             "useUp:codex:a:w:reset:1:first",
+            "codex:a:w:reset:1:runOut",
         ] {
             let mut pending = lead(Vec::new());
             pending.quota.push(quota(key, now));

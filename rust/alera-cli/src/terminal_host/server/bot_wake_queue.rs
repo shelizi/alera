@@ -343,6 +343,8 @@ impl ServerActor {
                     "botWorkChanged",
                     json!({"botId":bot_id}),
                 ));
+                // Clear stale mergeUntil values on room report cards as well.
+                self.notice_room(None);
             }
         }
         self.bot_wakes

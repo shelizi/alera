@@ -63,6 +63,13 @@ pub struct QuotaThresholdAlert {
     pub sent_at: Option<DateTime<Utc>>,
 }
 
+impl QuotaThresholdAlert {
+    /// Early run-out warning emitted independently of percentage threshold crossings.
+    pub fn is_run_out(&self) -> bool {
+        self.dedupe_key.ends_with(":runOut")
+    }
+}
+
 fn alert_from_row(row: &SqliteRow) -> Result<QuotaThresholdAlert> {
     Ok(QuotaThresholdAlert {
         id: row.try_get("id")?,

@@ -48,8 +48,16 @@ impl ServerActor {
             .await
             .map_err(|error| HostError::state(error.to_string()))?;
         self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
-        self.lead_wake_settings_changed();
+        self.lead_wake_settings_changed_async().await;
         Ok(json!({"saved":true}))
+    }
+
+    /// Reports that wait follow the new settings at once.
+    pub(super) async fn lead_wake_settings_changed_async(&self) {
+        if let Ok(Some(lead)) = self.runtime_store.room_state().await.map(|s| s.lead_bot_id) {
+            self.broadcast_authenticated_local(event("botWorkChanged", json!({"botId":lead})));
+        }
+        self.lead_wake_settings_changed();
     }
 
     /// Reports that wait follow the new settings at once.
@@ -94,6 +102,20 @@ impl ServerActor {
                 all.extend(pending);
             }
         }
+        let mut live_wakes = Vec::with_capacity(all.wakes.len());
+        for wake in all.wakes {
+            if wake.cause == BotWakeCause::Reported {
+                let work = self
+                    .runtime_store
+                    .bot_assignment(&wake.assignment_id)
+                    .await?;
+                if !work.is_some_and(|item| wake.is_current(&item)) {
+                    continue;
+                }
+            }
+            live_wakes.push(wake);
+        }
+        all.wakes = live_wakes;
         if !all
             .wakes
             .iter()

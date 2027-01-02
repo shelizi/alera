@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'management_assignment_card.dart';
 import 'management_busy_motion.dart';
 import 'management_colors.dart';
+import 'management_link_scope.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
 import 'management_room_status_item.dart';
@@ -928,7 +929,9 @@ class _ReportRow extends StatelessWidget {
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       textStyle: theme.textTheme.labelMedium,
                     ),
-                    onPressed: () => handNow(item),
+                    onPressed: ManagementLinkScope.offlineOf(context)
+                        ? null
+                        : () => handNow(item),
                     child: const ManagementText('Handle Now', maxLines: 1),
                   ),
                 if (askLead case final askLead?)

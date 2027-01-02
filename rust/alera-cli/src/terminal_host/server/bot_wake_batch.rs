@@ -362,6 +362,33 @@ impl ServerActor {
         Ok(updates)
     }
 
+    fn quota_alert_is_stale(at: usize, alerts: &[QuotaThresholdAlert], now: DateTime<Utc>) -> bool {
+        let alert = &alerts[at];
+        if alert.is_recovery() || alert.is_use_up() {
+            return false;
+        }
+        let period_of = alert
+            .dedupe_key
+            .rsplit_once(':')
+            .map_or_else(String::new, |(period, _)| period.to_owned());
+        if reset_passed(&period_of, now) {
+            return true;
+        }
+        // Early run-out warnings are independent of percentage threshold crossings.
+        if alert.is_run_out() {
+            return false;
+        }
+        alerts[at + 1..].iter().any(|newer| {
+            !newer.is_recovery()
+                && !newer.is_use_up()
+                && !newer.is_run_out()
+                && newer
+                    .dedupe_key
+                    .rsplit_once(':')
+                    .is_some_and(|(period, _)| period == period_of)
+        })
+    }
+
     /// An alert that a newer one of its period replaced, or whose reset has
     /// passed, is not sent.
     async fn retire_old_quota_alerts(
@@ -370,23 +397,8 @@ impl ServerActor {
         now: DateTime<Utc>,
     ) -> Result<()> {
         alerts.sort_by_key(|alert| alert.created_at);
-        let period = |alert: &QuotaThresholdAlert| {
-            let key = alert.dedupe_key.rsplit_once(':');
-            key.map_or_else(String::new, |(period, _)| period.to_owned())
-        };
-        let old: Vec<bool> = alerts
-            .iter()
-            .enumerate()
-            .map(|(at, alert)| {
-                if alert.is_recovery() || alert.is_use_up() {
-                    return false;
-                }
-                let period_of = period(alert);
-                reset_passed(&period_of, now)
-                    || alerts[at + 1..].iter().any(|newer| {
-                        !newer.is_recovery() && !newer.is_use_up() && period(newer) == period_of
-                    })
-            })
+        let old: Vec<bool> = (0..alerts.len())
+            .map(|at| Self::quota_alert_is_stale(at, alerts, now))
             .collect();
         let ids: Vec<String> = alerts
             .iter()
@@ -721,5 +733,34 @@ mod tests {
             now
         ));
         assert!(!reset_passed("codex:a:w:none", now));
+    }
+
+    #[test]
+    fn run_out_alert_is_not_retired_by_threshold_crossing_and_expires_after_reset() {
+        let now = Utc::now();
+        let minute = now.timestamp_millis() / 60_000;
+        let alert = |key: String, offset_secs: i64| QuotaThresholdAlert {
+            id: key.clone(),
+            bot_id: String::new(),
+            chat_id: String::new(),
+            dedupe_key: key,
+            body: String::new(),
+            state: BotWakeState::Queued,
+            blocked_reason: None,
+            created_at: now + Duration::seconds(offset_secs),
+            sent_at: None,
+        };
+        let future = format!("codex:a:w:reset:{}", minute + 10);
+        let alerts = [
+            alert(format!("{future}:75"), 0),
+            alert(format!("{future}:runOut"), 1),
+            alert(format!("{future}:50"), 2),
+        ];
+        assert!(ServerActor::quota_alert_is_stale(0, &alerts, now));
+        assert!(!ServerActor::quota_alert_is_stale(1, &alerts, now));
+        assert!(!ServerActor::quota_alert_is_stale(2, &alerts, now));
+
+        let expired = [alert(format!("codex:a:w:reset:{}:runOut", minute - 5), 0)];
+        assert!(ServerActor::quota_alert_is_stale(0, &expired, now));
     }
 }

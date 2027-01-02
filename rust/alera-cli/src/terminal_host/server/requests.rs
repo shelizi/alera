@@ -1149,7 +1149,7 @@ impl ServerActor {
                     .iter()
                     .any(|change| lead_wake_preference(&change.path))
                 {
-                    self.lead_wake_settings_changed();
+                    self.lead_wake_settings_changed_async().await;
                 }
                 Ok(result)
             }
@@ -1173,7 +1173,7 @@ impl ServerActor {
                 result["builtinMcpDiagnostics"] = self.builtin_mcp_diagnostics();
                 self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
                 if lead_wake_preference(path) {
-                    self.lead_wake_settings_changed();
+                    self.lead_wake_settings_changed_async().await;
                 }
                 Ok(result)
             }
