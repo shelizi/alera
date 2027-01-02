@@ -316,7 +316,7 @@ fn write_verdict(row: &mut Value, verdict: &QuotaVerdict) {
     }
 }
 
-fn row_verdict(row: &Value) -> QuotaVerdict {
+pub(crate) fn row_verdict(row: &Value) -> QuotaVerdict {
     if row.get("estimated") == Some(&json!(true))
         || row.get("status").and_then(Value::as_str) != Some("ok")
     {

@@ -36,10 +36,11 @@ impl DispatchOrderMode {
 impl RuntimeStore {
     pub async fn bot_dispatch_order_mode(&self) -> Result<DispatchOrderMode> {
         let saved = self.get_metadata(DISPATCH_ORDER_MODE_KEY).await?;
-        Ok(saved
-            .as_deref()
-            .and_then(DispatchOrderMode::from_stored)
-            .unwrap_or_default())
+        match saved.as_deref() {
+            None => Ok(DispatchOrderMode::Auto),
+            Some(value) => DispatchOrderMode::from_stored(value)
+                .ok_or_else(|| anyhow::anyhow!("invalid {DISPATCH_ORDER_MODE_KEY} value: {value}")),
+        }
     }
 
     pub async fn set_bot_dispatch_order_mode(&self, mode: DispatchOrderMode) -> Result<()> {

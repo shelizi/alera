@@ -1005,7 +1005,6 @@ const managementStrings = <String, List<String>>{
     '编辑助手 - {name}',
     'エディターアシスタント - {name}',
   ],
-  'Effective Order Now': ['目前實際會採用的順序', '当前实际会采用的顺序', '現在の実際の順序'],
   'Effort (Optional)': ['思考程度（選填）', '思考程度（选填）', '思考レベル（任意）'],
   'Enable management MCP': ['啟用管理 MCP', '启用管理 MCP', '管理 MCP を有効化'],
   'Enable paired mobile management access in the desktop Management Agent settings.':
@@ -2271,6 +2270,7 @@ const managementStrings = <String, List<String>>{
     '请先保存或取消当前的修改，再打开消息。',
     'メッセージを開く前に、変更を保存するかキャンセルしてください。',
   ],
+  'Saved Quota Ranking': ['已儲存設定的額度排序', '已保存设置的额度排序', '保存済み設定の割り当て順'],
   'Saved action receipts': ['已儲存操作回執', '已保存操作回执', '保存済み操作レシート'],
   'Saved action receipts ({count})': [
     '已儲存操作回執（{count}）',

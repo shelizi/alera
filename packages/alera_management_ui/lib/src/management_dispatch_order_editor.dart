@@ -77,6 +77,7 @@ class ManagementDispatchOrderEditor extends StatelessWidget {
     required this.rows,
     required this.enabled,
     this.mode,
+    this.savedMode,
     this.onModeChanged,
     this.preview = const [],
     required this.onAdd,
@@ -92,6 +93,7 @@ class ManagementDispatchOrderEditor extends StatelessWidget {
   final List<ManagementDispatchOrderRowDraft> rows;
   final bool enabled;
   final String? mode;
+  final String? savedMode;
   final ValueChanged<String>? onModeChanged;
   final List<ManagementDispatchOrderPreview> preview;
   final VoidCallback onAdd;
@@ -165,7 +167,7 @@ class ManagementDispatchOrderEditor extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-        if (isAuto && preview.isNotEmpty)
+        if (isAuto && mode == savedMode && preview.isNotEmpty)
           Container(
             key: const Key('management-dispatch-order-preview'),
             padding: const EdgeInsets.all(10),
@@ -180,7 +182,7 @@ class ManagementDispatchOrderEditor extends StatelessWidget {
               spacing: 4,
               children: [
                 ManagementText(
-                  'Effective Order Now',
+                  'Saved Quota Ranking',
                   style: theme.textTheme.labelMedium,
                 ),
                 for (final item in preview)

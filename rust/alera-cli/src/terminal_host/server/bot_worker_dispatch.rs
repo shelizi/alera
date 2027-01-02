@@ -228,13 +228,27 @@ impl ServerActor {
                 .and_then(|d| d.work_type.as_deref()),
             title.as_deref(),
         );
-        let work_estimate = self.agent_quota_pace.estimate_work(
-            &target.provider,
-            None,
-            target.choice.model.as_deref(),
-            target.choice.effort.as_deref(),
-            inferred_type.as_deref(),
-        );
+        let quota_view = self.cached_quota_view().await.ok();
+        let canonical = alera_core::agent_descriptor::canonical_agent_id(&target.provider)
+            .unwrap_or(target.provider.as_str());
+        let work_estimate = match super::bot_quota_pacing::resolve_profile_quota_row(
+            quota_view.as_ref(),
+            canonical,
+        ) {
+            super::bot_quota_pacing::ResolvedProfileAccount::Bound { account_key, .. } => {
+                self.agent_quota_pace.estimate_work(
+                    &target.provider,
+                    account_key,
+                    target.choice.model.as_deref(),
+                    target.choice.effort.as_deref(),
+                    inferred_type.as_deref(),
+                )
+            }
+            super::bot_quota_pacing::ResolvedProfileAccount::Ambiguous
+            | super::bot_quota_pacing::ResolvedProfileAccount::Missing => {
+                crate::agent_quota::WorkEstimate::NoData
+            }
+        };
         let mut proposal = self
             .management_agent
             .propose_action(
@@ -521,16 +535,28 @@ impl ServerActor {
                         .and_then(|d| d.work_type.as_deref()),
                     Some(&item.title),
                 );
-                let percents = self
-                    .agent_quota_pace
-                    .estimate_work(
-                        &target.provider,
-                        None,
-                        target.choice.model.as_deref(),
-                        target.choice.effort.as_deref(),
-                        inferred_type.as_deref(),
-                    )
-                    .percents();
+                let quota_view = self.cached_quota_view().await.ok();
+                let canonical = alera_core::agent_descriptor::canonical_agent_id(&target.provider)
+                    .unwrap_or(target.provider.as_str());
+                let percents = match super::bot_quota_pacing::resolve_profile_quota_row(
+                    quota_view.as_ref(),
+                    canonical,
+                ) {
+                    super::bot_quota_pacing::ResolvedProfileAccount::Bound {
+                        account_key, ..
+                    } => self
+                        .agent_quota_pace
+                        .estimate_work(
+                            &target.provider,
+                            account_key,
+                            target.choice.model.as_deref(),
+                            target.choice.effort.as_deref(),
+                            inferred_type.as_deref(),
+                        )
+                        .percents(),
+                    super::bot_quota_pacing::ResolvedProfileAccount::Ambiguous
+                    | super::bot_quota_pacing::ResolvedProfileAccount::Missing => None,
+                };
                 if percents.is_some() || inferred_type.is_some() {
                     if let Err(error) = self
                         .runtime_store

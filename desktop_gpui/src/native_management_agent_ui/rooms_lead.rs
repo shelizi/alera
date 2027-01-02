@@ -563,7 +563,17 @@ impl NativeManagementPanel {
                 .map(|state| state.dispatch_order_preview.as_slice())
                 .unwrap_or(&[])
         };
-        dispatch_order::render_dispatch_order(self, rows, lead, mode, preview, self.rooms.busy, cx)
+        let saved_mode = (!lead).then(|| self.dispatch_order_mode()).flatten();
+        dispatch_order::render_dispatch_order(
+            self,
+            rows,
+            lead,
+            mode,
+            saved_mode.as_deref(),
+            preview,
+            self.rooms.busy,
+            cx,
+        )
     }
 
     /// None while it stays as it is.

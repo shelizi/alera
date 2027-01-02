@@ -235,6 +235,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
       rows: rows,
       enabled: !_saving,
       mode: lead ? null : _orderMode,
+      savedMode: lead ? null : _knownOrderMode,
       onModeChanged: lead
           ? null
           : (next) => _changeOrder(() => setState(() => _orderMode = next)),

@@ -440,8 +440,8 @@ async fn cached_quota_verdict_skips_only_fresh_confirmed_exhaustion() {
 
     // Fresh snapshot: codex blocking window is 100% exhausted; agy has only
     // model-specific buckets exhausted (Unknown); claude has room.
-    let reset_ms = 1_767_072_000_000_i64;
-    let now_ms = reset_ms - 3_600_000;
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let reset_ms = now_ms + 3_600_000;
     let fresh_snapshot = json!({
         "snapshots": [
             {
@@ -786,4 +786,102 @@ async fn naming_an_agent_allows_a_model_the_list_does_not_have() {
         .await
         .unwrap();
     assert_eq!(allowed, request.user_message_id);
+}
+
+#[tokio::test]
+async fn multi_account_agent_keeps_list_order_and_mode_read_error_falls_back_to_manual() {
+    let mut fixture = Fixture::new(false).await;
+    let profiles = HashMap::from([
+        (
+            "codex".to_owned(),
+            fake_profile("p-codex", "Codex", "codex"),
+        ),
+        (
+            "claude".to_owned(),
+            fake_profile("p-claude", "Claude", "claude"),
+        ),
+    ]);
+    fixture.actor.rooms.dispatch_profile_lookup =
+        Some(Arc::new(move |agent| profiles.get(agent).cloned()));
+    fixture
+        .actor
+        .runtime_store
+        .set_bot_dispatch_order(
+            serde_json::from_value(json!([{"agent": "codex"}, {"agent": "claude"}])).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let now = chrono::Utc::now().timestamp_millis();
+    let hour = 3_600_000;
+    let snapshot = |at: i64, codex_a: f64, codex_b: f64, claude_used: f64| {
+        json!({"snapshots": [
+            {
+                "provider": "codex",
+                "accountId": "acct-a",
+                "status": "ok",
+                "updatedAt": at,
+                "windows": [{"label": "Weekly", "usedPercent": codex_a, "resetsAt": now + 96 * hour}]
+            },
+            {
+                "provider": "codex",
+                "accountId": "acct-b",
+                "status": "ok",
+                "updatedAt": at,
+                "windows": [{"label": "Weekly", "usedPercent": codex_b, "resetsAt": now + 24 * hour}]
+            },
+            {
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": at,
+                "windows": [{"label": "Weekly", "usedPercent": claude_used, "resetsAt": now + 96 * hour}]
+            }
+        ]})
+    };
+    fixture
+        .actor
+        .note_quota_pace(&snapshot(now - 25 * hour, 10.0, 50.0, 10.0));
+    fixture.actor.agent_quota_cache = Some((
+        std::time::Instant::now(),
+        0,
+        snapshot(now, 80.0, 52.0, 15.0),
+    ));
+
+    // Ambiguous multi-account codex must NOT borrow acct-b's behind-pace row.
+    let multi = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(multi["action"]["target"]["profileId"], "p-codex");
+    assert_eq!(
+        multi["dispatchSelection"]["reason"],
+        "first available in list order (quota unknown)"
+    );
+    assert_eq!(multi["workEstimate"]["status"], "noData");
+
+    // Corrupt/unreadable mode keeps saved list order and records modeNote.
+    fixture
+        .actor
+        .runtime_store
+        .set_metadata(
+            alera_core::runtime::DISPATCH_ORDER_MODE_KEY,
+            "unreadable-mode",
+        )
+        .await
+        .unwrap();
+    let fallback = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(fallback["action"]["target"]["profileId"], "p-codex");
+    assert_eq!(fallback["dispatchSelection"]["mode"], "manual");
+    assert!(fallback["dispatchSelection"]["modeNote"]
+        .as_str()
+        .unwrap()
+        .contains("kept list order"));
 }

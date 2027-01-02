@@ -201,6 +201,7 @@ pub(super) fn render_dispatch_order(
     rows: &[DispatchOrderRow],
     lead: bool,
     mode: Option<&str>,
+    saved_mode: Option<&str>,
     preview: &[DispatchOrderPreview],
     busy: bool,
     cx: &mut Context<NativeManagementPanel>,
@@ -264,7 +265,7 @@ pub(super) fn render_dispatch_order(
                 "Strictly follows your list order, skipping only Agents that are exhausted or unavailable; quota status is still shown without changing order."
             })))
     });
-    let preview_box = (is_auto && !preview.is_empty()).then(|| {
+    let preview_box = (is_auto && mode == saved_mode && !preview.is_empty()).then(|| {
         let items = preview.iter().map(|item| {
             div().text_xs().text_color(rgb(MUTED)).child(format!(
                 "{}. {} - {}",
@@ -286,7 +287,7 @@ pub(super) fn render_dispatch_order(
                     .text_xs()
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(rgb(TEXT))
-                    .child(panel.t("Effective Order Now")),
+                    .child(panel.t("Saved Quota Ranking")),
             )
             .children(items)
     });

@@ -2,7 +2,7 @@
 //! for settings, and compact one-line quota status summaries for receipts and
 //! overview replies.
 use super::ServerActor;
-use crate::agent_quota::{agent_quota_verdict, is_weekly_period, QuotaVerdict};
+use crate::agent_quota::{is_weekly_period, row_verdict, QuotaVerdict};
 use crate::terminal_host::host_error::HostResult;
 use alera_core::agent_descriptor::canonical_agent_id;
 use alera_core::agent_order::AgentOrderEntry;
@@ -23,6 +23,122 @@ pub(super) enum PaceTier {
     OverDailyTarget,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) enum ResolvedProfileAccount<'a> {
+    /// Exactly one quota row exists for this Agent, so the reading and account
+    /// key are unambiguous for a profile without an explicit account binding.
+    Bound {
+        row: &'a Value,
+        account_key: Option<&'a str>,
+    },
+    /// Multiple account rows exist and `AgentProfile` does not pin one.
+    Ambiguous,
+    Missing,
+}
+
+fn period_is_unconfirmed(period: &Value, now_ms: i64) -> bool {
+    period["readingPending"] == true || period["resetsAt"].as_i64().is_some_and(|at| at <= now_ms)
+}
+
+fn row_is_unconfirmed(view: Option<&Value>, row: &Value, now_ms: i64) -> bool {
+    view.is_some_and(|v| v["stale"] == true)
+        || row["stale"] == true
+        || row["estimated"] == true
+        || row["status"].as_str().is_some_and(|s| s != "ok")
+        || row["periods"].as_array().is_some_and(|periods| {
+            periods.iter().any(|p| {
+                p.get("scope").and_then(Value::as_str).unwrap_or("blocking") == "blocking"
+                    && period_is_unconfirmed(p, now_ms)
+            })
+        })
+}
+
+/// Evaluates one account row's verdict while treating stale, estimated,
+/// pending, and past-reset readings as unknown.
+pub(super) fn row_verdict_at(view: Option<&Value>, row: &Value, now_ms: i64) -> QuotaVerdict {
+    if row_is_unconfirmed(view, row, now_ms) {
+        return QuotaVerdict::Unknown {
+            reason: "quota reading is stale, pending, or past reset".to_string(),
+        };
+    }
+    row_verdict(row)
+}
+
+/// Resolves the single matching quota row for a candidate profile.
+/// Multi-account Agents without a pinned profile account stay `Ambiguous`.
+pub(super) fn resolve_profile_quota_row<'a>(
+    view: Option<&'a Value>,
+    canonical_agent: &str,
+) -> ResolvedProfileAccount<'a> {
+    let Some(rows) = view.and_then(|v| v["agents"].as_array()) else {
+        return ResolvedProfileAccount::Missing;
+    };
+    let mut matched = rows
+        .iter()
+        .filter(|row| row["agent"].as_str() == Some(canonical_agent));
+    let Some(first) = matched.next() else {
+        return ResolvedProfileAccount::Missing;
+    };
+    if matched.next().is_some() {
+        return ResolvedProfileAccount::Ambiguous;
+    }
+    ResolvedProfileAccount::Bound {
+        row: first,
+        account_key: first.get("account").and_then(Value::as_str),
+    }
+}
+
+fn earliest_i64(left: Option<i64>, right: Option<i64>) -> Option<i64> {
+    match (left, right) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) | (None, Some(a)) => Some(a),
+        (None, None) => None,
+    }
+}
+
+fn agent_verdict_at(view: &Value, agent: &str, now_ms: i64) -> QuotaVerdict {
+    let Some(rows) = view.get("agents").and_then(Value::as_array) else {
+        return QuotaVerdict::Unknown {
+            reason: "Quota has not been read yet.".to_string(),
+        };
+    };
+    let rows: Vec<&Value> = rows
+        .iter()
+        .filter(|row| row.get("agent").and_then(Value::as_str) == Some(agent))
+        .collect();
+    if rows.is_empty() {
+        return QuotaVerdict::Unknown {
+            reason: "This agent does not report a quota.".to_string(),
+        };
+    }
+    let mut resets_at: Option<i64> = None;
+    let mut lowest: Option<f64> = None;
+    let mut saw_available = false;
+    for row in rows {
+        match row_verdict_at(Some(view), row, now_ms) {
+            QuotaVerdict::Unknown { reason } => return QuotaVerdict::Unknown { reason },
+            QuotaVerdict::Available {
+                lowest_remaining_percent,
+            } => {
+                saw_available = true;
+                if let Some(percent) = lowest_remaining_percent {
+                    lowest = Some(lowest.map_or(percent, |kept| kept.min(percent)));
+                }
+            }
+            QuotaVerdict::Exhausted { resets_at: reset } => {
+                resets_at = earliest_i64(resets_at, reset);
+            }
+        }
+    }
+    if saw_available {
+        QuotaVerdict::Available {
+            lowest_remaining_percent: lowest,
+        }
+    } else {
+        QuotaVerdict::Exhausted { resets_at }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct PaceCandidate {
     pub(super) tier: PaceTier,
@@ -33,7 +149,8 @@ pub(super) struct PaceCandidate {
     pub(super) reason_kind: &'static str,
     pub(super) reason_percent: Option<i64>,
     pub(super) status_line: Option<String>,
-    pub(super) over_note: Option<String>,
+    over_note_sole: Option<String>,
+    over_note_all_ahead: Option<String>,
 }
 
 impl PaceCandidate {
@@ -47,7 +164,8 @@ impl PaceCandidate {
             reason_kind: "unknown",
             reason_percent: None,
             status_line: None,
-            over_note: None,
+            over_note_sole: None,
+            over_note_all_ahead: None,
         }
     }
 
@@ -60,10 +178,23 @@ impl PaceCandidate {
         (self.tier, reset_key, original_index)
     }
 
-    pub(super) fn selection_reason(&self, mode: DispatchOrderMode) -> String {
+    pub(super) fn over_note_for(&self, eligible_count: usize) -> Option<&str> {
+        if eligible_count <= 1 {
+            self.over_note_sole.as_deref()
+        } else {
+            self.over_note_all_ahead.as_deref()
+        }
+    }
+
+    pub(super) fn selection_reason(
+        &self,
+        mode: DispatchOrderMode,
+        eligible_count: usize,
+    ) -> String {
         if mode == DispatchOrderMode::Manual {
             return "first available in manual list order".to_string();
         }
+        let sole = eligible_count <= 1;
         match self.reason_kind {
             "behindSoonReset" => match (self.reason_percent, self.resets_in_hours) {
                 (Some(pct), Some(hours)) => {
@@ -72,16 +203,30 @@ impl PaceCandidate {
                 (_, Some(hours)) => format!("behind daily target, resets in {hours}h"),
                 _ => "behind pace and resetting soon".to_string(),
             },
-            "overDailyTarget" => match self.over_today_percent {
-                Some(over) => format!(
+            "overDailyTarget" => match (sole, self.over_today_percent) {
+                (true, Some(over)) => format!(
                     "only eligible Agent available ({} over today's target)",
                     fmt_pct(over)
                 ),
-                None => "only eligible Agent available (over today's target)".to_string(),
+                (true, None) => "only eligible Agent available (over today's target)".to_string(),
+                (false, Some(over)) => format!(
+                    "first available in list order (all eligible Agents over today's target; {} over)",
+                    fmt_pct(over)
+                ),
+                (false, None) => {
+                    "first available in list order (all eligible Agents over today's target)"
+                        .to_string()
+                }
             },
-            "ahead" => match self.reason_percent {
-                Some(pct) => format!("only eligible Agent available ({pct}% ahead of pace)"),
-                None => "only eligible Agent available (ahead of pace)".to_string(),
+            "ahead" => match (sole, self.reason_percent) {
+                (true, Some(pct)) => format!("only eligible Agent available ({pct}% ahead of pace)"),
+                (true, None) => "only eligible Agent available (ahead of pace)".to_string(),
+                (false, Some(pct)) => format!(
+                    "first available in list order (all eligible Agents ahead of pace; {pct}% ahead)"
+                ),
+                (false, None) => {
+                    "first available in list order (all eligible Agents ahead of pace)".to_string()
+                }
             },
             "onPace" => "first available in list order (on pace)".to_string(),
             "behind" => match self.reason_percent {
@@ -119,7 +264,21 @@ fn weekly_reset_at(row: &Value) -> Option<i64> {
         .and_then(|period| period["resetsAt"].as_i64())
 }
 
-fn evaluate_row(canonical_agent: &str, row: &Value, now_ms: i64) -> Option<PaceCandidate> {
+fn evaluate_row(
+    view: Option<&Value>,
+    canonical_agent: &str,
+    row: &Value,
+    now_ms: i64,
+) -> Option<PaceCandidate> {
+    if row_is_unconfirmed(view, row, now_ms) {
+        return None;
+    }
+    let weekly_period = row["periods"]
+        .as_array()
+        .and_then(|periods| periods.iter().find(|period| is_weekly_period(period)));
+    if weekly_period.is_some_and(|period| period_is_unconfirmed(period, now_ms)) {
+        return None;
+    }
     let plan = row.get("plan")?.as_object()?;
     let daily_target = plan.get("dailyTargetPercent").and_then(Value::as_f64);
     let today_used = plan.get("todayUsedPercent").and_then(Value::as_f64);
@@ -222,21 +381,34 @@ fn evaluate_row(canonical_agent: &str, row: &Value, now_ms: i64) -> Option<PaceC
         _ => None,
     };
 
-    let over_note = match (tier, over_today_percent, today_used, daily_target, ahead) {
-        (PaceTier::OverDailyTarget, Some(over), Some(used), Some(target), _) => Some(format!(
-            "{canonical_agent} is {} over today's target ({}/{}); dispatched because no other eligible Agent was available.",
-            fmt_pct(over),
-            fmt_pct(used),
-            fmt_pct(target)
-        )),
-        (PaceTier::OverDailyTarget, None, _, _, Some(a)) if a >= PACE_TOLERANCE_PERCENT => {
-            Some(format!(
-                "{canonical_agent} is {} ahead of weekly pace; dispatched because no other eligible Agent was available.",
-                fmt_pct(a)
-            ))
-        }
-        _ => None,
-    };
+    let (over_note_sole, over_note_all_ahead) =
+        match (tier, over_today_percent, today_used, daily_target, ahead) {
+            (PaceTier::OverDailyTarget, Some(over), Some(used), Some(target), _) => (
+                Some(format!(
+                    "{canonical_agent} is {} over today's target ({}/{}); dispatched because no other eligible Agent was available.",
+                    fmt_pct(over),
+                    fmt_pct(used),
+                    fmt_pct(target)
+                )),
+                Some(format!(
+                    "{canonical_agent} is {} over today's target ({}/{}); all eligible Agents are over today's target, so selected in list order.",
+                    fmt_pct(over),
+                    fmt_pct(used),
+                    fmt_pct(target)
+                )),
+            ),
+            (PaceTier::OverDailyTarget, None, _, _, Some(a)) if a >= PACE_TOLERANCE_PERCENT => (
+                Some(format!(
+                    "{canonical_agent} is {} ahead of weekly pace; dispatched because no other eligible Agent was available.",
+                    fmt_pct(a)
+                )),
+                Some(format!(
+                    "{canonical_agent} is {} ahead of weekly pace; all eligible Agents are ahead of pace, so selected in list order.",
+                    fmt_pct(a)
+                )),
+            ),
+            _ => (None, None),
+        };
 
     Some(PaceCandidate {
         tier,
@@ -247,24 +419,37 @@ fn evaluate_row(canonical_agent: &str, row: &Value, now_ms: i64) -> Option<PaceC
         reason_kind,
         reason_percent,
         status_line,
-        over_note,
+        over_note_sole,
+        over_note_all_ahead,
     })
 }
 
-/// Evaluates an Agent's best quota-paced account from a projected dispatch view.
+/// Evaluates one bound account row's quota pace.
+pub(super) fn quota_pacing_candidate_for_row(
+    view: Option<&Value>,
+    canonical_agent: &str,
+    row: &Value,
+    now_ms: i64,
+) -> PaceCandidate {
+    evaluate_row(view, canonical_agent, row, now_ms).unwrap_or_else(PaceCandidate::neutral)
+}
+
+/// Evaluates an Agent's quota pace only when a single unambiguous account row
+/// exists in the projected dispatch view. Multi-account Agents without an
+/// explicit profile account stay neutral (`unknown`).
 pub(super) fn quota_pacing_candidate(
     view: Option<&Value>,
     canonical_agent: &str,
     now_ms: i64,
 ) -> PaceCandidate {
-    let Some(rows) = view.and_then(|v| v["agents"].as_array()) else {
-        return PaceCandidate::neutral();
-    };
-    rows.iter()
-        .filter(|row| row["agent"].as_str() == Some(canonical_agent))
-        .filter_map(|row| evaluate_row(canonical_agent, row, now_ms))
-        .min_by_key(|candidate| (candidate.tier, candidate.resets_at))
-        .unwrap_or_else(PaceCandidate::neutral)
+    match resolve_profile_quota_row(view, canonical_agent) {
+        ResolvedProfileAccount::Bound { row, .. } => {
+            quota_pacing_candidate_for_row(view, canonical_agent, row, now_ms)
+        }
+        ResolvedProfileAccount::Ambiguous | ResolvedProfileAccount::Missing => {
+            PaceCandidate::neutral()
+        }
+    }
 }
 
 /// Builds the effective dispatch order preview with structured reason codes so
@@ -280,17 +465,21 @@ pub(super) fn build_dispatch_order_preview(
         .enumerate()
         .map(|(index, entry)| {
             let canonical = canonical_agent_id(&entry.agent);
-            let exhausted = canonical.is_some_and(|agent| {
-                view.is_some_and(|v| {
-                    matches!(
-                        agent_quota_verdict(v, agent),
-                        QuotaVerdict::Exhausted { .. }
-                    )
-                })
-            });
-            let candidate = canonical
-                .map(|agent| quota_pacing_candidate(view, agent, now_ms))
-                .unwrap_or_else(PaceCandidate::neutral);
+            let (candidate, exhausted) = match canonical {
+                Some(agent) => match resolve_profile_quota_row(view, agent) {
+                    ResolvedProfileAccount::Bound { row, .. } => (
+                        quota_pacing_candidate_for_row(view, agent, row, now_ms),
+                        matches!(
+                            row_verdict_at(view, row, now_ms),
+                            QuotaVerdict::Exhausted { .. }
+                        ),
+                    ),
+                    ResolvedProfileAccount::Ambiguous | ResolvedProfileAccount::Missing => {
+                        (PaceCandidate::neutral(), false)
+                    }
+                },
+                None => (PaceCandidate::neutral(), false),
+            };
             (index, entry, candidate, exhausted)
         })
         .collect();
@@ -337,7 +526,7 @@ pub(super) fn overview_quota_pacing_line(view: &Value, now_ms: i64) -> Option<St
         let Some(agent) = row["agent"].as_str() else {
             continue;
         };
-        let Some(candidate) = evaluate_row(agent, row, now_ms) else {
+        let Some(candidate) = evaluate_row(Some(view), agent, row, now_ms) else {
             continue;
         };
         if candidate.status_line.is_none() {
@@ -409,9 +598,37 @@ fn compact_reason_text(candidate: &PaceCandidate, exhausted: bool, in_list: bool
     }
 }
 
+fn latest_blocking_reset(row: &Value, now_ms: i64) -> Option<i64> {
+    row["periods"].as_array().and_then(|periods| {
+        periods
+            .iter()
+            .filter(|p| {
+                p.get("scope").and_then(Value::as_str).unwrap_or("blocking") == "blocking"
+                    && p["exhausted"] == true
+            })
+            .filter_map(|p| p["resetsAt"].as_i64())
+            .filter(|at| *at > now_ms)
+            .max()
+    })
+}
+
+fn earliest_blocking_runout(row: &Value) -> Option<i64> {
+    row["periods"].as_array().and_then(|periods| {
+        periods
+            .iter()
+            .filter(|p| {
+                p.get("scope").and_then(Value::as_str).unwrap_or("blocking") == "blocking"
+                    && p["pace"]["runsOutBeforeReset"] == true
+            })
+            .filter_map(|p| p["pace"]["estimatedRemainingMs"].as_i64())
+            .min()
+    })
+}
+
 /// Projects the full dispatch quota view into a compact one-line-per-Agent
 /// summary for Bot/Agent callers. Unavailable or not-installed Agents are
-/// merged into a single line.
+/// merged into a single line. Every field on a line comes from one consistent
+/// account row.
 pub(super) fn compact_quota_view(
     view: &Value,
     mode: DispatchOrderMode,
@@ -427,110 +644,169 @@ pub(super) fn compact_quota_view(
             acc
         });
 
-    let mut unavailable = std::collections::BTreeSet::new();
-    let mut readable: Vec<(String, bool, usize, PaceCandidate, String, String, String)> =
-        Vec::new();
-    let mut seen_readable = std::collections::BTreeSet::new();
-
+    let mut grouped: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
     if let Some(rows) = view["agents"].as_array() {
         for row in rows {
-            let Some(agent) = row["agent"].as_str() else {
-                continue;
-            };
-            let verdict = agent_quota_verdict(view, agent);
-            let row_exhausted = matches!(verdict, QuotaVerdict::Exhausted { .. })
-                || row["verdict"].as_str() == Some("exhausted");
-            let status_ok = row["status"].as_str() == Some("ok");
-            let has_periods = row["periods"]
-                .as_array()
-                .is_some_and(|periods| !periods.is_empty());
-            // Exhausted Agents with a valid reading (e.g. Devin, Grok) keep
-            // their own line showing reset time instead of being folded into
-            // unavailable/not installed.
-            if (!status_ok || !has_periods) && !row_exhausted {
-                unavailable.insert(agent.to_string());
-                continue;
+            if let Some(agent) = row["agent"].as_str() {
+                grouped.entry(agent).or_default().push(row);
             }
-            if !seen_readable.insert(agent.to_string()) {
-                continue;
-            }
-            let exhausted = row_exhausted;
-            let verdict_label = match verdict {
-                QuotaVerdict::Available { .. } => "ok",
-                QuotaVerdict::Exhausted { .. } => "blocked",
-                QuotaVerdict::Unknown { .. } if exhausted => "blocked",
-                QuotaVerdict::Unknown { .. } => "unknown",
-            };
-            let candidate = quota_pacing_candidate(Some(view), agent, now_ms);
-            let plan = row.get("plan").and_then(Value::as_object);
-            let today = match (
-                plan.and_then(|p| p.get("todayUsedPercent"))
-                    .and_then(Value::as_f64),
-                plan.and_then(|p| p.get("todayLeftPercent"))
-                    .and_then(Value::as_f64),
-                plan.and_then(|p| p.get("dailyTargetPercent"))
-                    .and_then(Value::as_f64),
-            ) {
-                (Some(_), Some(_), Some(_)) if candidate.over_today_percent.is_some() => {
-                    format!(
-                        "today 0% left (+{} over)",
-                        fmt_pct(candidate.over_today_percent.unwrap_or_default())
-                    )
-                }
-                (Some(_), Some(left), _) => format!("today {} left", fmt_pct(left)),
-                (_, _, Some(target)) => format!("target {}/day", fmt_pct(target)),
-                _ => "today unknown".to_string(),
-            };
-            let soonest_period = row["periods"].as_array().and_then(|periods| {
-                periods
-                    .iter()
-                    .find(|p| p["pace"]["runsOutBeforeReset"] == true)
-                    .or_else(|| periods.iter().find(|p| is_weekly_period(p)))
-                    .or_else(|| periods.first())
-            });
-            let horizon = if exhausted {
-                let reset_at = soonest_period
-                    .and_then(|p| p["resetsAt"].as_i64())
-                    .or_else(|| row["resetsAt"].as_i64())
-                    .or(match verdict {
-                        QuotaVerdict::Exhausted { resets_at } => resets_at,
-                        _ => None,
-                    })
-                    .filter(|at| *at > now_ms);
-                match reset_at {
-                    Some(at) => format!("resets in {}", fmt_span_ms(at - now_ms)),
-                    None => "reset unknown".to_string(),
-                }
-            } else if let Some(ms) = soonest_period
-                .filter(|p| p["pace"]["runsOutBeforeReset"] == true)
-                .and_then(|p| p["pace"]["estimatedRemainingMs"].as_i64())
-            {
-                format!("runs out in {}", fmt_span_ms(ms))
-            } else if soonest_period.is_some_and(|p| p["rolling"] == true) {
-                "rolling quota".to_string()
-            } else if let Some(at) = soonest_period
-                .and_then(|p| p["resetsAt"].as_i64())
-                .filter(|at| *at > now_ms)
-            {
-                format!("resets in {}", fmt_span_ms(at - now_ms))
-            } else {
-                "reset unknown".to_string()
-            };
-            let pos = list_pos.get(agent).copied().unwrap_or(usize::MAX);
-            readable.push((
-                agent.to_string(),
-                exhausted,
-                pos,
-                candidate,
-                verdict_label.to_string(),
-                today,
-                horizon,
-            ));
         }
     }
 
-    // Do not list an agent as unavailable if another account row of it is ok.
-    unavailable.retain(|agent| !seen_readable.contains(agent));
+    let mut unavailable = std::collections::BTreeSet::new();
+    let mut readable: Vec<(String, bool, usize, PaceCandidate, String, String, String)> =
+        Vec::new();
+
+    for (agent, rows) in grouped {
+        let verdict = agent_verdict_at(view, agent, now_ms);
+        let row_is_readable = |row: &&Value| {
+            row["status"].as_str() == Some("ok")
+                && row["periods"]
+                    .as_array()
+                    .is_some_and(|periods| !periods.is_empty())
+        };
+        let row_is_exhausted = |row: &&Value| {
+            matches!(
+                row_verdict_at(Some(view), row, now_ms),
+                QuotaVerdict::Exhausted { .. }
+            ) || row["verdict"].as_str() == Some("exhausted")
+        };
+
+        // Pick one consistent representative row matching the overall verdict.
+        let chosen: Option<(&Value, bool, PaceCandidate)> = match &verdict {
+            QuotaVerdict::Available { .. } => rows
+                .iter()
+                .filter(|r| {
+                    matches!(
+                        row_verdict_at(Some(view), r, now_ms),
+                        QuotaVerdict::Available { .. }
+                    )
+                })
+                .map(|r| {
+                    let candidate = quota_pacing_candidate_for_row(Some(view), agent, r, now_ms);
+                    (*r, false, candidate)
+                })
+                .min_by_key(|(_, _, candidate)| (candidate.tier, candidate.resets_at)),
+            QuotaVerdict::Exhausted { resets_at } => rows
+                .iter()
+                .filter(|r| row_is_exhausted(r))
+                .find(|r| r["resetsAt"].as_i64() == *resets_at)
+                .or_else(|| rows.iter().find(|r| row_is_exhausted(r)))
+                .map(|r| (*r, true, PaceCandidate::neutral())),
+            QuotaVerdict::Unknown { .. } => {
+                // Keep exhausted Agents with a reading (e.g. Devin, Grok) on
+                // their own line instead of folding into unavailable/not installed.
+                if let Some(r) = rows.iter().find(|r| row_is_exhausted(r)) {
+                    let has_available = rows.iter().any(|other| {
+                        matches!(
+                            row_verdict_at(Some(view), other, now_ms),
+                            QuotaVerdict::Available { .. }
+                        )
+                    });
+                    if has_available {
+                        rows.iter()
+                            .filter(|other| row_is_readable(other))
+                            .map(|other| {
+                                let candidate = quota_pacing_candidate_for_row(
+                                    Some(view),
+                                    agent,
+                                    other,
+                                    now_ms,
+                                );
+                                (*other, false, candidate)
+                            })
+                            .min_by_key(|(_, _, candidate)| (candidate.tier, candidate.resets_at))
+                    } else {
+                        Some((*r, true, PaceCandidate::neutral()))
+                    }
+                } else {
+                    rows.iter()
+                        .filter(|r| row_is_readable(r))
+                        .map(|r| {
+                            let candidate =
+                                quota_pacing_candidate_for_row(Some(view), agent, r, now_ms);
+                            (*r, false, candidate)
+                        })
+                        .min_by_key(|(_, _, candidate)| (candidate.tier, candidate.resets_at))
+                }
+            }
+        };
+
+        let Some((row, exhausted, candidate)) = chosen else {
+            unavailable.insert(agent.to_string());
+            continue;
+        };
+
+        let verdict_label = match verdict {
+            QuotaVerdict::Available { .. } => "ok",
+            QuotaVerdict::Exhausted { .. } => "blocked",
+            QuotaVerdict::Unknown { .. } if exhausted => "blocked",
+            QuotaVerdict::Unknown { .. } => "unknown",
+        };
+        let plan = if row_is_unconfirmed(Some(view), row, now_ms) {
+            None
+        } else {
+            row.get("plan").and_then(Value::as_object)
+        };
+        let today = match (
+            plan.and_then(|p| p.get("todayUsedPercent"))
+                .and_then(Value::as_f64),
+            plan.and_then(|p| p.get("todayLeftPercent"))
+                .and_then(Value::as_f64),
+            plan.and_then(|p| p.get("dailyTargetPercent"))
+                .and_then(Value::as_f64),
+        ) {
+            (Some(_), Some(_), Some(_)) if candidate.over_today_percent.is_some() => {
+                format!(
+                    "today 0% left (+{} over)",
+                    fmt_pct(candidate.over_today_percent.unwrap_or_default())
+                )
+            }
+            (Some(_), Some(left), _) => format!("today {} left", fmt_pct(left)),
+            (_, _, Some(target)) => format!("target {}/day", fmt_pct(target)),
+            _ => "today unknown".to_string(),
+        };
+        let primary_period = row["periods"].as_array().and_then(|periods| {
+            periods
+                .iter()
+                .find(|p| is_weekly_period(p))
+                .or_else(|| periods.first())
+        });
+        let horizon = if exhausted {
+            let reset_at = match verdict {
+                QuotaVerdict::Exhausted { resets_at } => resets_at,
+                _ => None,
+            }
+            .or_else(|| latest_blocking_reset(row, now_ms))
+            .or_else(|| row["resetsAt"].as_i64())
+            .filter(|at| *at > now_ms);
+            match reset_at {
+                Some(at) => format!("resets in {}", fmt_span_ms(at - now_ms)),
+                None => "reset unknown".to_string(),
+            }
+        } else if let Some(ms) = earliest_blocking_runout(row) {
+            format!("runs out in {}", fmt_span_ms(ms))
+        } else if primary_period.is_some_and(|p| p["rolling"] == true) {
+            "rolling quota".to_string()
+        } else if let Some(at) = primary_period
+            .and_then(|p| p["resetsAt"].as_i64())
+            .filter(|at| *at > now_ms)
+        {
+            format!("resets in {}", fmt_span_ms(at - now_ms))
+        } else {
+            "reset unknown".to_string()
+        };
+        let pos = list_pos.get(agent).copied().unwrap_or(usize::MAX);
+        readable.push((
+            agent.to_string(),
+            exhausted,
+            pos,
+            candidate,
+            verdict_label.to_string(),
+            today,
+            horizon,
+        ));
+    }
 
     readable.sort_by(|a, b| {
         let key_a = if mode == DispatchOrderMode::Auto {
@@ -688,10 +964,13 @@ mod tests {
             Some("codex: 24%/20% today (+4% over)")
         );
         assert!(codex
-            .over_note
-            .as_deref()
+            .over_note_for(1)
             .unwrap()
             .contains("4% over today's target"));
+        assert!(codex
+            .over_note_for(2)
+            .unwrap()
+            .contains("all eligible Agents are over today's target"));
     }
 
     #[test]
@@ -724,10 +1003,13 @@ mod tests {
         assert_eq!(codex.reason_kind, "ahead");
         assert_eq!(codex.reason_percent, Some(18));
         assert!(codex
-            .selection_reason(DispatchOrderMode::Auto)
-            .contains("18% ahead of pace"));
+            .selection_reason(DispatchOrderMode::Auto, 1)
+            .contains("only eligible Agent available (18% ahead of pace)"));
+        assert!(codex
+            .selection_reason(DispatchOrderMode::Auto, 2)
+            .contains("all eligible Agents ahead of pace; 18% ahead"));
         assert_eq!(
-            codex.selection_reason(DispatchOrderMode::Manual),
+            codex.selection_reason(DispatchOrderMode::Manual, 2),
             "first available in manual list order"
         );
     }
@@ -816,5 +1098,135 @@ mod tests {
             .starts_with("#2 grok: blocked | "));
         assert!(lines[1].as_str().unwrap().contains("resets in 12h"));
         assert_eq!(compact["unavailable"], "unavailable/not installed: fx");
+    }
+
+    #[test]
+    fn ambiguous_accounts_and_unconfirmed_readings_stay_unknown() {
+        let multi = json!({
+            "agents": [
+                agent_row("codex", 10, 20.0, Some(2.0), -18.0),
+                agent_row("codex", 100, 20.0, Some(30.0), 30.0),
+            ]
+        });
+        assert!(matches!(
+            resolve_profile_quota_row(Some(&multi), "codex"),
+            ResolvedProfileAccount::Ambiguous
+        ));
+        assert_eq!(
+            quota_pacing_candidate(Some(&multi), "codex", NOW),
+            PaceCandidate::neutral()
+        );
+
+        let stale = json!({
+            "stale": true,
+            "agents": [agent_row("codex", 24, 20.0, Some(2.0), -18.0)]
+        });
+        assert_eq!(
+            quota_pacing_candidate(Some(&stale), "codex", NOW),
+            PaceCandidate::neutral()
+        );
+
+        let pending = json!({
+            "agents": [{
+                "agent": "codex",
+                "status": "ok",
+                "periods": [{
+                    "label": "Weekly",
+                    "scope": "blocking",
+                    "remainingPercent": 0.0,
+                    "usedPercent": 100.0,
+                    "resetsAt": NOW + 24 * HOUR_MS,
+                    "readingPending": true
+                }],
+                "plan": {"dailyTargetPercent": 20.0, "todayUsedPercent": 2.0, "aheadPercent": -18.0}
+            }]
+        });
+        assert!(matches!(
+            row_verdict_at(Some(&pending), &pending["agents"][0], NOW),
+            QuotaVerdict::Unknown { .. }
+        ));
+        assert_eq!(
+            quota_pacing_candidate(Some(&pending), "codex", NOW),
+            PaceCandidate::neutral()
+        );
+
+        let past_reset = json!({
+            "agents": [{
+                "agent": "codex",
+                "status": "ok",
+                "periods": [{
+                    "label": "Weekly",
+                    "scope": "blocking",
+                    "remainingPercent": 0.0,
+                    "usedPercent": 100.0,
+                    "resetsAt": NOW - 1000
+                }],
+                "plan": {"dailyTargetPercent": 20.0, "todayUsedPercent": 25.0, "aheadPercent": 20.0}
+            }]
+        });
+        assert!(matches!(
+            row_verdict_at(Some(&past_reset), &past_reset["agents"][0], NOW),
+            QuotaVerdict::Unknown { .. }
+        ));
+        assert_eq!(
+            quota_pacing_candidate(Some(&past_reset), "codex", NOW),
+            PaceCandidate::neutral()
+        );
+    }
+
+    #[test]
+    fn compact_view_uses_one_consistent_row_and_earliest_runout() {
+        let view = json!({
+            "fromCache": true,
+            "stale": false,
+            "agents": [
+                {
+                    "agent": "claude",
+                    "account": "one",
+                    "status": "ok",
+                    "verdict": "exhausted",
+                    "resetsAt": NOW + 3 * HOUR_MS,
+                    "periods": [{
+                        "label": "Weekly",
+                        "scope": "blocking",
+                        "usedPercent": 100.0,
+                        "remainingPercent": 0.0,
+                        "exhausted": true,
+                        "resetsAt": NOW + 3 * HOUR_MS
+                    }]
+                },
+                {
+                    "agent": "claude",
+                    "account": "two",
+                    "status": "ok",
+                    "verdict": "available",
+                    "periods": [
+                        {
+                            "label": "Weekly",
+                            "scope": "blocking",
+                            "usedPercent": 40.0,
+                            "remainingPercent": 60.0,
+                            "resetsAt": NOW + 96 * HOUR_MS,
+                            "pace": {"runsOutBeforeReset": true, "estimatedRemainingMs": 20 * HOUR_MS}
+                        },
+                        {
+                            "label": "5h",
+                            "scope": "blocking",
+                            "usedPercent": 80.0,
+                            "remainingPercent": 20.0,
+                            "resetsAt": NOW + 4 * HOUR_MS,
+                            "pace": {"runsOutBeforeReset": true, "estimatedRemainingMs": 2 * HOUR_MS}
+                        }
+                    ],
+                    "plan": {"dailyTargetPercent": 15.0, "todayUsedPercent": 5.0, "todayLeftPercent": 10.0, "aheadPercent": -10.0}
+                }
+            ]
+        });
+        let compact = compact_quota_view(&view, DispatchOrderMode::Auto, &[], NOW);
+        let line = compact["agents"][0].as_str().unwrap();
+        assert!(line.contains("claude: ok"), "{line}");
+        assert!(line.contains("today 10% left"), "{line}");
+        assert!(line.contains("runs out in 2h"), "{line}");
+        assert!(!line.contains("resets in 3h"), "{line}");
     }
 }

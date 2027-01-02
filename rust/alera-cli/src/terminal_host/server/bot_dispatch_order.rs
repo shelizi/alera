@@ -1,10 +1,13 @@
 //! Selects a dispatch target from the saved `agents.dispatchOrder` list when
 //! `alera.propose_worker` omits `profileId`.
-use super::bot_quota_pacing::quota_pacing_candidate;
+use super::bot_quota_pacing::{
+    quota_pacing_candidate_for_row, resolve_profile_quota_row, row_verdict_at, PaceCandidate,
+    ResolvedProfileAccount,
+};
 use super::dispatch_profiles::{dispatch_profile, is_saved};
 use super::room_requests::parse;
 use super::ServerActor;
-use crate::agent_quota::{agent_quota_verdict, QuotaVerdict};
+use crate::agent_quota::QuotaVerdict;
 use crate::management_actions::{DispatchRequest, WorkerChoice};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::agent_descriptor::canonical_agent_id;
@@ -23,14 +26,6 @@ pub(super) fn exhausted_quota_reason(resets_at: Option<i64>) -> String {
     match resets_at.and_then(chrono::DateTime::from_timestamp_millis) {
         Some(at) => format!("quota exhausted (resets at {})", at.to_rfc3339()),
         None => "quota exhausted".into(),
-    }
-}
-
-fn quota_exhausted_reason_from_view(view: Option<&Value>, canonical_agent: &str) -> Option<String> {
-    let view = view?;
-    match agent_quota_verdict(view, canonical_agent) {
-        QuotaVerdict::Exhausted { resets_at } => Some(exhausted_quota_reason(resets_at)),
-        QuotaVerdict::Available { .. } | QuotaVerdict::Unknown { .. } => None,
     }
 }
 
@@ -360,11 +355,18 @@ impl ServerActor {
         } else {
             self.cached_quota_view().await.ok()
         };
-        let order_mode = self
-            .runtime_store
-            .bot_dispatch_order_mode()
-            .await
-            .unwrap_or_default();
+        let (order_mode, mode_note) = match self.runtime_store.bot_dispatch_order_mode().await {
+            Ok(mode) => (mode, None),
+            Err(error) => {
+                tracing::warn!(
+                    "dispatch order mode could not be read; keeping list order: {error}"
+                );
+                (
+                    DispatchOrderMode::Manual,
+                    Some("dispatch order mode could not be read; kept list order"),
+                )
+            }
+        };
         let pacing_on = order_mode == DispatchOrderMode::Auto && request.user_message_id.is_none();
         let now_ms = chrono::Utc::now().timestamp_millis();
         let mut skipped = Vec::new();
@@ -414,9 +416,20 @@ impl ServerActor {
                 summary.push(format!("{}: {reason}", entry_label(entry)));
                 continue;
             };
+            let account_binding = resolve_profile_quota_row(cached_quota.as_ref(), canonical);
             let quota_reason = match &self.rooms.quota_lookup {
                 Some(lookup) => lookup.exhausted_reason(canonical),
-                None => quota_exhausted_reason_from_view(cached_quota.as_ref(), canonical),
+                None => match account_binding {
+                    ResolvedProfileAccount::Bound { row, .. } => {
+                        match row_verdict_at(cached_quota.as_ref(), row, now_ms) {
+                            QuotaVerdict::Exhausted { resets_at } => {
+                                Some(exhausted_quota_reason(resets_at))
+                            }
+                            QuotaVerdict::Available { .. } | QuotaVerdict::Unknown { .. } => None,
+                        }
+                    }
+                    ResolvedProfileAccount::Ambiguous | ResolvedProfileAccount::Missing => None,
+                },
             };
             if let Some(reason) = quota_reason {
                 skipped.push(skipped_json(entry, &reason));
@@ -455,12 +468,19 @@ impl ServerActor {
             if let Some(effort) = &effective_choice.effort {
                 selected["effort"] = json!(effort);
             }
-            let pace = quota_pacing_candidate(cached_quota.as_ref(), canonical, now_ms);
+            let pace = match account_binding {
+                ResolvedProfileAccount::Bound { row, .. } => {
+                    quota_pacing_candidate_for_row(cached_quota.as_ref(), canonical, row, now_ms)
+                }
+                ResolvedProfileAccount::Ambiguous | ResolvedProfileAccount::Missing => {
+                    PaceCandidate::neutral()
+                }
+            };
             if !pacing_on {
                 let reason = if request.user_message_id.is_some() {
                     "user-named Agent".to_string()
                 } else {
-                    pace.selection_reason(order_mode)
+                    pace.selection_reason(order_mode, 1)
                 };
                 let mut receipt = json!({
                     "fromOrder": true,
@@ -469,6 +489,9 @@ impl ServerActor {
                     "selected": selected,
                     "skipped": skipped,
                 });
+                if let Some(note) = mode_note {
+                    receipt["modeNote"] = json!(note);
+                }
                 if let Some(line) = pace.status_line {
                     receipt["quotaStatus"] = json!(line);
                 }
@@ -476,6 +499,7 @@ impl ServerActor {
             }
             candidates.push((index, profile, effective_choice, model_note, selected, pace));
         }
+        let eligible_count = candidates.len();
         if let Some((_, profile, effective_choice, model_note, selected, pace)) = candidates
             .into_iter()
             .min_by_key(|(index, _, _, _, _, pace)| pace.sort_key(*index))
@@ -483,14 +507,17 @@ impl ServerActor {
             let mut receipt = json!({
                 "fromOrder": true,
                 "mode": order_mode.as_str(),
-                "reason": pace.selection_reason(order_mode),
+                "reason": pace.selection_reason(order_mode, eligible_count),
                 "selected": selected,
                 "skipped": skipped,
             });
+            if let Some(note) = mode_note {
+                receipt["modeNote"] = json!(note);
+            }
             if let Some(line) = pace.status_line {
                 receipt["quotaStatus"] = json!(line);
             }
-            if let Some(note) = pace.over_note {
+            if let Some(note) = pace.over_note_for(eligible_count) {
                 receipt["quotaPacingNote"] = json!(note);
             }
             return Ok((profile, effective_choice, model_note, receipt));
