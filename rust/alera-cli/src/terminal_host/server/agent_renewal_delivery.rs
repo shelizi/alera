@@ -5,6 +5,7 @@
 //! because only that proves that the conversation is new.
 use super::agent_cache_reading::CacheSource;
 use super::agent_renewal::{facts_of_cache, unfinished, Pending, Renewed};
+use super::agent_renewal_launch::apply_choice;
 use super::agent_title_state::AgentTitleState;
 use super::bot_quota_recovery::format_git_handover_summary;
 use super::lead_fresh_brief::{assemble, excerpt, quoted, Part};
@@ -24,7 +25,10 @@ use alera_core::runtime::{
 use anyhow::Result;
 use chrono::{Duration, Utc};
 use serde_json::{json, Value};
+use std::path::Path;
+use std::time::{Duration as StdDuration, SystemTime};
 
+const HANDOVERS_KEPT_FOR: StdDuration = StdDuration::from_secs(30 * 24 * 60 * 60);
 /// How long `/clear` may take until the Agent says that it began anew.
 const CONFIRM_WITHIN: i64 = 60;
 const MAX_BRIEF: usize = 2000;
@@ -51,6 +55,37 @@ fn why(reason: &str, tokens: Option<u64>) -> String {
         "compactions" => format!("it was compacted too often{size}"),
         "jobs" => format!("it already did many jobs{size}"),
         _ => format!("it was open for a long time{size}"),
+    }
+}
+
+/// The handovers of earlier renewals are only read soon after they are
+/// written, so old ones are cleared when a new one comes.
+fn remove_old_handovers(folder: &Path, now: SystemTime) {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) => {
+            tracing::warn!("the old handovers of Agents were not listed: {error}");
+            return;
+        }
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|extension| extension != "md") {
+            continue;
+        }
+        let old = entry.metadata().is_ok_and(|found| {
+            found.is_file()
+                && found.modified().is_ok_and(|at| {
+                    now.duration_since(at)
+                        .is_ok_and(|age| age > HANDOVERS_KEPT_FOR)
+                })
+        });
+        if !old {
+            continue;
+        }
+        if let Err(error) = std::fs::remove_file(&path) {
+            tracing::warn!("an old handover of an Agent was not removed: {error}");
+        }
     }
 }
 
@@ -139,7 +174,10 @@ impl ServerActor {
             tokio::fs::create_dir_all(&folder).await?;
             tokio::fs::write(&file, full).await
         };
-        let older = match written.await {
+        let written = written.await;
+        let swept = folder.clone();
+        tokio::task::spawn_blocking(move || remove_old_handovers(&swept, SystemTime::now()));
+        let older = match written {
             Ok(()) => format!("Earlier tasks and reports in full: {}", file.display()),
             Err(error) => {
                 tracing::warn!("the earlier reports of an Agent were not written: {error}");
@@ -218,6 +256,8 @@ impl ServerActor {
                         tokens: pending.tokens,
                         at: now,
                         handover: pending.handover,
+                        // The same process goes on, with what it had.
+                        launch_note: None,
                     },
                 );
                 self.keep_renewals(&all).await?;
@@ -331,6 +371,7 @@ impl ServerActor {
             tokens,
             at: now,
             handover,
+            launch_note: None,
         };
         self.start_again(message, item, &tab, renewed).await?;
         Ok(true)
@@ -365,7 +406,7 @@ impl ServerActor {
         message: &RoomMessage,
         item: &BotAssignment,
         tab: &WorkspaceTabRecord,
-        renewed: Renewed,
+        mut renewed: Renewed,
     ) -> Result<()> {
         let store = self.runtime_store.clone();
         let files = self.files_of(&message.id).await?;
@@ -374,7 +415,9 @@ impl ServerActor {
             renewed.handover,
             with_files(&message.text, &files)
         );
-        let fresh = for_a_new_conversation(tab, &prompt)?;
+        let mut fresh = for_a_new_conversation(tab, &prompt)?;
+        let choice = self.current_choice(tab).await?;
+        renewed.launch_note = apply_choice(&mut fresh, &choice);
         // From here on a Host that is replaced leaves the message as unknown.
         if !store
             .change_room_delivery(&message.id, RoomDeliveryEvent::Taken.change().problem(None))
@@ -433,10 +476,15 @@ impl ServerActor {
         let all = self.renewals().await.ok()?;
         let kept = all.tabs.get(tab?)?;
         if let Some(renewed) = kept.renewed.as_ref().filter(|it| it.message == message) {
-            return Some(format!(
+            let mut note = format!(
                 "A new conversation was started in the same tab first, because {}; the Host added the handover.",
                 why(&renewed.reason, renewed.tokens)
-            ));
+            );
+            if let Some(more) = &renewed.launch_note {
+                note.push(' ');
+                note.push_str(more);
+            }
+            return Some(note);
         }
         let pending = kept.pending.as_ref().filter(|it| it.message == message)?;
         Some(format!(

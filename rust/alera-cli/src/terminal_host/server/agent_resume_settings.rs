@@ -128,7 +128,7 @@ pub(super) fn apply_resume_settings(
     }
 }
 
-fn insert_before_separator(args: &mut Vec<String>, tokens: Vec<String>) {
+pub(super) fn insert_before_separator(args: &mut Vec<String>, tokens: Vec<String>) {
     let at = args
         .iter()
         .position(|arg| arg == "--")
@@ -136,7 +136,7 @@ fn insert_before_separator(args: &mut Vec<String>, tokens: Vec<String>) {
     args.splice(at..at, tokens);
 }
 
-fn remove_option(args: &mut Vec<String>, names: &[&str], config_key: Option<&str>) {
+pub(super) fn remove_option(args: &mut Vec<String>, names: &[&str], config_key: Option<&str>) {
     let matches_value = |value: &str| {
         config_key.is_none_or(|key| {
             value

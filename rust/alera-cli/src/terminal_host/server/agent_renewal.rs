@@ -110,6 +110,9 @@ pub(super) struct Renewed {
     pub(super) at: DateTime<Utc>,
     /// Goes before the words of this message.
     pub(super) handover: String,
+    /// What of the model and thinking level could not be carried over.
+    #[serde(default)]
+    pub(super) launch_note: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -123,6 +126,8 @@ pub(super) struct TabRenewal {
     pub(super) failures: u32,
     pub(super) retry_after: Option<DateTime<Utc>>,
     pub(super) failure: Option<String>,
+    /// The thinking level last switched to in the Terminal.
+    pub(super) effort: Option<String>,
 }
 
 impl TabRenewal {
@@ -141,6 +146,7 @@ impl TabRenewal {
         *self = Self {
             since: Some(now),
             renewed: Some(renewed),
+            effort: self.effort.take(),
             ..Self::default()
         };
     }

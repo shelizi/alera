@@ -29,6 +29,7 @@ mod agent_profile_launch_requests;
 mod agent_prompt_composition;
 mod agent_renewal;
 mod agent_renewal_delivery;
+mod agent_renewal_launch;
 mod agent_report_summary;
 mod agent_resume_settings;
 mod agent_screen;
