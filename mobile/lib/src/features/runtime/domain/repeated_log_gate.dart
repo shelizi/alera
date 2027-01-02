@@ -2,8 +2,8 @@
 class RepeatedLogGate {
   RepeatedLogGate({
     this.window = const Duration(minutes: 1),
-    DateTime Function() now = DateTime.now,
-  }) : _now = now;
+    this._now = DateTime.now,
+  });
 
   final Duration window;
   final DateTime Function() _now;
