@@ -373,6 +373,11 @@ impl NativeManagementPanel {
                 Some(div().flex().child(shown))
             }))
             .children(
+                self.renewal_notes(item.renewal.as_ref())
+                    .into_iter()
+                    .map(|note| muted().child(note)),
+            )
+            .children(
                 item.from
                     .as_ref()
                     .map(|name| muted().child(self.tf("From {name}", &[("name", name)]))),

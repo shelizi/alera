@@ -99,6 +99,7 @@ pub mod lead_settings_review;
 pub mod local_agent_detection;
 pub mod managed_agent_profile;
 pub mod managed_choice_discovery;
+pub mod management_agent_renewal;
 pub mod management_bot_chats;
 pub mod management_bot_schedules;
 pub mod management_bot_tabs;

@@ -116,6 +116,7 @@ mod rooms_drops;
 mod rooms_entry;
 mod rooms_file_links;
 mod rooms_folded;
+mod rooms_agent_renewal;
 mod rooms_fresh_chat;
 mod rooms_handoff;
 mod rooms_kept;

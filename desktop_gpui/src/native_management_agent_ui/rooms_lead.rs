@@ -1024,6 +1024,7 @@ impl NativeManagementPanel {
                     }))
             }))
             .children(checks)
+            .children(self.agent_renewal_settings(cx))
             .children(self.fresh_chat_settings(cx))
     }
 }

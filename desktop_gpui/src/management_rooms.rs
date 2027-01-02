@@ -1,4 +1,5 @@
 //! The group chat, as the Host reports it. A project only filters it.
+use crate::management_agent_renewal::RenewalSettings;
 use crate::management_bot_work::{Assignment, AssignmentState};
 use crate::management_cache::{Cache, KeepWarm};
 use crate::management_center::{ManagementAttachment, ManagementFileChange};
@@ -412,6 +413,8 @@ pub struct RoomLead {
     pub cache: Option<Cache>,
     /// None for an older Host.
     pub fresh_chat: Option<FreshChat>,
+    /// None for an older Host.
+    pub agent_renewal: Option<RenewalSettings>,
 }
 
 impl RoomLead {
@@ -438,6 +441,7 @@ impl RoomLead {
             approval: value["approval"].clone(),
             cache: Cache::read(&value["cache"]),
             fresh_chat: FreshChat::read(&value["freshChat"]),
+            agent_renewal: RenewalSettings::read(&value["agentRenewal"]),
         })
     }
 }
