@@ -1,9 +1,9 @@
 #![cfg(test)]
 
+use super::super::bot_worker_dispatch_tests::Fixture;
 use super::super::bot_worker_tracking_tests::{hook, working};
 use super::{for_a_new_conversation, CANNOT, NOT_CONFIRMED, WAITS_CLEAR, WAITS_DRAFT};
 use crate::agent_status::AgentHookEvent;
-use crate::terminal_host::server::actor_test_harness::Fixture;
 use crate::terminal_host::server::agent_title_state::AgentTitleState;
 use alera_core::runtime::{
     BotAssignmentAccepter, BotAssignmentEvent, RoomDelivery, RoomMessage, WorkspaceTabRecord,
