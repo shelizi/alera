@@ -231,7 +231,7 @@ pub(super) async fn look(
             saved.await.map_err(stored)?;
             let _ = store.save_peer_target_features(account, id, key, &[]).await;
             let state = if state == "new" {
-                "waiting"
+                unanswered_state(target.confirmed_at, Utc::now())
             } else {
                 "keyChanged"
             };
@@ -246,6 +246,16 @@ pub(super) async fn look(
         Err(error) => (error.to_string(), target.catalog.clone(), target.catalog_at),
     };
     Ok(json!({"runtimeId":id,"state":state,"catalog":catalog,"catalogAt":at}))
+}
+
+/// A computer that still does not know this one: the request is open for a
+/// short time only, and it started before it was confirmed here.
+fn unanswered_state(confirmed_at: DateTime<Utc>, now: DateTime<Utc>) -> &'static str {
+    let open_for = crate::terminal_host::peer_access::pairing::LIFETIME;
+    match now.signed_duration_since(confirmed_at).to_std() {
+        Ok(age) if age > open_for => "pairingExpired",
+        _ => "waiting",
+    }
 }
 
 /// The other computers of the account and what is known of them.
@@ -1227,5 +1237,18 @@ mod confirm_audit_tests {
         assert_eq!(status["activeWorkAction"], "asked");
         assert_eq!(status["activeWork"].as_array().unwrap().len(), 1);
         assert_eq!(status["activeWork"][0]["assignmentId"], task_a);
+    }
+}
+
+#[cfg(test)]
+mod unanswered_state_tests {
+    use super::*;
+
+    #[test]
+    fn a_request_without_an_answer_expires() {
+        let now = Utc::now();
+        let ago = |minutes| now - chrono::Duration::minutes(minutes);
+        assert_eq!(unanswered_state(ago(4), now), "waiting");
+        assert_eq!(unanswered_state(ago(6), now), "pairingExpired");
     }
 }

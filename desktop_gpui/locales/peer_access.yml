@@ -885,3 +885,13 @@ _version: 2
   zh-TW: "收合"
   zh-CN: "收起"
   ja: "隠す"
+"Request Expired":
+  en: "Request Expired"
+  zh-TW: "請求已過期"
+  zh-CN: "请求已过期"
+  ja: "リクエストは期限切れ"
+"It was not approved in time. Connect again and approve it on that computer.":
+  en: "It was not approved in time. Connect again and approve it on that computer."
+  zh-TW: "對方沒有在時間內批准。請重新連線，並在那台電腦上批准。"
+  zh-CN: "对方没有在时间内批准。请重新连接，并在那台电脑上批准。"
+  ja: "時間内に承認されませんでした。もう一度接続し、相手のコンピューターで承認してください。"

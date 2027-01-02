@@ -3,6 +3,9 @@ part of 'alera_localizations.dart';
 /// Peer access (accepting work from other Alera computers). Placeholders in
 /// {braces} are filled after lookup.
 const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
+  'Request Expired': '請求已過期',
+  'It was not approved in time. Connect again and approve it on that computer.':
+      '對方沒有在時間內批准。請重新連線，並在那台電腦上批准。',
   'Selected: {selected}/{total}': '已選 {selected}/{total}',
   'Show All ({count})': '顯示全部（{count}）',
   'Other Computers': '其他電腦',
@@ -249,6 +252,9 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
 };
 
 const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
+  'Request Expired': '请求已过期',
+  'It was not approved in time. Connect again and approve it on that computer.':
+      '对方没有在时间内批准。请重新连接，并在那台电脑上批准。',
   'Selected: {selected}/{total}': '已选 {selected}/{total}',
   'Show All ({count})': '显示全部（{count}）',
   'Other Computers': '其他电脑',
@@ -495,6 +501,9 @@ const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
 };
 
 const Map<String, String> _japanesePeerAccess = <String, String>{
+  'Request Expired': 'リクエストは期限切れ',
+  'It was not approved in time. Connect again and approve it on that computer.':
+      '時間内に承認されませんでした。もう一度接続し、相手のコンピューターで承認してください。',
   'Selected: {selected}/{total}': '選択中 {selected}/{total}',
   'Show All ({count})': 'すべて表示（{count}）',
   'Other Computers': 'ほかのコンピューター',

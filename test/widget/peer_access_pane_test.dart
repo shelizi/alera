@@ -253,6 +253,25 @@ void main() {
     expect(find.text('OK'), findsOneWidget);
   });
 
+  testWidgets('offers to connect again after a request expired', (
+    tester,
+  ) async {
+    final client = _FakePeerRuntimeHostClient()
+      ..hosts = <Map<String, Object?>>[
+        <String, Object?>{
+          'runtimeId': 'rt-studio',
+          'name': 'Studio',
+          'online': true,
+          'state': 'confirmed',
+          'catalog': null,
+        },
+      ]
+      ..look = 'pairingExpired';
+    await pumpPane(tester, client: client);
+    expect(find.text('Request Expired'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Connect Again'), findsOneWidget);
+  });
+
   testWidgets('folds the checklists and keeps the save bar for changes', (
     tester,
   ) async {
@@ -326,6 +345,7 @@ class _FakePeerRuntimeHostClient implements RuntimeHostClient {
   Map<String, List<String>> profiles = <String, List<String>>{};
   String? nextActiveWorkAction;
   List<Map<String, Object?>> hosts = <Map<String, Object?>>[];
+  String look = 'waiting';
 
   List<Map<String, Object?>> requestsOfType(String type) => _requests
       .where((request) => request.type == type)
@@ -363,7 +383,7 @@ class _FakePeerRuntimeHostClient implements RuntimeHostClient {
         }
         return <String, Object?>{};
       case 'peerHosts.refresh':
-        return <String, Object?>{'state': 'waiting', 'catalog': null};
+        return <String, Object?>{'state': look, 'catalog': null};
       case 'peerAccess.audit':
         return <String, Object?>{
           'items': <Object?>[
