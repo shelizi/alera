@@ -450,6 +450,22 @@ impl NativeManagementPanel {
         peeked: bool,
         cx: &mut Context<Self>,
     ) -> Vec<gpui_kit::component::button::Button> {
+        let (mut first, rest) = self.room_action_parts(message, peeked, cx);
+        first.extend(rest);
+        first
+    }
+
+    /// The buttons that come before those of the worktree, what the card waits
+    /// for and the way to the Agent, and the rest.
+    pub(super) fn room_action_parts(
+        &self,
+        message: &RoomMessage,
+        peeked: bool,
+        cx: &mut Context<Self>,
+    ) -> (
+        Vec<gpui_kit::component::button::Button>,
+        Vec<gpui_kit::component::button::Button>,
+    ) {
         let page = self.rooms.page_with(&message.id);
         let enabled = !self.rooms.busy;
         let button = |label: &'static str| {
@@ -556,9 +572,15 @@ impl NativeManagementPanel {
                 .as_ref()
                 .map_or_else(|| item.waits_for_user(), |remote| remote.can_accept)
         };
+        // What the card waits for is pressed first.
+        let mut first = Vec::new();
         if let Some(item) = reported.filter(accepts) {
-            buttons.insert(0, self.accept_button(message, item, cx));
+            first.push(self.accept_button(message, item, cx));
         }
+        if let Some(item) = worker.filter(|_| !peeked) {
+            first.extend(self.dispatch_now_button(item, cx));
+        }
+        first.extend(open_worker);
         if let Some(report) = page.report_to_show(message) {
             let show = button("View Report").on_click(cx.listener(move |panel, _, _, cx| {
                 if peeked {
@@ -568,24 +590,18 @@ impl NativeManagementPanel {
             }));
             buttons.insert(0, show);
         }
-        if let Some(open) = open_worker {
-            buttons.insert(0, open);
-        }
         // The rest belongs to the chat itself.
         if peeked {
-            return buttons;
+            return (first, buttons);
         }
         if let Some(item) = worker {
             buttons.extend(self.peer_buttons(item, cx));
         }
         if let Some(item) = worker {
-            buttons.extend(self.dispatch_now_button(item, cx));
-        }
-        if let Some(item) = worker {
             let stopping = item.remote.as_ref().is_some_and(|remote| remote.stopping);
             if item.state.is_active() && !stopping {
                 let item = item.clone();
-                buttons.push(button("Stop").on_click(
+                buttons.push(button("Stop").outline().on_click(
                     cx.listener(move |panel, _, window, cx| panel.stop_work(&item, window, cx)),
                 ));
             }
@@ -613,12 +629,12 @@ impl NativeManagementPanel {
                     cx.listener(move |panel, _, _, cx| panel.discard_outgoing(&gone, cx)),
                 ));
             }
-            return buttons;
+            return (first, buttons);
         }
         let undo = self.undo_button(message, cx);
         if message.held {
             buttons.extend(undo);
-            return buttons;
+            return (first, buttons);
         }
         let mut change = |label: &'static str,
                           method: &'static str,
@@ -678,7 +694,7 @@ impl NativeManagementPanel {
             }
         }
         buttons.extend(undo);
-        buttons
+        (first, buttons)
     }
 
     fn room_completions(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {

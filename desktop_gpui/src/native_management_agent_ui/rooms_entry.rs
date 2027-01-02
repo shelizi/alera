@@ -349,8 +349,6 @@ impl NativeManagementPanel {
         let changes = self.room_changes(message, cx);
         entry = entry.children(changes.map(|card| card.when(!mine, |card| card.pl(px(20.)))));
         entry = entry.children(files.map(|files| files.when(!mine, |files| files.pl(px(20.)))));
-        let review = self.review_buttons(message, cx);
-        entry = entry.children(review.map(|row| row.when(!mine, |row| row.pl(px(16.)))));
         let apart = mine && message.is_apart();
         if apart {
             entry = entry.children(message.targets.iter().map(|each| self.sent_line(each)));
@@ -420,9 +418,20 @@ impl NativeManagementPanel {
             ))
         });
         entry = entry.children(checked.map(|line| line.pl(px(20.))));
-        let waits = last.and_then(|id| self.merge_wait(page.workers.get(id)?, true, false, cx));
-        entry = entry.children(waits.map(|line| line.pl(px(20.)).text_xs()));
-        let actions = self.room_actions(message, peeked, cx);
+        // One row, in one order: what the card waits for, the Agent, its
+        // worktree and the rest.
+        let waiting = last.and_then(|id| page.workers.get(id));
+        let waiting = waiting.filter(|item| item.merge_until.is_some());
+        let mut actions = Vec::new();
+        actions.extend(waiting.map(|item| self.hand_now_button(item, cx)));
+        let (first, rest) = self.room_action_parts(message, peeked, cx);
+        actions.extend(first);
+        actions.extend(self.review_buttons(message, cx));
+        actions.extend(rest);
+        let actions: Vec<_> = actions
+            .into_iter()
+            .map(|button| button.h(px(28.)))
+            .collect();
         if busy.is_some() || delivery.is_some() || taken_back.is_some() || !actions.is_empty() {
             entry = entry.child(
                 div()
@@ -430,13 +439,15 @@ impl NativeManagementPanel {
                     .flex_wrap()
                     .items_center()
                     .gap_1()
-                    .when(!mine, |foot| foot.pl(px(16.)))
+                    .when(!mine, |foot| foot.pl(px(20.)))
                     .children(busy.as_ref().map(|busy| self.busy_mark(busy)))
                     .children(delivery.map(|label| muted().child(self.t(label))))
                     .children(taken_back)
                     .children(actions),
             );
         }
+        let note = waiting.and_then(|item| self.merge_note(item));
+        entry = entry.children(note.map(|note| muted().pl(px(20.)).child(note)));
         if let Some(reason) = self.not_accepted(message) {
             let reason = div()
                 .text_xs()
