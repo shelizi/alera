@@ -1,22 +1,52 @@
 const MAX_PREVIOUS_PERIODS: usize = 6;
 
-/// A calendar week includes its quiet hours. For a session, average only
-/// intervals where quota actually fell, including the time between polls.
+const DEFAULT_PREVIOUS_PERIOD_HALF_LIFE: f64 = 2.0;
+
+/// Estimate from the whole window. A session observed reaching its cap
+/// earlier uses the elapsed time at that reading.
 fn completed_period_rate(points: &[QuotaPacePoint], length: i64) -> Option<f64> {
-    if length == WEEK_MS {
-        return Some(points.last()?.used_percent? / length as f64);
+    let last = points.last()?;
+    let used = last.used_percent?.clamp(0.0, 100.0);
+    if used <= 0.0 {
+        return None;
     }
-    let mut consumed = 0.0;
-    let mut active_ms = 0;
-    for pair in points.windows(2) {
-        let used = pair[1].used_percent? - pair[0].used_percent?;
-        let elapsed = pair[1].fetched_at - pair[0].last_seen_at;
-        if used > RESET_DELTA_EPSILON && elapsed >= MIN_PACE_GAP_MS {
-            consumed += used;
-            active_ms += elapsed;
+    let mut elapsed = length;
+    if length == SESSION_MS && used == 100.0 {
+        let start = last.resets_at?.saturating_sub(length);
+        if let Some(cap) = points
+            .iter()
+            .find(|p| p.used_percent.is_some_and(|used| used >= 100.0))
+        {
+            let to_cap = cap.fetched_at.saturating_sub(start);
+            if to_cap > 0 {
+                elapsed = to_cap.clamp(MIN_PACE_GAP_MS, length);
+            }
         }
     }
-    (active_ms > 0).then(|| consumed / active_ms as f64)
+    Some(used / elapsed as f64)
+}
+
+fn take_recent_period<'a>(
+    points: &mut &'a [QuotaPacePoint],
+    scope: &mut Option<&'a str>,
+) -> Option<&'a [QuotaPacePoint]> {
+    let source = *points;
+    let mut later = source.last()?;
+    if !extend_pace_scope(scope, later) {
+        return None;
+    }
+    let mut start = source.len() - 1;
+    while start > 0 {
+        let older = &source[start - 1];
+        if did_reset_between(older, later) || !extend_pace_scope(scope, older) {
+            break;
+        }
+        start -= 1;
+        later = older;
+    }
+    let (rest, group) = source.split_at(start);
+    *points = rest;
+    Some(group)
 }
 
 /// Only traverse a chain of observed, regular boundaries in one scope.
@@ -25,7 +55,7 @@ fn regular_boundary(last: &QuotaPacePoint, next: &QuotaPacePoint, length: i64) -
     let (Some(before), Some(after)) = (last.resets_at, next.resets_at) else {
         return false;
     };
-    last.pace_scope == next.pace_scope
+    compatible_pace_scopes(last.pace_scope.as_deref(), next.pace_scope.as_deref())
         && next.fetched_at >= before.saturating_sub(RESET_WINDOW_TOLERANCE_MS)
         && next.fetched_at >= after.saturating_sub(length + RESET_WINDOW_TOLERANCE_MS)
         && next.fetched_at < after
@@ -42,45 +72,42 @@ fn previous_period_rate(
     length: i64,
     half_life: f64,
 ) -> Option<(f64, usize)> {
-    let scope = current.pace_scope.as_deref()?;
-    if scope.is_empty() {
-        return None;
-    }
+    let mut scope = current.pace_scope.as_deref();
     let reset = current.resets_at?;
     if !(current.fetched_at < reset
         && reset.saturating_sub(current.fetched_at) <= length + RESET_WINDOW_TOLERANCE_MS)
     {
         return None;
     }
-    let points = &points[..points.partition_point(|point| point.fetched_at < current.fetched_at)];
-    let mut groups = points
-        .chunk_by(|older, newer| !did_reset_between(older, newer))
-        .rev()
-        .peekable();
+    let mut points =
+        &points[..points.partition_point(|point| point.fetched_at < current.fetched_at)];
     let mut next = current;
-    if groups
-        .peek()
-        .and_then(|group| group.last())
+    if points
+        .last()
         .is_some_and(|last| !did_reset_between(last, current))
     {
-        next = groups.next()?.first()?;
+        next = take_recent_period(&mut points, &mut scope)?.first()?;
     }
     let (mut total, mut weights, mut count) = (0.0, 0.0, 0);
-    for (age, group) in groups.enumerate() {
+    while let Some(group) = take_recent_period(&mut points, &mut scope) {
         let last = group.last()?;
         if !regular_boundary(last, next, length)
             || current.fetched_at - last.fetched_at > QUOTA_HISTORY_MS
         {
             break;
         }
-        if finished_reset(group, Some(next), length, current.fetched_at).is_some()
+        let started_mid_period = points
+            .last()
+            .is_some_and(|before| same_reset_window(before.resets_at, last.resets_at));
+        if !started_mid_period
+            && finished_reset(group, Some(next), length, current.fetched_at).is_some()
             && group.first()?.fetched_at
                 >= last
                     .resets_at?
                     .saturating_sub(length + RESET_WINDOW_TOLERANCE_MS)
         {
             if let Some(rate) = completed_period_rate(group, length).filter(|rate| *rate > 0.0) {
-                let weight = 0.5_f64.powf(age as f64 / half_life);
+                let weight = 0.5_f64.powf(count as f64 / half_life);
                 total += rate * weight;
                 weights += weight;
                 count += 1;
@@ -102,17 +129,18 @@ fn estimate_burn_rate(
     tuning: EstimateTuning,
 ) -> Option<BurnRate> {
     let observed = burn_rate_of(points, agent, label, current, tuning);
-    let Some((length, half_life)) = period_length(label)
-        .filter(|length| agent != "agy" && matches!(*length, SESSION_MS | WEEK_MS))
-        .zip(
-            tuning
-                .previous_period_half_life
-                .filter(|value| value.is_finite() && *value > 0.0),
-        )
-        .filter(|_| current.used_percent.is_some())
-    else {
+    let Some(length) = period_length(label).filter(|length| {
+        !tuning.previous_period_disabled
+            && agent != "agy"
+            && matches!(*length, SESSION_MS | WEEK_MS)
+            && current.used_percent.is_some()
+    }) else {
         return observed;
     };
+    let half_life = tuning
+        .previous_period_half_life
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(DEFAULT_PREVIOUS_PERIOD_HALF_LIFE);
     let Some((prior, count)) = previous_period_rate(points, current, length, half_life) else {
         return observed;
     };
@@ -182,7 +210,7 @@ mod previous_period_quota_tests {
     }
 
     #[test]
-    fn active_session_rates_favor_newer_periods_and_fade_into_current_use() {
+    fn whole_session_rates_favor_newer_periods_and_fade_into_current_use() {
         let start = BASE + 2 * SESSION_MS;
         let reset = start + SESSION_MS;
         let mut points = session(BASE, 20.0).to_vec();
@@ -190,13 +218,13 @@ mod previous_period_quota_tests {
         let initial = reading(start, reset, 5.0);
         let prior = estimate_burn_rate(&points, "codex", "Session", &initial, tuning()).unwrap();
         assert_eq!(prior.previous_periods, 2);
-        assert!((prior.per_ms * HOUR_MS as f64 - 100.0 / 3.0).abs() < 0.001);
+        assert!((prior.per_ms * HOUR_MS as f64 - 20.0 / 3.0).abs() < 0.001);
         assert!(!prior.corroborated);
 
         points.push(initial);
         let mid = reading(start + HOUR_MS / 2, reset, 10.0);
         let mixed = estimate_burn_rate(&points, "codex", "Session", &mid, tuning()).unwrap();
-        assert!((10.0 / HOUR_MS as f64..prior.per_ms).contains(&mixed.per_ms));
+        assert!((prior.per_ms..10.0 / HOUR_MS as f64).contains(&mixed.per_ms));
         assert_eq!(mixed.previous_periods, 2);
         assert!(!mixed.corroborated);
         let later = reading(start + 2 * HOUR_MS, reset, 30.0);
@@ -209,12 +237,6 @@ mod previous_period_quota_tests {
         let start = BASE + SESSION_MS;
         let reset = start + SESSION_MS;
         let mut history = QuotaPaceHistory::default();
-        history.calibration.apply(vec![QuotaCalibrationRow {
-            agent: "codex".to_string(),
-            period_kind: "fiveHour".to_string(),
-            previous_period_half_life: Some(1.0),
-            ..QuotaCalibrationRow::default()
-        }]);
         history.load(
             session(BASE, 80.0)
                 .into_iter()
@@ -222,7 +244,7 @@ mod previous_period_quota_tests {
                     agent: "codex".to_string(),
                     account_key: "default".to_string(),
                     period_label: "Session".to_string(),
-                    pace_scope: point.pace_scope,
+                    pace_scope: None,
                     used_percent: point.used_percent,
                     remaining_amount: None,
                     resets_at: point.resets_at,
@@ -233,7 +255,7 @@ mod previous_period_quota_tests {
         );
         let mut payload = json!({"snapshots":[{ "provider":"codex", "accountId":"default",
             "status":"ok", "updatedAt":start, "paceScope":"account-plan",
-            "windows":[{ "label":"Session", "usedPercent":0.0, "resetsAt":reset }]
+            "windows":[{ "label":"Session", "usedPercent":50.0, "resetsAt":reset }]
         }]});
         let view = project_dispatch_quotas(
             &payload,
@@ -251,7 +273,7 @@ mod previous_period_quota_tests {
         assert_eq!(pace["basis"], "previousPeriods");
         assert_eq!(pace["previousPeriodCount"], 1);
         assert_eq!(pace["currentPeriodCorroborated"], false);
-        assert_eq!(pace["estimatedRemainingMs"], 5 * HOUR_MS / 4);
+        assert_eq!(pace["estimatedRemainingMs"], 25 * HOUR_MS / 8);
         attach_quota_forecasts(&mut payload, &history, start);
         let forecast = &payload["snapshots"][0]["shortForecasts"][0];
         assert_eq!(forecast["basis"], pace["basis"]);
@@ -260,7 +282,7 @@ mod previous_period_quota_tests {
     }
 
     #[test]
-    fn early_irregular_and_unverified_boundaries_do_not_borrow() {
+    fn early_irregular_and_conflicting_boundaries_do_not_borrow() {
         let points = session(BASE, 50.0);
         let start = BASE + SESSION_MS;
         let normal = reading(start, start + SESSION_MS, 0.0);
@@ -272,14 +294,76 @@ mod previous_period_quota_tests {
                 pace_scope: Some("different-plan".to_string()),
                 ..normal.clone()
             },
-            QuotaPacePoint {
-                pace_scope: None,
-                ..normal.clone()
-            },
         ] {
             assert!(previous_period_rate(&points, &current, SESSION_MS, 1.0).is_none());
         }
+        let unknown = QuotaPacePoint {
+            pace_scope: None,
+            ..normal.clone()
+        };
+        assert!(previous_period_rate(&points, &unknown, SESSION_MS, 1.0).is_some());
         assert!(estimate_burn_rate(&points, "agy", "5 Hour", &normal, tuning()).is_none());
+        assert!(estimate_burn_rate(
+            &points,
+            "codex",
+            "Session",
+            &normal,
+            EstimateTuning {
+                previous_period_disabled: true,
+                ..EstimateTuning::default()
+            }
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn claude_without_account_uuid_can_borrow_stored_usage() {
+        let metadata = json!({"subscriptionType":"max", "rateLimitTier":"default"});
+        let scope = claude_quota_pace_scope(&metadata, &json!({}));
+        assert!(scope.is_none());
+        let mut points = session(BASE, 50.0);
+        for point in &mut points {
+            point.pace_scope.clone_from(&scope);
+        }
+        let mut current = reading(BASE + SESSION_MS, BASE + 2 * SESSION_MS, 0.0);
+        current.pace_scope = scope;
+        let rate = estimate_burn_rate(
+            &points,
+            "claude",
+            "5 Hour",
+            &current,
+            EstimateTuning::default(),
+        )
+        .unwrap();
+        assert_eq!(rate.previous_periods, 1);
+    }
+
+    #[test]
+    fn an_unknown_period_cannot_bridge_two_different_known_scopes() {
+        let start = BASE + 2 * SESSION_MS;
+        let mut points = session(BASE, 50.0).to_vec();
+        let mut unknown = session(BASE + SESSION_MS, 40.0);
+        for point in &mut unknown {
+            point.pace_scope = None;
+        }
+        points.extend(unknown);
+        let current = QuotaPacePoint {
+            pace_scope: Some("different-plan".to_string()),
+            ..reading(start, start + SESSION_MS, 0.0)
+        };
+        let (_, count) = previous_period_rate(&points, &current, SESSION_MS, 1.0).unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn a_full_session_uses_time_to_cap_and_an_unused_session_has_no_rate() {
+        let mut used = session(BASE, 100.0);
+        assert_eq!(
+            completed_period_rate(&used, SESSION_MS),
+            Some(100.0 / (2 * HOUR_MS) as f64)
+        );
+        used = session(BASE, 0.0);
+        assert_eq!(completed_period_rate(&used, SESSION_MS), None);
     }
 
     #[test]

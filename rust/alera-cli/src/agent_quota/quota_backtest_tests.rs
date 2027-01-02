@@ -125,24 +125,36 @@ mod quota_backtest_tests {
 
     #[test]
     fn early_carry_over_requires_improvement_on_held_out_periods() {
-        let scoped = |change_in_holdout| {
-            let mut readings = windows(8, |window, minute| {
+        let legacy = |change_in_holdout| {
+            windows(8, |window, minute| {
                 let divisor = if change_in_holdout && window >= 6 {
                     120.0
                 } else {
                     3.0
                 };
                 Some((minute - 45).max(0) as f64 / divisor)
-            });
-            for reading in &mut readings {
-                reading.pace_scope = Some("account-plan".to_string());
-            }
-            readings
+            })
         };
-        let steady = calibrate_quotas(scoped(false), &[], after(8));
-        assert!(steady[0].previous_period_half_life.is_some());
-        let changed = calibrate_quotas(scoped(true), &[], after(8));
-        assert!(changed[0].previous_period_half_life.is_none());
+        let steady = calibrate_quotas(legacy(false), &[], after(8));
+        assert!(!steady[0].previous_period_disabled);
+        let changed = calibrate_quotas(legacy(true), &[], after(8));
+        assert!(changed[0].previous_period_disabled);
+        assert!(EstimateTuning::of(&changed[0]).previous_period_disabled);
+        let insufficient = calibrate_quotas(windows(2, bursts), &changed, after(8) + TUNE_EVERY_MS);
+        assert!(insufficient[0].previous_period_disabled);
+    }
+
+    #[test]
+    fn compatible_unknowns_stay_in_one_cycle() {
+        let mut readings = windows(1, |_, minute| Some(minute as f64 / 6.0));
+        for item in readings.iter_mut().skip(5).take(5) {
+            item.pace_scope = Some("same-plan".to_string());
+        }
+        let mut history = QuotaPaceHistory::default();
+        history.load(readings);
+        let cycles = finished_cycles(&history, after(1));
+        assert_eq!(cycles.len(), 1);
+        assert_eq!(cycles[0].points.len(), 20);
     }
 
     #[test]

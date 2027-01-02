@@ -279,6 +279,12 @@ impl RuntimeStore {
         self.ensure_column("quotaCalibrations", "previousPeriodHalfLife", "REAL")
             .await?;
         self.ensure_column(
+            "quotaCalibrations",
+            "previousPeriodDisabled",
+            "INTEGER NOT NULL DEFAULT 0",
+        )
+        .await?;
+        self.ensure_column(
             "workUsage",
             "algorithmVersion",
             "INTEGER NOT NULL DEFAULT 0",

@@ -74,11 +74,12 @@ impl RuntimeStore {
             let (QuotaReadingChange::New(item) | QuotaReadingChange::Again(item)) = change;
             if matches!(change, QuotaReadingChange::Again(_)) {
                 let updated = sqlx::query(
-                    "UPDATE quotaReadings SET resetsAt=?,readAt=?,lastReadAt=?,paceScopeObservedAt=? WHERE id=(SELECT MAX(id) FROM quotaReadings WHERE agent=? AND accountKey=? AND periodLabel=?) AND paceScope IS ? AND (paceScope IS NULL OR paceScopeObservedAt=lastReadAt)",
+                    "UPDATE quotaReadings SET resetsAt=?,readAt=?,lastReadAt=?,paceScope=?,paceScopeObservedAt=? WHERE id=(SELECT MAX(id) FROM quotaReadings WHERE agent=? AND accountKey=? AND periodLabel=?) AND (paceScope IS NULL OR paceScope IS ? OR paceScopeObservedAt IS NOT lastReadAt)",
                 )
                 .bind(item.resets_at)
                 .bind(item.read_at)
                 .bind(item.last_read_at)
+                .bind(&item.pace_scope)
                 .bind(item.pace_scope.as_ref().map(|_| item.last_read_at))
                 .bind(&item.agent)
                 .bind(&item.account_key)
@@ -192,6 +193,39 @@ mod tests {
             [again, other, next.clone()]
         );
         assert_eq!(store.quota_readings_since(250).await.unwrap(), [next]);
+    }
+
+    #[tokio::test]
+    async fn learning_a_scope_for_an_unchanged_reading_updates_the_existing_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        let old = QuotaPeriodReading {
+            agent: "codex".into(),
+            account_key: "default".into(),
+            period_label: "Weekly".into(),
+            pace_scope: None,
+            used_percent: Some(25.0),
+            remaining_amount: None,
+            resets_at: Some(900),
+            read_at: 100,
+            last_read_at: 100,
+        };
+        let identified = QuotaPeriodReading {
+            pace_scope: Some("verified-scope".into()),
+            last_read_at: 150,
+            ..old.clone()
+        };
+        store
+            .save_quota_readings(&[
+                QuotaReadingChange::New(old),
+                QuotaReadingChange::Again(identified.clone()),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(
+            store.quota_readings_since(0).await.unwrap(),
+            vec![identified]
+        );
     }
 
     #[tokio::test]

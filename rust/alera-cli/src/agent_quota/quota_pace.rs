@@ -393,16 +393,22 @@ impl QuotaPaceHistory {
             if point.fetched_at <= last.last_seen_at {
                 return;
             }
-            let same_scope = last.pace_scope == point.pace_scope;
+            let same_scope =
+                compatible_pace_scopes(last.pace_scope.as_deref(), point.pace_scope.as_deref());
             let same_value = same_scope
                 && last.used_percent == point.used_percent
                 && last.remaining_amount == point.remaining_amount;
             if same_value && same_reset_window(last.resets_at, point.resets_at) {
                 last.last_seen_at = point.fetched_at;
+                if last.pace_scope.is_none() {
+                    last.pace_scope.clone_from(&point.pace_scope);
+                }
                 again = true;
             } else if same_scope && last.is_unused() && point.is_unused() {
                 // A period that nobody began moves its reset along.
+                let scope = point.pace_scope.clone().or_else(|| last.pace_scope.clone());
                 *last = point.clone();
+                last.pace_scope = scope;
                 again = true;
             } else if !did_reset_between(last, &point)
                 && last.fetched_at.saturating_add(MIN_PACE_GAP_MS) > point.fetched_at
@@ -489,6 +495,7 @@ fn burn_rate_of(
     // The weight of all time from an age up to now.
     let weight_since = |at: i64| 1.0 - 0.5_f64.powf((now - at) as f64 / half_life);
     let mut later = current;
+    let mut scope = current.pace_scope.as_deref();
     let (mut later_at, mut later_level) = (now, current.level()?);
     let (mut used, mut weight) = (0.0, 0.0);
     let (mut intervals, mut saw_recovery) = (0, false);
@@ -507,7 +514,7 @@ fn burn_rate_of(
             }
             intervals += 1;
             saw_recovery |= level > later_level;
-        } else if did_reset_between(point, later) {
+        } else if did_reset_between(point, later) || !extend_pace_scope(&mut scope, point) {
             break;
         }
         for at in [point.last_seen_at.min(now), point.fetched_at] {
@@ -542,9 +549,25 @@ fn same_reset_window(left: Option<i64>, right: Option<i64>) -> bool {
     }
 }
 
+fn compatible_pace_scopes(left: Option<&str>, right: Option<&str>) -> bool {
+    !matches!((left, right), (Some(a), Some(b)) if a != b)
+}
+
+/// Keep the known identity while traversing otherwise compatible unknowns.
+fn extend_pace_scope<'a>(scope: &mut Option<&'a str>, point: &'a QuotaPacePoint) -> bool {
+    let observed = point.pace_scope.as_deref();
+    if !compatible_pace_scopes(*scope, observed) {
+        return false;
+    }
+    *scope = (*scope).or(observed);
+    true
+}
+
 fn did_reset_between(previous: &QuotaPacePoint, current: &QuotaPacePoint) -> bool {
-    if previous.pace_scope != current.pace_scope
-        || !same_reset_window(previous.resets_at, current.resets_at)
+    if !compatible_pace_scopes(
+        previous.pace_scope.as_deref(),
+        current.pace_scope.as_deref(),
+    ) || !same_reset_window(previous.resets_at, current.resets_at)
     {
         return true;
     }
@@ -1101,6 +1124,58 @@ mod quota_pace_tests {
             exhausted_row["periods"][0]["pace"]["runsOutBeforeReset"],
             true
         );
+    }
+
+    #[test]
+    fn unknown_scope_refreshes_keep_the_current_pace_and_known_scope() {
+        let start = 1_000_000_000_000_i64;
+        let reset = start + SESSION_MS;
+        let record = |history: &mut QuotaPaceHistory, minutes, used, scope: Option<&str>| {
+            history.record_payload(&json!({"snapshots":[{"provider":"codex",
+                "accountId":"default", "status":"ok", "updatedAt":start + minutes * MIN_PACE_GAP_MS,
+                "paceScope":scope,
+                "windows":[{"label":"Session", "usedPercent":used, "resetsAt":reset}]
+            }]}));
+        };
+        let mut history = QuotaPaceHistory::default();
+        record(&mut history, 0, 10.0, None);
+        record(&mut history, 20, 10.0, Some("plan-a"));
+        record(&mut history, 30, 10.0, None);
+        record(&mut history, 40, 20.0, None);
+        let points = history.points("codex", None, "Session");
+        assert_eq!(points.len(), 2);
+        assert_eq!(points[0].last_seen_at, start + 30 * MIN_PACE_GAP_MS);
+        assert_eq!(points[0].pace_scope.as_deref(), Some("plan-a"));
+        let known = QuotaPacePoint {
+            fetched_at: start + 50 * MIN_PACE_GAP_MS,
+            used_percent: Some(30.0),
+            pace_scope: Some("plan-a".to_owned()),
+            ..points[1].clone()
+        };
+        assert!(!did_reset_between(&points[1], &known));
+        let rate = burn_rate_of(
+            points,
+            "codex",
+            "Session",
+            &known,
+            EstimateTuning::default(),
+        )
+        .unwrap();
+        assert_eq!(rate.span_ms, 50 * MIN_PACE_GAP_MS);
+        let changed = QuotaPacePoint {
+            pace_scope: Some("plan-b".to_owned()),
+            ..known
+        };
+        assert!(did_reset_between(&points[0], &changed));
+        let changed_rate = burn_rate_of(
+            points,
+            "codex",
+            "Session",
+            &changed,
+            EstimateTuning::default(),
+        )
+        .unwrap();
+        assert_eq!(changed_rate.span_ms, 10 * MIN_PACE_GAP_MS);
     }
 
     #[test]
