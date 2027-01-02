@@ -34,7 +34,7 @@ pub(super) async fn setup_lead(providers: &[&str]) -> Fixture {
     fixture
 }
 
-/// A quota change wakes nobody by itself, so a notice that does takes the
+/// A crossed threshold wakes nobody by itself, so a notice that does takes the
 /// queued alerts along.
 pub(super) async fn deliver_thresholds(fixture: &mut Fixture, at: DateTime<Utc>) {
     let before = sent(fixture).len();

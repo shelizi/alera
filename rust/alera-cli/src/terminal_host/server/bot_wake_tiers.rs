@@ -108,6 +108,16 @@ impl LeadView {
     }
 }
 
+/// A quota that is back, or that will be lost at its reset, is worth nothing
+/// when it comes late. A crossed threshold can wait.
+fn quota_tier(alert: &QuotaThresholdAlert) -> Tier {
+    if alert.is_recovery() || alert.is_use_up() {
+        Tier::Merge
+    } else {
+        Tier::Hold
+    }
+}
+
 /// Whether a notice may reach a new conversation of the lead later.
 pub(in crate::terminal_host::server) fn can_wait(wake: &BotWake) -> bool {
     let view = LeadView {
@@ -170,11 +180,11 @@ impl PendingWakes {
                 tier,
             )
         });
-        // Only the lead hears of quotas, and a change of one wakes nobody.
-        let quota = self
-            .quota
-            .iter()
-            .map(move |alert| (alert.created_at, alert.created_at + HELD_FOR, Tier::Hold));
+        // Only the lead hears of quotas.
+        let quota = self.quota.iter().map(move |alert| {
+            let tier = quota_tier(alert);
+            (alert.created_at, alert.created_at + view.wait(tier), tier)
+        });
         wakes.chain(reminders).chain(quota)
     }
 
@@ -280,6 +290,46 @@ mod tests {
         let asked = now + Duration::minutes(1);
         pending.wakes.push(wake(BotWakeCause::NeedsInput, asked));
         assert_eq!(pending.due(), Some(asked + COLLECT_FOR));
+    }
+
+    fn quota(key: &str, now: DateTime<Utc>) -> QuotaThresholdAlert {
+        QuotaThresholdAlert {
+            id: key.into(),
+            bot_id: String::new(),
+            chat_id: String::new(),
+            dedupe_key: key.into(),
+            body: String::new(),
+            state: BotWakeState::Queued,
+            blocked_reason: None,
+            created_at: now,
+            sent_at: None,
+        }
+    }
+
+    #[test]
+    fn a_quota_back_or_about_to_be_lost_leaves_after_the_merge_time() {
+        let now = Utc::now();
+        for key in [
+            "recovered:codex:a:w:none:0",
+            "useUp:codex:a:w:reset:1:first",
+        ] {
+            let mut pending = lead(Vec::new());
+            pending.quota.push(quota(key, now));
+            let due = now + Duration::minutes(5);
+            assert_eq!(pending.due(), Some(due), "{key}");
+            assert!(pending.is_pressing(), "{key}");
+            assert_eq!(pending.reason(due), "merged", "{key}");
+        }
+    }
+
+    #[test]
+    fn a_crossed_threshold_does_not_wake_by_itself() {
+        let now = Utc::now();
+        let mut pending = lead(Vec::new());
+        pending.quota.push(quota("codex:a:w:none:25", now));
+        assert_eq!(pending.due(), Some(now + HELD_FOR));
+        assert!(!pending.is_pressing());
+        assert_eq!(pending.reason(now + HELD_FOR), "held");
     }
 
     #[test]
