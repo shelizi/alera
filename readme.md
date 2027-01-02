@@ -45,7 +45,7 @@ flowchart LR
     Check --> Merge["Lead merges checked branches"]
 ```
 
-<!-- Screenshot: group-chat-dispatch.webp -->
+![Group Chat in Paper Kite shows a CSV export request, the lead assigning two worktrees, and the Codex and Claude Code work cards](assets/product/group-chat-dispatch.webp)
 
 ## Supported CLI agents
 
@@ -78,7 +78,7 @@ Give each worker a clear assignment and keep parallel edits in separate worktree
 - **Set the order up front.** Configure **Dispatch Order** for workers, a separate **Lead Agent Order** for quota failover, and the worker limits that fit your project. [Bots and Group Chat](docs/classic-bots-v1.md#group-chat)
 - **Use another approved computer.** Through a self-hosted server, share selected projects, worktrees, and profiles with approved computers on the same account. With compatible Hosts and permissions, the lead can send work to a chosen computer, follow up, and review results. [Work from other computers](docs/peer-access.md)
 
-<!-- Screenshot: group-chat-quota.webp -->
+![Synthetic Codex and Kimi five-hour and weekly balances shown beside Group Chat](assets/product/group-chat-quota.webp)
 
 ### Stay in control
 
@@ -88,7 +88,7 @@ See what needs your attention and decide when a result is ready to integrate.
 - **Unblock a worker from chat.** Answer a question card with its offered choices or your own words. Review the answers before sending when several questions arrive together. [Questions with choices](docs/management-agent-group-chat.md#questions-with-choices)
 - **Check related branches before integrating them.** A merge batch records verification, review, and test checks for each branch tip. If a branch tip moves, the required checks must cover the new commit before it can merge. [Merge batches](docs/management-agent-bots.md#merge-batches)
 
-<!-- Screenshot: group-chat-review.webp -->
+![Codex report in Paper Kite lists six passing CSV checks and offers Ask the Lead to Check](assets/product/group-chat-review.webp)
 
 ### Keep context
 
@@ -98,7 +98,7 @@ Carry decisions forward so workers and the lead can pick up where the conversati
 - **Scan a plan or result.** Agents can include Mermaid diagrams and structured cards in chat. [Diagrams and cards](docs/management-agent-chat-visuals.md)
 - **Ask about code in the editor.** Press `Ctrl+I` (`⌘I` on macOS) to ask about the current file or selection and review a proposed edit before applying it. [Editor Assistant](docs/chat-editor-context-20261231.md#editor-assistant-and-ctrli-rules-shared-by-both-apps)
 
-<!-- Screenshot: desktop-editor-assistant.webp -->
+![Editor Assistant in Paper Kite proposes a fold rewrite of the selected Dart method, shown as a diff with Accept and Discard buttons](assets/product/desktop-editor-assistant.webp)
 
 ### Work from anywhere
 
@@ -108,11 +108,9 @@ Step away from the desktop and pick up work from another screen.
 - **Close the desktop window while agents work.** The Runtime Host owns the live terminals and reconnects them when the desktop reopens. After a reboot, Alera can restore saved tabs, layouts, and available scrollback. [Terminal session restore](docs/native-terminal-session-restore.md)
 - **Try an external agent on a selected project.** An external agent can take work in an explicitly shared worktree through a self-hosted server's remote MCP endpoint. The trial is off by default and requires opt-in, project permissions, and connection confirmation. [External agents](docs/external-agents.md)
 
-<!-- Screenshot: android-question-card.webp -->
-<!-- Screenshot: web-work-handoff.webp -->
-
 <p align="center">
-  <img src="assets/product/mobile-pair.webp" alt="Android companion showing workspaces and an agent awaiting input" width="47%" />
+  <img src="assets/product/phone-question-card.webp" alt="Group Chat in a phone browser shows the CSV header question, two choices, and an Other option with no answer selected" width="30%" />
+  <img src="assets/product/web-work-handoff.webp" alt="Group Chat in Birch shows the request sent to Cedar and Cedar's CSV review report for Paper Kite" width="67%" />
 </p>
 
 ## Desktop workbench
