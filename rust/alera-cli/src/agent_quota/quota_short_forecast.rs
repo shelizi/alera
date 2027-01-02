@@ -36,9 +36,7 @@ fn short_conclusion(
     }
     let unknown = json!({ "conclusion": "unknown" });
     // A few minutes of readings swing too much to tell a person a time.
-    let Some(rate) =
-        rate.filter(|rate| rate.span_ms >= rate.min_span_ms.unwrap_or(MIN_SCREEN_SPAN_MS))
-    else {
+    let Some(rate) = rate.filter(|rate| rate.usable_at(MIN_SCREEN_SPAN_MS)) else {
         return unknown;
     };
     let Some(runs_out_at) = pace["runsOutAt"]

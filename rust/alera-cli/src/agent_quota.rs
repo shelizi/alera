@@ -700,6 +700,7 @@ include!("agent_quota/opencode.rs");
 include!("agent_quota/vibe.rs");
 include!("agent_quota/dispatch_reading.rs");
 include!("agent_quota/quota_pace.rs");
+include!("agent_quota/quota_previous_periods.rs");
 include!("agent_quota/quota_exchange.rs");
 include!("agent_quota/quota_plan.rs");
 include!("agent_quota/quota_work.rs");

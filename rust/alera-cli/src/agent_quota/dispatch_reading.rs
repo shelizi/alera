@@ -284,10 +284,25 @@ fn project_snapshot(
             .and_then(Value::as_str)
             .and_then(history_account);
         let fetched_at = row.get("fetchedAt").and_then(Value::as_i64);
-        attach_pace(&mut row, agent, account.as_deref(), fetched_at, earlier);
+        let pace_scope = quota_snapshot_pace_scope(snapshot);
+        attach_pace(
+            &mut row,
+            agent,
+            account.as_deref(),
+            fetched_at,
+            pace_scope.as_deref(),
+            earlier,
+        );
         // The readings of several accounts without a name cannot be told apart.
         if !several || account.as_deref() != Some(UNNAMED_ACCOUNT) {
-            attach_plan(&mut row, agent, account.as_deref(), fetched_at, earlier);
+            attach_plan(
+                &mut row,
+                agent,
+                account.as_deref(),
+                fetched_at,
+                pace_scope.as_deref(),
+                earlier,
+            );
         }
     }
     row

@@ -33,6 +33,7 @@ pub struct QuotaCalibrationRow {
     /// Absent settings are the built-in ones.
     pub half_life_divisor: Option<f64>,
     pub min_span_ms: Option<i64>,
+    pub previous_period_half_life: Option<f64>,
     /// Estimates the recent error is the mean of.
     pub samples: i64,
     pub error_percent: Option<f64>,
@@ -49,6 +50,7 @@ fn calibration(row: &SqliteRow) -> Result<QuotaCalibrationRow> {
         tuned_at: row.try_get("tunedAt")?,
         half_life_divisor: row.try_get("halfLifeDivisor")?,
         min_span_ms: row.try_get("minSpanMs")?,
+        previous_period_half_life: row.try_get("previousPeriodHalfLife")?,
         samples: row.try_get("samples")?,
         error_percent: row.try_get("errorPercent")?,
         change: row.try_get("change")?,
@@ -64,7 +66,7 @@ impl RuntimeStore {
         let mut tx = self.begin_write().await?;
         for item in rows {
             sqlx::query(
-                "INSERT INTO quotaCalibrations(agent,periodKind,ranAt,tunedAt,halfLifeDivisor,minSpanMs,samples,errorPercent,change,changedAt) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO quotaCalibrations(agent,periodKind,ranAt,tunedAt,halfLifeDivisor,minSpanMs,samples,errorPercent,change,changedAt,previousPeriodHalfLife) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             )
             .bind(&item.agent)
             .bind(&item.period_kind)
@@ -76,6 +78,7 @@ impl RuntimeStore {
             .bind(item.error_percent)
             .bind(&item.change)
             .bind(item.changed_at)
+            .bind(item.previous_period_half_life)
             .execute(&mut *tx)
             .await?;
         }
@@ -111,6 +114,7 @@ mod tests {
             tuned_at: 1,
             half_life_divisor: Some(3.0),
             min_span_ms: Some(1_800_000),
+            previous_period_half_life: Some(2.0),
             samples: 12,
             error_percent: Some(6.0),
             change: Some("adjusted".into()),
@@ -120,6 +124,7 @@ mod tests {
             ran_at: 2,
             half_life_divisor: None,
             min_span_ms: None,
+            previous_period_half_life: None,
             change: Some("restored".into()),
             changed_at: Some(2),
             ..first.clone()

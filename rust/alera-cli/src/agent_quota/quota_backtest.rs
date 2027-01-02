@@ -6,6 +6,7 @@ const COMPARE_EVERY_MS: i64 = DAY_MS;
 const TUNE_EVERY_MS: i64 = 7 * DAY_MS;
 /// Where in a period the estimate is made again.
 const CHECKPOINTS: [f64; 3] = [0.25, 0.5, 0.75];
+const EARLY_CHECKPOINTS: [f64; 3] = [0.02, 0.05, 0.10];
 /// Estimates the recent error is the mean of.
 const RECENT_ESTIMATES: usize = 12;
 /// A setting must be this much better on newer periods, in points of percent
@@ -38,6 +39,7 @@ fn candidates(kind: &str) -> Vec<EstimateTuning> {
             spans.map(|min_span_ms| EstimateTuning {
                 half_life_divisor,
                 min_span_ms,
+                previous_period_half_life: None,
             })
         })
         .collect()
@@ -52,6 +54,7 @@ struct Cycle<'a> {
     length: i64,
     reset: i64,
     points: &'a [QuotaPacePoint],
+    history: &'a [QuotaPacePoint],
 }
 
 /// The reset of a period that ended as planned and was read closely enough.
@@ -98,7 +101,9 @@ fn finished_cycles(history: &QuotaPaceHistory, now: i64) -> Vec<Cycle<'_>> {
             continue;
         };
         let mut groups = points
-            .chunk_by(|a, b| same_reset_window(a.resets_at, b.resets_at))
+            .chunk_by(|a, b| {
+                a.pace_scope == b.pace_scope && same_reset_window(a.resets_at, b.resets_at)
+            })
             .peekable();
         while let Some(group) = groups.next() {
             let next = groups.peek().and_then(|next| next.first());
@@ -111,6 +116,7 @@ fn finished_cycles(history: &QuotaPaceHistory, now: i64) -> Vec<Cycle<'_>> {
                     length,
                     reset,
                     points: group,
+                    history: points,
                 });
             }
         }
@@ -124,7 +130,7 @@ fn predicted_rate(kind: &str, now: i64, period: PeriodNow, rate: Option<BurnRate
     if kind == "weekly" {
         projection_rate(now, period, true, rate).map(|(per_ms, _)| per_ms)
     } else {
-        rate.filter(|rate| rate.span_ms >= rate.min_span_ms.unwrap_or(MIN_SCREEN_SPAN_MS))
+        rate.filter(|rate| rate.usable_at(MIN_SCREEN_SPAN_MS))
             .map(|rate| rate.per_ms)
     }
 }
@@ -138,7 +144,12 @@ struct Estimate {
     time_error: Option<i64>,
 }
 
-fn estimate(cycle: &Cycle<'_>, fraction: f64, tuning: EstimateTuning) -> Option<Estimate> {
+fn estimate_at(
+    cycle: &Cycle<'_>,
+    fraction: f64,
+    tuning: EstimateTuning,
+    early: bool,
+) -> Option<Estimate> {
     let moment = cycle.reset - cycle.length + (cycle.length as f64 * fraction) as i64;
     // Only what had been read by then.
     let known: Vec<QuotaPacePoint> = cycle
@@ -160,12 +171,24 @@ fn estimate(cycle: &Cycle<'_>, fraction: f64, tuning: EstimateTuning) -> Option<
         fetched_at: at,
         ..last.clone()
     };
-    let rate = burn_rate_of(&known, cycle.agent, cycle.label, &current, tuning);
+    let points = &cycle.history[..cycle
+        .history
+        .partition_point(|point| point.fetched_at <= at)];
+    let rate = estimate_burn_rate(points, cycle.agent, cycle.label, &current, tuning);
+    if early
+        && tuning.previous_period_half_life.is_some()
+        && !rate.is_some_and(|rate| rate.previous_periods > 0)
+    {
+        return None;
+    }
     let period = PeriodNow {
         used,
         resets_at: Some(cycle.reset),
     };
-    let per_ms = predicted_rate(cycle.kind, at, period, rate)?;
+    // At checkpoints where the baseline abstains, use the last actual
+    // balance as the no-change benchmark. An estimate still has to beat it.
+    let per_ms = predicted_rate(cycle.kind, at, period, rate)
+        .or_else(|| (early && tuning.previous_period_half_life.is_none()).then_some(0.0))?;
     let predicted = (100.0 - used - per_ms * (cycle.reset - at) as f64).clamp(0.0, 100.0);
     let actual = (100.0 - cycle.points.last()?.used_percent?).clamp(0.0, 100.0);
     let ran_out = cycle
@@ -186,7 +209,7 @@ fn estimate(cycle: &Cycle<'_>, fraction: f64, tuning: EstimateTuning) -> Option<
 fn estimates(cycles: &[&Cycle<'_>], tuning: EstimateTuning) -> Vec<Estimate> {
     let mut all: Vec<Estimate> = cycles
         .iter()
-        .flat_map(|cycle| CHECKPOINTS.map(|fraction| estimate(cycle, fraction, tuning)))
+        .flat_map(|cycle| CHECKPOINTS.map(|fraction| estimate_at(cycle, fraction, tuning, false)))
         .flatten()
         .collect();
     all.sort_by_key(|estimate| estimate.at);
@@ -225,7 +248,7 @@ fn better(cycles: &[&Cycle<'_>], new: EstimateTuning, old: EstimateTuning) -> bo
 
 /// Settings are picked on the older periods and have to hold on the newer ones.
 /// Without enough of both the built-in ones are used.
-fn decide(kind: &str, cycles: &[&Cycle<'_>], current: EstimateTuning) -> EstimateTuning {
+fn decide_recent(kind: &str, cycles: &[&Cycle<'_>], current: EstimateTuning) -> EstimateTuning {
     let built_in = EstimateTuning::default();
     // Several limits of an account that reset together are one period.
     let mut rounds: Vec<(Option<&str>, i64)> = cycles
@@ -258,6 +281,83 @@ fn decide(kind: &str, cycles: &[&Cycle<'_>], current: EstimateTuning) -> Estimat
     } else {
         built_in
     }
+}
+
+/// Compare the same checkpoints in both modes on each side of the split.
+/// The prior's weight is stored with the rest of the calibrated settings.
+fn early_gain(
+    cycles: &[&Cycle<'_>],
+    candidate: EstimateTuning,
+    base: EstimateTuning,
+) -> Option<f64> {
+    let mut pairs = 0;
+    let mut periods = 0;
+    let (mut old, mut new) = (0.0, 0.0);
+    let (mut old_time, mut new_time, mut timed_pairs) = (0_i64, 0_i64, 0);
+    for cycle in cycles {
+        let before = pairs;
+        for fraction in EARLY_CHECKPOINTS {
+            if let (Some(carried), Some(baseline)) = (
+                estimate_at(cycle, fraction, candidate, true),
+                estimate_at(cycle, fraction, base, true),
+            ) {
+                new += carried.error;
+                old += baseline.error;
+                pairs += 1;
+                if let (Some(before), Some(after)) = (baseline.time_error, carried.time_error) {
+                    old_time = old_time.saturating_add(before);
+                    new_time = new_time.saturating_add(after);
+                    timed_pairs += 1;
+                }
+            }
+        }
+        periods += usize::from(pairs > before);
+    }
+    let gain = (old - new) / pairs.max(1) as f64;
+    (periods >= 2
+        && gain >= MIN_GAIN_PERCENT
+        && new <= old * (1.0 - MIN_GAIN_SHARE)
+        && (timed_pairs < 3 || new_time <= old_time))
+        .then_some(gain)
+}
+
+fn decide(kind: &str, cycles: &[&Cycle<'_>], mut current: EstimateTuning) -> EstimateTuning {
+    current.previous_period_half_life = None;
+    let base = decide_recent(kind, cycles, current);
+    if !matches!(kind, "fiveHour" | "weekly") {
+        return base;
+    }
+    let mut resets: Vec<i64> = cycles
+        .iter()
+        .filter(|cycle| {
+            cycle
+                .points
+                .last()
+                .is_some_and(|point| point.pace_scope.is_some())
+        })
+        .map(|cycle| cycle.reset / CALIBRATION_HOUR_MS)
+        .collect();
+    resets.sort_unstable();
+    resets.dedup();
+    if resets.len() < 5 {
+        return base;
+    }
+    let boundary = resets[resets.len() - (resets.len() * 3 / 10).max(2)];
+    let (older, newer): (Vec<_>, Vec<_>) = cycles
+        .iter()
+        .copied()
+        .partition(|cycle| cycle.reset / CALIBRATION_HOUR_MS < boundary);
+    [1.0, 2.0, 4.0]
+        .into_iter()
+        .map(|half_life| EstimateTuning {
+            previous_period_half_life: Some(half_life),
+            ..base
+        })
+        .filter_map(|candidate| early_gain(&older, candidate, base).map(|gain| (gain, candidate)))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, candidate)| candidate)
+        .filter(|candidate| early_gain(&newer, *candidate, base).is_some())
+        .unwrap_or(base)
 }
 
 /// The rows of the scopes that are due: compared once a day, and settings tried
@@ -305,6 +405,7 @@ pub(crate) fn calibrate_quotas(
             },
             half_life_divisor: tuning.half_life_divisor,
             min_span_ms: tuning.min_span_ms,
+            previous_period_half_life: tuning.previous_period_half_life,
             samples: recent.len() as i64,
             error_percent: (!recent.is_empty()).then(|| {
                 one_decimal(recent.iter().map(|item| item.error).sum::<f64>() / recent.len() as f64)

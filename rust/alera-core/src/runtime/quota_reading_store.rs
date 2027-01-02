@@ -28,6 +28,7 @@ pub struct QuotaPeriodReading {
     pub agent: String,
     pub account_key: String,
     pub period_label: String,
+    pub pace_scope: Option<String>,
     pub used_percent: Option<f64>,
     pub remaining_amount: Option<f64>,
     pub resets_at: Option<i64>,
@@ -47,6 +48,14 @@ fn reading(row: &SqliteRow) -> Result<QuotaPeriodReading> {
         agent: row.try_get("agent")?,
         account_key: row.try_get("accountKey")?,
         period_label: row.try_get("periodLabel")?,
+        // An older Host can extend a row, but cannot vouch for its scope.
+        pace_scope: if row.try_get::<Option<i64>, _>("paceScopeObservedAt")?
+            == Some(row.try_get("lastReadAt")?)
+        {
+            row.try_get("paceScope")?
+        } else {
+            None
+        },
         used_percent: row.try_get("usedPercent")?,
         remaining_amount: row.try_get("remainingAmount")?,
         resets_at: row.try_get("resetsAt")?,
@@ -65,14 +74,16 @@ impl RuntimeStore {
             let (QuotaReadingChange::New(item) | QuotaReadingChange::Again(item)) = change;
             if matches!(change, QuotaReadingChange::Again(_)) {
                 let updated = sqlx::query(
-                    "UPDATE quotaReadings SET resetsAt=?,readAt=?,lastReadAt=? WHERE id=(SELECT MAX(id) FROM quotaReadings WHERE agent=? AND accountKey=? AND periodLabel=?)",
+                    "UPDATE quotaReadings SET resetsAt=?,readAt=?,lastReadAt=?,paceScopeObservedAt=? WHERE id=(SELECT MAX(id) FROM quotaReadings WHERE agent=? AND accountKey=? AND periodLabel=?) AND paceScope IS ? AND (paceScope IS NULL OR paceScopeObservedAt=lastReadAt)",
                 )
                 .bind(item.resets_at)
                 .bind(item.read_at)
                 .bind(item.last_read_at)
+                .bind(item.pace_scope.as_ref().map(|_| item.last_read_at))
                 .bind(&item.agent)
                 .bind(&item.account_key)
                 .bind(&item.period_label)
+                .bind(&item.pace_scope)
                 .execute(&mut *tx)
                 .await?
                 .rows_affected();
@@ -81,7 +92,7 @@ impl RuntimeStore {
                 }
             }
             sqlx::query(
-                "INSERT INTO quotaReadings(agent,accountKey,periodLabel,usedPercent,remainingAmount,resetsAt,readAt,lastReadAt) VALUES(?,?,?,?,?,?,?,?)",
+                "INSERT INTO quotaReadings(agent,accountKey,periodLabel,usedPercent,remainingAmount,resetsAt,readAt,lastReadAt,paceScope,paceScopeObservedAt) VALUES(?,?,?,?,?,?,?,?,?,?)",
             )
             .bind(&item.agent)
             .bind(&item.account_key)
@@ -91,6 +102,8 @@ impl RuntimeStore {
             .bind(item.resets_at)
             .bind(item.read_at)
             .bind(item.last_read_at)
+            .bind(&item.pace_scope)
+            .bind(item.pace_scope.as_ref().map(|_| item.last_read_at))
             .execute(&mut *tx)
             .await?;
         }
@@ -144,6 +157,7 @@ mod tests {
             used_percent: Some(20.0),
             remaining_amount: None,
             resets_at: Some(900),
+            pace_scope: Some("account-plan".to_string()),
             read_at: 100,
             last_read_at: 100,
         };
@@ -178,5 +192,33 @@ mod tests {
             [again, other, next.clone()]
         );
         assert_eq!(store.quota_readings_since(250).await.unwrap(), [next]);
+    }
+
+    #[tokio::test]
+    async fn an_older_host_refresh_does_not_confirm_the_prior_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        let item = QuotaPeriodReading {
+            agent: "codex".into(),
+            account_key: "default".into(),
+            period_label: "Weekly".into(),
+            pace_scope: Some("verified-scope".into()),
+            used_percent: Some(25.0),
+            remaining_amount: None,
+            resets_at: Some(900),
+            read_at: 100,
+            last_read_at: 150,
+        };
+        store
+            .save_quota_readings(&[QuotaReadingChange::New(item)])
+            .await
+            .unwrap();
+        sqlx::query("UPDATE quotaReadings SET lastReadAt=200")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        let readings = store.quota_readings_since(0).await.unwrap();
+        assert_eq!(readings[0].used_percent, Some(25.0));
+        assert_eq!(readings[0].pace_scope, None);
     }
 }

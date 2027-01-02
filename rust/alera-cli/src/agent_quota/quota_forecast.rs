@@ -104,6 +104,7 @@ fn snapshot_forecasts(
     let periods = row["periods"].as_array()?;
     let read_at = row["fetchedAt"].as_i64()?;
     let account = snapshot["accountId"].as_str().and_then(history_account);
+    let pace_scope = quota_snapshot_pace_scope(snapshot);
     let mixed = several && account.as_deref() == Some(UNNAMED_ACCOUNT);
     let forecast_of = |period: &Value, short: Option<i64>| {
         let label = period["label"].as_str()?;
@@ -123,6 +124,7 @@ fn snapshot_forecasts(
                 used_percent: Some(used),
                 remaining_amount: None,
                 resets_at,
+                pace_scope: pace_scope.clone(),
             };
             let rate = history.burn_rate(agent, account.as_deref(), label, &current);
             match short {
@@ -132,6 +134,13 @@ fn snapshot_forecasts(
                 None => conclusion(read_at, used, resets_at, week_long(label), rate),
             }
         };
+        if forecast["conclusion"] != "unknown" && period["pace"]["basis"] == "previousPeriods" {
+            for key in ["basis", "previousPeriodCount", "currentPeriodCorroborated"] {
+                if let Some(value) = period["pace"].get(key) {
+                    forecast[key] = value.clone();
+                }
+            }
+        }
         forecast["estimate"] = json!(true);
         forecast["periodLabel"] = json!(label);
         if short.is_some() {
@@ -192,7 +201,11 @@ pub(crate) fn attach_quota_forecasts(reply: &mut Value, history: &QuotaPaceHisto
             .and_then(quota_agent)
             .and_then(|agent| accounts.get(agent))
             .is_some_and(|count| *count > 1);
-        let Some((week, short)) = snapshot_forecasts(snapshot, several, history, now) else {
+        let forecasts = snapshot_forecasts(snapshot, several, history, now);
+        if let Some(object) = snapshot.as_object_mut() {
+            object.remove("paceScope");
+        }
+        let Some((week, short)) = forecasts else {
             return;
         };
         if let Some(week) = week {

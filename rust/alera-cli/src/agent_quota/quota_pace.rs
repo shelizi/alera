@@ -93,6 +93,7 @@ pub(crate) struct QuotaPacePoint {
     pub(crate) used_percent: Option<f64>,
     pub(crate) remaining_amount: Option<f64>,
     pub(crate) resets_at: Option<i64>,
+    pub(crate) pace_scope: Option<String>,
 }
 
 impl QuotaPacePoint {
@@ -115,6 +116,43 @@ struct BurnRate {
     span_ms: i64,
     /// A calibrated shortest stretch, where the built-in one was replaced.
     min_span_ms: Option<i64>,
+    previous_periods: usize,
+    corroborated: bool,
+}
+
+impl BurnRate {
+    fn usable_at(self, default_span_ms: i64) -> bool {
+        self.previous_periods > 0 || self.span_ms >= self.min_span_ms.unwrap_or(default_span_ms)
+    }
+
+    fn basis(self) -> &'static str {
+        if self.previous_periods > 0 {
+            "previousPeriods"
+        } else {
+            "recentPace"
+        }
+    }
+
+    fn describe(self, value: &mut Value) {
+        if self.previous_periods > 0 {
+            value["basis"] = json!(self.basis());
+            value["previousPeriodCount"] = json!(self.previous_periods);
+            value["currentPeriodCorroborated"] = json!(self.corroborated);
+        }
+    }
+}
+
+// Store an opaque scope rather than a provider account ID, and never use a
+// profile alias alone as evidence that the account or quota plan is unchanged.
+fn quota_pace_scope(
+    account: Option<&str>,
+    plan: Option<&str>,
+    qualifier: Option<&str>,
+) -> Option<String> {
+    let account = account.filter(|text| !text.trim().is_empty())?;
+    let plan = plan.filter(|text| !text.trim().is_empty())?;
+    let key = serde_json::to_vec(&(account, plan, qualifier)).ok()?;
+    Some(format!("{:x}", Sha256::digest(key)))
 }
 
 #[derive(Clone, Debug, Default)]
@@ -176,6 +214,7 @@ impl QuotaPaceHistory {
                 used_percent: item.used_percent,
                 remaining_amount: item.remaining_amount,
                 resets_at: item.resets_at,
+                pace_scope: item.pace_scope,
             });
         }
     }
@@ -330,6 +369,7 @@ impl QuotaPaceHistory {
                     used_percent,
                     remaining_amount,
                     resets_at: period.get("resetsAt").and_then(Value::as_i64),
+                    pace_scope: quota_snapshot_pace_scope(snapshot),
                 };
                 self.record_point(key, point);
             }
@@ -353,12 +393,14 @@ impl QuotaPaceHistory {
             if point.fetched_at <= last.last_seen_at {
                 return;
             }
-            let same_value = last.used_percent == point.used_percent
+            let same_scope = last.pace_scope == point.pace_scope;
+            let same_value = same_scope
+                && last.used_percent == point.used_percent
                 && last.remaining_amount == point.remaining_amount;
             if same_value && same_reset_window(last.resets_at, point.resets_at) {
                 last.last_seen_at = point.fetched_at;
                 again = true;
-            } else if last.is_unused() && point.is_unused() {
+            } else if same_scope && last.is_unused() && point.is_unused() {
                 // A period that nobody began moves its reset along.
                 *last = point.clone();
                 again = true;
@@ -384,6 +426,7 @@ impl QuotaPaceHistory {
             used_percent: stored.used_percent,
             remaining_amount: stored.remaining_amount,
             resets_at: stored.resets_at,
+            pace_scope: stored.pace_scope.clone(),
             read_at: stored.fetched_at,
             last_read_at: stored.last_seen_at,
         };
@@ -405,7 +448,7 @@ impl QuotaPaceHistory {
         self.series.get(&key).map_or(&[], Vec::as_slice)
     }
 
-    /// The rate up to `current`, from readings since the last reset only.
+    /// The rate up to the current reading, including calibrated prior periods.
     fn burn_rate(
         &self,
         agent: &str,
@@ -421,7 +464,7 @@ impl QuotaPaceHistory {
             self.calibration.tuning(agent, label)
         };
         let points = self.points(agent, account, label);
-        burn_rate_of(points, agent, label, current, tuning)
+        estimate_burn_rate(points, agent, label, current, tuning)
     }
 }
 
@@ -486,6 +529,8 @@ fn burn_rate_of(
         per_ms: (used / weight).max(0.0),
         span_ms,
         min_span_ms: tuning.min_span_ms,
+        previous_periods: 0,
+        corroborated: true,
     })
 }
 
@@ -498,7 +543,9 @@ fn same_reset_window(left: Option<i64>, right: Option<i64>) -> bool {
 }
 
 fn did_reset_between(previous: &QuotaPacePoint, current: &QuotaPacePoint) -> bool {
-    if !same_reset_window(previous.resets_at, current.resets_at) {
+    if previous.pace_scope != current.pace_scope
+        || !same_reset_window(previous.resets_at, current.resets_at)
+    {
         return true;
     }
     if let (Some(prev_used), Some(curr_used)) = (previous.used_percent, current.used_percent) {
@@ -521,6 +568,7 @@ fn attach_pace(
     agent: &str,
     account: Option<&str>,
     fetched_at: Option<i64>,
+    pace_scope: Option<&str>,
     history: &QuotaPaceHistory,
 ) {
     let Some(periods) = row.get_mut("periods").and_then(Value::as_array_mut) else {
@@ -529,7 +577,7 @@ fn attach_pace(
     let has_blocking = periods
         .iter()
         .any(|period| PeriodScope::from_value(period.get("scope")) == PeriodScope::Blocking);
-    let mut soonest: Option<(i64, i64, String, String)> = None;
+    let mut soonest: Option<(i64, i64, String, String, Option<u64>)> = None;
     let mut has_insufficient = false;
     let mut any_summary_period = false;
     for period in periods.iter_mut() {
@@ -539,7 +587,9 @@ fn attach_pace(
             .unwrap_or("Quota")
             .to_string();
         let scope = PeriodScope::from_value(period.get("scope"));
-        let pace = pace_for_period(agent, account, &label, fetched_at, period, history);
+        let pace = pace_for_period_scoped(
+            agent, account, &label, fetched_at, period, pace_scope, history,
+        );
         let include_in_summary = match scope {
             PeriodScope::Blocking => true,
             PeriodScope::Model => !has_blocking,
@@ -554,9 +604,15 @@ fn attach_pace(
             ) {
                 let replace = soonest
                     .as_ref()
-                    .is_none_or(|(kept_at, _, _, _)| at < *kept_at);
+                    .is_none_or(|(kept_at, _, _, _, _)| at < *kept_at);
                 if replace {
-                    soonest = Some((at, remaining_ms, label, limited_by.to_string()));
+                    soonest = Some((
+                        at,
+                        remaining_ms,
+                        label,
+                        limited_by.to_string(),
+                        pace["previousPeriodCount"].as_u64(),
+                    ));
                 }
             } else {
                 has_insufficient = true;
@@ -564,12 +620,16 @@ fn attach_pace(
         }
         period["pace"] = pace;
     }
-    if let Some((at, remaining_ms, label, limited_by)) = soonest {
+    if let Some((at, remaining_ms, label, limited_by, previous_periods)) = soonest {
         row["soonestRunsOutAt"] = json!(at);
         row["estimatedRemainingMs"] = json!(remaining_ms);
         row["soonestPeriod"] = json!(label);
         row["soonestLimitedBy"] = json!(limited_by);
         row["paceIsEstimate"] = json!(true);
+        if let Some(count) = previous_periods {
+            row["paceBasis"] = json!("previousPeriods");
+            row["previousPeriodCount"] = json!(count);
+        }
         if has_insufficient {
             row["hasInsufficientPeriods"] = json!(true);
         }
@@ -579,12 +639,29 @@ fn attach_pace(
     }
 }
 
+fn quota_snapshot_pace_scope(snapshot: &Value) -> Option<String> {
+    snapshot["paceScope"].as_str().map(str::to_owned)
+}
+
+#[cfg(test)]
 fn pace_for_period(
     agent: &str,
     account: Option<&str>,
     label: &str,
     fetched_at: Option<i64>,
     period: &Value,
+    history: &QuotaPaceHistory,
+) -> Value {
+    pace_for_period_scoped(agent, account, label, fetched_at, period, None, history)
+}
+
+fn pace_for_period_scoped(
+    agent: &str,
+    account: Option<&str>,
+    label: &str,
+    fetched_at: Option<i64>,
+    period: &Value,
+    pace_scope: Option<&str>,
     history: &QuotaPaceHistory,
 ) -> Value {
     let rolling = period["rolling"] == true;
@@ -624,12 +701,13 @@ fn pace_for_period(
         used_percent: used,
         remaining_amount,
         resets_at,
+        pace_scope: pace_scope.map(str::to_owned),
     };
     let Some(rate) = history.burn_rate(agent, account, label, &current) else {
         return insufficient();
     };
     // Uncalibrated, the lead reads a pace from any two readings, as before.
-    if rate.min_span_ms.is_some_and(|min| rate.span_ms < min) {
+    if !rate.usable_at(MIN_PACE_GAP_MS) {
         return insufficient();
     }
     let remaining = match (used, remaining_amount) {
@@ -652,7 +730,7 @@ fn pace_for_period(
     }
     let pace_ms = raw_ms.round().min(MAX_ESTIMATE_MS as f64) as i64;
     let pace_at = fetched_at.saturating_add(pace_ms);
-    match resets_at {
+    let mut pace = match resets_at {
         Some(reset) if reset <= fetched_at => insufficient(),
         Some(reset) if reset < pace_at => estimated_pace(
             "estimated",
@@ -670,7 +748,11 @@ fn pace_for_period(
             if rolling { "netRollingPace" } else { "pace" },
             Some(pace_at),
         ),
+    };
+    if pace["status"] == "estimated" {
+        rate.describe(&mut pace);
     }
+    pace
 }
 
 fn estimated_pace(
@@ -858,6 +940,7 @@ mod quota_pace_tests {
             used_percent: Some(used),
             remaining_amount: None,
             resets_at: Some(reset),
+            pace_scope: None,
             read_at,
             last_read_at,
         };
