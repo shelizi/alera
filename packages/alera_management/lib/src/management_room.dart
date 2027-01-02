@@ -1,3 +1,4 @@
+import 'management_agent_renewal.dart';
 import 'management_file_link.dart';
 import 'management_question_agent.dart';
 import 'management_fresh_chat.dart';
@@ -1039,6 +1040,7 @@ class ManagementRoomLead {
     this.approval,
     this.cache,
     this.freshChat,
+    this.agentRenewal,
   });
 
   factory ManagementRoomLead.fromJson(ManagementJson json) {
@@ -1066,11 +1068,17 @@ class ManagementRoomLead {
       approval: ManagementLeadApproval.fromJson(json['approval']),
       cache: ManagementCache.fromJson(json['cache']),
       freshChat: ManagementFreshChat.fromJson(json['freshChat']),
+      agentRenewal: ManagementAgentRenewalSettings.fromJson(
+        json['agentRenewal'],
+      ),
     );
   }
 
   /// Null for an older Host.
   final ManagementFreshChat? freshChat;
+
+  /// Null for an older Host.
+  final ManagementAgentRenewalSettings? agentRenewal;
 
   final String id;
   final String name;

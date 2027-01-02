@@ -567,12 +567,12 @@ impl ServerActor {
 
     /// A test names its own folders and never reads those of the user.
     #[cfg(test)]
-    async fn cache_roots(&self) -> Result<Vec<ProviderHistoryRoot>> {
+    pub(super) async fn cache_roots(&self) -> Result<Vec<ProviderHistoryRoot>> {
         Ok(self.rooms.warm.roots.clone())
     }
 
     #[cfg(not(test))]
-    async fn cache_roots(&self) -> Result<Vec<ProviderHistoryRoot>> {
+    pub(super) async fn cache_roots(&self) -> Result<Vec<ProviderHistoryRoot>> {
         let settings = self.runtime_store.agent_quota_settings().await?;
         let mut roots = crate::agent_history_sync::search_roots(&settings).await;
         let logs = super::agent_context_copilot::session_logs();

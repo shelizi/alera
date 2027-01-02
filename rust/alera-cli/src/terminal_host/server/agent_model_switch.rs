@@ -952,6 +952,14 @@ impl ServerActor {
                 Err(error) => tracing::warn!("the switched model was not cached: {error}"),
             }
         }
+        if let Some(effort) = entry.requested_effort.as_deref() {
+            let item = self.runtime_store.bot_assignment(&entry.assignment_id);
+            if let Some(tab_id) = item.await.ok().flatten().and_then(|item| item.tab_id) {
+                if let Err(error) = self.remember_agent_effort(&tab_id, effort).await {
+                    tracing::warn!("the switched thinking level was not kept: {error}");
+                }
+            }
+        }
         self.rooms.model_switches.last_outcomes.insert(
             entry.assignment_id.clone(),
             LastSwitchOutcome {

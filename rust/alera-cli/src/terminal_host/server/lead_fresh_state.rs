@@ -4,7 +4,21 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-const MAX_FAILURES: u32 = 3;
+pub(super) const MAX_FAILURES: u32 = 3;
+
+/// Longer after each failure.
+pub(super) fn wait_after(failures: u32) -> Duration {
+    Duration::minutes(5 * i64::from(failures.pow(2)))
+}
+
+/// What the apps are shown about a cache says that it ended.
+pub(super) fn cache_expired(cache: &Value, now: DateTime<Utc>) -> bool {
+    cache["keeping"] != true
+        && cache["expiresAt"]
+            .as_str()
+            .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+            .is_some_and(|at| at <= now)
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -97,7 +111,7 @@ impl Fresh {
     /// Waits longer after each failure, and gives up after a few.
     pub(super) fn failed(&mut self, now: DateTime<Utc>, why: String) {
         self.failures += 1;
-        self.retry_after = Some(now + Duration::minutes(5 * i64::from(self.failures.pow(2))));
+        self.retry_after = Some(now + wait_after(self.failures));
         self.failure = Some(why);
     }
 
@@ -191,11 +205,7 @@ impl Fresh {
         program: Compaction,
         now: DateTime<Utc>,
     ) -> bool {
-        let expired = cache["keeping"] != true
-            && cache["expiresAt"]
-                .as_str()
-                .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
-                .is_some_and(|at| at <= now);
+        let expired = cache_expired(cache, now);
         let full = usage["used"].as_u64().is_some_and(|used| {
             // Without automatic compaction only the window ends a conversation.
             let size = if program.automatic {

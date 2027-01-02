@@ -19,6 +19,11 @@
     "新增磁盘",
     "ドライブを追加"
   ],
+  "Advanced": [
+    "進階",
+    "高级",
+    "詳細設定"
+  ],
   "Agent Report Format": [
     "Agent 回報格式",
     "Agent 回报格式",
@@ -99,6 +104,11 @@
     "自动切换已关闭。",
     "自動切り替えはオフです。"
   ],
+  "Before new work, an Agent goes on in a new conversation in the same tab. Unfinished work always keeps its conversation.": [
+    "交給新工作前，Agent 會在同一個分頁換新對話。工作還沒完成的一律沿用原本的對話。",
+    "交给新工作前，Agent 会在同一个标签页换新对话。工作还没完成的一律沿用原本的对话。",
+    "新しい作業を渡す前に、Agent は同じタブで新しい会話に移ります。未完了の作業は常に元の会話を使います。"
+  ],
   "Behind daily target, resets in {hours}h": [
     "低於今日目標，{hours} 小時後重置",
     "低于今日目标，{hours} 小时后重置",
@@ -128,6 +138,16 @@
     "錯誤調查員",
     "错误调查员",
     "不具合調査担当"
+  ],
+  "Cache ends soon": [
+    "快取快過期",
+    "缓存即将过期",
+    "キャッシュがまもなく切れます"
+  ],
+  "Cache expired. It gets a new conversation after this work is done.": [
+    "快取過期，完成後換新",
+    "缓存过期，完成后换新",
+    "キャッシュ切れ。作業の完了後に更新します。"
   ],
   "Change Agent": [
     "更換 Agent",
@@ -179,10 +199,20 @@
     "代码审查员",
     "コードレビュアー"
   ],
+  "Compaction Limit": [
+    "壓縮次數上限",
+    "压缩次数上限",
+    "圧縮回数の上限"
+  ],
   "Compare the documentation with the current code and suggest updates where they no longer match.": [
     "比對文件與目前程式碼，並對不一致的地方提出更新建議。",
     "比对文档与当前代码，并对不一致的地方提出更新建议。",
     "ドキュメントと現在のコードを比べ、食い違う箇所の更新を提案してください。"
+  ],
+  "Continued in a new conversation ({reason})": [
+    "已換新對話（{reason}）",
+    "已换新对话（{reason}）",
+    "新しい会話に移りました（{reason}）"
   ],
   "Copy Command": [
     "複製指令",
@@ -409,6 +439,11 @@
     "不派的工作类型",
     "除外する作業の種類"
   ],
+  "Expired Conversation Limit (Tokens)": [
+    "快取過期後的內容門檻（token）",
+    "缓存过期后的内容门槛（token）",
+    "キャッシュ切れ後の上限（トークン）"
+  ],
   "Find important behavior without tests and add focused ones that follow the style of the project.": [
     "找出缺少測試的重要行為，並依專案風格補上重點測試。",
     "找出缺少测试的重要行为，并按项目风格补上重点测试。",
@@ -454,6 +489,11 @@
     "主对话",
     "ホームチャット"
   ],
+  "Hour Limit": [
+    "時數上限",
+    "小时数上限",
+    "時間の上限"
+  ],
   "Hours": [
     "小時",
     "小时",
@@ -478,6 +518,11 @@
     "預設指令",
     "默认指令",
     "指示"
+  ],
+  "Job Limit": [
+    "件數上限",
+    "任务数上限",
+    "作業件数の上限"
   ],
   "Keep Open on Acceptance": [
     "驗收後不完成",
@@ -629,6 +674,11 @@
     "新建计划",
     "新しいスケジュール"
   ],
+  "New conversation before the next work ({reason})": [
+    "下一件工作前換新對話（{reason}）",
+    "下一件工作前换新对话（{reason}）",
+    "次の作業の前に会話を更新します（{reason}）"
+  ],
   "Next: {time}": [
     "下次：{time}",
     "下次：{time}",
@@ -703,6 +753,11 @@
     "只派清單裡的 Agent",
     "只派给名单里的 Agent",
     "一覧にある Agent のみに割り当てる"
+  ],
+  "Only Mark": [
+    "只標示",
+    "仅标记",
+    "表示のみ"
   ],
   "Optional. You can also tell it in its first chat.": [
     "選填，也可以在第一次對話時告訴它。",
@@ -788,6 +843,11 @@
     "重新命名對話",
     "重命名对话",
     "チャットの名前を変更"
+  ],
+  "Renew Long Agent Conversations": [
+    "替用太久的 Agent 換新對話",
+    "为用太久的 Agent 换新对话",
+    "長くなった Agent の会話を更新"
   ],
   "Repeat": [
     "重複",
@@ -1258,6 +1318,26 @@
     "你的 AI 隊友",
     "你的 AI 队友",
     "あなたの AI チームメイト"
+  ],
+  "cache expired": [
+    "快取過期",
+    "缓存过期",
+    "キャッシュ切れ"
+  ],
+  "compacted many times": [
+    "壓縮太多次",
+    "压缩次数过多",
+    "圧縮回数が多い"
+  ],
+  "many jobs": [
+    "已做很多件",
+    "已做很多件",
+    "作業件数が多い"
+  ],
+  "open too long": [
+    "開太久",
+    "开启太久",
+    "開いている時間が長い"
   ],
   "supported": [
     "支援",

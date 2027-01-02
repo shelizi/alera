@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_agent_renewal.dart';
 import 'management_check_settings.dart';
 import 'management_dispatch_order_editor.dart';
 import 'management_lead_fresh_chat.dart';
@@ -631,6 +632,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
               style: TextStyle(color: theme.colorScheme.error),
             ),
         ],
+        ManagementAgentRenewalChoices(rooms: widget.rooms),
         ManagementFreshChatSettings(
           rooms: widget.rooms,
           sourceBlocked: _changed,

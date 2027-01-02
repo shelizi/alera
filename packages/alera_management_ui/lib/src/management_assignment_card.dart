@@ -1,6 +1,7 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_agent_renewal.dart';
 import 'management_colors.dart';
 import 'management_link_scope.dart';
 import 'management_localizations.dart';
@@ -266,6 +267,7 @@ class ManagementAssignmentCard extends StatelessWidget {
             if (_currentUsageLine(context, item.currentUsage) case final usage?)
               usage,
             if (item.error case final error?) managementText(context, error),
+            ...managementRenewalNotes(context, item.renewal),
             if (waitingReason case final reason?)
               managementText(context, 'The Bot was not told yet: {reason}', {
                 'reason': managementText(context, reason),

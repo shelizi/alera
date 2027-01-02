@@ -1,5 +1,6 @@
 export 'src/management_agent_client.dart';
 export 'src/management_answer_changes.dart';
+export 'src/management_agent_renewal.dart';
 export 'src/management_assignment.dart';
 export 'src/management_attention.dart';
 export 'src/management_bot.dart';

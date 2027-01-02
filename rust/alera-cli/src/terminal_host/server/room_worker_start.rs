@@ -624,7 +624,11 @@ impl ServerActor {
         message: &RoomMessage,
         item: &BotAssignment,
     ) -> Result<()> {
-        let mut text = with_files(&message.text, &self.files_of(&message.id).await?);
+        let handover = match &item.tab_id {
+            Some(tab) => self.handover_before(message, tab).await,
+            None => String::new(),
+        };
+        let mut text = handover + &with_files(&message.text, &self.files_of(&message.id).await?);
         let is_resume = self.is_claimed_quota_resume(&item.id, &message.id).await;
         let mut attach_mode: Option<BotReportFormat> = None;
         if !is_resume

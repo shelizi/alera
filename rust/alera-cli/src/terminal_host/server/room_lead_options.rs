@@ -151,6 +151,14 @@ impl ServerActor {
             Box::pin(self.set_fresh_chat(&request.config_id, &request.value)).await?;
             return Ok(self.lead_options_view(&chat, provider, true).await);
         }
+        if request
+            .config_id
+            .starts_with(super::agent_renewal::OPTION_PREFIX)
+        {
+            self.set_agent_renewal(&request.config_id, &request.value)
+                .await?;
+            return Ok(self.lead_options_view(&chat, provider, true).await);
+        }
         self.choose_lead_option(&chat, provider, &request.config_id, &request.value)
             .await?;
         self.notice_room(None);

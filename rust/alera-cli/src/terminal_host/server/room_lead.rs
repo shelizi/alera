@@ -167,6 +167,14 @@ impl ServerActor {
             lead["provider"] = json!(provider);
             lead["models"] = json!(models);
             // An app shows the settings only when a Host sends this.
+            // Only a Host that renews the Agents sends this.
+            lead["agentRenewal"] = match self.renewals().await {
+                Ok(all) => json!(all.settings),
+                Err(error) => {
+                    tracing::warn!("the renewal of Agents could not be read: {error}");
+                    Value::Null
+                }
+            };
             lead["freshChat"] = self.cached_fresh_view().await.unwrap_or_else(|error| {
                 tracing::warn!("the new conversation of the lead could not be read: {error}");
                 Value::Null

@@ -118,7 +118,7 @@ pub(super) fn build_handover_prompt(
     prompt
 }
 
-fn format_git_handover_summary(workspace_path: &str) -> String {
+pub(super) fn format_git_handover_summary(workspace_path: &str) -> String {
     match alera_core::git::recent_work(workspace_path, 0) {
         Ok(work) => {
             let mut out = format!("Branch: {}\n", work.branch);
@@ -493,7 +493,7 @@ impl ServerActor {
 
     /// Ends the process of a paused Agent and keeps its tab, history and
     /// conversation. False unless the process is known to be gone.
-    async fn end_paused_agent(&mut self, item: &BotAssignment) -> bool {
+    pub(super) async fn end_paused_agent(&mut self, item: &BotAssignment) -> bool {
         let Some(session_id) = item.session_id.clone() else {
             return true;
         };

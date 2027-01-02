@@ -163,6 +163,8 @@ pub struct Assignment {
     pub external: Option<ExternalWork>,
     /// Set while the Agent is paused for quota or rate limit and waiting to resume.
     pub quota_pause: Option<QuotaPause>,
+    /// None for an older Host.
+    pub renewal: Option<crate::management_agent_renewal::Renewal>,
     /// Set when this quota-paused assignment was handed over to a replacement Agent.
     pub handed_over_to: Option<QuotaHandover>,
     /// The earlier assignment ID if this work took over after a quota pause.
@@ -419,6 +421,7 @@ impl Assignment {
             peer_control: PeerControl::read(&value["peerControl"]),
             external: ExternalWork::read(&value["external"]),
             quota_pause: QuotaPause::read(&value["quotaPause"]),
+            renewal: crate::management_agent_renewal::Renewal::read(&value["renewal"]),
             handed_over_to: QuotaHandover::read(&value["handedOverTo"]),
             handed_over_from: known("handedOverFrom"),
             current_usage: CurrentUsage::read(&value["currentUsage"]),

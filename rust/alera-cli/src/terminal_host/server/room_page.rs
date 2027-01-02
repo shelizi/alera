@@ -430,7 +430,14 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         let merging = self.waiting_reports_of_lead().await.map_err(stored)?;
+        let renewals = self.renewals().await.map_err(stored)?;
         for (value, item) in shown.iter_mut().zip(found) {
+            // Only work that still has a Terminal can be given more.
+            if !item.is_of_a_bot() && item.ended_at.is_none()
+                || item.state == BotAssignmentState::Accepted
+            {
+                value["renewal"] = self.renewal_view(&renewals, item).await;
+            }
             if let Some(due) = merging.get(&item.id) {
                 value["mergeUntil"] = json!(due);
             }

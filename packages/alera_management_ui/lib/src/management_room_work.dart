@@ -2,6 +2,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:alera_shared/agent_preview_text.dart';
 import 'package:flutter/material.dart';
 
+import 'management_agent_renewal.dart';
 import 'management_assignment_card.dart';
 import 'management_cache_time.dart';
 import 'management_colors.dart';
@@ -334,6 +335,11 @@ class _Work extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: ManagementCacheTime(cache: cache),
             ),
+          for (final note in managementRenewalNotes(
+            context,
+            work.item?.renewal,
+          ))
+            Text(note, style: muted),
           if (said.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),

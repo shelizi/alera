@@ -167,6 +167,7 @@ impl ServerActor {
         let links = self.links_of_work(&ids).await?;
         let owned: Vec<BotAssignment> = filtered.items.iter().map(|item| (*item).clone()).collect();
         let titles = self.shown_titles(&owned).await?;
+        let renewals = self.renewal_words(&owned).await?;
         let items: Vec<_> = filtered
             .items
             .iter()
@@ -188,6 +189,9 @@ impl ServerActor {
                 }
                 if let Some(link) = links.get(&item.id) {
                     value["link"] = json!(link);
+                }
+                if let Some(word) = renewals.get(&item.id) {
+                    value["renewal"] = word.clone();
                 }
                 if let Some(pause) = pauses.get(&item.id) {
                     value["quotaPause"] = json!(pause);

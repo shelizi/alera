@@ -171,6 +171,14 @@ impl ServerActor {
             }
             found.push((rank("done"), at, item));
         }
+        let renewals = self.renewals().await.map_err(stored)?;
+        for (_, _, item) in &mut found {
+            if let (Some(tab), Some(handle)) = (item["tabId"].as_str(), item["handle"].as_str()) {
+                let cache = self.rooms.warm.cache(handle);
+                let view = self.renewal_view_of(&renewals, tab, &cache).await;
+                item["renewal"] = super::agent_renewal::word(&view);
+            }
+        }
         found.sort_by_key(|(rank, at, _)| (*rank, std::cmp::Reverse(*at)));
         let total = found.len();
         let items: Vec<_> = found
@@ -553,6 +561,13 @@ impl ServerActor {
                 .set_bot_assignment_dispatch_meta(id, true, work_type.as_deref())
                 .await
                 .map_err(stored)?;
+        }
+        if let Some(renewal) = self.renewal_note(&message.id, item.tab_id.as_deref()).await {
+            receipt["newConversation"] = json!(renewal);
+            receipt["note"] = json!(format!(
+                "{renewal} {}",
+                receipt["note"].as_str().unwrap_or_default()
+            ));
         }
         if let Some(id) = exception {
             receipt["userNamedAgentMessageId"] = json!(id);
