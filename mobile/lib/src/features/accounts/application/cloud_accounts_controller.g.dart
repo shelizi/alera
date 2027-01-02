@@ -38,7 +38,7 @@ final class CloudAccountsControllerProvider
 }
 
 String _$cloudAccountsControllerHash() =>
-    r'bba7649eb3ddb48f4f1104cd49226c14eecbb129';
+    r'3754d9fa083719d3de8c6346f6477f99ee4b0e67';
 
 abstract class _$CloudAccountsController
     extends $AsyncNotifier<List<CloudAccountSession>> {

@@ -57,4 +57,4 @@ final class ManagementRoomNoticeCoordinatorProvider
 }
 
 String _$managementRoomNoticeCoordinatorHash() =>
-    r'5ebbe49bb2e6f7e8c17744fb9808f3f4cf310fb5';
+    r'e2d1995a2c159963b6acb9be9e748071a820d1f4';
