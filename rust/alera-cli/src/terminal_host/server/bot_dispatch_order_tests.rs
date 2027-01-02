@@ -561,3 +561,55 @@ async fn cached_quota_verdict_skips_only_fresh_confirmed_exhaustion() {
     .unwrap();
     assert_eq!(multi["action"]["target"]["profileId"], "p-codex");
 }
+
+#[tokio::test]
+async fn restrictive_order_checks_the_explicit_agent_model_and_work_type() {
+    let mut fixture = Fixture::new(false).await;
+    let store = &fixture.actor.runtime_store;
+    store
+        .set_bot_dispatch_order(
+            serde_json::from_value(json!([
+                {"agent":"codex","model":"gpt-5.2","excludedWorkTypes":["refactor"]},
+                {"agent":"claude","model":"sonnet"}
+            ]))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let mut request = json!({"workspaceId":"workspace","profileId":"worker","text":"Fix CI"});
+    assert!(propose_raw(&mut fixture, request.clone()).await.is_ok());
+    fixture
+        .actor
+        .runtime_store
+        .set_metadata("agents.restrictDispatch", "1")
+        .await
+        .unwrap();
+    let error = mcp_call(
+        &mut fixture,
+        "alera.propose_settings",
+        json!({
+            "changes":[{"path":"agents.dispatchOrder","value":[{"agent":"codex"}]}]
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.contains("Lead Settings"), "{error}");
+    let error = propose_raw(&mut fixture, request.clone())
+        .await
+        .unwrap_err();
+    assert!(error.contains("requires workType"), "{error}");
+    request["workType"] = json!("REFACTOR");
+    let error = propose_raw(&mut fixture, request.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains("claude") && !error.contains("codex"),
+        "{error}"
+    );
+    request["workType"] = json!("bugfix");
+    request["model"] = json!("unlisted-model");
+    assert!(propose_raw(&mut fixture, request)
+        .await
+        .unwrap_err()
+        .contains("refused"));
+}

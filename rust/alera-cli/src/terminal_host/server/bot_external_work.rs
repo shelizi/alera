@@ -185,6 +185,7 @@ impl ServerActor {
             .await
             .map_err(|error| HostError::state(refusal(&error)))?;
         let target = WorkerTarget {
+            dispatch: None,
             workspace,
             provider: EXTERNAL_AGENT_TYPE.to_owned(),
             profile_id: format!("{EXTERNAL_PROFILE_PREFIX}{agent}"),

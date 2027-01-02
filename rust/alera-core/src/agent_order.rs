@@ -17,6 +17,8 @@ pub struct AgentOrderEntry {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_work_types: Vec<String>,
 }
 
 pub fn validate_agent_order(entries: &[AgentOrderEntry]) -> Result<(), String> {
@@ -62,11 +64,27 @@ pub fn validate_agent_order(entries: &[AgentOrderEntry]) -> Result<(), String> {
             }
         }
         let key = (canonical, entry.model.as_deref(), entry.effort.as_deref());
+        if entry.excluded_work_types.len() > 20
+            || !entry
+                .excluded_work_types
+                .iter()
+                .all(|kind| valid_work_type(kind))
+        {
+            return Err("Work types must be ASCII identifiers of at most 40 characters.".into());
+        }
         if !seen.insert(key) {
             return Err(format!("Duplicate entry for {canonical} in agent order."));
         }
     }
     Ok(())
+}
+
+pub fn valid_work_type(kind: &str) -> bool {
+    !kind.is_empty()
+        && kind.len() <= 40
+        && kind
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
 pub fn parse_agent_order(value: &Value) -> Result<Vec<AgentOrderEntry>, String> {

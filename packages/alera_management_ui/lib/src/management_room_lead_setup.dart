@@ -206,6 +206,7 @@ class ManagementRoomLeadSetup {
     int? workerLimit,
     String? reportFormat,
     List<ManagementDispatchOrderEntry>? dispatchOrder,
+    bool? restrictDispatch,
     List<ManagementDispatchOrderEntry>? leadOrder,
   }) async {
     final lead = _lead;
@@ -218,6 +219,7 @@ class ManagementRoomLeadSetup {
       if ((workerLimit == null &&
               reportFormat == null &&
               dispatchOrder == null &&
+              restrictDispatch == null &&
               leadOrder == null) ||
           !same) {
         await client().saveRoomLead(
@@ -234,8 +236,11 @@ class ManagementRoomLeadSetup {
         await client().setBotReportFormat(reportFormat);
       }
       if (leadOrder != null) await client().setLeadOrder(leadOrder);
-      if (dispatchOrder != null) {
-        await client().setBotDispatchOrder(dispatchOrder);
+      if (dispatchOrder != null || restrictDispatch != null) {
+        await client().setBotDispatchOrder(
+          dispatchOrder,
+          restrictDispatch: restrictDispatch,
+        );
       }
     } catch (_) {
       return false;

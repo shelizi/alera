@@ -122,10 +122,17 @@ impl ServerActor {
                 assignment_id,
                 title,
                 text,
+                dispatch,
                 ..
             } => {
-                self.message_worker(generation, &assignment_id, title.as_deref(), &text)
-                    .await?
+                self.message_worker(
+                    generation,
+                    &assignment_id,
+                    title.as_deref(),
+                    &text,
+                    &dispatch,
+                )
+                .await?
             }
             ExtraRequest::ShowTerminal {
                 workspace_id,
@@ -229,6 +236,15 @@ impl ServerActor {
                 return Ok(json!({"shown": true, "written": false}));
             }
             ExtraRequest::ProposeSettings { changes } => {
+                if changes
+                    .iter()
+                    .any(|change| change.path == alera_core::agent_order::DISPATCH_ORDER_PATH)
+                    && self.restricts_dispatch().await?
+                {
+                    return Err(HostError::state(
+                        "The user edits a restricted dispatch order in Lead Settings.",
+                    ));
+                }
                 let snapshot = self
                     .runtime_store
                     .desktop_shared_settings_snapshot()
@@ -360,6 +376,7 @@ impl ServerActor {
                 title,
                 text,
                 despite_low_memory,
+                dispatch,
                 ..
             } => {
                 omit_text_in_receipt = true;
@@ -371,6 +388,7 @@ impl ServerActor {
                     title,
                     text,
                     despite_low_memory,
+                    dispatch,
                 )
                 .await?
             }
@@ -500,6 +518,9 @@ impl ServerActor {
                     "automaticMcp",
                 )
                 .await?;
+            if let Some(selection) = result.get("dispatchSelection") {
+                receipt["dispatchSelection"] = selection.clone();
+            }
             // The Bot gets this very answer, so it needs no message about it.
             if let Some(assignment) = receipt["result"]["assignmentId"].as_str() {
                 if let Err(error) = self
@@ -742,6 +763,20 @@ impl ServerActor {
                 outcome
             }
             ManagementAction::Settings { changes } => {
+                if changes
+                    .iter()
+                    .any(|change| change.path == alera_core::agent_order::DISPATCH_ORDER_PATH)
+                {
+                    match self.restricts_dispatch().await {
+                        Ok(false) => {}
+                        Ok(true) => {
+                            return failed(
+                                "The user edits a restricted dispatch order in Lead Settings.",
+                            )
+                        }
+                        Err(error) => return failed(&error.to_string()),
+                    }
+                }
                 self.apply_management_settings(&changes).await
             }
             ManagementAction::OpenTerminal { workspace } => {
@@ -1088,7 +1123,7 @@ impl ServerActor {
                 });
             if let Some(item) = owned {
                 return self
-                    .message_worker(generation, &item.id, title, text)
+                    .message_worker(generation, &item.id, title, text, &Default::default())
                     .await
                     .map(Some);
             }
@@ -1108,7 +1143,7 @@ impl ServerActor {
         if let Some(item) = owned {
             if item.bot_id == bot && can_message(&item) {
                 return self
-                    .message_worker(generation, &item.id, title, text)
+                    .message_worker(generation, &item.id, title, text, &Default::default())
                     .await
                     .map(Some);
             }
@@ -1155,7 +1190,7 @@ impl ServerActor {
         else {
             return Ok(None);
         };
-        self.message_worker(generation, &item.id, title, text)
+        self.message_worker(generation, &item.id, title, text, &Default::default())
             .await
             .map(Some)
     }

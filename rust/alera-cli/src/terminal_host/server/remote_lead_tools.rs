@@ -106,6 +106,9 @@ impl ServerActor {
                 attachments_from,
                 ..
             } => {
+                if self.restricts_dispatch().await? {
+                    return Err(HostError::state("Restricted dispatch cannot verify a profile on another Host. Choose a local Agent from agents.dispatchOrder."));
+                }
                 if title.is_some() {
                     return Err(HostError::state(DOES_NOT_APPLY));
                 }
@@ -159,9 +162,15 @@ impl ServerActor {
             ExtraRequest::MessageWorker {
                 assignment_id,
                 text,
+                title,
                 attachments_from,
                 ..
             } => {
+                if (work.state == "accepted" || title.is_some())
+                    && self.restricts_dispatch().await?
+                {
+                    return Err(HostError::state("Restricted dispatch cannot verify new work for an Agent on another Host. Choose a local Agent from agents.dispatchOrder."));
+                }
                 let lead = self.leading(generation, None).await?;
                 let (message_id, files, prepared) = self
                     .lead_files(&work.runtime_id, attachments_from.as_deref())

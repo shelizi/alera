@@ -345,6 +345,7 @@ class ManagementRoomsController extends ChangeNotifier {
     int? workerLimit,
     String? reportFormat,
     List<ManagementDispatchOrderEntry>? dispatchOrder,
+    bool? restrictDispatch,
     List<ManagementDispatchOrderEntry>? leadOrder,
   }) => _leadSetup.save(
     instructions: instructions,
@@ -352,6 +353,7 @@ class ManagementRoomsController extends ChangeNotifier {
     workerLimit: workerLimit,
     reportFormat: reportFormat,
     dispatchOrder: dispatchOrder,
+    restrictDispatch: restrictDispatch,
     leadOrder: leadOrder,
   );
 
@@ -921,6 +923,8 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Null for an older Host.
   List<ManagementDispatchOrderEntry>? get leadOrder =>
       offers('leadOrder') ? (_state?.leadOrder ?? const []) : null;
+
+  bool? get restrictDispatch => _state?.restrictDispatch;
 
   List<ManagementDispatchOrderEntry>? get dispatchOrder =>
       offers('dispatchOrder') ? (_state?.dispatchOrder ?? const []) : null;

@@ -364,6 +364,11 @@
     "每小时的第 {minute} 分",
     "毎時 {minute} 分"
   ],
+  "Excluded Work Types": [
+    "不派的工作類型",
+    "不派的工作类型",
+    "除外する作業の種類"
+  ],
   "Find important behavior without tests and add focused ones that follow the style of the project.": [
     "找出缺少測試的重要行為，並依專案風格補上重點測試。",
     "找出缺少测试的重要行为，并按项目风格补上重点测试。",
@@ -618,6 +623,11 @@
     "一次",
     "一次",
     "1 回"
+  ],
+  "Only Dispatch Listed Agents": [
+    "只派清單裡的 Agent",
+    "只派给名单里的 Agent",
+    "一覧にある Agent のみに割り当てる"
   ],
   "Optional. You can also tell it in its first chat.": [
     "選填，也可以在第一次對話時告訴它。",

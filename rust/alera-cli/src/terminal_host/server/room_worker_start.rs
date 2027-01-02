@@ -175,6 +175,7 @@ impl ServerActor {
                 self.note_peer_choice(&id, &profile, &choice).await;
             }
             let target = WorkerTarget {
+                dispatch: None,
                 workspace,
                 provider: profile.agent_type,
                 profile_id: profile.id,
@@ -331,6 +332,7 @@ impl ServerActor {
             let choice = WorkerChoice::of(&body)?;
             self.note_peer_choice(&id, &profile, &choice).await;
             let target = WorkerTarget {
+                dispatch: None,
                 workspace,
                 provider: profile.agent_type,
                 profile_id: profile.id,

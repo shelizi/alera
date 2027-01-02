@@ -156,6 +156,7 @@ pub struct RoomState {
     /// Ordered fallback list when a worker is proposed without profileId.
     /// None from an older Host.
     pub dispatch_order: Option<Vec<alera_core::agent_order::AgentOrderEntry>>,
+    pub restrict_dispatch: Option<bool>,
     /// The computer that uploaded lead settings which were not reviewed here.
     pub settings_news: Option<String>,
     pub keep_warm: Option<KeepWarm>,
@@ -245,6 +246,7 @@ impl RoomState {
                 .get("dispatchOrder")
                 .and_then(|value| alera_core::agent_order::parse_agent_order(value).ok()),
             settings_news: known(&room["settingsNews"], "deviceName"),
+            restrict_dispatch: room["restrictDispatch"].as_bool(),
             keep_warm: KeepWarm::read(&room["keepWarm"]),
             live: room["live"]
                 .as_array()

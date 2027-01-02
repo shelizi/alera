@@ -18,6 +18,7 @@ pub(super) struct DispatchOrderRow {
     pub agent: String,
     pub model: Entity<QuickOpenInput>,
     pub effort: Entity<QuickOpenInput>,
+    excluded_work_types: Entity<QuickOpenInput>,
     pub picking_agent: bool,
     pub models: Option<AgentModels>,
     pub loading_models: bool,
@@ -34,16 +35,20 @@ impl DispatchOrderRow {
         entry: AgentOrderEntry,
         model_hint: String,
         effort_hint: String,
+        exclusions_hint: String,
         cx: &mut Context<NativeManagementPanel>,
     ) -> Self {
         let model = single_line_input(model_hint, entry.model.as_deref().unwrap_or(""), cx);
         let effort = single_line_input(effort_hint, entry.effort.as_deref().unwrap_or(""), cx);
+        let excluded_work_types =
+            single_line_input(exclusions_hint, &entry.excluded_work_types.join(", "), cx);
         Self {
             id: NEXT_ORDER_ROW_ID.fetch_add(1, Ordering::Relaxed),
             agent: entry.agent,
             model,
             effort,
             picking_agent: false,
+            excluded_work_types,
             models: None,
             loading_models: true,
             models_failed: false,
@@ -62,11 +67,22 @@ impl DispatchOrderRow {
             agent: self.agent.clone(),
             model,
             effort,
+            excluded_work_types: self
+                .excluded_work_types
+                .read(cx)
+                .query()
+                .split(',')
+                .map(str::trim)
+                .filter(|kind| !kind.is_empty())
+                .map(str::to_owned)
+                .collect(),
         }
     }
 
     pub(super) fn composing(&self, cx: &gpui::App) -> bool {
-        self.model.read(cx).composing() || self.effort.read(cx).composing()
+        self.model.read(cx).composing()
+            || self.effort.read(cx).composing()
+            || self.excluded_work_types.read(cx).composing()
     }
 }
 
@@ -232,6 +248,7 @@ pub(super) fn render_dispatch_order(
                     ),
             )
             .children(picker)
+            .children((!lead).then(|| row.excluded_work_types.clone()))
             .child(order_models::render_dispatch_order_choices(
                 panel, row, lead, busy, scope, cx,
             ))
@@ -277,9 +294,11 @@ impl NativeManagementPanel {
                 agent,
                 model: None,
                 effort: None,
+                excluded_work_types: vec![],
             },
             model_hint,
             effort_hint,
+            self.t("Excluded Work Types"),
             cx,
         );
         let (row_id, row_agent) = (row.id, row.agent.clone());

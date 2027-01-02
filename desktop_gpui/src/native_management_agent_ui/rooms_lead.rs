@@ -24,6 +24,7 @@ pub(super) struct LeadForm {
     /// None from an older Host.
     pub lead_order: Option<Vec<dispatch_order::DispatchOrderRow>>,
     pub dispatch_order: Option<Vec<dispatch_order::DispatchOrderRow>>,
+    pub restrict_dispatch: Option<bool>,
 }
 
 /// The Agent of a lead that has none yet.
@@ -162,6 +163,7 @@ impl NativeManagementPanel {
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         let model_hint = self.t("Model (Optional)");
         let effort_hint = self.t("Effort (Optional)");
+        let exclusions_hint = self.t("Excluded Work Types");
         let mut drafts = |entries: Vec<AgentOrderEntry>| {
             entries
                 .into_iter()
@@ -170,6 +172,7 @@ impl NativeManagementPanel {
                         entry,
                         model_hint.clone(),
                         effort_hint.clone(),
+                        exclusions_hint.clone(),
                         cx,
                     )
                 })
@@ -178,6 +181,11 @@ impl NativeManagementPanel {
         let dispatch_order = self.dispatch_order().map(&mut drafts);
         let lead_order = self.lead_order().map(drafts);
         self.rooms.lead_form = Some(LeadForm {
+            restrict_dispatch: self
+                .rooms
+                .state
+                .as_ref()
+                .and_then(|state| state.restrict_dispatch),
             lead_order,
             instructions: input,
             asks_first,
@@ -244,6 +252,15 @@ impl NativeManagementPanel {
             return Ok(None);
         };
         let mut request = json!({});
+        if form.restrict_dispatch
+            != self
+                .rooms
+                .state
+                .as_ref()
+                .and_then(|state| state.restrict_dispatch)
+        {
+            request["restrictDispatch"] = json!(form.restrict_dispatch);
+        }
         for (key, rows, original) in [
             ("order", &form.dispatch_order, self.dispatch_order()),
             ("leadOrder", &form.lead_order, self.lead_order()),
@@ -503,6 +520,16 @@ impl NativeManagementPanel {
             .children(report_format)
             .children(lead_order)
             .children(order)
+            .children(form.restrict_dispatch.map(|enabled| {
+                action("restrict-dispatch", self.t("Only Dispatch Listed Agents"), !busy)
+                    .selected(enabled)
+                    .on_click(cx.listener(|panel, _, _, cx| {
+                        if let Some(form) = panel.rooms.lead_form.as_mut() {
+                            form.restrict_dispatch = form.restrict_dispatch.map(|enabled| !enabled);
+                        }
+                        cx.notify();
+                    }))
+            }))
             .children(checks)
             .children(self.fresh_chat_settings(cx))
     }

@@ -5,7 +5,9 @@ use super::dispatch_profiles::dispatch_profile;
 use super::management_action_requests::{action_error, failed, uncertain};
 use super::work_titles::TitleOrigin;
 use super::ServerActor;
-use crate::management_actions::{ManagementAction, Outcome, WorkerChoice, WorkerTarget};
+use crate::management_actions::{
+    DispatchRequest, ManagementAction, Outcome, WorkerChoice, WorkerTarget,
+};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::agent_descriptor::{agent_descriptor, AgentHookStrategy};
 use alera_core::runtime::{
@@ -108,11 +110,18 @@ impl ServerActor {
         title: Option<String>,
         text: String,
         despite_low_memory: bool,
+        dispatch: DispatchRequest,
     ) -> HostResult<Value> {
+        let chat = self
+            .management_agent
+            .mcp_session_owner(generation)
+            .map_err(action_error)?;
         if let Some(agent) = profile_id
             .as_deref()
             .and_then(|id| id.strip_prefix(EXTERNAL_PROFILE_PREFIX))
         {
+            self.enforce_dispatch(chat.as_deref(), "external", &mut choice.clone(), &dispatch)
+                .await?;
             return self
                 .propose_external_worker(generation, workspace_id, agent, choice, title, text)
                 .await;
@@ -123,19 +132,25 @@ impl ServerActor {
                 let profile = dispatch_profile(&self.runtime_store, &id)
                     .await?
                     .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
+                let mut choice = choice;
+                let exception = self
+                    .enforce_dispatch(chat.as_deref(), &profile.agent_type, &mut choice, &dispatch)
+                    .await?;
                 let model_note = self.check_worker_choice(&profile, &choice)?;
-                (profile, choice, model_note, None)
+                (
+                    profile,
+                    choice,
+                    model_note,
+                    exception.map(|id| json!({"userNamedAgentMessageId":id})),
+                )
             }
             None => {
-                let (profile, effective_choice, model_note, selection) =
-                    self.select_dispatch_target(workspace_id, &choice).await?;
+                let (profile, effective_choice, model_note, selection) = self
+                    .select_dispatch_target(workspace_id, &choice, &dispatch)
+                    .await?;
                 (profile, effective_choice, model_note, Some(selection))
             }
         };
-        let chat = self
-            .management_agent
-            .mcp_session_owner(generation)
-            .map_err(action_error)?;
         if let Some(bot) = self.bot_of_chat(chat.as_deref()).await? {
             self.runtime_store
                 .check_bot_dispatch(&bot, workspace_id)
@@ -151,6 +166,7 @@ impl ServerActor {
             profile_id: profile.id,
             profile_revision: profile.revision,
             profile_name: profile.name,
+            dispatch: Some(dispatch),
             choice,
         };
         let mut proposal = self
@@ -207,6 +223,18 @@ impl ServerActor {
                 .await
         {
             return failed("Workspace changed or is currently being mutated.");
+        }
+        let mut exception = None;
+        if let Some(dispatch) = &target.dispatch {
+            let mut choice = target.choice.clone();
+            match self
+                .enforce_dispatch(chat, &target.provider, &mut choice, dispatch)
+                .await
+            {
+                Ok(id) if choice == target.choice => exception = id,
+                Ok(_) => return failed("The dispatch order changed. Request a new proposal."),
+                Err(error) => return failed(&error.to_string()),
+            }
         }
         let mut text = text;
         let instructions = self.dispatch_instructions(&workspace.project_id).await;
@@ -292,6 +320,9 @@ impl ServerActor {
         if let Outcome::Applied(receipt) | Outcome::Failed(receipt) | Outcome::Uncertain(receipt) =
             &mut outcome
         {
+            if let Some(user_message) = &exception {
+                receipt["userNamedAgentMessageId"] = json!(user_message);
+            }
             match self.link_of_work(id).await {
                 Ok(link) => receipt["link"] = json!(link),
                 Err(error) => tracing::warn!("a worker start has no link: {error}"),

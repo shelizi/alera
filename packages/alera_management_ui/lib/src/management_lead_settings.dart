@@ -58,6 +58,8 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   );
   bool _sourceBlocked = false;
   late bool _asksFirst = _original?.asksFirst ?? false;
+  late final bool? _knownRestriction = widget.rooms.restrictDispatch;
+  late bool? _restrictDispatch = _knownRestriction;
   late final int? _knownLimit = widget.rooms.workerLimit;
   late int? _limit = _knownLimit;
   late final String? _knownReportFormat = widget.rooms.reportFormat;
@@ -70,6 +72,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
         agent: entry.agent,
         model: entry.model,
         effort: entry.effort,
+        excludedWorkTypes: entry.excludedWorkTypes,
       ),
   ];
 
@@ -173,6 +176,9 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
       workerLimit: _limit == _knownLimit ? null : _limit,
       reportFormat: _reportFormat == _knownReportFormat ? null : _reportFormat,
       dispatchOrder: orderUpdate,
+      restrictDispatch: _restrictDispatch == _knownRestriction
+          ? null
+          : _restrictDispatch,
       leadOrder: leadUpdate,
     );
     if (!mounted) return;
@@ -312,6 +318,14 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                 }),
                 loadModels: (agent) =>
                     widget.rooms.client.roomAgentModels('installed:$agent'),
+              ),
+            if (_restrictDispatch case final enabled?)
+              SwitchListTile(
+                title: const ManagementText('Only Dispatch Listed Agents'),
+                value: enabled,
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(() => _restrictDispatch = value),
               ),
             if (_knownOrder != null)
               ManagementDispatchOrderEditor(

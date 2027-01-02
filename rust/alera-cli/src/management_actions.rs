@@ -64,6 +64,16 @@ pub(crate) struct ResumeTarget {
     pub profile_id: String,
     pub profile_revision: i64,
     pub profile_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch: Option<DispatchRequest>,
+}
+
+/// Optional dispatch policy inputs carried through manual worker approval.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DispatchRequest {
+    pub work_type: Option<String>,
+    pub user_message_id: Option<String>,
 }
 
 /// A configured Agent that is started for one task in an exact workspace.
@@ -390,16 +400,16 @@ impl ActionBook {
         Ok(result)
     }
     pub(crate) fn decide(
-        &mut self,
-        id: &str,
-        turn: &str,
-        approved: bool,
+        &mut self, id: &str, turn: &str, approved: bool,
     ) -> Result<Decision, &'static str> {
         self.decide_with_source(id, turn, approved, "userReview")
     }
 
     pub(crate) fn decide_with_source(
-        &mut self, id: &str, turn: &str, approved: bool,
+        &mut self,
+        id: &str,
+        turn: &str,
+        approved: bool,
         authorization_source: &'static str,
     ) -> Result<Decision, &'static str> {
         self.expire();

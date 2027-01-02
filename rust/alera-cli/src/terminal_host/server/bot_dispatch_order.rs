@@ -4,7 +4,7 @@ use super::dispatch_profiles::{dispatch_profile, is_saved};
 use super::room_requests::parse;
 use super::ServerActor;
 use crate::agent_quota::{agent_quota_verdict, QuotaVerdict};
-use crate::management_actions::WorkerChoice;
+use crate::management_actions::{DispatchRequest, WorkerChoice};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::agent_descriptor::canonical_agent_id;
 use alera_core::agent_order::AgentOrderEntry;
@@ -38,6 +38,7 @@ fn quota_exhausted_reason_from_view(view: Option<&Value>, canonical_agent: &str)
 struct OrderRequest {
     order: Option<Vec<AgentOrderEntry>>,
     lead_order: Option<Vec<AgentOrderEntry>>,
+    restrict_dispatch: Option<bool>,
 }
 
 fn entry_label(entry: &AgentOrderEntry) -> String {
@@ -60,10 +61,30 @@ fn skipped_json(entry: &AgentOrderEntry, reason: &str) -> Value {
     row
 }
 
+fn validate_work_type(order: &[AgentOrderEntry], request: &DispatchRequest) -> HostResult<()> {
+    if request.work_type.is_none() && order.iter().any(|row| !row.excluded_work_types.is_empty()) {
+        return Err(HostError::state(
+            "New dispatch requires workType because the order excludes work types.",
+        ));
+    }
+    Ok(())
+}
+
+fn allows_work_type(row: &AgentOrderEntry, request: &DispatchRequest) -> bool {
+    !request.work_type.as_ref().is_some_and(|kind| {
+        row.excluded_work_types
+            .iter()
+            .any(|excluded| excluded.eq_ignore_ascii_case(kind))
+    })
+}
+
 impl ServerActor {
     pub(super) async fn set_bot_dispatch_order(&mut self, payload: &Value) -> HostResult<Value> {
         let request: OrderRequest = parse(payload)?;
-        if request.order.is_none() && request.lead_order.is_none() {
+        if request.order.is_none()
+            && request.lead_order.is_none()
+            && request.restrict_dispatch.is_none()
+        {
             return Err(HostError::format("Missing Agent order."));
         }
         if let Some(order) = &request.lead_order {
@@ -85,8 +106,111 @@ impl ServerActor {
                 .await
                 .map_err(super::room_requests::stored)?;
         }
+        if let Some(restrict) = request.restrict_dispatch {
+            self.runtime_store
+                .set_metadata("agents.restrictDispatch", if restrict { "1" } else { "0" })
+                .await
+                .map_err(super::room_requests::stored)?;
+        }
         self.notice_room(None);
         Ok(json!({"saved": true, "order": saved}))
+    }
+
+    pub(super) async fn restricts_dispatch(&self) -> HostResult<bool> {
+        self.runtime_store
+            .get_metadata("agents.restrictDispatch")
+            .await
+            .map(|value| value.as_deref() == Some("1"))
+            .map_err(super::room_requests::stored)
+    }
+
+    pub(super) async fn dispatch_exception(
+        &self,
+        chat: Option<&str>,
+        agent: &str,
+        request: &DispatchRequest,
+    ) -> HostResult<Option<String>> {
+        let (Some(chat), Some(id)) = (chat, request.user_message_id.as_deref()) else {
+            return Ok(None);
+        };
+        let message = self
+            .runtime_store
+            .room_message(id)
+            .await
+            .map_err(super::room_requests::stored)?;
+        if self
+            .message_behind(chat, None)
+            .await
+            .map_err(super::room_requests::stored)?
+            .as_deref()
+            == Some(id)
+            && message.is_some_and(|message| {
+                message.author == alera_core::runtime::RoomAuthor::User
+                    && message
+                        .text
+                        .split(|character: char| {
+                            !character.is_ascii_alphanumeric() && character != '-'
+                        })
+                        .any(|word| canonical_agent_id(&word.to_ascii_lowercase()) == Some(agent))
+            })
+        {
+            return Ok(Some(id.to_owned()));
+        }
+        Err(HostError::state(
+            "Use the current message in which the user named this Agent.",
+        ))
+    }
+
+    pub(super) async fn enforce_dispatch(
+        &self,
+        chat: Option<&str>,
+        agent: &str,
+        choice: &mut WorkerChoice,
+        request: &DispatchRequest,
+    ) -> HostResult<Option<String>> {
+        if !self.restricts_dispatch().await? {
+            return Ok(None);
+        }
+        let order = self
+            .runtime_store
+            .bot_dispatch_order()
+            .await
+            .map_err(super::room_requests::stored)?;
+        let agent = canonical_agent_id(agent).map_or(agent, |canonical| canonical);
+        validate_work_type(&order, request)?;
+        if !order
+            .iter()
+            .any(|row| canonical_agent_id(&row.agent) == Some(agent))
+        {
+            if let Some(id) = self.dispatch_exception(chat, agent, request).await? {
+                return Ok(Some(id));
+            }
+        }
+        let Some(row) = order.iter().find(|row| {
+            canonical_agent_id(&row.agent) == Some(agent)
+                && choice
+                    .model
+                    .as_ref()
+                    .is_none_or(|model| row.model.as_ref() == Some(model))
+                && allows_work_type(row, request)
+        }) else {
+            let allowed = order
+                .iter()
+                .filter(|row| allows_work_type(row, request))
+                .map(entry_label)
+                .collect::<Vec<_>>();
+            return Err(HostError::state(format!(
+                "Agent, model or work type refused by agents.dispatchOrder. Allowed: {}.",
+                if allowed.is_empty() {
+                    "none".into()
+                } else {
+                    allowed.join(", ")
+                }
+            )));
+        };
+        choice.model = choice.model.take().or_else(|| row.model.clone());
+        choice.effort = choice.effort.take().or_else(|| row.effort.clone());
+        Ok(None)
     }
 
     fn waiting_for_confirmation(&self, workspace_id: &str, canonical_agent: &str) -> bool {
@@ -155,12 +279,22 @@ impl ServerActor {
         &self,
         workspace_id: &str,
         explicit_choice: &WorkerChoice,
+        request: &DispatchRequest,
     ) -> HostResult<(AgentProfile, WorkerChoice, Option<String>, Value)> {
         let order = self
             .runtime_store
             .bot_dispatch_order()
             .await
             .map_err(|error| HostError::state(error.to_string()))?;
+        let restricted = self.restricts_dispatch().await?;
+        if restricted {
+            if request.user_message_id.is_some() {
+                return Err(HostError::state(
+                    "Give profileId for the Agent the user named.",
+                ));
+            }
+            validate_work_type(&order, request)?;
+        }
         if order.is_empty() {
             return Err(HostError::state(
                 "No dispatch order is configured in agents.dispatchOrder. Specify profileId explicitly or ask the user to configure the dispatch order.",
@@ -185,6 +319,18 @@ impl ServerActor {
                 summary.push(format!("{}: {reason}", entry_label(entry)));
                 continue;
             };
+            if restricted
+                && (!allows_work_type(entry, request)
+                    || explicit_choice
+                        .model
+                        .as_ref()
+                        .is_some_and(|model| entry.model.as_ref() != Some(model)))
+            {
+                let reason = "model or work type excluded by dispatch order";
+                skipped.push(skipped_json(entry, reason));
+                summary.push(format!("{}: {reason}", entry_label(entry)));
+                continue;
+            }
             let effective_choice = WorkerChoice {
                 model: explicit_choice
                     .model

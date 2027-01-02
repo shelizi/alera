@@ -1041,6 +1041,7 @@ const managementStrings = <String, List<String>>{
     '完整指令（仅发送一次）：',
     '正確な指示（一度だけ送信）：',
   ],
+  'Excluded Work Types': ['不派的工作類型', '不派的工作类型', '除外する作業の種類'],
   'Exit code {code}': ['結束碼 {code}', '退出码 {code}', '終了コード {code}'],
   'Expand': ['展開', '展开', '拡大'],
   'Expand All': ['全部展開', '全部展开', 'すべて展開'],
@@ -1803,6 +1804,11 @@ const managementStrings = <String, List<String>>{
     '古い記録は削除されました。「最新」を選択して再読み込みしてください。',
   ],
   'Once': ['一次', '一次', '1 回'],
+  'Only Dispatch Listed Agents': [
+    '只派清單裡的 Agent',
+    '只派给名单里的 Agent',
+    '一覧にある Agent のみに割り当てる',
+  ],
   'Only one-time decisions are available.': [
     '僅允許一次性決定。',
     '仅允许一次性决定。',
