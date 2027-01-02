@@ -204,13 +204,20 @@ class const _HomeQuotaCard({
                   AgentQuotaProviderIcon(provider: snapshot.provider),
                   const SizedBox(width: AleraTokens.spaceMd),
                   Expanded(
-                    child: Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleMedium,
-                      overflow: .ellipsis,
+                    child: Column(
+                      crossAxisAlignment: .start,
+                      children: <Widget>[
+                        Text(
+                          title,
+                          style: Theme.of(context).textTheme.titleMedium,
+                          maxLines: 2,
+                          overflow: .ellipsis,
+                        ),
+                        const SizedBox(height: AleraTokens.space4),
+                        QuotaStatusPill(status: snapshot.status),
+                      ],
                     ),
                   ),
-                  QuotaStatusPill(status: snapshot.status),
                 ],
               ),
               if (snapshot.status != 'ok')

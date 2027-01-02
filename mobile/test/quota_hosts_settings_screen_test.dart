@@ -165,6 +165,21 @@ void main() {
     },
   );
 
+  testWidgets('the status sits below a quota name of up to two lines', (
+    tester,
+  ) async {
+    final container = _quotaContainer([], []);
+    addTearDown(container.dispose);
+    await _pump(tester, container, _home(_hosts));
+
+    final name = find.text('Codex').first;
+    expect(tester.widget<Text>(name).maxLines, 2);
+    expect(
+      tester.getTopLeft(find.text('Live').first).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(name).dy),
+    );
+  });
+
   testWidgets('empty host list explains how to add a source', (tester) async {
     final container = ProviderContainer(
       overrides: [

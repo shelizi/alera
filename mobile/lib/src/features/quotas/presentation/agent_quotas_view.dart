@@ -306,21 +306,31 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
                 SizedBox(
                   width: dense ? AleraTokens.space8 : AleraTokens.spaceMd,
                 ),
+                // The pill sits below the name so that it takes none of its
+                // width.
                 Expanded(
-                  child: Text(
-                    quotaSnapshotTitle(
-                      provider: snapshot.provider,
-                      accountId: snapshot.accountId,
-                      displayName: snapshot.displayName,
-                    ),
-                    style: dense
-                        ? Theme.of(context).textTheme.titleSmall
-                        : Theme.of(context).textTheme.titleMedium,
-                    overflow: .ellipsis,
+                  child: Column(
+                    crossAxisAlignment: .start,
+                    children: <Widget>[
+                      Text(
+                        quotaSnapshotTitle(
+                          provider: snapshot.provider,
+                          accountId: snapshot.accountId,
+                          displayName: snapshot.displayName,
+                        ),
+                        style: dense
+                            ? Theme.of(context).textTheme.titleSmall
+                            : Theme.of(context).textTheme.titleMedium,
+                        maxLines: 2,
+                        overflow: .ellipsis,
+                      ),
+                      if (!dense || snapshot.status != 'ok') ...<Widget>[
+                        const SizedBox(height: AleraTokens.space4),
+                        QuotaStatusPill(status: snapshot.status),
+                      ],
+                    ],
                   ),
                 ),
-                if (!dense || snapshot.status != 'ok')
-                  QuotaStatusPill(status: snapshot.status),
                 IconButton(
                   tooltip: mobileText(context, 'Refresh {name} quota', {
                     'name': snapshot.displayName,
