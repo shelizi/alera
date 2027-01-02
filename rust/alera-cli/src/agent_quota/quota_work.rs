@@ -192,64 +192,115 @@ impl QuotaPaceHistory {
         session_left: Option<(f64, i64)>,
     ) -> Vec<Value> {
         let account = account.unwrap_or("default");
-        let mut kinds: std::collections::BTreeMap<(Option<&str>, Option<&str>), WorkKind> =
+        #[derive(Default)]
+        struct AssignmentTotals<'a> {
+            matches_target: bool,
+            has_older_version: bool,
+            has_unmeasured_week: bool,
+            piece: WorkPiece,
+            weights: std::collections::BTreeMap<(Option<&'a str>, Option<&'a str>), (f64, i64)>,
+        }
+        let mut assignments: std::collections::BTreeMap<&str, AssignmentTotals<'_>> =
             Default::default();
-        let older_assignments: std::collections::HashSet<_> = self
-            .work
-            .iter()
-            .filter(|work| {
-                work.used.algorithm_version
-                    != alera_core::runtime::WorkUse::CURRENT_ALGORITHM_VERSION
-            })
-            .map(|work| work.assignment_id.as_str())
-            .collect();
         for work in &self.work {
-            if older_assignments.contains(work.assignment_id.as_str()) {
+            if work
+                .assignment_id
+                .starts_with(alera_core::runtime::LEAD_USAGE_PREFIX)
+            {
                 continue;
             }
-            let Some(week) = work.used.week_percent else {
+            let entry = assignments.entry(work.assignment_id.as_str()).or_default();
+            if work.used.algorithm_version
+                != alera_core::runtime::WorkUse::CURRENT_ALGORITHM_VERSION
+            {
+                entry.has_older_version = true;
                 continue;
-            };
+            }
             if work.agent != agent || work.used.account_key.as_deref() != Some(account) {
                 continue;
             }
-            let kind = kinds
-                .entry((work.used.model.as_deref(), work.used.effort.as_deref()))
-                .or_default();
-            let piece = kind.pieces.entry(work.assignment_id.clone()).or_default();
-            piece.ended_at = piece.ended_at.max(work.ended_at);
-            piece.week += week;
-            piece.duration_ms = piece
+            entry.matches_target = true;
+            let Some(week) = work.used.week_percent else {
+                entry.has_unmeasured_week = true;
+                continue;
+            };
+            entry.piece.ended_at = entry.piece.ended_at.max(work.ended_at);
+            entry.piece.week += week;
+            entry.piece.duration_ms = entry
+                .piece
                 .duration_ms
                 .saturating_add(work.ended_at.saturating_sub(work.started_at).max(0));
             if let Some(session) = work.used.session_percent {
-                *piece.session.get_or_insert(0.0) += session;
+                *entry.piece.session.get_or_insert(0.0) += session;
             }
+            let token_count = work.used.tokens.as_ref().map_or(0, |t| {
+                t.input
+                    .saturating_add(t.cached_input)
+                    .saturating_add(t.cache_creation)
+                    .saturating_add(t.output)
+            });
+            let weight = entry
+                .weights
+                .entry((work.used.model.as_deref(), work.used.effort.as_deref()))
+                .or_default();
+            weight.0 += week.max(0.0);
+            weight.1 = weight.1.saturating_add(token_count);
+        }
+        let mut kinds: std::collections::BTreeMap<(Option<&str>, Option<&str>), WorkKind> =
+            Default::default();
+        for (assignment_id, totals) in assignments {
+            if !totals.matches_target || totals.has_older_version || totals.has_unmeasured_week {
+                continue;
+            }
+            let Some((dominant, _)) = totals.weights.into_iter().max_by(|(_, left), (_, right)| {
+                left.0.total_cmp(&right.0).then(left.1.cmp(&right.1))
+            }) else {
+                continue;
+            };
+            kinds
+                .entry(dominant)
+                .or_default()
+                .pieces
+                .insert(assignment_id.to_string(), totals.piece);
         }
         let mut kinds: Vec<_> = kinds
             .into_iter()
-            .filter(|(_, kind)| kind.pieces.len() >= MIN_WORK_SAMPLES)
+            .filter_map(|(key, kind)| {
+                let all_count = kind.pieces.len();
+                let positive_count = kind.pieces.values().filter(|p| p.week > 0.0).count();
+                let eligible = if positive_count > 0 {
+                    positive_count >= MIN_WORK_SAMPLES
+                } else {
+                    all_count >= MIN_WORK_SAMPLES
+                };
+                eligible.then_some((key, kind, positive_count > 0))
+            })
             .collect();
-        kinds.sort_by_key(|(_, kind)| std::cmp::Reverse(kind.pieces.len()));
+        kinds.sort_by_key(|(_, kind, _)| std::cmp::Reverse(kind.pieces.len()));
         kinds.truncate(MAX_WORK_KINDS);
         kinds
             .into_iter()
-            .map(|((model, effort), kind)| {
-                let pieces = kind.pieces.values();
+            .map(|((model, effort), kind, use_positive_only)| {
+                let samples: Vec<WorkPiece> = kind
+                    .pieces
+                    .values()
+                    .copied()
+                    .filter(|piece| !use_positive_only || piece.week > 0.0)
+                    .collect();
                 let week = recent_mean(
-                    pieces.clone().map(|piece| (piece.ended_at, piece.week)),
+                    samples.iter().map(|piece| (piece.ended_at, piece.week)),
                     now,
                 );
                 let session = recent_mean(
-                    pieces
-                        .clone()
+                    samples
+                        .iter()
                         .filter_map(|piece| Some((piece.ended_at, piece.session?))),
                     now,
                 );
                 let mut row = json!({
                     "model": named(model),
                     "effort": named(effort),
-                    "samples": kind.pieces.len(),
+                    "samples": samples.len(),
                     "weekPercent": week.map(one_decimal),
                 });
                 if let Some(session) = session {
@@ -258,17 +309,22 @@ impl QuotaPaceHistory {
                 if let Some(count) = more_work(week_left, week) {
                     row["moreUntilReset"] = json!(count);
                 }
-                let timed = pieces.filter(|piece| piece.duration_ms > 0 && piece.session.is_some());
+                let timed: Vec<_> = samples
+                    .iter()
+                    .filter(|piece| piece.duration_ms > 0 && piece.session.is_some())
+                    .collect();
                 if let Some((left, reset)) = session_left.filter(|(_, reset)| *reset > now) {
-                    if timed.clone().count() >= MIN_WORK_SAMPLES {
+                    if timed.len() >= MIN_WORK_SAMPLES {
                         let duration = recent_mean(
                             timed
-                                .clone()
+                                .iter()
                                 .map(|piece| (piece.ended_at, piece.duration_ms as f64)),
                             now,
                         );
                         let measured_session = recent_mean(
-                            timed.filter_map(|piece| Some((piece.ended_at, piece.session?))),
+                            timed
+                                .iter()
+                                .filter_map(|piece| Some((piece.ended_at, piece.session?))),
                             now,
                         );
                         if let (Some(time_count), Some(quota_count), Some(week_count)) = (
@@ -445,6 +501,56 @@ mod quota_work_tests {
         let kinds = history.work_kinds("claude", None, NOW, 15.0, None);
         assert_eq!(kinds[0]["samples"], 3);
         assert!(kinds[0].get("moreUntilReset").is_none());
+    }
+
+    #[test]
+    fn zero_readings_do_not_dilute_positive_work_cost() {
+        let mut history = QuotaPaceHistory::default();
+        history.add_measured_work([
+            work("p1", "opus", Some(0.5)),
+            work("p2", "opus", Some(0.5)),
+            work("p3", "opus", Some(0.5)),
+            work("z1", "opus", Some(0.0)),
+            work("z2", "opus", Some(0.0)),
+            work("z3", "opus", Some(0.0)),
+            work("z4", "opus", Some(0.0)),
+        ]);
+        let kinds = history.work_kinds("claude", None, NOW, 10.0, None);
+        assert_eq!(kinds.len(), 1);
+        assert_eq!(kinds[0]["samples"], 3);
+        assert_eq!(kinds[0]["weekPercent"], 0.5);
+        assert_eq!(kinds[0]["moreUntilReset"], 20);
+    }
+
+    #[test]
+    fn multi_turn_assignments_group_under_dominant_kind_and_skip_partial_or_lead_rows() {
+        let mut history = QuotaPaceHistory::default();
+        let mut split_low = work("a", "sonnet", Some(0.1));
+        split_low.used.effort = None;
+        let mut split_high = work("a", "opus", Some(0.4));
+        split_high.used.effort = Some("high".into());
+        history.add_measured_work([
+            split_low,
+            split_high,
+            work("b", "opus", Some(0.5)),
+            work("c", "opus", Some(0.5)),
+            // Partial assignment with an unmeasured follow-up turn is excluded.
+            work("partial", "opus", Some(0.1)),
+            work("partial", "opus", None),
+            // Lead rows must never pollute worker usualWork.
+            work(
+                &format!("{}main", alera_core::runtime::LEAD_USAGE_PREFIX),
+                "opus",
+                Some(9.0),
+            ),
+        ]);
+        let kinds = history.work_kinds("claude", None, NOW, 5.0, None);
+        assert_eq!(kinds.len(), 1);
+        assert_eq!(kinds[0]["model"], "opus");
+        assert_eq!(kinds[0]["effort"], "high");
+        assert_eq!(kinds[0]["samples"], 3);
+        assert_eq!(kinds[0]["weekPercent"], 0.5);
+        assert_eq!(kinds[0]["moreUntilReset"], 10);
     }
 
     #[test]
