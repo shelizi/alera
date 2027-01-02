@@ -1,5 +1,5 @@
 //! Work an Agent left running when it ended a turn. Its last words are only a
-//! step then: they are shown, but nobody is woken by them. They are held for a
+//! step then. The room shows them and the lead receives a batched update. The report is held for a
 //! limited time, because the Agent may never go on by itself.
 use super::{
     bot_assignment_models::{BackgroundTask, BotAssignment, BotAssignmentState},

@@ -53,6 +53,8 @@ pub enum BotWakeCause {
     /// It answered a message of the Bot while its work in the background still
     /// runs. The report comes later.
     Answered,
+    /// A held worker turn posted progress without answering an instruction.
+    Progress,
     /// Its report waits for long and nobody said why.
     Unaccepted,
     /// It has been working continuously for long without ending the turn.
@@ -241,6 +243,26 @@ pub(super) async fn enqueue_answered(
     Ok(())
 }
 
+pub(super) async fn enqueue_progress(
+    connection: &mut SqliteConnection,
+    assignment: &BotAssignment,
+    message: &str,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let eligible: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM roomState WHERE id=1 AND leadBotId=?)
+          AND NOT EXISTS(SELECT 1 FROM botWakes WHERE assignmentId=? AND cause IN ('answered','progress') AND messageId=?)"
+    ).bind(&assignment.bot_id).bind(&assignment.id).bind(message)
+        .fetch_one(&mut *connection).await?;
+    if eligible {
+        let sequence = enqueue_next(connection, assignment, BotWakeCause::Progress, now).await?;
+        sqlx::query(
+            "UPDATE botWakes SET messageId=? WHERE assignmentId=? AND cause='progress' AND turnSequence=?",
+        ).bind(message).bind(&assignment.id).bind(sequence).execute(connection).await?;
+    }
+    Ok(())
+}
+
 /// `message_id` is the Bot's room message that was not delivered.
 pub(super) async fn enqueue_undelivered(
     connection: &mut SqliteConnection,
@@ -264,6 +286,9 @@ impl BotWake {
     /// Whether the notice still says something new about the work. A worker
     /// that went on, or was already accepted, needs no message.
     pub fn is_current(&self, assignment: &BotAssignment) -> bool {
+        if self.cause == BotWakeCause::Progress {
+            return assignment.state == BotAssignmentState::Running;
+        }
         if matches!(self.cause, BotWakeCause::Stalled | BotWakeCause::Shared) {
             // Whether it still holds is only seen in the live Terminals.
             // External work is also silent while nobody claims it.

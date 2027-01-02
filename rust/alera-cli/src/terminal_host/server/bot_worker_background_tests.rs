@@ -76,6 +76,20 @@ async fn look(fixture: &Fixture, at: DateTime<Utc>) -> Option<DateTime<Utc>> {
 }
 
 #[tokio::test]
+async fn progress_for_the_lead_keeps_one_wake_per_room_message() {
+    let mut fixture = working("claude").await;
+    let worker = item(&fixture).await;
+    fixture.actor.runtime_store.set_room_lead(Some(&worker.bot_id)).await.unwrap();
+    turn(&mut fixture, "The tests are still running.", tests()).await;
+    say(&mut fixture, "Stop", "The tests are still running.", json!({"background_tasks":tests()})).await;
+    let queued = fixture.actor.runtime_store.queued_bot_wakes().await.unwrap();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].cause, BotWakeCause::Progress);
+    assert!(queued[0].message_id.is_some());
+    assert_eq!(item(&fixture).await.state, State::Running);
+}
+
+#[tokio::test]
 async fn a_turn_that_waits_for_the_background_is_progress() {
     let mut fixture = working("claude").await;
     for words in ["The tests run.", "Half of them passed."] {

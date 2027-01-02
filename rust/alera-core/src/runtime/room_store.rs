@@ -9,7 +9,9 @@ use super::{
     bot_lead_work_store::{end_work_turn, works_of},
     bot_requirement_store::add_requirement,
     bot_wake_limit_store::BOT_WAKE_NOTICE_TABLE,
-    bot_wake_store::{enqueue_answered, enqueue_undelivered, from_column, to_column},
+    bot_wake_store::{
+        enqueue_answered, enqueue_progress, enqueue_undelivered, from_column, to_column,
+    },
     keep_warm_store::KEEP_WARM_TABLE,
     lead_settings_store::SYNCED_BOTS_TABLE,
     room_attachment_store::{
@@ -552,6 +554,7 @@ pub(super) async fn post_progress(
         return Ok(());
     }
     let answered = answer_delivered(connection, asked, Unanswered::Messages(waiting)).await?;
+    let answered_nobody = answered.last.is_none();
     // They may already be there, read from the transcript of this turn.
     let last: Option<(String, String, String)> = sqlx::query_as("SELECT id,text,createdAt FROM roomMessages WHERE assignmentId=? AND author='worker' AND event IS NULL ORDER BY sequence DESC LIMIT 1")
         .bind(&item.id).fetch_optional(&mut *connection).await?;
@@ -572,8 +575,12 @@ pub(super) async fn post_progress(
             insert_step(connection, item, None, &text, origin, now).await?
         }
     };
-    if let Some(step) = step.filter(|_| answered.asked_by_bot && item.bot_id != USER_ASSIGNMENTS) {
-        enqueue_answered(connection, item, &step, now).await?;
+    if let Some(step) = step.filter(|_| item.bot_id != USER_ASSIGNMENTS) {
+        if answered.asked_by_bot {
+            enqueue_answered(connection, item, &step, now).await?;
+        } else if answered_nobody && waiting.is_empty() {
+            enqueue_progress(connection, item, &step, now).await?;
+        }
     }
     Ok(())
 }

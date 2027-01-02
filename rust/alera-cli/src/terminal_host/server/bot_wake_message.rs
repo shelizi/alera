@@ -104,6 +104,7 @@ fn section(update: &Update) -> String {
         BotWakeCause::Uncertain => "unknown, it may or may not have started; do not start it again",
         BotWakeCause::Stalled => "working, but silent for long",
         BotWakeCause::Shared => "working, and not alone in its worktree",
+        BotWakeCause::Progress => "posted progress and continues working",
         BotWakeCause::Answered => {
             "it answered your message; work it had started still ran in the background, so it is not done"
         }
@@ -244,6 +245,7 @@ fn section(update: &Update) -> String {
     } else {
         let said = match update.cause {
             BotWakeCause::Answered => Some(Some(&update.detail)),
+            BotWakeCause::Progress => Some(Some(&update.detail)),
             BotWakeCause::Interrupted => Some(item.report.as_ref()),
             _ => None,
         };

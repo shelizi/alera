@@ -14,6 +14,7 @@ pub(super) fn worker_item(update: &Update) -> Value {
     let kind = match update.cause {
         BotWakeCause::Reported => "report",
         BotWakeCause::Answered => "reply",
+        BotWakeCause::Progress => "progress",
         BotWakeCause::NeedsInput | BotWakeCause::QuotaMenuOpen => "needsYou",
         BotWakeCause::CheckRequested => "check",
         BotWakeCause::Unaccepted => "unaccepted",

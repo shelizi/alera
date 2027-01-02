@@ -1,6 +1,7 @@
 //! A worker whose turn ended while its own work still runs in the background.
-//! It is shown as progress and wakes nobody, because the Agent goes on by
-//! itself. When it does not in time, its last words become the report.
+//! The room shows progress while the Agent continues independently. The lead
+//! receives it with other quiet updates. If the Agent does not resume in time,
+//! its last words become the report.
 use super::bot_worker_tracking::WorkerStatus;
 use super::ServerActor;
 use alera_core::runtime::{BackgroundTask, BotAssignment, BotAssignmentEvent, Unanswered};

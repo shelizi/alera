@@ -268,7 +268,7 @@ impl ServerActor {
                     now,
                 )))
             }
-            BotWakeCause::Answered => {
+            BotWakeCause::Answered | BotWakeCause::Progress => {
                 let answer = match &wake.message_id {
                     Some(id) => store.room_message(id).await?,
                     None => None,

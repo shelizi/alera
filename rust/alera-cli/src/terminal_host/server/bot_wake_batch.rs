@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Urgent notices retain the short collection window for workers ending together.
 const COLLECT_FOR: Duration = Duration::seconds(10);
 const QUIET_FOR: Duration = Duration::minutes(30);
+const WORKER_UPDATE_FOR: Duration = Duration::seconds(25);
 /// What the user did at a Terminal is often followed by the report about it,
 /// and one message for both costs one turn.
 const TYPED_FOR: Duration = Duration::minutes(2);
@@ -28,7 +29,11 @@ pub(in crate::terminal_host::server) fn quiet_wake(wake: &BotWake, is_lead: bool
     is_lead
         && matches!(
             wake.cause,
-            BotWakeCause::Stalled | BotWakeCause::LongRunning | BotWakeCause::Unaccepted
+            BotWakeCause::Stalled
+                | BotWakeCause::LongRunning
+                | BotWakeCause::Unaccepted
+                | BotWakeCause::Answered
+                | BotWakeCause::Progress
         )
 }
 
@@ -61,23 +66,26 @@ impl PendingWakes {
         self.quota.extend(other.quota);
     }
 
-    fn timings(&self, is_lead: bool) -> impl Iterator<Item = (DateTime<Utc>, Duration)> + '_ {
+    fn timings(&self, is_lead: bool) -> impl Iterator<Item = (DateTime<Utc>, Duration, bool)> + '_ {
         let delay = |quiet| if quiet { QUIET_FOR } else { COLLECT_FOR };
         self.wakes
             .iter()
             .map(move |wake| {
+                let quiet = quiet_wake(wake, is_lead);
                 let wait = match wake.cause {
                     BotWakeCause::UserTyped
                     | BotWakeCause::TerminalAnswered
                     | BotWakeCause::UnconfirmedInput => TYPED_FOR,
-                    _ => delay(quiet_wake(wake, is_lead)),
+                    BotWakeCause::Answered | BotWakeCause::Progress if quiet => WORKER_UPDATE_FOR,
+                    _ => delay(quiet),
                 };
-                (wake.created_at, wait)
+                (wake.created_at, wait, quiet)
             })
             .chain(self.reminders.iter().map(move |reminder| {
                 (
                     reminder.created_at,
                     delay(quiet_reminder(reminder, is_lead)),
+                    quiet_reminder(reminder, is_lead),
                 )
             }))
             .chain(self.quota.iter().map(|alert| {
@@ -86,29 +94,29 @@ impl PendingWakes {
                 } else {
                     Duration::zero()
                 };
-                (alert.created_at, wait)
+                (alert.created_at, wait, quiet_quota(alert))
             }))
     }
 
     pub(super) fn first_created(&self) -> Option<DateTime<Utc>> {
-        self.timings(false).map(|(created, _)| created).min()
+        self.timings(false).map(|(created, _, _)| created).min()
     }
 
     pub(super) fn due(&self, is_lead: bool) -> Option<DateTime<Utc>> {
         self.timings(is_lead)
-            .map(|(created, wait)| created + wait)
+            .map(|(created, wait, _)| created + wait)
             .min()
     }
 
     pub(super) fn quiet_due(&self, is_lead: bool) -> Option<DateTime<Utc>> {
         self.timings(is_lead)
-            .filter_map(|(created, wait)| (wait == QUIET_FOR).then_some(created + wait))
+            .filter_map(|(created, wait, quiet)| quiet.then_some(created + wait))
             .min()
     }
 
     pub(super) fn urgent_due(&self, is_lead: bool) -> Option<DateTime<Utc>> {
         self.timings(is_lead)
-            .filter_map(|(created, wait)| (wait != QUIET_FOR).then_some(created + wait))
+            .filter_map(|(created, wait, quiet)| (!quiet).then_some(created + wait))
             .min()
     }
 
@@ -539,5 +547,52 @@ impl ServerActor {
         }
         let claim = self.claim_wake_batch(&batch, used, &lead_id, now).await?;
         Ok(Some((appendix, claim)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alera_core::runtime::BotWakeState;
+
+    fn wake(cause: BotWakeCause, now: DateTime<Utc>) -> BotWake {
+        BotWake {
+            id: String::new(),
+            assignment_id: String::new(),
+            bot_id: String::new(),
+            chat_id: String::new(),
+            cause,
+            turn_sequence: 1,
+            state: BotWakeState::Queued,
+            batch_id: None,
+            blocked_reason: None,
+            message_id: None,
+            created_at: now,
+            sent_at: None,
+        }
+    }
+
+    #[test]
+    fn quiet_worker_updates_share_a_batch_and_urgent_reports_keep_their_due_time() {
+        let now = Utc::now();
+        let mut pending = PendingWakes {
+            wakes: vec![
+                wake(BotWakeCause::Answered, now),
+                wake(BotWakeCause::Progress, now + Duration::seconds(2)),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(pending.due(true), Some(now + WORKER_UPDATE_FOR));
+        assert_eq!(pending.urgent_due(true), None);
+        pending
+            .wakes
+            .push(wake(BotWakeCause::Reported, now + Duration::seconds(2)));
+        assert_eq!(
+            pending.due(true),
+            Some(now + Duration::seconds(2) + COLLECT_FOR)
+        );
+        let quiet = pending.take_quiet();
+        assert_eq!(quiet.wakes.len(), 2);
+        assert_eq!(pending.wakes[0].cause, BotWakeCause::Reported);
     }
 }
