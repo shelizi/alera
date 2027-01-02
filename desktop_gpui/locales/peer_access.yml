@@ -865,3 +865,23 @@ _version: 2
   zh-TW: "另一台電腦暫時無法回應，請稍後再試。"
   zh-CN: "另一台电脑暂时无法回应，请稍后再试。"
   ja: "もう一方のコンピューターが応答できません。しばらくしてから再試行してください。"
+"Selected: {selected}/{total}":
+  en: "Selected: {selected}/{total}"
+  zh-TW: "已選 {selected}/{total}"
+  zh-CN: "已选 {selected}/{total}"
+  ja: "選択中 {selected}/{total}"
+"Show All ({count})":
+  en: "Show All ({count})"
+  zh-TW: "顯示全部（{count}）"
+  zh-CN: "显示全部（{count}）"
+  ja: "すべて表示（{count}）"
+"Show":
+  en: "Show"
+  zh-TW: "展開"
+  zh-CN: "展开"
+  ja: "表示"
+"Hide":
+  en: "Hide"
+  zh-TW: "收合"
+  zh-CN: "收起"
+  ja: "隠す"

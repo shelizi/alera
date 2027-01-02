@@ -3,6 +3,8 @@ part of 'alera_localizations.dart';
 /// Peer access (accepting work from other Alera computers). Placeholders in
 /// {braces} are filled after lookup.
 const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
+  'Selected: {selected}/{total}': '已選 {selected}/{total}',
+  'Show All ({count})': '顯示全部（{count}）',
   'Other Computers': '其他電腦',
   'Accept work from other Alera computers on your account.':
       '接受來自同一帳號其他 Alera 電腦的派工。',
@@ -247,6 +249,8 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
 };
 
 const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
+  'Selected: {selected}/{total}': '已选 {selected}/{total}',
+  'Show All ({count})': '显示全部（{count}）',
   'Other Computers': '其他电脑',
   'Accept work from other Alera computers on your account.':
       '接受来自同一账号其他 Alera 电脑的派工。',
@@ -491,6 +495,8 @@ const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
 };
 
 const Map<String, String> _japanesePeerAccess = <String, String>{
+  'Selected: {selected}/{total}': '選択中 {selected}/{total}',
+  'Show All ({count})': 'すべて表示（{count}）',
   'Other Computers': 'ほかのコンピューター',
   'Accept work from other Alera computers on your account.':
       '同じアカウントのほかの Alera コンピューターから作業を受け入れます。',

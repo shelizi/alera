@@ -347,8 +347,10 @@ impl Workbench {
                                                     true,
                                                 )
                                                 .on_click(cx.listener(move |view, _, _, cx| {
+                                                    let position = view
+                                                        .catalog_group_position(selected.id, index);
                                                     view.settings_catalog_scroll
-                                                        .scroll_to_item(index);
+                                                        .scroll_to_item(position);
                                                     cx.notify();
                                                 })),
                                             )
@@ -377,6 +379,7 @@ impl Workbench {
                 )
                 .flex_1(),
             )
+            .children(self.render_peer_save_footer(section, cx))
             .children(self.native_settings_error.clone().map(|error| {
                 div().px_4().text_sm().text_color(rgb(MUTED)).child(format!(
                     "{} {error}",

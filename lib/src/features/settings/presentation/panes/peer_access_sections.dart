@@ -5,7 +5,6 @@ import 'package:alera/src/design_system/forms/alera_setting_row.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/peer_access/domain/peer_access_status.dart';
-import 'package:alera/src/features/settings/presentation/panes/peer_access_dialogs.dart';
 import 'package:flutter/material.dart';
 
 String formatPeerTimestamp(BuildContext context, DateTime? time) {
@@ -27,114 +26,6 @@ String formatPeerExpiry(BuildContext context, DateTime expiresAt) {
   return context.trTemplate('Expires in {time}', <String, String>{
     'time': time,
   });
-}
-
-class const PeerAgentsGroup({
-  super.key,
-  required final PeerAccessStatus status,
-  required final PeerAccessSettings draft,
-  required final bool busy,
-  required final ValueChanged<PeerAccessProfile> onToggleProfile,
-  required final ValueChanged<PeerAccessProfile> onReviewProfileRisks,
-}) extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AleraSettingsGroup(
-      title: 'Allowed Agents',
-      description: 'Select which agent profiles other computers can run. Profiles that skip permission prompts require explicit confirmation for every listed risk.',
-      children: <Widget>[
-        if (status.profiles.isEmpty)
-          AleraSettingRow(
-            title: 'Allowed Agents',
-            description: 'No agent profiles found.',
-            child: const SizedBox.shrink(),
-          )
-        else
-          for (final profile in status.profiles)
-            _buildProfileRow(context, theme, profile),
-      ],
-    );
-  }
-
-  Widget _buildProfileRow(
-    BuildContext context,
-    ThemeData theme,
-    PeerAccessProfile profile,
-  ) {
-    final agreedRisks = draft.profiles[profile.id];
-    final selected = agreedRisks != null;
-    final consentComplete =
-        selected && isPeerProfileConsentComplete(profile, agreedRisks);
-    final badge = !profile.hasRisks
-        ? AleraBadge(
-            label: context.tr('No Risks Reported'),
-            foregroundColor: AleraTokens.success,
-          )
-        : selected && consentComplete
-        ? AleraBadge(
-            label: context.tr('Confirmed'),
-            foregroundColor: AleraTokens.warning,
-          )
-        : selected
-        ? AleraBadge(
-            label: context.tr('Needs Confirmation'),
-            foregroundColor: AleraTokens.error,
-          )
-        : null;
-    return Padding(
-      padding: const EdgeInsets.all(AleraTokens.space16),
-      child: Column(
-        crossAxisAlignment: .start,
-        children: <Widget>[
-          Row(
-            crossAxisAlignment: .center,
-            children: <Widget>[
-              Checkbox(
-                value: selected,
-                onChanged: busy ? null : (_) => onToggleProfile(profile),
-              ),
-              const SizedBox(width: AleraTokens.space8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: .start,
-                  children: <Widget>[
-                    Wrap(
-                      spacing: AleraTokens.space8,
-                      runSpacing: AleraTokens.space4,
-                      crossAxisAlignment: .center,
-                      children: <Widget>[
-                        Text(profile.name, style: theme.textTheme.bodyMedium),
-                        AleraBadge(label: profile.agentType),
-                        ?badge,
-                      ],
-                    ),
-                    if (profile.hasRisks) ...<Widget>[
-                      const SizedBox(height: AleraTokens.space4),
-                      for (final risk in profile.risks)
-                        Text(
-                          '- ${peerRiskLabel(context, risk)}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: AleraTokens.warning,
-                          ),
-                        ),
-                    ],
-                  ],
-                ),
-              ),
-              if (selected && profile.hasRisks && !consentComplete) ...<Widget>[
-                const SizedBox(width: AleraTokens.space8),
-                OutlinedButton(
-                  onPressed: busy ? null : () => onReviewProfileRisks(profile),
-                  child: Text(context.tr('Review Risks')),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class const PeerPairingGroup({
@@ -346,12 +237,17 @@ class const PeerSourcesGroup({
 class const PeerAuditGroup({
   super.key,
   required final bool expanded,
+  required final bool showAll,
   required final bool loading,
   required final List<PeerAuditRecord> items,
   required final String? error,
   required final VoidCallback onToggle,
   required final VoidCallback onRefresh,
+  required final VoidCallback onShowAll,
 }) extends StatelessWidget {
+  /// A long log starts with the newest ones only.
+  static const int _firstShown = 10;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -359,10 +255,8 @@ class const PeerAuditGroup({
       title: 'Recent Activity',
       description: 'Metadata only from the past 90 days (up to 200 entries). No prompts, file contents, or paths are recorded.',
       children: <Widget>[
-        AleraSettingRow(
-          title: 'Recent Activity',
-          description: 'Metadata only from the past 90 days (up to 200 entries). No prompts, file contents, or paths are recorded.',
-          controlWidth: 340,
+        Padding(
+          padding: const EdgeInsets.all(AleraTokens.space16),
           child: Wrap(
             alignment: .end,
             spacing: AleraTokens.space8,
@@ -415,8 +309,8 @@ class const PeerAuditGroup({
                 ),
               ),
             )
-          else
-            for (final record in items)
+          else ...<Widget>[
+            for (final record in showAll ? items : items.take(_firstShown))
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AleraTokens.space16,
@@ -424,6 +318,19 @@ class const PeerAuditGroup({
                 ),
                 child: _buildAuditRow(context, theme, record),
               ),
+            if (!showAll && items.length > _firstShown)
+              Padding(
+                padding: const EdgeInsets.all(AleraTokens.space16),
+                child: TextButton(
+                  onPressed: onShowAll,
+                  child: Text(
+                    context.trTemplate('Show All ({count})', <String, String>{
+                      'count': '${items.length}',
+                    }),
+                  ),
+                ),
+              ),
+          ],
         ],
       ],
     );

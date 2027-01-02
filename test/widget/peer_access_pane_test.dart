@@ -136,6 +136,11 @@ void main() {
     final client = _FakePeerRuntimeHostClient();
     await pumpPane(tester, client: client);
 
+    for (final key in ['peer-projects-toggle', 'peer-agents-toggle']) {
+      await tester.ensureVisible(find.byKey(ValueKey(key)));
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
     final checkboxes = find.byType(Checkbox);
     // Project checkbox comes first, then safe profile, then risky profile.
     await tester.ensureVisible(checkboxes.at(2));
@@ -248,6 +253,24 @@ void main() {
     expect(find.text('OK'), findsOneWidget);
   });
 
+  testWidgets('folds the checklists and keeps the save bar for changes', (
+    tester,
+  ) async {
+    await pumpPane(tester);
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.textContaining('Selected: 0/'), findsNWidgets(2));
+    expect(find.text('Save Changes'), findsNothing);
+    final toggle = find.byKey(const ValueKey('peer-projects-toggle'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(Checkbox).first);
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Unsaved changes'), findsOneWidget);
+    expect(find.text('Save Changes'), findsOneWidget);
+  });
+
   testWidgets('limits source access and flags outdated profile consent', (
     tester,
   ) async {
@@ -260,6 +283,13 @@ void main() {
       ..includeSource = true;
     await pumpPane(tester, client: client);
 
+    // Named on the folded line too.
+    expect(find.textContaining('Needs Confirmation: '), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('peer-agents-toggle')),
+    );
+    await tester.tap(find.byKey(const ValueKey('peer-agents-toggle')));
+    await tester.pumpAndSettle();
     expect(find.text('Needs Confirmation'), findsOneWidget);
     expect(find.text('Review Risks'), findsOneWidget);
 

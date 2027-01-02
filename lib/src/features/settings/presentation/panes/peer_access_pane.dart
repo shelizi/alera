@@ -8,10 +8,12 @@ import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/layout/alera_settings_group.dart';
 import 'package:alera/src/features/peer_access/application/peer_access_providers.dart';
 import 'package:alera/src/features/peer_access/domain/peer_access_status.dart';
+import 'package:alera/src/features/settings/presentation/panes/peer_access_choices.dart';
 import 'package:alera/src/features/settings/presentation/panes/peer_access_dialogs.dart';
 import 'package:alera/src/features/settings/presentation/panes/peer_access_sections.dart';
 import 'package:alera/src/features/settings/presentation/panes/peer_hosts_group.dart';
 import 'package:alera/src/features/settings/presentation/rows/settings_rows.dart';
+import 'package:alera/src/features/settings/presentation/settings_search_target.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,10 +35,25 @@ class _PeerAccessSettingsPaneState
   String? _error;
   String? _notice;
   bool _noticeIsWarning = false;
+  bool _agentsOpen = false;
+  bool _projectsOpen = false;
+  String? _searchTarget;
   bool _auditExpanded = false;
+  bool _auditAll = false;
   bool _auditLoading = false;
   String? _auditError;
   List<PeerAuditRecord> _auditItems = const <PeerAuditRecord>[];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final target = SettingsSearchTarget.of(context);
+    if (target != _searchTarget) {
+      _searchTarget = target;
+      _agentsOpen = _agentsOpen || target == 'agents';
+      _projectsOpen = _projectsOpen || target == 'access';
+    }
+  }
 
   void _syncDraft(PeerAccessSettings latest) {
     final dirty = _baseline != null && _draft != null && _draft != _baseline;
@@ -384,7 +401,16 @@ class _PeerAccessSettingsPaneState
       data: (status) {
         _syncDraft(status.settings);
         final draft = _draft ?? status.settings;
-        return SingleChildScrollView(
+        // A request expires, so a waiting one is shown first.
+        final pairing = KeyedSubtree(
+          key: widget.groupKeys['pairing'],
+          child: PeerPairingGroup(
+            question: status.question,
+            busy: _busy,
+            onAnswer: _answerQuestion,
+          ),
+        );
+        final page = SingleChildScrollView(
           child: Column(
             crossAxisAlignment: .stretch,
             children: <Widget>[
@@ -401,7 +427,7 @@ class _PeerAccessSettingsPaneState
                 ),
                 const SizedBox(height: AleraTokens.space12),
               ],
-              if (_error != null) ...<Widget>[
+              if (_error != null && !_isDirty) ...<Widget>[
                 _buildBanner(
                   context,
                   message: _error!,
@@ -409,6 +435,10 @@ class _PeerAccessSettingsPaneState
                   icon: AleraIcons.error,
                 ),
                 const SizedBox(height: AleraTokens.space12),
+              ],
+              if (status.question != null) ...<Widget>[
+                pairing,
+                const SizedBox(height: AleraTokens.space16),
               ],
               KeyedSubtree(
                 key: widget.groupKeys['hosts'],
@@ -429,20 +459,17 @@ class _PeerAccessSettingsPaneState
                   status: status,
                   draft: draft,
                   busy: _busy,
+                  open: _agentsOpen,
+                  onToggle: () => setState(() => _agentsOpen = !_agentsOpen),
                   onToggleProfile: _toggleProfile,
                   onReviewProfileRisks: _reviewProfileRisks,
                 ),
               ),
               const SizedBox(height: AleraTokens.space16),
-              KeyedSubtree(
-                key: widget.groupKeys['pairing'],
-                child: PeerPairingGroup(
-                  question: status.question,
-                  busy: _busy,
-                  onAnswer: _answerQuestion,
-                ),
-              ),
-              const SizedBox(height: AleraTokens.space16),
+              if (status.question == null) ...<Widget>[
+                pairing,
+                const SizedBox(height: AleraTokens.space16),
+              ],
               KeyedSubtree(
                 key: widget.groupKeys['sources'],
                 child: PeerSourcesGroup(
@@ -460,11 +487,16 @@ class _PeerAccessSettingsPaneState
                 key: widget.groupKeys['audit'],
                 child: PeerAuditGroup(
                   expanded: _auditExpanded,
+                  showAll: _auditAll,
+                  onShowAll: () => setState(() => _auditAll = true),
                   loading: _auditLoading,
                   items: _auditItems,
                   error: _auditError,
                   onToggle: () {
-                    setState(() => _auditExpanded = !_auditExpanded);
+                    setState(() {
+                      _auditExpanded = !_auditExpanded;
+                      _auditAll = false;
+                    });
                     if (_auditExpanded) {
                       _loadAudit();
                     }
@@ -474,6 +506,22 @@ class _PeerAccessSettingsPaneState
               ),
             ],
           ),
+        );
+        return Column(
+          crossAxisAlignment: .stretch,
+          children: <Widget>[
+            Expanded(child: page),
+            if (_isDirty)
+              PeerSaveBar(
+                busy: _busy,
+                error: _error,
+                onSave: () => _saveDraft(status),
+                onDiscard: () => setState(() {
+                  _draft = status.settings;
+                  _error = null;
+                }),
+              ),
+          ],
         );
       },
     );
@@ -638,99 +686,19 @@ class _PeerAccessSettingsPaneState
           onChanged: (value) =>
               setState(() => _draft = draft.copyWith(dailyLimit: value)),
         ),
-        Padding(
-          padding: const EdgeInsets.all(AleraTokens.space16),
-          child: Column(
-            crossAxisAlignment: .start,
-            children: <Widget>[
-              Text(
-                context.tr('Allowed Projects'),
-                style: theme.textTheme.bodyMedium,
-              ),
-              const SizedBox(height: AleraTokens.space2),
-              Text(
-                context.tr(
-                  'Choose which projects other computers can dispatch work into. Project limits are not a sandbox.',
-                ),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AleraTokens.foregroundMuted,
-                ),
-              ),
-              const SizedBox(height: AleraTokens.space8),
-              if (status.projects.isEmpty)
-                Text(
-                  context.tr('No projects found.'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AleraTokens.foregroundMuted,
-                  ),
-                )
-              else
-                for (final project in status.projects)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: AleraTokens.space2,
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        Checkbox(
-                          value: draft.projectIds.contains(project.id),
-                          onChanged: _busy
-                              ? null
-                              : (checked) {
-                                  final next = Set<String>.from(
-                                    draft.projectIds,
-                                  );
-                                  if (checked == true) {
-                                    next.add(project.id);
-                                  } else {
-                                    next.remove(project.id);
-                                  }
-                                  setState(() {
-                                    _draft = draft.copyWith(projectIds: next);
-                                    _error = null;
-                                  });
-                                },
-                        ),
-                        const SizedBox(width: AleraTokens.space8),
-                        Expanded(
-                          child: Text(
-                            project.name,
-                            style: theme.textTheme.bodyMedium,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-            ],
-          ),
-        ),
-        AleraSettingRow(
-          title: 'Save Changes',
-          description: _isDirty ? 'Unsaved changes' : 'Changes saved.',
-          controlWidth: 320,
-          child: Wrap(
-            alignment: .end,
-            spacing: AleraTokens.space8,
-            runSpacing: AleraTokens.space4,
-            children: <Widget>[
-              if (_isDirty)
-                TextButton(
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() {
-                          _draft = status.settings;
-                          _error = null;
-                        }),
-                  child: Text(context.tr('Discard Changes')),
-                ),
-              FilledButton(
-                onPressed: (_busy || !_isDirty)
-                    ? null
-                    : () => _saveDraft(status),
-                child: Text(context.tr(_busy ? 'Saving…' : 'Save Changes')),
-              ),
-            ],
-          ),
+        PeerAllowedProjects(
+          projects: <({String id, String name})>[
+            for (final project in status.projects)
+              (id: project.id, name: project.name),
+          ],
+          selected: draft.projectIds,
+          busy: _busy,
+          open: _projectsOpen,
+          onToggle: () => setState(() => _projectsOpen = !_projectsOpen),
+          onChanged: (next) => setState(() {
+            _draft = draft.copyWith(projectIds: next);
+            _error = null;
+          }),
         ),
       ],
     );
