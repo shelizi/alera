@@ -15,6 +15,16 @@ pub(super) fn delete_footer(
     confirm: String,
     on_confirm: Rc<dyn Fn(&mut Window, &mut gpui::App)>,
 ) -> gpui::Div {
+    question_footer(locale, confirm, true, on_confirm)
+}
+
+/// The same two buttons for a question that removes nothing.
+pub(super) fn question_footer(
+    locale: UiLocale,
+    confirm: impl Into<gpui::SharedString>,
+    destructive: bool,
+    on_confirm: Rc<dyn Fn(&mut Window, &mut gpui::App)>,
+) -> gpui::Div {
     div()
         .flex()
         .justify_end()
@@ -24,7 +34,7 @@ pub(super) fn delete_footer(
                 .on_click(|_, window, cx| window.close_dialog(cx)),
         )
         .child(
-            action_button("delete-question-confirm", confirm, false, true).on_click(
+            action_button("delete-question-confirm", confirm, !destructive, destructive).on_click(
                 move |_, window, cx| {
                     window.close_dialog(cx);
                     on_confirm(window, cx);

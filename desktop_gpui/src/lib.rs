@@ -8,6 +8,7 @@ pub mod agent_navigation_queue;
 pub mod agent_preview_text;
 pub mod agent_profiles;
 pub mod agent_quota;
+pub mod agent_quota_codex_reset;
 pub mod agent_quota_forecast;
 mod agent_runtime_bridge;
 pub mod agent_type_filter;

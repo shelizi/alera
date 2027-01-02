@@ -56,6 +56,7 @@ pub(super) struct StatusBar {
     pub(super) quota_error: Option<String>,
     pub(super) quota_last_refresh: Instant,
     pub(super) quota_request: u64,
+    pub(super) codex_reset: alera_gpui_desktop::agent_quota_codex_reset::CodexResetUse,
     pub(super) quota_enabled_order: Option<Vec<String>>,
     pub(super) quota_popover_open: bool,
     pub(super) quota_popover_account: Option<String>,
@@ -91,6 +92,7 @@ impl StatusBar {
             quota_snapshots: Vec::new(),
             quota_loading: false,
             quota_error: None,
+            codex_reset: Default::default(),
             quota_last_refresh: Instant::now()
                 .checked_sub(Duration::from_secs(REFRESH_INTERVAL_SECS))
                 .unwrap_or_else(Instant::now),

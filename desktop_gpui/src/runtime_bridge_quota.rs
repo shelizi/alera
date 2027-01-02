@@ -54,6 +54,31 @@ impl RuntimeCliBridge {
         Ok(result)
     }
 
+    /// Uses one Codex reset credit. The Host reads the account and the offer
+    /// again and refuses one that changed.
+    pub fn consume_codex_reset_credit(
+        &self,
+        offer_revision: &str,
+        client_mutation_id: &str,
+    ) -> io::Result<Value> {
+        if !self.has_control_file() {
+            return Err(io::Error::new(
+                ErrorKind::NotConnected,
+                "Classic Runtime Host is not running",
+            ));
+        }
+        self.rpc_client
+            .request_with_timeout(
+                "agentQuota.consumeCodexResetCredit",
+                serde_json::json!({
+                    "offerRevision": offer_revision,
+                    "clientMutationId": client_mutation_id,
+                }),
+                Duration::from_secs(45),
+            )
+            .map_err(|error| io::Error::other(error.message))
+    }
+
     /// What was left of one limit over its present week. Only a Host that
     /// sends a forecast is asked.
     pub fn agent_quota_history(
