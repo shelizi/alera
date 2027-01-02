@@ -15,6 +15,15 @@ const MAX_INSTRUCTIONS: usize = 500;
 const WORKER_LIMITS: [u64; 5] = [2, 4, 6, 8, 0];
 const QUOTA_HANDOVER_THRESHOLDS: [u64; 5] = [15, 30, 60, 120, 240];
 
+fn quota_handover_threshold_options(current: u64) -> Vec<u64> {
+    let mut options = QUOTA_HANDOVER_THRESHOLDS.to_vec();
+    if !options.contains(&current) {
+        options.push(current);
+        options.sort_unstable();
+    }
+    options
+}
+
 pub(super) struct LeadForm {
     pub instructions: Entity<QuickOpenInput>,
     pub asks_first: bool,
@@ -677,7 +686,9 @@ impl NativeManagementPanel {
                 .then_some(form.quota_handover_after_minutes)
                 .flatten()
                 .map(|minutes| {
-                    let choices = QUOTA_HANDOVER_THRESHOLDS.into_iter().map(|value| {
+                    let choices = quota_handover_threshold_options(minutes)
+                        .into_iter()
+                        .map(|value| {
                         let id = gpui::SharedString::from(format!(
                             "management-quota-handover-threshold-{value}"
                         ));
@@ -816,5 +827,17 @@ mod tests {
         for locale in UiLocale::ALL {
             assert!(fits(&management_tr(locale, DEFAULT_INSTRUCTIONS)));
         }
+    }
+
+    #[test]
+    fn custom_quota_handover_threshold_is_included_in_sorted_options() {
+        assert_eq!(
+            quota_handover_threshold_options(60),
+            vec![15, 30, 60, 120, 240]
+        );
+        assert_eq!(
+            quota_handover_threshold_options(45),
+            vec![15, 30, 45, 60, 120, 240]
+        );
     }
 }

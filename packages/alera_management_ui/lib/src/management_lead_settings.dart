@@ -20,6 +20,13 @@ const _maxInstructions = 500;
 const managementWorkerLimits = [2, 4, 6, 8, 0];
 const managementQuotaHandoverThresholds = [15, 30, 60, 120, 240];
 
+/// Returns preset handover thresholds including [current] when it is custom.
+List<int> managementQuotaHandoverThresholdOptions(int? current) => [
+  ...managementQuotaHandoverThresholds,
+  if (current != null && !managementQuotaHandoverThresholds.contains(current))
+    current,
+]..sort();
+
 ManagementLeadDefaults managementLeadDefaults(BuildContext context) => (
   name: managementText(context, 'Lead'),
   instructions: managementText(context, managementLeadInstructions),
@@ -443,14 +450,11 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
             title: const ManagementText('Hand Over Threshold'),
             trailing: DropdownButton<int>(
               key: const Key('management-quota-handover-threshold'),
-              value:
-                  managementQuotaHandoverThresholds.contains(
-                    _quotaHandoverAfterMinutes,
-                  )
-                  ? _quotaHandoverAfterMinutes
-                  : 60,
+              value: _quotaHandoverAfterMinutes,
               items: [
-                for (final minutes in managementQuotaHandoverThresholds)
+                for (final minutes in managementQuotaHandoverThresholdOptions(
+                  _quotaHandoverAfterMinutes,
+                ))
                   DropdownMenuItem(
                     value: minutes,
                     child: ManagementText(

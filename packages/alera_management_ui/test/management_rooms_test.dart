@@ -2094,4 +2094,39 @@ void main() {
     expect(find.textContaining('Handed Over to Claude'), findsNothing);
     await close(tester);
   });
+
+  testWidgets('custom quota handover threshold stays selectable in options', (
+    tester,
+  ) async {
+    final rooms = Rooms()
+      ..lead = bot
+      ..leadSettings = {
+        'id': bot,
+        'name': 'Scout',
+        'instructions': 'Be brief.',
+        'provider': 'claude',
+        'asksFirst': false,
+      }
+      ..extra = {
+        'features': ['quotaHandover'],
+        'quotaHandover': 'auto',
+        'quotaHandoverAfterMinutes': 45,
+      };
+    await openRoom(tester, rooms);
+    await tester.tap(find.byKey(leadButton));
+    await tester.pumpAndSettle();
+    final dropdown = tester.widget<DropdownButton<int>>(
+      find.byKey(const Key('management-quota-handover-threshold')),
+    );
+    expect(dropdown.value, 45);
+    expect(dropdown.items?.map((item) => item.value), [
+      15,
+      30,
+      45,
+      60,
+      120,
+      240,
+    ]);
+    await close(tester);
+  });
 }
