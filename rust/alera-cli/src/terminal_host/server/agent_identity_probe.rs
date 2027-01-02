@@ -134,6 +134,7 @@ impl ServerActor {
                         .revoke_management_input(&item.session_id);
                 }
                 session.agent_identity.first_message_start = None;
+                session.agent_identity.departures += 1;
             }
             changed |= session.agent_identity.detected != item.agent;
             session.agent_identity.detected = item.agent;

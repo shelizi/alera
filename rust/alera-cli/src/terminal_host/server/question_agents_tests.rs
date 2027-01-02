@@ -2,7 +2,10 @@ use super::super::bot_work_requests_tests::tool;
 use super::super::bot_worker_dispatch_tests::Fixture;
 use super::super::bot_worker_tracking_tests::{hook, working};
 use super::super::room_delivery_tests::{call, page, post, room};
-use alera_core::runtime::WorkspaceTabRecord;
+use super::{write_outcome, CHANGED};
+use crate::terminal_host::session::PtyWriteCompletion;
+use crate::terminal_host::session::{PtyEvent, Session, NOT_SUBMITTED, NOT_TYPED};
+use alera_core::runtime::{RoomSendState, WorkspaceTabRecord};
 use chrono::Utc;
 use serde_json::{json, Value};
 
@@ -107,6 +110,7 @@ async fn the_bot_hears_what_an_agent_without_open_work_says_after_the_press() {
     session.agent_identity.declared = Some("claude".into());
     session.agent_identity.detected = Some("claude");
     let instance = session.instance_id();
+    let mut writes = session.capture_test_write_receipts();
     hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
     hook(&mut fixture, "claude", &native, "Stop", "I may not push.").await;
     fixture.actor.rooms.typed.desktops.insert(1);
@@ -120,9 +124,33 @@ async fn the_bot_hears_what_an_agent_without_open_work_says_after_the_press() {
     let asked = tool(&mut fixture, "alera.ask_user", ask).await.unwrap();
     let press = json!({"messageId":uuid::Uuid::new_v4().to_string(),
         "questionId":asked["questionId"],"tabId":"tab-recipient","text":"Yes, push it."});
-    call(&mut fixture, "sendQuestionToAgent", press)
+    call(&mut fixture, "sendQuestionToAgent", press.clone())
         .await
         .unwrap();
+    let (completion, pasted, submit) = writes().expect("the words were queued");
+    assert!(String::from_utf8_lossy(&pasted).contains("Yes, push it."));
+    assert!(submit.contains(&b'\r'));
+    let event = PtyEvent::InputWritten {
+        completion,
+        error: None,
+    };
+    fixture
+        .actor
+        .handle_pty_event("recipient".into(), event)
+        .await;
+    let card = store.room_questions(asked["questionId"].as_str().unwrap());
+    let sent = card.await.unwrap().unwrap().agent.unwrap().sent.unwrap();
+    assert_eq!(sent.state, RoomSendState::Sent);
+    // The same press and another one write nothing more.
+    call(&mut fixture, "sendQuestionToAgent", press.clone())
+        .await
+        .unwrap();
+    let mut again = press;
+    again["messageId"] = json!(uuid::Uuid::new_v4().to_string());
+    assert!(call(&mut fixture, "sendQuestionToAgent", again)
+        .await
+        .is_err());
+    assert!(writes().is_none());
 
     let work = store.bot_assignment_of_session("recipient", instance);
     let work = work.await.unwrap().unwrap();
@@ -131,4 +159,90 @@ async fn the_bot_hears_what_an_agent_without_open_work_says_after_the_press() {
     hook(&mut fixture, "claude", &native, "Stop", "Blocked again.").await;
     let now = store.bot_assignment(&work.id).await.unwrap().unwrap();
     assert_eq!(now.state, alera_core::runtime::BotAssignmentState::Reported);
+}
+
+/// A running Agent that takes input, and a card for it.
+async fn card_for_running_agent(
+    native: &str,
+) -> (
+    Fixture,
+    Value,
+    Box<dyn FnMut() -> Option<(PtyWriteCompletion, Vec<u8>, Vec<u8>)>>,
+) {
+    let mut fixture = working("claude").await;
+    let store = fixture.actor.runtime_store.clone();
+    let hooks = "settings.agents.agentStatusHooks";
+    store
+        .set_metadata(hooks, r#"{"claude":true,"codex":true}"#)
+        .await
+        .unwrap();
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.agent_identity.declared = Some("claude".into());
+    session.agent_identity.detected = Some("claude");
+    let writes = session.capture_test_write_receipts();
+    hook(&mut fixture, "claude", native, "UserPromptSubmit", "").await;
+    hook(&mut fixture, "claude", native, "Stop", "I may not push.").await;
+    fixture.actor.rooms.typed.desktops.insert(1);
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    post(&mut fixture, "Release it", bot).await.unwrap();
+    let ask = json!({
+        "confirm":{"action":"Let that Agent push?","affects":"Everyone."},
+        "agent":{"workspaceId":"workspace","tabId":"tab-recipient","send":"Yes, push it."}
+    });
+    let asked = tool(&mut fixture, "alera.ask_user", ask).await.unwrap();
+    let press = json!({"messageId":uuid::Uuid::new_v4().to_string(),
+        "questionId":asked["questionId"],"tabId":"tab-recipient","text":"Yes, push it."});
+    (fixture, press, writes)
+}
+
+async fn refused_as_changed(fixture: &mut Fixture, press: Value) {
+    let error = call(fixture, "sendQuestionToAgent", press)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains(CHANGED), "{error}");
+    let store = fixture.actor.runtime_store.clone();
+    assert_eq!(store.open_question_tabs().await.unwrap(), ["tab-recipient"]);
+}
+
+#[tokio::test]
+async fn a_card_of_a_terminal_that_was_restarted_sends_nothing() {
+    let native = uuid::Uuid::new_v4().to_string();
+    let (mut fixture, press, _) = card_for_running_agent(&native).await;
+    // The same ids, another process.
+    let mut restarted = Session::driver_test_stub("recipient", 80, 24);
+    restarted.agent_identity.declared = Some("claude".into());
+    restarted.agent_identity.detected = Some("claude");
+    let mut writes = restarted.capture_test_write_receipts();
+    fixture.actor.sessions.insert("recipient".into(), restarted);
+    refused_as_changed(&mut fixture, press).await;
+    assert!(writes().is_none());
+}
+
+#[tokio::test]
+async fn a_card_sends_nothing_after_the_agent_left_or_started_another_conversation() {
+    let native = uuid::Uuid::new_v4().to_string();
+    let (mut fixture, press, mut writes) = card_for_running_agent(&native).await;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.agent_identity.departures += 1;
+    refused_as_changed(&mut fixture, press).await;
+    assert!(writes().is_none());
+
+    let (mut fixture, press, mut writes) = card_for_running_agent(&native).await;
+    let other = uuid::Uuid::new_v4().to_string();
+    hook(&mut fixture, "claude", &other, "UserPromptSubmit", "").await;
+    hook(&mut fixture, "claude", &other, "Stop", "Another task.").await;
+    refused_as_changed(&mut fixture, press).await;
+    assert!(writes().is_none());
+}
+
+#[test]
+fn what_became_of_the_words_is_told_apart() {
+    let state = |error: Option<String>| write_outcome(error.as_deref()).0;
+    assert_eq!(state(None), RoomSendState::Sent);
+    let revoked = format!("Management input {NOT_TYPED}; no automatic replay.");
+    assert_eq!(state(Some(revoked)), RoomSendState::Failed);
+    let pasted = format!("Management input {NOT_SUBMITTED}; paste may remain.");
+    assert_eq!(state(Some(pasted)), RoomSendState::Pasted);
+    let replaced = "Original PTY changed before acknowledgment.".to_owned();
+    assert_eq!(state(Some(replaced)), RoomSendState::Unknown);
 }

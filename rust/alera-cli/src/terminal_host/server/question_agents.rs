@@ -3,12 +3,13 @@
 //! writes the words of the card only when the user presses its button in an
 //! app. No tool of a Bot or an Agent reaches that press.
 use alera_core::runtime::{
-    BotAssignmentState, FollowedActivity, NewRoomMessage, RoomAsk, RoomAuthor, RoomSendState,
-    RoomTargetKind, USER_ASSIGNMENTS,
+    BotAssignmentState, FollowedActivity, NewRoomMessage, RoomAgentRun, RoomAsk, RoomAuthor,
+    RoomSendState, RoomTargetKind, AGENT_WORDS_UNKNOWN, USER_ASSIGNMENTS,
 };
 use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::sync::LazyLock;
 
 use super::agent_title_state::AgentTitleState;
 use super::client_delivery::LocalClientRole;
@@ -18,6 +19,7 @@ use super::workspace_tab_requests::WorkspaceTabStoreHandler;
 use super::ClientKind;
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::terminal_host::session::{NOT_SUBMITTED, NOT_TYPED};
 
 pub(super) const METHOD: &str = "sendQuestionToAgent";
 /// Marks the completion of a write as one of a question card.
@@ -28,6 +30,25 @@ const NOT_KNOWN: &str =
     "Alera cannot tell that an Agent waits for words in this Terminal. Open it to look.";
 const SHOWS_SCREEN: &str = "The Agent shows a question, permission, trust or sign-in screen, where nothing is typed for you. Open its Terminal.";
 const BUSY: &str = "Something else is being typed into this Terminal. Press again in a moment.";
+pub(super) const CHANGED: &str = "The Agent in this Terminal is no longer the one this card was written for, so nothing was sent. Open its Terminal, or ask for a new card and confirm again.";
+const PASTED: &str =
+    "The words were pasted into the Terminal but not submitted. Open it to submit or remove them.";
+
+/// Numbers of Terminals start again with each Host.
+static HOST_RUN: LazyLock<String> = LazyLock::new(|| uuid::Uuid::new_v4().to_string());
+
+/// What became of words that were queued for a Terminal.
+fn write_outcome(error: Option<&str>) -> (RoomSendState, Option<&'static str>) {
+    match error {
+        None => (RoomSendState::Sent, None),
+        Some(error) if error.contains(NOT_TYPED) => (
+            RoomSendState::Failed,
+            Some("The words were not written into the Terminal."),
+        ),
+        Some(error) if error.contains(NOT_SUBMITTED) => (RoomSendState::Pasted, Some(PASTED)),
+        Some(_) => (RoomSendState::Unknown, Some(AGENT_WORDS_UNKNOWN)),
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -74,7 +95,53 @@ impl ServerActor {
             .agent_type(&terminal_session_id(&tab))
             .map(str::to_owned);
         agent.sent = None;
+        agent.run = self
+            .agent_run(&terminal_session_id(&tab))
+            .await
+            .map_err(stored)?;
         Ok(())
+    }
+
+    /// Which Agent runs in a Terminal now, as far as the Host can tell.
+    async fn agent_run(&self, session: &str) -> anyhow::Result<Option<RoomAgentRun>> {
+        let Some(live) = self.sessions.get(session).filter(|live| live.running()) else {
+            return Ok(None);
+        };
+        let Some(agent) = self.agent_in(session) else {
+            return Ok(None);
+        };
+        let (instance, departures) = (live.instance_id(), live.agent_identity.departures);
+        let state = self
+            .runtime_store
+            .find_workspace_tab(&live.tab_id)
+            .await?
+            .and_then(|tab| AgentTitleState::read(&tab));
+        let conversation_id = state.as_ref().map(|state| state.conversation_id.clone());
+        let native_id = state
+            .filter(|state| state.agent.as_deref() == Some(agent.as_str()))
+            .and_then(|state| state.native_id);
+        Ok(Some(RoomAgentRun {
+            host: HOST_RUN.clone(),
+            instance,
+            departures,
+            agent,
+            conversation_id,
+            native_id,
+        }))
+    }
+
+    async fn is_same_run(&self, session: &str, asked: Option<&RoomAgentRun>) -> HostResult<bool> {
+        let now = self.agent_run(session).await.map_err(stored)?;
+        Ok(asked.zip(now).is_some_and(|(asked, mut now)| {
+            // An Agent may name its conversation only after it was asked.
+            if asked.native_id.is_none() {
+                now.native_id = None;
+            }
+            if asked.conversation_id.is_none() {
+                now.conversation_id = None;
+            }
+            *asked == now
+        }))
     }
 
     /// Reads which Agents an open question points to, and tells the apps when
@@ -116,7 +183,12 @@ impl ServerActor {
     }
 
     /// The Terminal of that tab, while words typed there reach its Agent.
-    async fn agent_takes_words(&self, tab_id: &str, workspace_id: &str) -> HostResult<String> {
+    async fn agent_takes_words(
+        &mut self,
+        tab_id: &str,
+        workspace_id: &str,
+        asked: Option<&RoomAgentRun>,
+    ) -> HostResult<String> {
         let tab = WorkspaceTabStoreHandler::new(&self.runtime_store)
             .find(tab_id)
             .await?
@@ -129,6 +201,9 @@ impl ServerActor {
             .is_some_and(|live| live.running())
         {
             return Err(HostError::state(NOT_RUNNING));
+        }
+        if !self.is_same_run(&session, asked).await? {
+            return Err(HostError::state(CHANGED));
         }
         if !self.is_ready_again(&session) || self.may_be_a_plain_shell(&session) {
             return Err(HostError::state(NOT_KNOWN));
@@ -172,10 +247,13 @@ impl ServerActor {
             ));
         }
         let session = match asked.open {
-            true => Some(
-                self.agent_takes_words(&agent.tab_id, &agent.workspace_id)
-                    .await?,
-            ),
+            true => {
+                let (tab, workspace) = (&agent.tab_id, &agent.workspace_id);
+                Some(
+                    self.agent_takes_words(tab, workspace, agent.run.as_ref())
+                        .await?,
+                )
+            }
             false => None,
         };
         let question = store.room_message(&press.question_id).await;
@@ -222,8 +300,13 @@ impl ServerActor {
                     }
                 }
                 Err(error) => {
-                    self.finish_question_write(&press.question_id, Some(error.to_string()))
-                        .await;
+                    let problem = error.to_string();
+                    self.store_question_outcome(
+                        &press.question_id,
+                        RoomSendState::Failed,
+                        Some(&problem),
+                    )
+                    .await;
                 }
             }
         }
@@ -281,13 +364,19 @@ impl ServerActor {
     }
 
     pub(super) async fn finish_question_write(&mut self, question: &str, error: Option<String>) {
-        let state = match error {
-            Some(_) => RoomSendState::Failed,
-            None => RoomSendState::Sent,
-        };
+        let (state, problem) = write_outcome(error.as_deref());
+        self.store_question_outcome(question, state, problem).await;
+    }
+
+    async fn store_question_outcome(
+        &mut self,
+        question: &str,
+        state: RoomSendState,
+        problem: Option<&str>,
+    ) {
         match self
             .runtime_store
-            .finish_question_send(question, state, error.as_deref())
+            .finish_question_send(question, state, problem)
             .await
         {
             Ok(true) => self.notice_room(None),

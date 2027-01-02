@@ -4,7 +4,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::Arc;
 
-use super::{PtyEvent, PtyWrite, NOT_TYPED};
+use super::{PtyEvent, PtyWrite, NOT_SUBMITTED, NOT_TYPED};
 
 const READ_CHUNK_BYTES: usize = 64 * 1024;
 // Each Windows PTY must apply backpressure rather than retaining an unlimited
@@ -198,7 +198,7 @@ pub(super) fn spawn_writer(
                                     std::thread::sleep(deferred.delay);
                                     if target_gone(true) || management_permit.is_some_and(|permit| !permit.is_valid()) {
                                         revoked = true;
-                                        result = Err(std::io::Error::other("Management input revoked before submit; paste may remain in the target. Inspect before retrying."));
+                                        result = Err(std::io::Error::other(format!("Management input {NOT_SUBMITTED}; paste may remain in the target. Inspect before retrying.")));
                                     } else {
                                         if let Some(permit)=management_permit {permit.mark_submit_started();}
                                         result = writer

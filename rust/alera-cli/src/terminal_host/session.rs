@@ -32,6 +32,8 @@ mod io_threads;
 
 /// Part of the error of a management input that never reached the Terminal.
 pub(crate) const NOT_TYPED: &str = "revoked before paste";
+/// The same, when the text was pasted and only Enter is missing.
+pub(crate) const NOT_SUBMITTED: &str = "revoked before submit";
 mod line_checkpoint;
 mod mode_tracker;
 mod output_age;
@@ -165,6 +167,8 @@ pub(crate) struct SessionAgentIdentity {
     pub(crate) declared: Option<String>,
     /// The Agent process last observed below this session's shell.
     pub(crate) detected: Option<&'static str>,
+    /// How often a detected Agent process ended or gave way to another.
+    pub(crate) departures: u64,
     /// This Host took over a running Terminal. Without a report from its Agent,
     /// only the shell may be left there.
     pub(crate) unheard: bool,
