@@ -82,6 +82,68 @@ pub struct WorkUse {
 /// than a dispatched worker assignment.
 pub const LEAD_USAGE_PREFIX: &str = "lead:";
 
+/// Conservative Host-side classifier used only for `workUsage` cost buckets
+/// (never for `restrictDispatch` allowlist checks). Explicit `workType` always
+/// wins; ambiguous tasks return `None` and fall back to model-level stats.
+pub fn infer_usage_work_type(
+    explicit: Option<&str>,
+    title: Option<&str>,
+    task: &str,
+) -> Option<String> {
+    if let Some(raw) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(raw.to_ascii_lowercase());
+    }
+    let text = match title.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(t) => format!("{t} {task}").to_ascii_lowercase(),
+        None => task.to_ascii_lowercase(),
+    };
+    let has = |terms: &[&str]| terms.iter().any(|term| text.contains(term));
+    if has(&[
+        "cargo test",
+        "cargo build",
+        "flutter test",
+        "make test",
+        "full test",
+        "compile",
+        "編譯",
+        "完整測試",
+        "跑測試",
+        "run tests",
+    ]) {
+        Some("buildTest".to_string())
+    } else if has(&[
+        "review",
+        "audit",
+        "inventory",
+        "inspect",
+        "investigate",
+        "盤點",
+        "審查",
+        "檢視",
+        "調查",
+    ]) {
+        Some("review".to_string())
+    } else if has(&["refactor", "cleanup", "重構", "拆分", "清理"]) {
+        Some("refactor".to_string())
+    } else if has(&["docs", "readme", "documentation", "文件", "說明"]) {
+        Some("docs".to_string())
+    } else if has(&["fix", "bug", "hotfix", "crash", "regression", "修", "錯誤"]) {
+        Some("fix".to_string())
+    } else if has(&[
+        "feat",
+        "implement",
+        "add ",
+        "create ",
+        "新增",
+        "實作",
+        "加入",
+    ]) {
+        Some("feature".to_string())
+    } else {
+        None
+    }
+}
+
 impl WorkUse {
     pub const CURRENT_ALGORITHM_VERSION: i64 = 1;
 }
@@ -219,19 +281,21 @@ impl RuntimeStore {
             .collect()
     }
 
-    /// Records the dispatch-time estimate on the open `workUsage` turn of an
-    /// assignment so completion can compare estimated vs actual usage.
+    /// Records the dispatch-time estimate and Host-inferred usage category on
+    /// the open `workUsage` turn without altering `botAssignments.workType`.
     pub async fn save_work_estimate(
         &self,
         assignment_id: &str,
-        estimated_week_percent: f64,
-        estimated_p80_week_percent: f64,
+        estimated_week_percent: Option<f64>,
+        estimated_p80_week_percent: Option<f64>,
+        inferred_work_type: Option<&str>,
     ) -> Result<()> {
         sqlx::query(
-            "UPDATE workUsage SET estimatedWeekPercent=?,estimatedP80WeekPercent=? WHERE assignmentId=? AND measuredAt IS NULL",
+            "UPDATE workUsage SET estimatedWeekPercent=COALESCE(?,estimatedWeekPercent),estimatedP80WeekPercent=COALESCE(?,estimatedP80WeekPercent),workType=COALESCE(workType,?) WHERE assignmentId=? AND measuredAt IS NULL",
         )
         .bind(estimated_week_percent)
         .bind(estimated_p80_week_percent)
+        .bind(inferred_work_type)
         .bind(assignment_id)
         .execute(self.pool())
         .await?;
@@ -394,5 +458,25 @@ mod tests {
         }
         assert!(store.ended_work_to_measure().await.unwrap().is_empty());
         assert!(store.measured_work_since(0).await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn infers_usage_work_type_without_overriding_explicit_values() {
+        assert_eq!(
+            infer_usage_work_type(Some("BugFix"), Some("Review"), "cargo test").as_deref(),
+            Some("bugfix")
+        );
+        assert_eq!(
+            infer_usage_work_type(None, Some("1.38 編譯和完整測試"), "").as_deref(),
+            Some("buildTest")
+        );
+        assert_eq!(
+            infer_usage_work_type(None, Some("盤點審查"), "check quota files").as_deref(),
+            Some("review")
+        );
+        assert_eq!(
+            infer_usage_work_type(None, Some("General update"), "adjust spacing"),
+            None
+        );
     }
 }

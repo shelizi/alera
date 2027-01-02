@@ -221,15 +221,20 @@ impl ServerActor {
             choice,
         };
         let instructions = self.dispatch_instructions(&project_id).await;
+        let inferred_type = alera_core::runtime::infer_usage_work_type(
+            target
+                .dispatch
+                .as_ref()
+                .and_then(|d| d.work_type.as_deref()),
+            title.as_deref(),
+            &text,
+        );
         let work_estimate = self.agent_quota_pace.estimate_work(
             &target.provider,
             None,
             target.choice.model.as_deref(),
             target.choice.effort.as_deref(),
-            target
-                .dispatch
-                .as_ref()
-                .and_then(|d| d.work_type.as_deref()),
+            inferred_type.as_deref(),
         );
         let mut proposal = self
             .management_agent
@@ -510,21 +515,35 @@ impl ServerActor {
             .await
         {
             Ok((item, true)) => {
-                if let Some((p50, p80)) = self
+                let inferred_type = alera_core::runtime::infer_usage_work_type(
+                    target
+                        .dispatch
+                        .as_ref()
+                        .and_then(|d| d.work_type.as_deref()),
+                    Some(&item.title),
+                    &item.task,
+                );
+                let percents = self
                     .agent_quota_pace
                     .estimate_work(
                         &target.provider,
                         None,
                         target.choice.model.as_deref(),
                         target.choice.effort.as_deref(),
-                        target
-                            .dispatch
-                            .as_ref()
-                            .and_then(|d| d.work_type.as_deref()),
+                        inferred_type.as_deref(),
                     )
-                    .percents()
-                {
-                    if let Err(error) = self.runtime_store.save_work_estimate(id, p50, p80).await {
+                    .percents();
+                if percents.is_some() || inferred_type.is_some() {
+                    if let Err(error) = self
+                        .runtime_store
+                        .save_work_estimate(
+                            id,
+                            percents.map(|(p50, _)| p50),
+                            percents.map(|(_, p80)| p80),
+                            inferred_type.as_deref(),
+                        )
+                        .await
+                    {
                         tracing::warn!("work estimate was not stored: {error}");
                     }
                 }
