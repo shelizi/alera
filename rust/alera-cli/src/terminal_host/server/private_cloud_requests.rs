@@ -1,11 +1,12 @@
-//! Local-only private cloud settings. Endpoint changes are restart-bound;
+//! Local-only private cloud settings. A new server is used at once;
 //! consent is scoped to the exact active origin and never inherited.
 use super::request_payloads::parse_payload;
 use super::{ClientKind, ServerActor};
 use crate::terminal_host::alera_account::cloud_base_url::{
-    configured_cloud_origin, is_private_cloud_origin, normalize_cloud_origin,
-    DEFAULT_ORIGIN, PRIVATE_CLOUD_CONSENT_KEY, SERVER_ORIGIN_KEY,
+    configured_cloud_origin, is_private_cloud_origin, normalize_cloud_origin, DEFAULT_ORIGIN,
+    PRIVATE_CLOUD_CONSENT_KEY, SERVER_ORIGIN_KEY,
 };
+use crate::terminal_host::alera_account::AleraAccountService;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
 use serde::Deserialize;
@@ -97,6 +98,16 @@ impl ServerActor {
                     .set_metadata(SERVER_ORIGIN_KEY, &next)
                     .await
                     .map_err(state_error)?;
+                // The relay is stopped. Terminals and Agents do not depend on
+                // the account service, so they go on.
+                let service =
+                    AleraAccountService::new(self.runtime_dir.clone(), self.runtime_store.clone())
+                        .await
+                        .map_err(state_error)?;
+                self.account_push.service = std::sync::Arc::new(service);
+                self.account_push.peer_question = None;
+                self.broadcast_authenticated(event("aleraAccountChanged", json!({})));
+                self.peer_access_changed();
             }
             "privateCloud.setEnabled" => {
                 let request: SetEnabled = parse_payload(payload)?;
@@ -202,7 +213,10 @@ mod tests {
             .await
             .is_err());
         let local_login = json!({"expectedOrigin":origin,"login":"fixture@example.test","password":"fixture passphrase"});
-        assert!(actor.try_start_account_request(1, 45, "account.signIn.local", &local_login).await.is_err());
+        assert!(actor
+            .try_start_account_request(1, 45, "account.signIn.local", &local_login)
+            .await
+            .is_err());
         let enable = json!({"expectedOrigin":origin,"enabled":true});
         assert!(actor
             .handle_private_cloud_request(2, "privateCloud.setEnabled", &enable)
@@ -221,7 +235,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(status["cloudEnabled"], true);
-        assert!(actor.try_start_account_request(2, 46, "account.signIn.local", &local_login).await.is_err());
+        assert!(actor
+            .try_start_account_request(2, 46, "account.signIn.local", &local_login)
+            .await
+            .is_err());
         assert!(actor.try_start_account_request(1, 47, "account.signIn.local", &json!({
             "expectedOrigin":"https://different.example.test","login":"fixture@example.test","password":"fixture passphrase"
         })).await.is_err());
@@ -253,7 +270,10 @@ mod tests {
         ] {
             let change = json!({"action":"approve","kind":"mobile","id":"web-1","value":"key"});
             assert!(
-                actor.try_start_account_request(2, 48, request, &change).await.is_err(),
+                actor
+                    .try_start_account_request(2, 48, request, &change)
+                    .await
+                    .is_err(),
                 "a phone or browser must not reach {request}"
             );
         }
@@ -309,8 +329,10 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(changed["restartRequired"], true);
-        assert_eq!(changed["canEnable"], false);
+        // Used at once, and not enabled by the consent given for another one.
+        assert_eq!(changed["restartRequired"], false);
+        assert_eq!(changed["activeOrigin"], "https://private.example.test");
+        assert_eq!(changed["canEnable"], true);
         assert!(actor
             .handle_private_cloud_request(1, "privateCloud.setEnabled", &enable)
             .await

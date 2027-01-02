@@ -117,11 +117,10 @@ impl ServerActor {
             .await?
             .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
         if peer.is_some()
-            && (!is_saved(&profile)
-                || !crate::terminal_host::peer_access::scope::profile_allowed(
-                    &store.peer_access_settings().await.map_err(stored)?,
-                    &profile,
-                ))
+            && !crate::terminal_host::peer_access::scope::profile_allowed(
+                &store.peer_access_settings().await.map_err(stored)?,
+                &profile,
+            )
         {
             return Err(HostError::state("Profile not allowed."));
         }
@@ -291,12 +290,10 @@ impl ServerActor {
         let profile = dispatch_profile(&store, &pending.profile_id)
             .await?
             .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
-        if !is_saved(&profile)
-            || !crate::terminal_host::peer_access::scope::profile_allowed(
-                &store.peer_access_settings().await.map_err(stored)?,
-                &profile,
-            )
-        {
+        if !crate::terminal_host::peer_access::scope::profile_allowed(
+            &store.peer_access_settings().await.map_err(stored)?,
+            &profile,
+        ) {
             return Err(HostError::state("Profile not allowed."));
         }
         let free = self

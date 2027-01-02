@@ -22,7 +22,7 @@ struct Envelope {
 #[serde(deny_unknown_fields)]
 struct Hello {
     version: u32,
-    /// Told, but only the name the user approved is ever shown.
+    /// Read before, where a new name of an approved computer is kept.
     #[serde(rename = "name")]
     _name: String,
 }
@@ -75,6 +75,22 @@ impl PeerAccess {
             Standing::Allowed(source) => source.name.clone(),
             _ => shown_name(request.payload["name"].as_str().unwrap_or_default()),
         };
+        let mut renamed = false;
+        if let ("peer.hello", Standing::Allowed(source)) = (kind.as_str(), &standing) {
+            let told = shown_name(request.payload["name"].as_str().unwrap_or_default());
+            if !told.is_empty() && told != crate::computer_name::UNNAMED && told != source.name {
+                let saved = self
+                    .store
+                    .rename_peer_source(&peer.account_id, &peer.runtime_id, &told)
+                    .await;
+                match saved {
+                    Ok(()) => renamed = true,
+                    Err(error) => {
+                        tracing::warn!("the new name of a computer was not saved: {error}")
+                    }
+                }
+            }
+        }
         let work_id = request
             .payload
             .get("commandId")
@@ -142,7 +158,7 @@ impl PeerAccess {
             })
             .await;
         }
-        let tell_apps = result.is_ok() && kind == "peer.pair.reveal";
+        let tell_apps = result.is_ok() && (kind == "peer.pair.reveal" || renamed);
         let reply = match result {
             Ok(payload) => json!({"id":id,"ok":true,"payload":payload}),
             Err(code) => json!({"id":id,"ok":false,"error":{"code":code}}),
@@ -186,6 +202,7 @@ impl PeerAccess {
                 Ok(json!({
                     "version": PEER_PROTOCOL_VERSION,
                     "state": state,
+                    "name": crate::computer_name::current(),
                     "features": [
                         PEER_FILES_FEATURE,
                         PEER_LEAD_WORK_FEATURE,

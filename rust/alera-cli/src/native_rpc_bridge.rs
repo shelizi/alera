@@ -163,7 +163,12 @@ fn valid_peer_access_settings(value: &Value) -> bool {
         "maxConcurrent",
         "dailyLimit",
     ];
-    if obj.len() != KEYS.len() || obj.keys().any(|key| !KEYS.contains(&key.as_str())) {
+    // Only sent when on.
+    let all = ["allProjects", "allAgents"].map(|key| obj.get(key));
+    if all.iter().flatten().any(|all| !all.is_boolean())
+        || obj.len() != KEYS.len() + all.iter().flatten().count()
+        || !KEYS.iter().all(|key| obj.contains_key(*key))
+    {
         return false;
     }
     if !obj["enabled"].is_boolean() {
@@ -191,19 +196,25 @@ fn valid_peer_access_settings(value: &Value) -> bool {
         .is_some_and(|n| (1..=8).contains(&n));
     let daily_ok = obj["dailyLimit"]
         .as_u64()
-        .is_some_and(|n| (1..=200).contains(&n));
+        .is_some_and(|n| (1..=1000).contains(&n));
     concurrent_ok && daily_ok
 }
 
 fn project_peer_access_status(data: &Value) -> Option<Value> {
     let settings = data.get("settings")?.as_object()?;
-    let projected_settings = json!({
+    let mut projected_settings = json!({
         "enabled": settings.get("enabled")?.as_bool()?,
         "projectIds": settings.get("projectIds")?.as_array()?,
         "profiles": settings.get("profiles")?.as_object()?,
         "maxConcurrent": settings.get("maxConcurrent")?.as_u64()?,
         "dailyLimit": settings.get("dailyLimit")?.as_u64()?,
     });
+    // Only when on, as the Host writes it, because it goes back as `expected`.
+    for key in ["allProjects", "allAgents"] {
+        if settings.get(key).and_then(Value::as_bool) == Some(true) {
+            projected_settings[key] = json!(true);
+        }
+    }
     let relay_state = data
         .get("relay")
         .and_then(|relay| relay.get("state"))
@@ -239,6 +250,7 @@ fn project_peer_access_status(data: &Value) -> Option<Value> {
                 "name": item.get("name")?.as_str()?,
                 "agentType": item.get("agentType")?.as_str()?,
                 "risks": risks,
+                "saved": item.get("saved").and_then(Value::as_bool).unwrap_or(true),
             }))
         })
         .collect();
@@ -281,6 +293,15 @@ fn project_peer_access_status(data: &Value) -> Option<Value> {
         "sources": sources,
         "question": question,
     });
+    // Why the relay is not connected, and what this computer is called.
+    if let Some(error) = data["relay"]["lastError"].as_str() {
+        out["relay"]["lastError"] = json!(error.chars().take(300).collect::<String>());
+    }
+    for key in ["computerName", "customName", "systemName"] {
+        if let Some(name) = data[key].as_str() {
+            out[key] = json!(name);
+        }
+    }
     if let Some(target) = out.as_object_mut() {
         if let Some(active) = data.get("activeWork").and_then(Value::as_array) {
             let items: Vec<Value> = active
@@ -467,6 +488,7 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "peerAccess.status" | "peerAccess.audit" => &[],
         "peerAccess.update" => &["expected", "settings", "activeWork"],
         "peerAccess.answer" => &["requestId", "code", "agreed"],
+        "peerAccess.setName" => &["name"],
         "peerAccess.limitSource" => &["runtimeId", "projectIds", "profileIds"],
         "peerAccess.revoke" | "peerAccess.forgetSource" => &["runtimeId", "activeWork"],
         "peerHosts.list" => &[],
@@ -786,6 +808,15 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 return Err(anyhow!("Invalid terminal model choice"));
             }
         }
+        "peerAccess.setName" => {
+            if fields
+                .get("name")
+                .is_some_and(|name| !name.is_null() && !valid_display_name(name, 256))
+                && payload["name"] != ""
+            {
+                return Err(anyhow!("Invalid computer name"));
+            }
+        }
         "peerAccess.answer" | "peerHosts.confirm" => {
             let code_ok = payload["code"]
                 .as_str()
@@ -881,6 +912,7 @@ fn translate_method(method: &str) -> &'static str {
         "peerAccess.audit" => "peerAccess.audit",
         "peerAccess.update" => "peerAccess.update",
         "peerAccess.answer" => "peerAccess.answer",
+        "peerAccess.setName" => "peerAccess.setName",
         "peerAccess.limitSource" => "peerAccess.limitSource",
         "peerAccess.revoke" => "peerAccess.revoke",
         "peerAccess.forgetSource" => "peerAccess.forgetSource",
@@ -965,6 +997,7 @@ fn project_response(method: &str, data: Value) -> Result<Value, (&'static str, &
         "peerAccess.status"
         | "peerAccess.update"
         | "peerAccess.answer"
+        | "peerAccess.setName"
         | "peerAccess.limitSource"
         | "peerAccess.revoke"
         | "peerAccess.forgetSource" => project_peer_access_status(&data)

@@ -3,6 +3,7 @@
 //! neither a phone nor another computer nor a Bot can change a permission.
 use super::account_push_state::account_error;
 use super::deferred_admission::DeferredRequestClass;
+use super::dispatch_profiles::{dispatch_profiles, dispatch_profiles_now, is_saved};
 use super::request_payloads::parse_payload;
 use super::{ClientKind, ServerActor, ServerCommand};
 use crate::mobile_access::host_name;
@@ -78,6 +79,12 @@ struct Limit {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Which {
     runtime_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Name {
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -166,6 +173,7 @@ async fn ask(service: &AleraAccountService, target: &str) -> Result<OutgoingQues
     let mut peer = PeerConnection::open(service, target, None).await?;
     let name = host_name();
     peer.hello(&name).await?;
+    let told = peer.told_name.clone();
     let nonce = pairing::random();
     let body = json!({"name":name,"commitment":pairing::commitment(&nonce)});
     let started = peer.request("peer.pair.start", body).await?;
@@ -188,7 +196,7 @@ async fn ask(service: &AleraAccountService, target: &str) -> Result<OutgoingQues
         account_id: peer.account_id.clone(),
         public_key: peer.public_key.clone(),
         runtime_id: target.to_owned(),
-        name: shown_name(&host.name),
+        name: told.unwrap_or_else(|| shown_name(&host.name)),
         request_id,
         expires_at: serde_json::from_value(revealed["expiresAt"].clone())
             .map_err(|_| PeerError::InvalidAnswer)?,
@@ -209,6 +217,12 @@ pub(super) async fn look(
         let mut peer = PeerConnection::open(service, id, Some(key)).await?;
         let state = peer.hello(&host_name()).await?;
         let features = peer.features.clone();
+        if let Some(name) = peer.told_name.as_deref() {
+            if name != target.name {
+                let renamed = store.rename_peer_target(account, id, name).await;
+                renamed.map_err(stored)?;
+            }
+        }
         let catalog = match state.as_str() {
             "allowed" => Some(json!(peer.catalog().await?)),
             _ => None,
@@ -293,9 +307,14 @@ async fn hosts(
             Some(_) => "keyChanged",
         };
         let target = target.filter(|_| state == "confirmed");
+        // What a paired computer said itself is newer than the server's list.
+        let name = match &target {
+            Some(target) => target.name.clone(),
+            None => shown_name(&host.name),
+        };
         hosts.push(json!({
             "runtimeId": host.id,
-            "name": shown_name(&host.name),
+            "name": name,
             "online": host.online,
             "lastSeenAt": host.last_seen_at,
             "state": state,
@@ -366,10 +385,11 @@ impl ServerActor {
         };
         let projects = store.list_projects().await.map_err(stored)?;
         let projects = projects.iter().map(|p| json!({"id":p.id,"name":p.name}));
-        let profiles = store.list_agent_profiles().await.map_err(stored)?;
-        let profiles = profiles.iter().map(
-            |p| json!({"id":p.id,"name":p.name,"agentType":p.agent_type,"risks":profile_risks(p)}),
-        );
+        let profiles = dispatch_profiles(store).await?;
+        let profiles = profiles.iter().map(|p| {
+            json!({"id":p.id,"name":p.name,"agentType":p.agent_type,"risks":profile_risks(p),
+                "saved":is_saved(p)})
+        });
         Ok(json!({
             "settings": settings,
             "open": settings.is_open(),
@@ -380,22 +400,30 @@ impl ServerActor {
             "profiles": profiles.collect::<Vec<_>>(),
             "sources": sources,
             "question": self.account_push.peer_access.question(),
+            "computerName": crate::computer_name::current(),
+            "customName": crate::computer_name::chosen(),
+            "systemName": crate::computer_name::system(),
         }))
     }
 
     async fn check_peer_settings(&self, settings: &PeerAccessSettings) -> HostResult<()> {
         let projects = self.runtime_store.list_projects().await.map_err(stored)?;
-        let profiles = self.runtime_store.list_agent_profiles().await;
-        let profiles = profiles.map_err(stored)?;
+        let profiles = dispatch_profiles_now(&self.runtime_store).await?;
         let mut chosen = settings.project_ids.iter();
         if !chosen.all(|id| projects.iter().any(|p| p.id == *id)) {
             return Err(refused("project_not_found", "A chosen project is gone."));
         }
         for (id, agreed) in &settings.profiles {
             let Some(profile) = profiles.iter().find(|p| p.id == *id) else {
+                // A CLI that was removed is not offered and may stay chosen.
+                if id.starts_with("installed:") {
+                    continue;
+                }
                 return Err(refused("profile_not_found", "A chosen profile is gone."));
             };
-            if !profile_risks(profile).is_subset(agreed) {
+            // With all Agents allowed, one that gained a risk only stops by
+            // itself until it is confirmed.
+            if !settings.all_agents && !profile_risks(profile).is_subset(agreed) {
                 return Err(refused(
                     "profile_risks_not_confirmed",
                     "Confirm what this profile can do without asking.",
@@ -430,8 +458,7 @@ impl ServerActor {
                         "The settings changed in the meantime. Check them again.",
                     ));
                 }
-                let closing = (current.enabled && !update.settings.enabled)
-                    || (current.is_open() && !update.settings.is_open());
+                let closing = current.enabled && !update.settings.enabled;
                 // Turning it off always works, whatever became of a project.
                 if update.settings.enabled {
                     self.check_peer_settings(&update.settings).await?;
@@ -444,6 +471,20 @@ impl ServerActor {
                     // Check every account when closing the switch so signed-out
                     // Hosts still find running tasks dispatched earlier.
                     active_scope = Some((None, None, update.active_work));
+                }
+            }
+            "peerAccess.setName" => {
+                let chosen: Name = parse_payload(payload)?;
+                let saved = crate::computer_name::choose(&store, chosen.name.as_deref()).await;
+                saved.map_err(stored)?;
+                // The server's list of computers carries the name.
+                let service = self.account_push.service.clone();
+                if self.account_push.private_cloud_enabled {
+                    tokio::spawn(async move {
+                        if let Err(error) = service.publish_computer_name().await {
+                            tracing::warn!("the new name was not sent to the server: {error}");
+                        }
+                    });
                 }
             }
             "peerAccess.answer" => {

@@ -28,6 +28,8 @@ async fn allow(actor: &mut ServerActor) {
     service.install_isolated_account("account").await.unwrap();
     let mut settings = store.peer_access_settings().await.unwrap();
     settings.enabled = true;
+    settings.all_projects = false;
+    settings.all_agents = false;
     settings.project_ids.insert("project".into());
     let profile = store.find_agent_profile("worker").await.unwrap().unwrap();
     settings

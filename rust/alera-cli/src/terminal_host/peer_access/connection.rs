@@ -93,6 +93,8 @@ pub(crate) struct PeerConnection {
     pub public_key: String,
     /// Optional capabilities reported by `peer.hello`.
     pub features: Vec<String>,
+    /// What the other computer calls itself, when it says so there.
+    pub told_name: Option<String>,
 }
 
 fn check(grant: &RelayGrant, own_id: &str, own_key: &str, target: &str) -> Option<String> {
@@ -140,6 +142,7 @@ impl PeerConnection {
             account_id: account,
             public_key: pinned.to_owned(),
             features: Vec::new(),
+            told_name: None,
         })
     }
 
@@ -261,6 +264,7 @@ impl PeerConnection {
             account_id: grant.account_id.clone(),
             public_key: key,
             features: Vec::new(),
+            told_name: None,
         })
     }
 
@@ -346,6 +350,10 @@ impl PeerConnection {
                     .collect()
             })
             .unwrap_or_default();
+        self.told_name = answer["name"]
+            .as_str()
+            .map(super::shown_name)
+            .filter(|name| !name.is_empty() && name != crate::computer_name::UNNAMED);
         match answer["state"].as_str() {
             Some(state @ ("allowed" | "new" | "keyChanged")) => Ok(state.into()),
             _ => Err(PeerError::InvalidAnswer),

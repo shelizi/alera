@@ -49,6 +49,8 @@ async fn allow(actor: &mut ServerActor, key: &str) {
         .unwrap();
     let mut settings = store.peer_access_settings().await.unwrap();
     settings.enabled = true;
+    settings.all_projects = false;
+    settings.all_agents = false;
     settings.project_ids.insert("project".into());
     let profile = store.find_agent_profile("worker").await.unwrap().unwrap();
     settings
@@ -443,7 +445,7 @@ async fn peer_dispatch_approved_source_can_stop_after_scope_leaves() {
         .authorized_peer_work(peer("key"), "peer.dispatch", body(&second, "two"))
         .await
         .unwrap();
-    settings.project_ids.clear();
+    settings.enabled = false;
     store.set_peer_access_settings(&settings).await.unwrap();
     assert_eq!(
         actor

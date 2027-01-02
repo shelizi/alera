@@ -665,12 +665,7 @@ pub(crate) async fn runtime_id(store: &RuntimeStore) -> Result<String> {
 }
 
 pub(crate) fn host_name() -> String {
-    std::env::var("HOSTNAME")
-        .or_else(|_| std::env::var("COMPUTERNAME"))
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "Alera Runtime".to_string())
+    crate::computer_name::current()
 }
 
 fn is_wildcard_bind_host(value: &str) -> bool {

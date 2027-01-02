@@ -68,6 +68,7 @@ mod managed_workspace_removal_tests;
 mod managed_workspace_setup_tests;
 #[cfg(test)]
 mod managed_workspace_tests;
+mod computer_name;
 mod mcp;
 mod mobile_access;
 mod native_credential_entry;

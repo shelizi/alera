@@ -31,6 +31,8 @@ use tokio::time::Instant;
 const FRESH: Duration = Duration::from_secs(30);
 /// An answer that takes longer does not come any more.
 const LOOKS_FOR: Duration = Duration::from_secs(60);
+/// How long a request of the lead waits for a newer list.
+const LOOK_FIRST: Duration = Duration::from_secs(20);
 /// The work may go on while the wish to stop it is on its way.
 const STOP_TRIES: usize = 3;
 const MAX_OPEN: i64 = 200;
@@ -539,6 +541,69 @@ impl ServerActor {
                 "profiles":catalog.get("profiles").cloned().unwrap_or(json!([]))})
         });
         Ok(json!({"hosts":hosts.collect::<Vec<_>>()}))
+    }
+
+    /// Holds what the lead asks about another computer until its list was read
+    /// again, when that was a while ago. The work happens beside the actor.
+    pub(super) async fn hold_for_peer_list(
+        &mut self,
+        client_id: u64,
+        request_id: i64,
+        request_type: &str,
+        payload: &Value,
+    ) -> HostResult<bool> {
+        let tool = payload["tool"].as_str().unwrap_or_default();
+        if request_type != "managementMcp.call"
+            || !matches!(tool, "alera.list_projects" | "alera.propose_worker")
+        {
+            return Ok(false);
+        }
+        let Some(host) = payload["arguments"]["hostId"].as_str() else {
+            return Ok(false);
+        };
+        let (Some(generation), Some(token)) = (
+            payload["generation"].as_str(),
+            payload["capability"].as_str(),
+        ) else {
+            return Ok(false);
+        };
+        // Everything is checked again when the request is answered.
+        if !self.account_push.private_cloud_enabled
+            || !self.management_agent.authorize_mcp(generation, token, true)
+        {
+            return Ok(false);
+        }
+        let Ok((account, target, _)) = self.remote_target(host).await else {
+            return Ok(false);
+        };
+        let age = target.catalog_at.map(|at| Utc::now() - at);
+        if age.is_some_and(|age| age.to_std().is_ok_and(|age| age < FRESH)) {
+            return Ok(false);
+        }
+        let service = self.account_push.service.clone();
+        let store = self.runtime_store.clone();
+        let inbox = self.inbox.clone();
+        let payload = payload.clone();
+        tokio::spawn(async move {
+            let runtime_id = target.runtime_id.clone();
+            let looked = look(&service, &store, &account, target);
+            // Without an answer in time the request goes on with what is known.
+            let state = match tokio::time::timeout(LOOK_FIRST, looked).await {
+                Ok(Ok(seen)) => seen["state"].as_str().unwrap_or("offline").to_owned(),
+                _ => "offline".to_owned(),
+            };
+            let _ = inbox.send(ServerCommand::RemoteHostSeen {
+                account,
+                runtime_id,
+                state,
+            });
+            let _ = inbox.send(ServerCommand::HeldPeerListRequest {
+                client_id,
+                request_id,
+                payload,
+            });
+        });
+        Ok(true)
     }
 
     pub(super) fn remote_host_seen(&mut self, account: String, runtime_id: String, state: String) {

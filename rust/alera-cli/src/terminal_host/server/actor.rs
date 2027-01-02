@@ -254,6 +254,22 @@ impl ServerActor {
                 runtime_id,
                 state,
             } => self.remote_host_seen(account, runtime_id, state),
+            ServerCommand::HeldPeerListRequest {
+                client_id,
+                request_id,
+                payload,
+            } => {
+                // Whoever asked may have gone meanwhile.
+                if self.require_auth(client_id).is_ok() {
+                    let result = Box::pin(self.handle_management_mcp_request(
+                        client_id,
+                        "managementMcp.call",
+                        &payload,
+                    ))
+                    .await;
+                    self.finish_deferred_request(client_id, request_id, result);
+                }
+            }
             ServerCommand::PeerAccessChanged => self.peer_access_changed(),
             ServerCommand::PeerHostAsked {
                 client_id,

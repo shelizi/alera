@@ -53,7 +53,7 @@ const AUDIT_PER_KIND: i64 = 2000;
 /// The same refusal again within this time is one entry.
 const AUDIT_REPEAT_SECONDS: i64 = 60;
 pub const MAX_PEER_CONCURRENT: u32 = 8;
-pub const MAX_PEER_DAILY: u32 = 200;
+pub const MAX_PEER_DAILY: u32 = 1000;
 
 /// Off, and without a project, until the user of this computer changes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +61,15 @@ pub const MAX_PEER_DAILY: u32 = 200;
 pub struct PeerAccessSettings {
     pub enabled: bool,
     pub project_ids: BTreeSet<String>,
+    /// Every project, also those added later. On for a computer where nothing
+    /// was saved. Settings stored before have only the chosen ones. Left out
+    /// when off, so that older apps still read the settings.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_projects: bool,
+    /// Every Agent, also those added later, as for `all_projects`. One that
+    /// can act without asking still needs its risks in `profiles`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_agents: bool,
     /// Each allowed profile with the risks the user agreed to. A profile that
     /// has another risk later is not allowed any more.
     pub profiles: BTreeMap<String, BTreeSet<String>>,
@@ -73,17 +82,23 @@ impl Default for PeerAccessSettings {
         Self {
             enabled: false,
             project_ids: BTreeSet::new(),
+            all_projects: true,
+            all_agents: true,
             profiles: BTreeMap::new(),
             max_concurrent: 2,
-            daily_limit: 20,
+            daily_limit: 100,
         }
     }
 }
 
 impl PeerAccessSettings {
-    /// Without a project nothing is offered, so nobody can connect either.
+    /// Computers may be paired before anything is offered to them.
     pub fn is_open(&self) -> bool {
-        self.enabled && !self.project_ids.is_empty()
+        self.enabled
+    }
+
+    pub fn offers_project(&self, id: &str) -> bool {
+        self.all_projects || self.project_ids.contains(id)
     }
 }
 
@@ -460,6 +475,27 @@ impl RuntimeStore {
         sqlx::query("UPDATE peerTargets SET catalog=?,catalogAt=? WHERE accountId=? AND runtimeId=? AND publicKey=?")
             .bind(catalog.map(ToString::to_string)).bind(at).bind(account).bind(runtime).bind(key)
             .execute(self.pool()).await?;
+        Ok(())
+    }
+
+    /// A computer the user approved may be renamed on that computer.
+    pub async fn rename_peer_source(&self, account: &str, runtime: &str, name: &str) -> Result<()> {
+        sqlx::query("UPDATE peerSources SET name=? WHERE accountId=? AND runtimeId=?")
+            .bind(name)
+            .bind(account)
+            .bind(runtime)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn rename_peer_target(&self, account: &str, runtime: &str, name: &str) -> Result<()> {
+        sqlx::query("UPDATE peerTargets SET name=? WHERE accountId=? AND runtimeId=?")
+            .bind(name)
+            .bind(account)
+            .bind(runtime)
+            .execute(self.pool())
+            .await?;
         Ok(())
     }
 
