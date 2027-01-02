@@ -159,6 +159,53 @@ pub struct Assignment {
     pub peer_control: Option<PeerControl>,
     /// Set for work of an external Agent, which has no Terminal.
     pub external: Option<ExternalWork>,
+    /// Set while the Agent is paused for quota or rate limit and waiting to resume.
+    pub quota_pause: Option<QuotaPause>,
+}
+
+/// Quota or rate-limit pause metadata attached to an assignment or room Agent.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct QuotaPause {
+    pub kind: String,
+    pub reason: String,
+    pub resets_at: Option<String>,
+    pub menu_open: bool,
+}
+
+impl QuotaPause {
+    pub fn read(value: &Value) -> Option<Self> {
+        let obj = value.as_object()?;
+        Some(Self {
+            kind: obj
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("quotaExhausted")
+                .to_owned(),
+            reason: obj
+                .get("reason")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            resets_at: obj
+                .get("resetsAt")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+            menu_open: obj.get("menuOpen").and_then(Value::as_bool).unwrap_or(false),
+        })
+    }
+
+    /// Local `HH:MM` estimate when the Host knows the reset time.
+    pub fn estimated_time_hh_mm(&self) -> Option<String> {
+        let raw = self.resets_at.as_deref()?;
+        let parsed = chrono::DateTime::parse_from_rfc3339(raw).ok()?;
+        Some(
+            parsed
+                .with_timezone(&chrono::Local)
+                .format("%H:%M")
+                .to_string(),
+        )
+    }
 }
 
 /// Exactly one request of an Agent that the Host can answer.
@@ -297,6 +344,7 @@ impl Assignment {
             remote: RemoteWork::read(&value["remote"]),
             peer_control: PeerControl::read(&value["peerControl"]),
             external: ExternalWork::read(&value["external"]),
+            quota_pause: QuotaPause::read(&value["quotaPause"]),
             from: known("from"),
             activity: match value["activity"]["state"].as_str() {
                 Some("working") => WorkerActivity::Working,

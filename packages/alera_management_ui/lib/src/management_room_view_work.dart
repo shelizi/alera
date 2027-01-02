@@ -63,7 +63,8 @@ extension _RoomViewWork on _ManagementRoomViewState {
       for (final worker in _rooms.workers)
         if (worker.activity == ManagementWorkerActivity.working ||
             worker.activity == ManagementWorkerActivity.waiting ||
-            worker.approval != null)
+            worker.approval != null ||
+            worker.quotaPause != null)
           _work(worker),
     ];
   }

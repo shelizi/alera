@@ -38,8 +38,22 @@ typedef ManagementAssignmentActions = ({
   ManagementAssignmentState.unknown => ('State Unknown', Icons.warning_amber),
 };
 
+/// Localized quota-wait label with local `HH:MM` estimate when known.
+String managementQuotaWaitText(
+  BuildContext context,
+  ManagementQuotaPause pause,
+) => switch (pause.estimatedTimeText) {
+  final time? => managementText(
+    context,
+    'Waiting for Quota Reset, Est. {time}',
+    {'time': time},
+  ),
+  null => managementText(context, 'Waiting for Quota Reset'),
+};
+
 /// What to say about [item], which also depends on who checks its result.
 String managementWorkLabel(ManagementAssignment item) => switch (item.state) {
+  _ when item.quotaPause != null => 'Waiting for Quota Reset',
   // A newer Alera there may know more, and here nobody checks its work.
   ManagementAssignmentState.unknown
       when item.remote != null && item.stateName.isNotEmpty =>
@@ -76,7 +90,9 @@ String managementWorkLabel(ManagementAssignment item) => switch (item.state) {
 /// The color of that. Only what waits for the user or is checked right now
 /// stands out.
 Color managementWorkTint(ColorScheme colors, ManagementAssignment item) =>
-    item.state == ManagementAssignmentState.reported &&
+    item.quotaPause != null
+    ? ManagementColors.waiting
+    : item.state == ManagementAssignmentState.reported &&
         item.leadCheck == ManagementLeadCheck.checking
     ? ManagementColors.working
     : item.state == ManagementAssignmentState.reported && !item.waitsForUser

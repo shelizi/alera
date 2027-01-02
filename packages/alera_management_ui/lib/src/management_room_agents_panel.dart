@@ -1,6 +1,7 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_assignment_card.dart';
 import 'management_colors.dart';
 import 'management_link_scope.dart';
 import 'management_localizations.dart';
@@ -258,7 +259,12 @@ class _AgentRow extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    final quotaPause = agent.quotaPause;
     final (state, tint) = switch (agent.state) {
+      _ when quotaPause != null => (
+        managementQuotaWaitText(context, quotaPause),
+        ManagementColors.waiting,
+      ),
       _ when agent.closed => ('Tab Closed', null),
       ManagementWorkerActivity.working => ('Working', ManagementColors.working),
       ManagementWorkerActivity.waiting => (
@@ -332,7 +338,14 @@ class _AgentRow extends StatelessWidget {
                   ),
                   Row(
                     children: [
-                      if (tint != null) ...[
+                      if (quotaPause != null) ...[
+                        const Icon(
+                          Icons.schedule_outlined,
+                          size: 12,
+                          color: ManagementColors.waiting,
+                        ),
+                        const SizedBox(width: 4),
+                      ] else if (tint != null) ...[
                         ManagementBusySign(
                           waits: tint == ManagementColors.waiting,
                         ),
@@ -341,7 +354,9 @@ class _AgentRow extends StatelessWidget {
                       Flexible(
                         child: Text(
                           [
-                            managementText(context, state),
+                            quotaPause != null
+                                ? state
+                                : managementText(context, state),
                             if (note != null) managementText(context, note),
                             if (agent.botName case final name?)
                               managementText(context, 'Tells {name}', {

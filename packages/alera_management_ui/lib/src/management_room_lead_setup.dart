@@ -205,6 +205,7 @@ class ManagementRoomLeadSetup {
     required bool asksFirst,
     int? workerLimit,
     String? reportFormat,
+    bool? quotaAutoResume,
     List<ManagementDispatchOrderEntry>? dispatchOrder,
     List<ManagementDispatchOrderEntry>? leadOrder,
   }) async {
@@ -217,6 +218,7 @@ class ManagementRoomLeadSetup {
     try {
       if ((workerLimit == null &&
               reportFormat == null &&
+              quotaAutoResume == null &&
               dispatchOrder == null &&
               leadOrder == null) ||
           !same) {
@@ -232,6 +234,9 @@ class ManagementRoomLeadSetup {
       }
       if (reportFormat != null) {
         await client().setBotReportFormat(reportFormat);
+      }
+      if (quotaAutoResume != null) {
+        await client().setBotQuotaAutoResume(enabled: quotaAutoResume);
       }
       if (leadOrder != null) await client().setLeadOrder(leadOrder);
       if (dispatchOrder != null) {

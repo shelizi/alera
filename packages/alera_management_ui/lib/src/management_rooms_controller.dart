@@ -344,6 +344,7 @@ class ManagementRoomsController extends ChangeNotifier {
     required bool asksFirst,
     int? workerLimit,
     String? reportFormat,
+    bool? quotaAutoResume,
     List<ManagementDispatchOrderEntry>? dispatchOrder,
     List<ManagementDispatchOrderEntry>? leadOrder,
   }) => _leadSetup.save(
@@ -351,6 +352,7 @@ class ManagementRoomsController extends ChangeNotifier {
     asksFirst: asksFirst,
     workerLimit: workerLimit,
     reportFormat: reportFormat,
+    quotaAutoResume: quotaAutoResume,
     dispatchOrder: dispatchOrder,
     leadOrder: leadOrder,
   );
@@ -917,6 +919,8 @@ class ManagementRoomsController extends ChangeNotifier {
       offers('workerLimit') ? (_state?.workerLimit ?? 0) : null;
   String? get reportFormat =>
       offers('reportFormat') ? (_state?.reportFormat ?? 'outline') : null;
+  bool? get quotaAutoResume =>
+      offers('quotaAutoResume') ? (_state?.quotaAutoResume ?? true) : null;
 
   /// Null for an older Host.
   List<ManagementDispatchOrderEntry>? get leadOrder =>

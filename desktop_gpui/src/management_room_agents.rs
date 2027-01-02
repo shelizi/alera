@@ -1,5 +1,5 @@
 //! Agents that are open somewhere, and whether the group chat hears of them.
-use crate::management_bot_work::WorkerActivity;
+use crate::management_bot_work::{QuotaPause, WorkerActivity};
 use serde_json::{json, Value};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,6 +33,8 @@ pub struct RoomAgent {
     pub assignment_id: Option<String>,
     /// The Bot that is told. None when only the user is.
     pub bot: Option<String>,
+    /// Set while the Agent is paused for quota or rate limit and waiting to resume.
+    pub quota_pause: Option<QuotaPause>,
 }
 
 /// None for an answer that is no list of Agents.
@@ -74,6 +76,7 @@ impl RoomAgent {
             },
             assignment_id: known("assignmentId"),
             bot: known("botName"),
+            quota_pause: QuotaPause::read(&value["quotaPause"]),
         })
     }
 

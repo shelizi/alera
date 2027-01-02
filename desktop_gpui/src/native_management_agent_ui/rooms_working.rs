@@ -25,6 +25,7 @@ const NOT_SET: &str = "The setting could not be changed. Try again.";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WorkPart {
     Waiting,
+    QuotaPaused,
     Working,
     Checking,
     Unchecked,
@@ -130,6 +131,28 @@ impl NativeManagementPanel {
         one
     }
 
+    /// Localized quota-wait label with local `HH:MM` estimate when known.
+    pub(super) fn quota_wait_text(
+        &self,
+        pause: &alera_gpui_desktop::management_bot_work::QuotaPause,
+    ) -> String {
+        match pause.estimated_time_hh_mm() {
+            Some(time) => self.tf("Waiting for Quota Reset, Est. {time}", &[("time", &time)]),
+            None => self.t("Waiting for Quota Reset"),
+        }
+    }
+
+    /// Workers currently paused for quota or rate limit.
+    pub(super) fn room_quota_paused(&self) -> Vec<RoomBusy> {
+        self.rooms
+            .state
+            .iter()
+            .flat_map(|state| state.workers.iter())
+            .filter(|worker| worker.quota_pause.is_some())
+            .map(|item| self.busy_worker(item))
+            .collect()
+    }
+
     /// Everyone who works, the lead and the Bots first. Whoever needs the user
     /// is in the section above instead.
     pub(super) fn room_busy(&self) -> Vec<RoomBusy> {
@@ -178,7 +201,12 @@ impl NativeManagementPanel {
         let workers = state.flat_map(|state| {
             let busy = |id: &String| state.reachable.contains(id);
             let mut workers = state.workers.iter().collect::<Vec<_>>();
-            workers.retain(|worker| worker.is_busy() && !worker.waits() && busy(&worker.id));
+            workers.retain(|worker| {
+                worker.is_busy()
+                    && !worker.waits()
+                    && worker.quota_pause.is_none()
+                    && busy(&worker.id)
+            });
             workers
         });
         let workers = workers.map(|item| self.busy_worker(item));
@@ -309,10 +337,12 @@ impl NativeManagementPanel {
     /// when nobody works. Only the button of a row leaves the chat.
     pub(super) fn room_working(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let (busy, reports) = (self.room_busy(), self.room_reports());
+        let quota_paused = self.room_quota_paused();
         let waiting = self.waiting_count();
         let other = self.other_running_agents();
         let todos = self.room_todo_section(cx);
         if busy.is_empty()
+            && quota_paused.is_empty()
             && reports.is_empty()
             && waiting == 0
             && other.is_empty()
@@ -376,6 +406,16 @@ impl NativeManagementPanel {
                 parts.push((kind, words));
             }
         }
+        if !quota_paused.is_empty() {
+            let count = quota_paused.len().to_string();
+            parts.push((
+                WorkPart::QuotaPaused,
+                vec![(
+                    self.tf("{count} Waiting for Quota Reset", &[("count", &count)]),
+                    AGENT_WAITING,
+                )],
+            ));
+        }
         for (kind, _, words, some, color) in &finished {
             if !some.is_empty() {
                 let count = some.len().to_string();
@@ -414,9 +454,16 @@ impl NativeManagementPanel {
             let asks = shows(WorkPart::Waiting).then(|| self.waiting_section(cx));
             let rows = busy.iter().enumerate().filter(|_| shows(WorkPart::Working));
             let rows = rows.map(|(index, one)| self.working_row(waiting + index, one, cx));
+            let quota_rows = quota_paused
+                .iter()
+                .enumerate()
+                .filter(|_| shows(WorkPart::QuotaPaused))
+                .map(|(index, one)| self.working_row(waiting + busy.len() + index, one, cx));
             let mixed = shows(WorkPart::Working)
                 && !busy.is_empty()
-                && (waiting > 0 || !reports.is_empty());
+                && (waiting > 0 || !quota_paused.is_empty() || !reports.is_empty());
+            let show_quota_heading =
+                shows(WorkPart::QuotaPaused) && !quota_paused.is_empty();
             let lead_todos = todos
                 .filter(|_| shows(WorkPart::Todos))
                 .map(|(label, rows)| div().child(self.list_heading(&label)).child(rows));
@@ -429,6 +476,11 @@ impl NativeManagementPanel {
                     .children(asks.into_iter().flatten())
                     .children(mixed.then(|| self.list_heading(&self.t("Working"))))
                     .children(rows.collect::<Vec<_>>())
+                    .children(
+                        show_quota_heading
+                            .then(|| self.list_heading(&self.t("Waiting for Quota Reset"))),
+                    )
+                    .children(quota_rows.collect::<Vec<_>>())
                     .children(
                         finished
                             .iter()
@@ -620,17 +672,32 @@ impl NativeManagementPanel {
         one: &RoomBusy,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let (label, _) = busy_label(one.waits);
-        let state = self.t(label);
+        let quota_pause = one.item.as_ref().and_then(|item| item.quota_pause.as_ref());
+        let (state, sign_el) = if let Some(pause) = quota_pause {
+            (
+                self.quota_wait_text(pause),
+                icon(UiIcon::Gauge, 14., AGENT_WAITING)
+                    .flex_shrink_0()
+                    .into_any_element(),
+            )
+        } else {
+            let (label, _) = busy_label(one.waits);
+            (self.t(label), self.busy_sign(one.waits))
+        };
+        let state_tip = state.clone();
         let sign = div()
             .id(("room-busy-state", index))
             .flex_shrink_0()
             .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(state.clone()).build(window, cx)
+                gpui_kit::component::tooltip::Tooltip::new(state_tip.clone()).build(window, cx)
             })
-            .child(self.busy_sign(one.waits));
+            .child(sign_el);
         let mut text = one.name.clone();
-        let mut name = tinted(if one.waits { AGENT_WAITING } else { TEXT });
+        let mut name = tinted(if one.waits || quota_pause.is_some() {
+            AGENT_WAITING
+        } else {
+            TEXT
+        });
         name.font_weight = Some(gpui::FontWeight::MEDIUM);
         let marks = [(0..text.len(), name)];
         let asks = one.item.as_ref().and_then(|item| item.approval.as_ref());
@@ -638,6 +705,10 @@ impl NativeManagementPanel {
         if !title.is_empty() {
             text.push_str(" · ");
             text.push_str(title);
+        }
+        if quota_pause.is_some() {
+            text.push_str(" · ");
+            text.push_str(&state);
         }
         let buttons = self.work_buttons(&format!("room-busy-{index}"), one, cx);
         let cache = one.cache.as_ref().and_then(|cache| {

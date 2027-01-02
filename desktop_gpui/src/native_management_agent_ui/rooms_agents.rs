@@ -233,16 +233,21 @@ impl NativeManagementPanel {
             WorkerActivity::Waiting => Some(true),
             _ => None,
         };
-        let (state, tint) = match busy {
-            _ if agent.closed => ("Tab Closed", MUTED),
-            Some(waits) => busy_label(waits),
-            None => (agent.quiet_label(), MUTED),
+        let (state_text, tint, quota_sign) = if let Some(pause) = agent.quota_pause.as_ref() {
+            (self.quota_wait_text(pause), AGENT_WAITING, true)
+        } else {
+            let (label, tint) = match busy {
+                _ if agent.closed => ("Tab Closed", MUTED),
+                Some(waits) => busy_label(waits),
+                None => (agent.quiet_label(), MUTED),
+            };
+            (self.t(label), tint, false)
         };
         let note = agent.problem_note();
         let note = note.or(agent.lost().then_some("Does Not Report to the Chat"));
         let told = agent.bot.as_deref();
         let told = told.map(|name| self.tf("Tells {name}", &[("name", name)]));
-        let state = std::iter::once(self.t(state));
+        let state = std::iter::once(state_text);
         let state = state.chain(note.map(|note| self.t(note))).chain(told);
         let state = state.collect::<Vec<_>>().join(" · ");
         let tint = if agent.lost() { AGENT_WAITING } else { tint };
@@ -255,7 +260,11 @@ impl NativeManagementPanel {
             action(id, self.t(label), free)
                 .on_click(cx.listener(move |panel, _, _, cx| panel.change_room_agent(&agent, cx)))
         });
-        let sign = busy.filter(|_| !agent.closed).map(|waits| self.busy_sign(waits));
+        let sign = if quota_sign {
+            Some(icon(UiIcon::Gauge, 12., AGENT_WAITING).flex_shrink_0().into_any_element())
+        } else {
+            busy.filter(|_| !agent.closed).map(|waits| self.busy_sign(waits))
+        };
         div()
             .flex()
             .flex_shrink_0()

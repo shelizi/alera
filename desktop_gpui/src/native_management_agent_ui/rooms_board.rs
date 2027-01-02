@@ -280,14 +280,19 @@ impl NativeManagementPanel {
 
     fn work_card(&self, item: &Assignment, cx: &mut Context<Self>) -> gpui::Div {
         let one = self.busy_worker(item);
-        let works = item.is_busy();
-        let (label, tint) = if works {
-            busy_label(one.waits)
+        let works = item.is_busy() && item.quota_pause.is_none();
+        let (label_text, tint) = if let Some(pause) = item.quota_pause.as_ref() {
+            (self.quota_wait_text(pause), AGENT_WAITING)
+        } else if works {
+            let (label, tint) = busy_label(one.waits);
+            (self.t(label), tint)
         } else {
             let state = Some(item.state).filter(|_| !item.is_checked_by_bot());
-            (item.label(), rooms_view::event_tint(state))
+            (self.t(item.label()), rooms_view::event_tint(state))
         };
-        let sign = if works {
+        let sign = if item.quota_pause.is_some() {
+            icon(UiIcon::Gauge, 12., tint).flex_shrink_0().into_any_element()
+        } else if works {
             self.busy_sign(one.waits)
         } else {
             let sign = match item.state {
@@ -334,7 +339,7 @@ impl NativeManagementPanel {
                             .min_w_0()
                             .truncate()
                             .text_color(rgb(tint))
-                            .child(self.t(label)),
+                            .child(label_text),
                     )
                     .children(time.map(|time| div().flex_shrink_0().child(time))),
             )

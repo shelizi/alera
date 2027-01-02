@@ -1204,6 +1204,7 @@ class ManagementRoomState {
     this.remindMinutes,
     this.workerLimit,
     this.reportFormat,
+    this.quotaAutoResume,
     this.leadOrder,
     this.dispatchOrder,
     this.keepWarm,
@@ -1246,6 +1247,7 @@ class ManagementRoomState {
       'outline' || 'full' => json['reportFormat'] as String,
       _ => null,
     },
+    quotaAutoResume: json['quotaAutoResume'] as bool?,
     leadOrder: switch (json['leadOrder']) {
       final List<Object?> items => [
         for (final item in managementItems(items))
@@ -1378,6 +1380,10 @@ class ManagementRoomState {
   /// Whether dispatched Agents reply with `'outline'` or `'full'`. Null for
   /// an older Host.
   final String? reportFormat;
+
+  /// Whether quota-paused Agents resume automatically after quota recovery or
+  /// reset time. Null for an older Host.
+  final bool? quotaAutoResume;
 
   /// Independent of worker dispatch. Empty disables automatic switching.
   final List<ManagementDispatchOrderEntry>? leadOrder;

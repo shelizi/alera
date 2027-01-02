@@ -62,6 +62,8 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   late int? _limit = _knownLimit;
   late final String? _knownReportFormat = widget.rooms.reportFormat;
   late String? _reportFormat = _knownReportFormat;
+  late final bool? _knownQuotaAutoResume = widget.rooms.quotaAutoResume;
+  late bool? _quotaAutoResume = _knownQuotaAutoResume;
   late final List<ManagementDispatchOrderEntry>? _knownOrder =
       widget.rooms.dispatchOrder;
   late final List<ManagementDispatchOrderRowDraft> _orderRows = [
@@ -145,6 +147,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
         _asksFirst != (_original?.asksFirst ?? false) ||
         _limit != _knownLimit ||
         _reportFormat != _knownReportFormat ||
+        _quotaAutoResume != _knownQuotaAutoResume ||
         reordered(_knownOrder, _orderRows) ||
         reordered(_knownLeadOrder, _leadRows);
   }
@@ -258,6 +261,9 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
       asksFirst: _asksFirst,
       workerLimit: _limit == _knownLimit ? null : _limit,
       reportFormat: _reportFormat == _knownReportFormat ? null : _reportFormat,
+      quotaAutoResume: _quotaAutoResume == _knownQuotaAutoResume
+          ? null
+          : _quotaAutoResume,
       dispatchOrder: orderUpdate,
       leadOrder: leadUpdate,
     );
@@ -372,6 +378,19 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                   ? null
                   : (value) => setState(() => _reportFormat = value),
             ),
+          ),
+        if (_knownQuotaAutoResume != null)
+          SwitchListTile(
+            key: const Key('management-quota-auto-resume'),
+            contentPadding: EdgeInsets.zero,
+            title: const ManagementText('Auto-Resume After Quota Reset'),
+            subtitle: const ManagementText(
+              'When enabled, paused Agents resume automatically once quota recovers or reset time passes. When disabled, Alera only notifies you.',
+            ),
+            value: _quotaAutoResume ?? true,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() => _quotaAutoResume = value),
           ),
         if (_knownLeadOrder != null) _orderSummary(lead: true),
         if (_knownOrder != null) _orderSummary(lead: false),

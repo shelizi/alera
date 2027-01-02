@@ -26,6 +26,7 @@ typedef ManagementRoomReport = ({
 /// A kind of thing that the line counts. Each can be listed alone.
 enum _Part {
   waiting,
+  quota,
   working,
   checking,
   unchecked,
@@ -180,7 +181,10 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
         if (one.waits && (one.item == null || !asked.contains(one.item!.id)))
           one,
     ];
-    final busy = [...widget.busy.where((one) => !one.waits)];
+    final quotaPaused = [...widget.busy.where((one) => one.quotaPaused)];
+    final busy = [
+      ...widget.busy.where((one) => !one.waits && !one.quotaPaused),
+    ];
     final waits = questions.length + approvals.length + waiting.length;
     final working = busy.length;
     final hasTodos = widget.leadTodoCount > 0;
@@ -233,6 +237,23 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
               TextSpan(text: '$working')
             else
               count('{count} Working', working, ManagementColors.working),
+          ],
+        ),
+      if (quotaPaused.isNotEmpty)
+        (
+          _Part.quota,
+          [
+            if (compact)
+              TextSpan(
+                text: '${quotaPaused.length}',
+                style: const TextStyle(color: ManagementColors.waiting),
+              )
+            else
+              count(
+                '{count} Waiting for Quota Reset',
+                quotaPaused.length,
+                ManagementColors.waiting,
+              ),
           ],
         ),
       if (compact && reports.isNotEmpty)
@@ -316,6 +337,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
     // What a phone calls the list of one kind, at its top.
     final title = switch (compact ? _only : null) {
       _Part.waiting => ('Waiting for You ({count})', {'count': waits}),
+      _Part.quota => ('Waiting for Quota Reset', const <String, Object?>{}),
       _Part.working => ('Working', const <String, Object?>{}),
       _Part.review => (
         'Waiting for Review ({count})',
@@ -436,6 +458,11 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
           '{count} Working',
           {'count': working},
         ),
+        _Part.quota => managementText(
+          context,
+          '{count} Waiting for Quota Reset',
+          {'count': quotaPaused.length},
+        ),
         _Part.review => managementText(context, '{count} Waiting for Review', {
           'count': reports.length,
         }),
@@ -453,6 +480,11 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
         onTap: () => show(kind, selected),
         icon: switch (kind) {
           _Part.waiting => const ManagementBusySign(waits: true),
+          _Part.quota => const Icon(
+            Icons.schedule_outlined,
+            size: 14,
+            color: ManagementColors.waiting,
+          ),
           _Part.working => const ManagementBusySign(waits: false),
           _Part.others => Icon(
             Icons.smart_toy_outlined,
@@ -627,10 +659,18 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                         ),
                     if (shows(_Part.working)) ...[
                       if (busy.isNotEmpty &&
-                          (waits > 0 || reports.isNotEmpty) &&
+                          (waits > 0 ||
+                              quotaPaused.isNotEmpty ||
+                              reports.isNotEmpty) &&
                           !(compact && _only == _Part.working))
                         const _Section('Working'),
                       for (final one in busy)
+                        ManagementRoomWorkRow(work: one, touch: widget.touch),
+                    ],
+                    if (shows(_Part.quota) && quotaPaused.isNotEmpty) ...[
+                      if (!(compact && _only == _Part.quota))
+                        const _Section('Waiting for Quota Reset'),
+                      for (final one in quotaPaused)
                         ManagementRoomWorkRow(work: one, touch: widget.touch),
                     ],
                     for (final (kind, label, some) in [

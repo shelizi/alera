@@ -483,6 +483,11 @@ const managementStrings = <String, List<String>>{
   'Assignment not found': ['找不到這項工作。', '找不到这项工作。', 'この作業が見つかりません。'],
   'Attach Anyway': ['仍要附上', '仍要附加', 'それでも添付'],
   'Attach Files': ['附加檔案', '附加文件', 'ファイルを添付'],
+  'Auto-Resume After Quota Reset': [
+    '額度恢復後自動繼續工作',
+    '额度恢复后自动继续工作',
+    'クォータ回復後に自動再開',
+  ],
   'Automatic Checks': ['自動確認', '自动确认', '自動確認'],
   'Automatic Turns a Day': ['每日自動通知次數', '每日自动通知次数', '1 日の自動通知回数'],
   'Automatic check': ['自動檢查', '自动检查', '自動確認'],
@@ -4258,6 +4263,12 @@ const managementStrings = <String, List<String>>{
   'Waiting To Be Claimed': ['等待領取', '等待领取', '受け取り待ち'],
   'Waiting for Connection': ['等待連線', '等待连接', '接続待ち'],
   'Waiting for Its Turn': ['等候輪到它', '等候轮到它', '順番待ち'],
+  'Waiting for Quota Reset': ['等額度恢復', '等额度恢复', 'クォータ回復待ち'],
+  'Waiting for Quota Reset, Est. {time}': [
+    '等額度恢復，預計 {time}',
+    '等额度恢复，预计 {time}',
+    'クォータ回復待ち（{time} ごろ）',
+  ],
   'Waiting for Review ({count})': [
     '待驗收（{count}）',
     '待验收（{count}）',
@@ -4344,6 +4355,12 @@ const managementStrings = <String, List<String>>{
         '啟用後，符合的歷史訊息標題及對話 ID 可能傳給管理代理。',
         '启用后，匹配的历史消息标题及会话 ID 可能发送给管理代理。',
         '有効にすると、一致する履歴のタイトルとセッション ID が管理エージェントに送信される場合があります。',
+      ],
+  'When enabled, paused Agents resume automatically once quota recovers or reset time passes. When disabled, Alera only notifies you.':
+      [
+        '開啟時，停工的 Agent 會在額度恢復或重置時間到達後自動繼續。關閉時只會通知。',
+        '开启时，停工的 Agent 会在额度恢复或重置时间到达后自动继续。关闭时只会通知。',
+        '有効にすると、クォータが回復するかリセット時刻になると一時停止中の Agent を自動再開します。無効の場合は通知のみ行います。',
       ],
   'When no Agent is named, Alera picks the first available Agent in this order, skipping Agents that are not installed, waiting for confirmation, or known to be out of quota. Leave empty to keep the current behavior.': [
     '未指定 Agent 時，Alera 會照這個順序挑第一個可用的 Agent，跳過未安裝、卡在確認畫面或已知額度用完的項目。留空時維持原本做法。',
@@ -4687,6 +4704,11 @@ const managementStrings = <String, List<String>>{
     '{count} 項尚未標記完成',
     '{count} 项尚未标记完成',
     '{count} 件が未完了',
+  ],
+  '{count} Waiting for Quota Reset': [
+    '{count} 個等額度恢復',
+    '{count} 个等额度恢复',
+    '{count} 件クォータ回復待ち',
   ],
   '{count} Waiting for Review': [
     '{count} 項待驗收',

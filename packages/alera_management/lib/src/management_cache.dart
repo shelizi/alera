@@ -137,6 +137,10 @@ extension ManagementCacheRequests on ManagementAgentClient {
   Future<void> setBotReportFormat(String format) =>
       request('setBotReportFormat', {'format': format});
 
+  /// Whether quota-paused Agents resume automatically after quota recovers.
+  Future<void> setBotQuotaAutoResume({required bool enabled}) =>
+      request('setBotQuotaAutoResume', {'enabled': enabled});
+
   Future<void> setLeadOrder(List<ManagementDispatchOrderEntry> order) =>
       request('setBotDispatchOrder', {
         'leadOrder': [for (final entry in order) entry.toJson()],

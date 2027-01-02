@@ -64,6 +64,11 @@
     "找不到这项工作。",
     "この作業が見つかりません。"
   ],
+  "Auto-Resume After Quota Reset": [
+    "額度恢復後自動繼續工作",
+    "额度恢复后自动继续工作",
+    "クォータ回復後に自動再開"
+  ],
   "Automatic Checks": [
     "自動確認",
     "自动确认",
@@ -1083,6 +1088,11 @@
     "要 Bot 做什麼",
     "要 Bot 做什么",
     "Bot に任せること"
+  ],
+  "When enabled, paused Agents resume automatically once quota recovers or reset time passes. When disabled, Alera only notifies you.": [
+    "開啟時，停工的 Agent 會在額度恢復或重置時間到達後自動繼續。關閉時只會通知。",
+    "开启时，停工的 Agent 会在额度恢复或重置时间到达后自动继续。关闭时只会通知。",
+    "有効にすると、クォータが回復するかリセット時刻になると一時停止中の Agent を自動再開します。無効の場合は通知のみ行います。"
   ],
   "When no Agent is named, Alera picks the first available Agent in this order, skipping Agents that are not installed, waiting for confirmation, or known to be out of quota. Leave empty to keep the current behavior.": [
     "未指定 Agent 時，Alera 會照這個順序挑第一個可用的 Agent，跳過未安裝、卡在確認畫面或已知額度用完的項目。留空時維持原本做法。",

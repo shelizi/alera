@@ -151,6 +151,8 @@ pub struct RoomState {
     pub worker_limit: Option<u64>,
     /// `"outline"` or `"full"`. None from an older Host.
     pub report_format: Option<String>,
+    /// Whether quota-paused Agents auto-resume. None from an older Host.
+    pub quota_auto_resume: Option<bool>,
     /// An empty list disables lead failover. Older Hosts omit this field.
     pub lead_order: Option<Vec<alera_core::agent_order::AgentOrderEntry>>,
     /// Ordered fallback list when a worker is proposed without profileId.
@@ -238,6 +240,7 @@ impl RoomState {
                 .and_then(Value::as_str)
                 .filter(|value| matches!(*value, "outline" | "full"))
                 .map(str::to_owned),
+            quota_auto_resume: room.get("quotaAutoResume").and_then(Value::as_bool),
             lead_order: room
                 .get("leadOrder")
                 .and_then(|value| alera_core::agent_order::parse_agent_order(value).ok()),

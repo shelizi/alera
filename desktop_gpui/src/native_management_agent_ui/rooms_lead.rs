@@ -22,6 +22,8 @@ pub(super) struct LeadForm {
     /// None from an older Host.
     pub report_format: Option<String>,
     /// None from an older Host.
+    pub quota_auto_resume: Option<bool>,
+    /// None from an older Host.
     pub lead_order: Option<Vec<dispatch_order::DispatchOrderRow>>,
     pub dispatch_order: Option<Vec<dispatch_order::DispatchOrderRow>>,
 }
@@ -185,6 +187,7 @@ impl NativeManagementPanel {
             asks_first,
             worker_limit: self.worker_limit(),
             report_format: self.report_format(),
+            quota_auto_resume: self.quota_auto_resume(),
             dispatch_order,
         });
         let model_rows: Vec<_> = self
@@ -226,6 +229,18 @@ impl NativeManagementPanel {
     fn report_format_request(&self) -> Option<Value> {
         let chosen = self.rooms.lead_form.as_ref()?.report_format.as_deref()?;
         (self.report_format().as_deref() != Some(chosen)).then(|| json!({"format": chosen}))
+    }
+
+    fn quota_auto_resume(&self) -> Option<bool> {
+        let state = self.rooms.state.as_ref()?;
+        state
+            .quota_auto_resume
+            .filter(|_| state.can("quotaAutoResume"))
+    }
+
+    fn quota_auto_resume_request(&self) -> Option<Value> {
+        let chosen = self.rooms.lead_form.as_ref()?.quota_auto_resume?;
+        (self.quota_auto_resume() != Some(chosen)).then(|| json!({"enabled": chosen}))
     }
 
     fn lead_order(&self) -> Option<Vec<AgentOrderEntry>> {
@@ -378,6 +393,7 @@ impl NativeManagementPanel {
         };
         let limit = self.limit_request();
         let report_format = self.report_format_request();
+        let quota_auto_resume = self.quota_auto_resume_request();
         // The lead cannot change while it answers, but the limit, format, and order can.
         let same = self.known_lead().is_some_and(|lead| {
             request["instructions"] == lead.instructions.as_str()
@@ -385,7 +401,10 @@ impl NativeManagementPanel {
         });
         if same
             && !self.rooms.busy
-            && (limit.is_some() || report_format.is_some() || order.is_some())
+            && (limit.is_some()
+                || report_format.is_some()
+                || quota_auto_resume.is_some()
+                || order.is_some())
         {
             self.rooms.lead_form = None;
             if let Some(limit) = limit {
@@ -393,6 +412,9 @@ impl NativeManagementPanel {
             }
             if let Some(report_format) = report_format {
                 self.change_checks("setBotReportFormat", report_format, cx);
+            }
+            if let Some(quota_auto_resume) = quota_auto_resume {
+                self.change_checks("setBotQuotaAutoResume", quota_auto_resume, cx);
             }
             if let Some(order) = order {
                 self.change_checks("setBotDispatchOrder", order, cx);
@@ -414,6 +436,9 @@ impl NativeManagementPanel {
                 }
                 if let Some(report_format) = report_format {
                     panel.change_checks("setBotReportFormat", report_format, cx);
+                }
+                if let Some(quota_auto_resume) = quota_auto_resume {
+                    panel.change_checks("setBotQuotaAutoResume", quota_auto_resume, cx);
                 }
                 if let Some(order) = order {
                     panel.change_checks("setBotDispatchOrder", order, cx);
@@ -542,6 +567,34 @@ impl NativeManagementPanel {
                     "Outline (default) asks Agents for commit hash, key files, test results, and risks, adding details only when needed. Full keeps the existing format with no extra instructions.",
                 )))
         });
+        let quota_auto_resume = form.quota_auto_resume.map(|enabled| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(label("Auto-Resume After Quota Reset"))
+                        .child(
+                            Switch::new("management-quota-auto-resume")
+                                .checked(enabled)
+                                .disabled(busy)
+                                .on_change(cx.listener(|panel, on: &bool, _, cx| {
+                                    if let Some(form) = panel.rooms.lead_form.as_mut() {
+                                        form.quota_auto_resume = Some(*on);
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(caption(self.t(
+                    "When enabled, paused Agents resume automatically once quota recovers or reset time passes. When disabled, Alera only notifies you.",
+                )))
+        });
         let lead_order = form
             .lead_order
             .as_deref()
@@ -580,6 +633,7 @@ impl NativeManagementPanel {
             )))
             .children(limits)
             .children(report_format)
+            .children(quota_auto_resume)
             .children(lead_order)
             .children(order)
             .children(checks)

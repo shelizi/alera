@@ -30,6 +30,7 @@ class ManagementRoomAgent {
     this.link = ManagementRoomAgentLink.none,
     this.assignmentId,
     this.botName,
+    this.quotaPause,
   });
 
   static ManagementRoomAgent? fromJson(ManagementJson json) {
@@ -62,6 +63,7 @@ class ManagementRoomAgent {
       ),
       assignmentId: json['assignmentId'] as String?,
       botName: json['botName'] as String?,
+      quotaPause: ManagementQuotaPause.fromJson(json['quotaPause']),
     );
   }
 
@@ -90,6 +92,9 @@ class ManagementRoomAgent {
 
   /// The Bot that is told. Null when only the user is.
   final String? botName;
+
+  /// Set while the Agent is paused for quota or rate limit and waiting to resume.
+  final ManagementQuotaPause? quotaPause;
 
   bool get inChat => link != ManagementRoomAgentLink.none;
   bool get followed => link == ManagementRoomAgentLink.followed;

@@ -54,6 +54,41 @@ enum ManagementWorkerActivity {
 /// before the button had this name.
 const managementMarkedDone = 'Marked as done by the user in Alera.';
 
+/// Quota or rate-limit pause metadata attached to an assignment or room Agent.
+class ManagementQuotaPause {
+  const ManagementQuotaPause({
+    required this.kind,
+    this.reason = '',
+    this.resetsAt,
+    this.menuOpen = false,
+  });
+
+  static ManagementQuotaPause? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final resets = raw['resetsAt'];
+    return ManagementQuotaPause(
+      kind: raw['kind']?.toString() ?? 'quotaExhausted',
+      reason: raw['reason']?.toString() ?? '',
+      resetsAt: resets is String ? DateTime.tryParse(resets) : null,
+      menuOpen: raw['menuOpen'] == true,
+    );
+  }
+
+  final String kind;
+  final String reason;
+  final DateTime? resetsAt;
+  final bool menuOpen;
+
+  /// Local `HH:MM` estimate when the Host knows the reset time.
+  String? get estimatedTimeText {
+    final at = resetsAt?.toLocal();
+    if (at == null) return null;
+    final hh = at.hour.toString().padLeft(2, '0');
+    final mm = at.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+}
+
 /// Work a Bot handed to an Agent in a Terminal, or the lead to another Bot.
 class ManagementAssignment {
   const ManagementAssignment({
@@ -96,6 +131,7 @@ class ManagementAssignment {
     this.from,
     this.peerControl,
     this.external,
+    this.quotaPause,
     this.stateName = '',
   });
 
@@ -172,6 +208,7 @@ class ManagementAssignment {
       from: json['from'] as String?,
       peerControl: ManagementPeerControl.fromJson(json['peerControl']),
       external: ManagementExternalWork.fromJson(json['external']),
+      quotaPause: ManagementQuotaPause.fromJson(json['quotaPause']),
       stateName: text('state'),
     );
   }
@@ -216,6 +253,9 @@ class ManagementAssignment {
 
   /// Null for work of an Agent in a Terminal, and from an older Host.
   final ManagementExternalWork? external;
+
+  /// Set while the Agent is paused for quota or rate limit and waiting to resume.
+  final ManagementQuotaPause? quotaPause;
 
   final String id;
   final String title;

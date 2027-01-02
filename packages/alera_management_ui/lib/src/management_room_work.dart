@@ -60,13 +60,18 @@ class ManagementRoomWork {
   final ManagementAssignment? item;
   final ManagementRoomWorkActions actions;
 
+  /// Paused due to quota or rate limit and waiting to resume.
+  bool get quotaPaused => item?.quotaPause != null;
+
   /// Shows an approval or a question instead of working.
   bool get waits =>
-      item?.activity == ManagementWorkerActivity.waiting ||
-      asks != null ||
-      item?.state == ManagementAssignmentState.needsInput &&
-          item?.activity != ManagementWorkerActivity.working;
+      !quotaPaused &&
+      (item?.activity == ManagementWorkerActivity.waiting ||
+          asks != null ||
+          item?.state == ManagementAssignmentState.needsInput &&
+              item?.activity != ManagementWorkerActivity.working);
   bool get works =>
+      !quotaPaused &&
       !waits &&
       (item == null || item!.activity == ManagementWorkerActivity.working);
 
@@ -90,7 +95,13 @@ class _Work extends StatelessWidget {
     );
     final item = work.item;
     final state = item?.state;
-    final (label, icon) = work.waits
+    final quotaPause = item?.quotaPause;
+    final (label, icon) = quotaPause != null
+        ? (
+            managementQuotaWaitText(context, quotaPause),
+            Icons.schedule_outlined,
+          )
+        : work.waits
         ? (
             item?.remote == null ? 'Waits for Your Answer' : 'Needs an Answer',
             Icons.notification_important_outlined,
@@ -98,7 +109,7 @@ class _Work extends StatelessWidget {
         : work.works || state == null
         ? ('Working', Icons.autorenew)
         : (managementWorkLabel(item!), managementAssignmentLook(state).$2);
-    final tint = work.waits
+    final tint = quotaPause != null || work.waits
         ? ManagementColors.waiting
         : work.works
         ? ManagementColors.working
@@ -106,7 +117,7 @@ class _Work extends StatelessWidget {
         ? colors.onSurfaceVariant
         : managementWorkTint(colors, item);
     final sign = Tooltip(
-      message: managementText(context, label),
+      message: quotaPause != null ? label : managementText(context, label),
       child: work.waits || work.works
           ? ManagementBusySign(waits: work.waits)
           : Icon(icon, size: 12, color: tint),
@@ -144,6 +155,11 @@ class _Work extends StatelessWidget {
             ),
             if ((asks ?? work.title).isNotEmpty)
               TextSpan(text: ' · ${asks ?? work.title}'),
+            if (quotaPause != null)
+              TextSpan(
+                text: ' · $label',
+                style: const TextStyle(color: ManagementColors.waiting),
+              ),
           ],
         ),
         maxLines: 1,
@@ -244,12 +260,19 @@ class _Work extends StatelessWidget {
               sign,
               const SizedBox(width: 6),
               Expanded(
-                child: ManagementText(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: muted?.copyWith(color: tint),
-                ),
+                child: quotaPause != null
+                    ? Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: muted?.copyWith(color: tint),
+                      )
+                    : ManagementText(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: muted?.copyWith(color: tint),
+                      ),
               ),
               if (time != null) ...[const SizedBox(width: 6), time],
             ],
