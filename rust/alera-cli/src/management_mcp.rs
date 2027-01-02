@@ -156,7 +156,16 @@ fn propose_edit_tool() -> Value {
 }
 
 fn shared_tool(name: &str) -> bool {
-    crate::mcp::supported_tool(name) && !matches!(name, "alera.list_settings" | "alera.get_setting")
+    // The management forms of these reach what only a Bot may: the general
+    // ones would hide `hostId` from the lead.
+    crate::mcp::supported_tool(name)
+        && !matches!(
+            name,
+            "alera.list_settings"
+                | "alera.get_setting"
+                | "alera.list_projects"
+                | "alera.list_workspaces"
+        )
 }
 
 // Keep the canonical Host catalog and validation unchanged. Only adapters
@@ -1606,6 +1615,19 @@ mod tests {
         )
         .is_err());
     }
+    #[test]
+    fn the_lead_is_told_of_the_host_id_of_its_tools() {
+        use crate::management_tool_access::{catalog_for, Caller};
+        for catalog in [catalog(), catalog_for(Caller::RoomLead)] {
+            let tools = catalog["tools"].as_array().unwrap();
+            for name in ["alera.list_projects", "alera.propose_worker"] {
+                let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+                let properties = &tool["inputSchema"]["properties"];
+                assert!(properties["hostId"].is_object(), "{name}: {properties}");
+            }
+        }
+    }
+
     #[test]
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
