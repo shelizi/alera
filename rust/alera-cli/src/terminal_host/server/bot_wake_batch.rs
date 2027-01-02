@@ -305,6 +305,7 @@ impl ServerActor {
                     .is_some_and(|control| control.owner == PeerOwner::HostLead),
                 // What happened stays true.
                 BotReminderKind::MergeBatch => true,
+                BotReminderKind::DiskSpace => true,
             };
             if keep {
                 pending.reminders.push(reminder);

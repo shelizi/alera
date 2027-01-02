@@ -47,6 +47,7 @@ pub enum BotReminderKind {
     PeerWork,
     /// The end of a merge that was still running when its tool answered.
     MergeBatch,
+    DiskSpace,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -118,6 +119,53 @@ pub(super) async fn insert_reminder(
 }
 
 impl RuntimeStore {
+    /// Saves the threshold crossing and its wake together.
+    pub async fn observe_dispatch_disk_space(
+        &self,
+        drive: &str,
+        free_bytes: u64,
+        threshold_gb: u32,
+        bot: &str,
+        chat: &str,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let key = format!("dispatch.diskSpaceLow.{drive}");
+        let mut tx = self.begin_write().await?;
+        if free_bytes >= u64::from(threshold_gb) * 1_000_000_000 {
+            sqlx::query("DELETE FROM runtimeMetadata WHERE key=?")
+                .bind(&key)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            return Ok(false);
+        }
+        let crossing = sqlx::query(
+            "INSERT INTO runtimeMetadata (key,value,updatedAt) VALUES (?,'1',?) ON CONFLICT(key) DO NOTHING"
+        ).bind(&key).bind(format_timestamp(now)).execute(&mut *tx).await?.rows_affected() == 1;
+        if crossing {
+            let dedupe = format!("{key}.{}", Uuid::new_v4());
+            let title = format!("Low disk space on {drive}");
+            let body = format!(
+                "{drive} has {:.1} GB available, below the configured {threshold_gb} GB threshold. Work continues.",
+                free_bytes as f64 / 1_000_000_000.0
+            );
+            insert_reminder(
+                &mut tx,
+                BotReminderKind::DiskSpace,
+                drive,
+                &dedupe,
+                bot,
+                chat,
+                &title,
+                &body,
+                now,
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(crossing)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn enqueue_bot_reminder(
         &self,
@@ -423,4 +471,21 @@ mod tests {
         assert_eq!(kind, "somethingNewer");
         assert_eq!(state, "queued");
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn disk_space_reminder_rearms_after_recovery_per_drive() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+    let now = Utc::now();
+    let observe =
+        |drive, free| store.observe_dispatch_disk_space(drive, free, 2, "lead", "chat", now);
+    assert!(observe("D:", 1_000_000_000).await.unwrap());
+    assert!(!observe("D:", 1).await.unwrap());
+    assert!(observe("E:", 1).await.unwrap());
+    assert!(!observe("D:", 2_000_000_000).await.unwrap());
+    assert!(observe("D:", 1).await.unwrap());
+    assert!(!observe("E:", 1).await.unwrap());
+    assert!(!observe("F:", 2_000_000_000).await.unwrap());
 }
