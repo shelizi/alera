@@ -1,12 +1,28 @@
-# Alera
+<h1 align="center">
+  <img src="assets/logo/alera-logo.png" alt="" width="64" valign="middle" /> Alera
+</h1>
 
-<img src="assets/logo/alera-logo.png" alt="Alera logo" width="64" />
+<p align="center">
+  <img src="https://img.shields.io/badge/Downloads-Windows%20x64%20%7C%20macOS%20Apple%20silicon%20%7C%20Android-blue?style=for-the-badge" alt="Downloads for Windows x64, macOS Apple silicon, and Android" />
+  <img src="https://img.shields.io/badge/Linux-source%20only-lightgrey?style=for-the-badge" alt="Linux source only" />
+  <img src="https://img.shields.io/badge/Built%20with-Flutter%20%2B%20Rust-3DDC84?style=for-the-badge&amp;logo=flutter&amp;logoColor=white" alt="Built with Flutter and Rust" />
+  <img src="https://img.shields.io/badge/Engine-Ghostty%20VTE-111111?style=for-the-badge" alt="Ghostty VTE engine" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT License" /></a>
+</p>
 
-**Give work to a team of coding agents in one conversation.** Tell the lead what you want in Group Chat. The lead breaks it into assignments and uses available quota information to choose among agents such as Claude Code, Codex, and Antigravity. Each worker can use its own Git worktree. Questions and reports come back to the same chat, where the lead can check the results before accepting the work and merging the branches.
+<p align="center"><strong>Give work to a team of coding agents in one conversation.</strong></p>
 
-[Install](#install) · [Releases](https://github.com/shelizi/alera/releases) · [Bots and Group Chat](docs/classic-bots-v1.md#group-chat) · [Roadmap](roadmap.md) · [To-do list](todo.md)
+<p align="center">
+  <a href="#install"><strong>Get Alera</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/shelizi/alera/releases">Releases</a> &nbsp;·&nbsp;
+  <a href="docs/classic-bots-v1.md#group-chat">Group Chat Guide</a> &nbsp;·&nbsp;
+  <a href="roadmap.md">Roadmap</a> &nbsp;·&nbsp;
+  <a href="todo.md">To-do List</a>
+</p>
 
-Alera is a fork of [leynier/alera](https://github.com/leynier/alera).
+Tell the lead what you want in Group Chat. The lead breaks it into assignments and uses available quota information to choose among agents such as Claude Code, Codex, and Antigravity. Each worker can use its own Git worktree. Questions and reports come back to the same chat, where the lead can check the results before accepting the work and merging the branches.
+
+<p align="center">A fork of <a href="https://github.com/leynier/alera">leynier/alera</a>.</p>
 
 ## Why Alera
 
@@ -19,20 +35,81 @@ For example, in a demo project called Paper Kite:
 3. **Check.** Both workers report in Group Chat. The lead inspects the changes and verification evidence, asks for any fixes, and accepts each assignment after checking it.
 4. **Merge.** The lead records the required checks for the current branch tips and merges the checked branches through a merge batch.
 
+```mermaid
+flowchart LR
+    Request["One request in Group Chat"] --> Lead["Lead assigns work"]
+    Lead --> Export["Codex: export worktree"]
+    Lead --> Tests["Claude Code: tests worktree"]
+    Export --> Check["Lead checks reports and changes"]
+    Tests --> Check
+    Check --> Merge["Lead merges checked branches"]
+```
+
+<!-- Screenshot: group-chat-dispatch.webp -->
+
+## Supported CLI agents
+
+Alera runs terminal-based agents in their own PTYs. The integrations below provide launch or activity tracking support. Feature coverage depends on the agent.
+
+<p align="center">
+  <a href="https://docs.anthropic.com/claude/docs/claude-code"><kbd><img alt="" src="assets/agents/claude.svg" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
+  <a href="https://github.com/openai/codex"><kbd><img alt="" src="assets/agents/codex.svg" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
+  <a href="https://ampcode.com/manual#install"><kbd><img alt="" src="assets/agents/amp.png" width="16" valign="middle" /> Amp</kbd></a> &nbsp;
+  <a href="https://antigravity.google/docs/cli-overview"><kbd><img alt="" src="assets/agents/agy.png" width="16" valign="middle" /> Antigravity (Agy)</kbd></a> &nbsp;
+  <a href="https://opencode.ai/docs/cli/"><kbd><img alt="" src="assets/agents/opencode.png" width="16" valign="middle" /> OpenCode</kbd></a> &nbsp;
+  <a href="https://cursor.com/cli"><kbd><img alt="" src="assets/agents/cursor.png" width="16" valign="middle" /> Cursor</kbd></a> &nbsp;
+  <a href="https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli"><kbd><img alt="" src="assets/agents/copilot.svg" width="16" valign="middle" /> GitHub Copilot</kbd></a> &nbsp;
+  <a href="https://pi.dev"><kbd><img alt="" src="assets/agents/pi.svg" width="16" valign="middle" /> Pi</kbd></a> &nbsp;
+  <a href="https://x.ai/cli"><kbd><img alt="" src="assets/agents/grok.png" width="16" valign="middle" /> Grok Build</kbd></a> &nbsp;
+  <a href="https://devin.ai"><kbd><img alt="" src="assets/agents/devin.svg" width="16" valign="middle" /> Devin</kbd></a> &nbsp;
+  <a href="https://fx.sh"><kbd><img alt="" src="assets/agents/fx.svg" width="16" valign="middle" /> fx</kbd></a> &nbsp;
+  <a href="https://docs.mistral.ai/vibe/code/cli"><kbd><img alt="" src="assets/agents/vibe.svg" width="16" valign="middle" /> Mistral Vibe</kbd></a>
+</p>
+
+OpenCode v1 and OpenCode 2 are separate agent types. Other CLIs can run in a regular terminal. [Agent capability matrix](docs/agent-capability-matrix.md)
+
 ## Coordinate work in Group Chat
 
-- **See what still needs review.** Work cards show state, reports, and links to the worker's terminal. The list above the composer takes you to unaccepted work. Acceptance is a separate action after review. [Bots and Group Chat](docs/classic-bots-v1.md#group-chat)
-- **Unblock a worker from the conversation.** Answer a question card with its offered choices or your own words. Review answers before sending when several questions arrive together. [Questions with choices](docs/management-agent-group-chat.md#questions-with-choices)
-- **Match work to available quota.** Set a dispatch order and let the lead consider provider quota readings when choosing a worker. A separate lead order supports failover. Estimates of usable time depend on available readings and observed usage. [Agent quotas](docs/agent-quotas.md#lead-quota-checks-and-thresholds)
-- **Carry instructions into the next conversation.** The lead can keep standing rules from your instructions when it starts a fresh conversation. Review or disable those rules in lead settings. [Standing rules](docs/lead-new-conversation.md#standing-rules)
-- **Keep follow-ups visible.** Use the Host's Lead Todo List and send countdown or scheduled reminders to Group Chat. Persistent Bots can also keep their own purpose, memory, conversations, and schedules. [Bots and schedules](docs/classic-bots-v1.md#schedules)
-- **Review related branches before integrating them.** A merge batch records the required verification, review, and test checks for each branch tip. When the branch tip changes, the checks must cover the new commit before the batch can merge it. [Merge batches](docs/management-agent-bots.md#merge-batches)
-- **Send work to an approved computer.** Connect computers on the same account through a self-hosted server and choose which projects, worktrees, and profiles to share. With compatible Hosts and permissions, the lead can dispatch to a chosen computer, follow up, and review results. [Work from other computers](docs/peer-access.md)
-- **Pick up work from a phone or browser.** On Android or in the browser prototype, open the Host's Group Chat, answer questions, and manage assignments when paired-device access permits it. Browser access requires a self-hosted server. [Android companion](mobile/readme.md) · [Browser client](web_app/readme.md)
-- **Bring in an external agent for a trial.** External agents can work in an explicitly shared worktree through a self-hosted server's remote MCP endpoint. This feature is off by default and requires opt-in, project permissions, and connection confirmation. [External agents](docs/external-agents.md)
-- **Make plans and results easier to scan.** Agents can include Mermaid diagrams and structured cards in chat. [Diagrams and cards](docs/management-agent-chat-visuals.md)
-- **Ask about code where you are editing.** In the desktop editor, press `Ctrl+I` (`⌘I` on macOS) to ask about the current file or selection and review a proposed edit before applying it. [Editor Assistant](docs/chat-editor-context-20261231.md#editor-assistant-and-ctrli-rules-shared-by-both-apps)
-- **Close the window while agents keep working.** The background Runtime Host owns the terminals. Reopening the desktop reconnects to running sessions while the Host stays up. After a reboot, saved tabs, layouts, and available scrollback can be restored. [Terminal session restore](docs/native-terminal-session-restore.md)
+### Dispatch
+
+Give each worker a clear assignment and keep parallel edits in separate worktrees.
+
+- **Choose agents with room to work.** Use quota readings and estimated usable time to decide who should take the next assignment. Estimates depend on recent observations. [Agent quotas](docs/agent-quotas.md#lead-quota-checks-and-thresholds)
+- **Set the order up front.** Configure **Dispatch Order** for workers, a separate **Lead Agent Order** for quota failover, and the worker limits that fit your project. [Bots and Group Chat](docs/classic-bots-v1.md#group-chat)
+- **Use another approved computer.** Through a self-hosted server, share selected projects, worktrees, and profiles with approved computers on the same account. With compatible Hosts and permissions, the lead can send work to a chosen computer, follow up, and review results. [Work from other computers](docs/peer-access.md)
+
+<!-- Screenshot: group-chat-quota.webp -->
+
+### Stay in control
+
+See what needs your attention and decide when a result is ready to integrate.
+
+- **Find the assignment that needs review.** Work cards show state, reports, and links to the worker's terminal. The list above the composer takes you to unaccepted work. Ask for a check or accept work you control when it is ready. [Bots and Group Chat](docs/classic-bots-v1.md#group-chat)
+- **Unblock a worker from chat.** Answer a question card with its offered choices or your own words. Review the answers before sending when several questions arrive together. [Questions with choices](docs/management-agent-group-chat.md#questions-with-choices)
+- **Check related branches before integrating them.** A merge batch records verification, review, and test checks for each branch tip. If a branch tip moves, the required checks must cover the new commit before it can merge. [Merge batches](docs/management-agent-bots.md#merge-batches)
+
+<!-- Screenshot: group-chat-review.webp -->
+
+### Keep context
+
+Carry decisions forward so workers and the lead can pick up where the conversation left off.
+
+- **Keep lasting instructions and follow-ups in reach.** Review standing rules in lead settings, record work in the Host's **Lead Todo List**, and post countdown or scheduled reminders into Group Chat. Bots can also keep their own purpose, memory, and schedules. [Standing rules](docs/lead-new-conversation.md#standing-rules) · [Bots and schedules](docs/classic-bots-v1.md#schedules)
+- **Scan a plan or result.** Agents can include Mermaid diagrams and structured cards in chat. [Diagrams and cards](docs/management-agent-chat-visuals.md)
+- **Ask about code in the editor.** Press `Ctrl+I` (`⌘I` on macOS) to ask about the current file or selection and review a proposed edit before applying it. [Editor Assistant](docs/chat-editor-context-20261231.md#editor-assistant-and-ctrli-rules-shared-by-both-apps)
+
+<!-- Screenshot: desktop-editor-assistant.webp -->
+
+### Work from anywhere
+
+Step away from the desktop and pick up work from another screen.
+
+- **Continue on Android or in a browser.** Open the Host's Group Chat, answer questions, and use the assignment controls allowed by paired-device permissions. The browser prototype requires a self-hosted server. [Android companion](mobile/readme.md) · [Browser client](web_app/readme.md)
+- **Close the desktop window while agents work.** The Runtime Host owns the live terminals and reconnects them when the desktop reopens. After a reboot, Alera can restore saved tabs, layouts, and available scrollback. [Terminal session restore](docs/native-terminal-session-restore.md)
+- **Try an external agent on a selected project.** An external agent can take work in an explicitly shared worktree through a self-hosted server's remote MCP endpoint. The trial is off by default and requires opt-in, project permissions, and connection confirmation. [External agents](docs/external-agents.md)
+
+<!-- Screenshot: android-question-card.webp -->
+<!-- Screenshot: web-work-handoff.webp -->
 
 <p align="center">
   <img src="assets/product/mobile-pair.webp" alt="Android companion showing workspaces and an agent awaiting input" width="47%" />
@@ -40,14 +117,35 @@ For example, in a demo project called Paper Kite:
 
 ## Desktop workbench
 
-- **Keep changes isolated.** Register or clone a Git project, create worktrees from branches or prompts, and open agents in separate terminals. Use workspace sections and project setup commands to organize recurring work. [Workspace storage](docs/workspace-storage.md) · [Worktree setup](docs/worktree-setup-config.md)
-- **Use the CLIs you already know.** Run any CLI in a terminal, use saved Agent Profiles, and see working or waiting states for agents with lifecycle integration. Split or search terminals, customize their appearance, and use the multiline Terminal Composer for longer prompts. [Agent capability matrix](docs/agent-capability-matrix.md) · [Architecture](docs/architecture.md)
-- **Find and edit files in place.** Browse the explorer, search and replace across a workspace, preview Markdown and images, edit with optional language navigation, or open the location in Zed or VS Code. [Architecture](docs/architecture.md)
-- **Review Git changes in the workspace.** Inspect and edit working-tree diffs, stage changes, commit, stash, browse the commit graph, and resolve conflicts. [Git branch favorites](docs/git-branch-favorites.md)
-- **Review pull requests and checks.** Browse changes, comments, and CI status on supported forges. Reading Diff and AI Code Review can help triage changes when you configure AI Assist. [AI Assist](docs/architecture.md#ai-assist)
-- **Dictate a longer prompt.** Desktop transcription can run locally with Whisper. [AI Assist](docs/architecture.md#ai-assist)
-- **Run recurring jobs and see resource use.** Schedule approved automations on the Host and check live CPU and memory by project, workspace, or terminal in Resource Manager. [Architecture](docs/architecture.md) · [Agent quotas and usage](docs/agent-quotas.md)
-- **Stay informed away from the desktop.** Android can deliver optional background notices for group chat and agent attention. Account-based push depends on deployment configuration. [Android background notices](docs/android-background-notices.md) · [Cloud service](cloud/readme.md)
+### Workspaces and terminals
+
+Register or clone Git projects, create worktrees from branches or prompts, and group them into workspace sections. A project can copy files and run setup commands when a new worktree opens. [Workspace storage](docs/workspace-storage.md) · [Worktree setup](docs/worktree-setup-config.md)
+
+Run agents in split terminals, save launch options in Agent Profiles, and use the multiline Terminal Composer for longer prompts. Global Agents shows working, waiting, and finished turns for supported integrations. [Agent capability matrix](docs/agent-capability-matrix.md) · [Agent hook status](docs/architecture.md#agent-hook-status)
+
+### Files and editing
+
+Browse files in Explorer, use Quick Open, search and replace across a workspace, and preview Markdown, images, Mermaid diagrams, and PDFs. Edit in Alera with syntax highlighting and opt-in language navigation, or open the same location in Zed or VS Code. [Architecture](docs/architecture.md)
+
+### Source Control
+
+Inspect and edit working-tree diffs, stage changes, commit, stash, browse the commit graph, and resolve conflicts. Browse pull request changes, comments, and CI checks on supported forges. Configure AI Assist to use Reading Diff or AI Code Review when you want help with a large change. [Git branch favorites](docs/git-branch-favorites.md) · [AI Assist](docs/architecture.md#ai-assist)
+
+### Automations, dictation, and notifications
+
+Schedule approved automations on the Host and inspect live CPU and memory by project, workspace, or terminal in Resource Manager. Desktop dictation can use local Whisper. [Resource Manager](docs/architecture.md#resource-manager) · [AI Assist](docs/architecture.md#ai-assist)
+
+Android can deliver optional background notices for Group Chat and agent attention. Account-based push depends on deployment configuration. [Android background notices](docs/android-background-notices.md) · [Cloud service](cloud/readme.md)
+
+## Architecture and performance
+
+| Layer | Role |
+|---|---|
+| Flutter | Renders the desktop workbench, editor, and chat interface. |
+| Rust | Runs the background Runtime Host, owns PTY sessions, and handles process and Git operations. |
+| Ghostty VTE | Parses the terminal stream for terminal rendering. |
+
+The desktop ships without Electron or bundled Chromium. The Runtime Host keeps long-lived terminal processes outside the UI lifecycle and uses SQLite for runtime state. See the [architecture guide](docs/architecture.md) and [performance notes](docs/performance.md).
 
 ## Install
 
@@ -78,35 +176,61 @@ Check [GitHub Releases](https://github.com/shelizi/alera/releases) for downloads
 
 ## Run from source
 
-Use Flutter 3.47.2 with Dart 3.13.2, Rustup, Git, Zig 0.16.0, and the native toolchain for your platform. See the [contributor setup](.github/CONTRIBUTING.md#local-setup) for Linux packages and other platform requirements.
+Install Flutter 3.47.2 with Dart 3.13.2, Git, Rustup, and Zig 0.16.0. Install the platform toolchain below before running the desktop app. Local builds default to **Alera Dev**, which can run alongside the installed release.
 
 ```bash
 git clone https://github.com/shelizi/alera.git
 cd alera
-make init-submodules
-flutter pub get
-
-# Choose one target.
-flutter run -d macos
-flutter run -d windows
-flutter run -d linux
 ```
 
-On Windows with Visual Studio 2022 and its **Desktop development with C++** workload, use the setup script before running the desktop target:
+### Windows
+
+Install Visual Studio 2022 with **Desktop development with C++**, a Windows 10 or 11 SDK, and PowerShell 7. From the checkout, run the setup script to check the toolchain, initialize the required submodules, and resolve dependencies. [Windows build storage](docs/windows-build-storage.md) · [Contributor setup](.github/CONTRIBUTING.md#windows)
 
 ```powershell
 pwsh -File tool/development/setup_windows.ps1 -InstallMissingTools
 flutter run -d windows
 ```
 
-Local builds use the **Alera Dev** flavor by default. See the [Windows build storage guide](docs/windows-build-storage.md), [architecture](docs/architecture.md), and [contributor instructions](AGENTS.md) for development details.
+### macOS
+
+Install Xcode and its command-line tools, plus CocoaPods. Run these commands from the checkout:
+
+```bash
+make init-submodules
+flutter pub get
+flutter run -d macos
+```
+
+### Linux
+
+Install the [Linux development packages](.github/CONTRIBUTING.md#linux), including GTK, Clang, CMake, Ninja, and the Vulkan tooling listed in the guide. Run these commands from the checkout:
+
+```bash
+make init-submodules
+flutter pub get
+flutter run -d linux
+```
+
+### Android and browser
+
+Use the [mobile setup guide](mobile/readme.md) to run the companion from source. Follow [browser build instructions](web_app/readme.md#build-for-a-server) to serve the web client with a self-hosted server.
+
+For contributor workflows, see [AGENTS.md](AGENTS.md) and the [contributor guide](.github/CONTRIBUTING.md).
 
 ## What's next
 
 See the [roadmap](roadmap.md) for current status and direction, and the [to-do list](todo.md) for upcoming and later work.
 
-## License and references
+## License and acknowledgments
 
 Alera is available under the [MIT License](LICENSE). See the [security policy](SECURITY.md) and [code of conduct](CODE_OF_CONDUCT.md).
 
-The original project is [leynier/alera](https://github.com/leynier/alera). The [reference projects](reference_projects/) inform the design and development workflow. Alera uses Flutter for the desktop interface, Rust for its native runtime, and Ghostty as its terminal engine. See the [architecture guide](docs/architecture.md).
+- **[Alera](https://github.com/leynier/alera)**, the original project for this fork
+- **[Orca](https://github.com/stablyai/orca)**, the primary inspiration for worktree-oriented, multi-agent product thinking
+- **[Ghostty](https://ghostty.org/)**, the terminal engine used in Alera
+- **[xterm.js](https://xtermjs.org/)**, an ecosystem reference for terminal compatibility
+- **[Flutter](https://flutter.dev/)**, the framework behind the desktop UI
+- **[Drift](https://drift.simonbinder.eu/)** and **[desktop_updater](https://pub.dev/packages/desktop_updater)**, used for local persistence and desktop updates
+
+See the [reference projects](reference_projects/) for optional source references used in development.

@@ -64,7 +64,7 @@ All JSON uses camelCase. Every route except `GET /health` requires the `x-alera-
 | `GET` | `/v1/mobile/runtimes` | Bearer mobile | Discover active, account-owned runtimes with relay public keys |
 | `POST` | `/v1/relay/grants` | Bearer runtime or mobile | Issue a 120-second, audience-bound relay grant |
 
-Interactive OAuth accepts only exact loopback HTTP callbacks at IPv4 loopback or `localhost` with an explicit port and `/callback` path. Transactions expire after five minutes and are consumed before provider exchange. Google ID tokens are verified against its cached JWKS, including the RS256 signature, issuer, audience, expiry, authorized presenter, and transaction nonce. The JWKS cache honors Google's `Cache-Control` lifetime and refreshes early when a token names a new key. GitHub exchange always occurs server-side because its client secret cannot ship in Alera binaries.
+Interactive OAuth accepts only exact loopback HTTP callbacks at `127.0.0.1` or `localhost` with an explicit port and `/callback` path. Transactions expire after five minutes and are consumed before provider exchange. Google ID tokens are verified against its cached JWKS, including the RS256 signature, issuer, audience, expiry, authorized presenter, and transaction nonce. The JWKS cache honors Google's `Cache-Control` lifetime and refreshes early when a token names a new key. GitHub exchange always occurs server-side because its client secret cannot ship in Alera binaries.
 
 Google and GitHub identities auto-link only when their normalized emails are identical and each provider marks the email verified. An identity already attached to another account is never moved by linking.
 
@@ -129,10 +129,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-With the Compose database running:
+With the local Compose test database running, use its development-only connection string:
 
 ```sh
-TEST_DATABASE_URL='<local-test-database-url>' cargo test --workspace -- --ignored
+TEST_DATABASE_URL=postgres://alera:alera@127.0.0.1:5433/alera_cloud cargo test --workspace -- --ignored
 ```
 
 The PostgreSQL contract tests cover migrations, refresh rotation and replay revocation, verified-email auto-linking, unverified-email separation, enrollment, FCM registration, subscriptions, event fan-out, and event idempotency.
