@@ -41,6 +41,7 @@ const FEATURES: &[&str] = &[
     "reportFormat",
     "quotaAutoResume",
     "quotaHandover",
+    "diskSpaceThresholds",
     "keepWarm",
     "ensureLead",
     "recheckLead",
@@ -110,6 +111,8 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.setBotWorkerLimit"
             | "managementAgent.setBotDispatchOrder"
             | "managementAgent.setBotQuotaAutoResume"
+            | "managementAgent.setBotQuotaHandover"
+            | "managementAgent.setBotDiskSpaceThresholds"
             | "managementAgent.setBotReportFormat"
             | "managementAgent.setRoomKeepWarm"
             | "managementAgent.recallRoomMessage"
@@ -265,6 +268,22 @@ impl ServerActor {
         self.look_for_notices();
     }
 
+    async fn set_bot_disk_space_thresholds(&self, payload: &Value) -> HostResult<Value> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Request {
+            thresholds: std::collections::BTreeMap<String, u32>,
+        }
+        let request: Request = parse(payload)?;
+        let saved = self
+            .runtime_store
+            .set_disk_space_thresholds_gb(&request.thresholds)
+            .await
+            .map_err(|error| HostError::format(error.to_string()))?;
+        self.notice_room(None);
+        Ok(json!({"saved": true, "thresholds": saved}))
+    }
+
     pub(super) async fn handle_room_request(
         &mut self,
         method: &str,
@@ -332,6 +351,8 @@ impl ServerActor {
                             .bot_quota_handover_after_minutes()
                             .await
                             .map_err(stored)?);
+                        room["diskSpaceThresholds"] =
+                            json!(store.disk_space_thresholds_gb().await.map_err(stored)?);
                         room["fuzzySearch"] =
                             json!(store.room_search_fuzzy().await.map_err(stored)?);
                         Ok::<_, HostError>(())
@@ -527,6 +548,9 @@ impl ServerActor {
                 self.set_bot_quota_auto_resume(payload).await
             }
             "managementAgent.setBotQuotaHandover" => self.set_bot_quota_handover(payload).await,
+            "managementAgent.setBotDiskSpaceThresholds" => {
+                self.set_bot_disk_space_thresholds(payload).await
+            }
             "managementAgent.setBotReportFormat" => self.set_bot_report_format(payload).await,
             "managementAgent.setRoomUndo" => self.set_room_undo(payload).await,
             "managementAgent.takeBackRemoteWork" => {

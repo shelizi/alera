@@ -9,7 +9,42 @@ use anyhow::{bail, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
+use std::collections::BTreeMap;
 use uuid::Uuid;
+
+/// Runtime metadata key storing per-drive disk space reminder thresholds (GB).
+pub const DISK_SPACE_THRESHOLDS_KEY: &str = "dispatch.diskSpaceThresholdsGb";
+/// Upper bound for a configured disk space threshold in GB.
+pub const MAX_DISK_SPACE_THRESHOLD_GB: u32 = 100_000;
+
+/// Normalizes drive keys (`c`, `c:`, `C:\`) to uppercase `X:`, drops zero
+/// entries, and rejects invalid drive names or oversized thresholds.
+pub fn normalize_disk_space_thresholds(
+    raw: &BTreeMap<String, u32>,
+) -> Result<BTreeMap<String, u32>> {
+    let mut normalized = BTreeMap::new();
+    for (drive, &limit) in raw {
+        let trimmed = drive.trim();
+        let bytes = trimmed.as_bytes();
+        let letter = match bytes {
+            [letter] if letter.is_ascii_alphabetic() => *letter,
+            [letter, b':'] if letter.is_ascii_alphabetic() => *letter,
+            [letter, b':', b'\\' | b'/'] if letter.is_ascii_alphabetic() => *letter,
+            _ => bail!("Invalid drive name: {trimmed}"),
+        };
+        if limit > MAX_DISK_SPACE_THRESHOLD_GB {
+            bail!("Disk space threshold must be at most {MAX_DISK_SPACE_THRESHOLD_GB} GB.");
+        }
+        if limit == 0 {
+            continue;
+        }
+        let key = format!("{}:", char::from(letter.to_ascii_uppercase()));
+        if normalized.insert(key.clone(), limit).is_some() {
+            bail!("Duplicate drive entry: {key}");
+        }
+    }
+    Ok(normalized)
+}
 
 pub(super) const BOT_REMINDER_SCHEMA: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS botReminders (
@@ -119,6 +154,27 @@ pub(super) async fn insert_reminder(
 }
 
 impl RuntimeStore {
+    pub async fn disk_space_thresholds_gb(&self) -> Result<BTreeMap<String, u32>> {
+        let Some(raw) = self.metadata(DISK_SPACE_THRESHOLDS_KEY).await? else {
+            return Ok(BTreeMap::new());
+        };
+        let Ok(parsed) = serde_json::from_str::<BTreeMap<String, u32>>(&raw) else {
+            return Ok(BTreeMap::new());
+        };
+        Ok(normalize_disk_space_thresholds(&parsed).unwrap_or_default())
+    }
+
+    pub async fn set_disk_space_thresholds_gb(
+        &self,
+        thresholds: &BTreeMap<String, u32>,
+    ) -> Result<BTreeMap<String, u32>> {
+        let normalized = normalize_disk_space_thresholds(thresholds)?;
+        let encoded = serde_json::to_string(&normalized)?;
+        self.set_metadata(DISK_SPACE_THRESHOLDS_KEY, &encoded)
+            .await?;
+        Ok(normalized)
+    }
+
     /// Saves the threshold crossing and its wake together.
     pub async fn observe_dispatch_disk_space(
         &self,
@@ -488,4 +544,36 @@ async fn disk_space_reminder_rearms_after_recovery_per_drive() {
     assert!(observe("D:", 1).await.unwrap());
     assert!(!observe("E:", 1).await.unwrap());
     assert!(!observe("F:", 2_000_000_000).await.unwrap());
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn disk_space_thresholds_normalize_and_persist() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+    assert!(store.disk_space_thresholds_gb().await.unwrap().is_empty());
+
+    let mut input = BTreeMap::new();
+    input.insert("c".into(), 10);
+    input.insert("d:\\".into(), 25);
+    input.insert("E:".into(), 0);
+    let saved = store.set_disk_space_thresholds_gb(&input).await.unwrap();
+    assert_eq!(
+        saved,
+        BTreeMap::from([("C:".to_owned(), 10), ("D:".to_owned(), 25)])
+    );
+    assert_eq!(store.disk_space_thresholds_gb().await.unwrap(), saved);
+
+    let mut dup = BTreeMap::new();
+    dup.insert("c".into(), 5);
+    dup.insert("C:".into(), 10);
+    assert!(normalize_disk_space_thresholds(&dup).is_err());
+
+    let mut bad = BTreeMap::new();
+    bad.insert("12:".into(), 5);
+    assert!(normalize_disk_space_thresholds(&bad).is_err());
+
+    let mut too_big = BTreeMap::new();
+    too_big.insert("C:".into(), MAX_DISK_SPACE_THRESHOLD_GB + 1);
+    assert!(normalize_disk_space_thresholds(&too_big).is_err());
 }

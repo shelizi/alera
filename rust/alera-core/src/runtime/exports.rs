@@ -29,7 +29,10 @@ pub use super::bot_quota_pause_store::{
     MAX_CONSECUTIVE_AUTO_RESUMES, MAX_QUOTA_HANDOVERS, QUOTA_AUTO_RESUME_KEY,
     QUOTA_HANDOVER_AFTER_MINUTES_KEY, QUOTA_HANDOVER_KEY, UNKNOWN_RESET_HANDOVER_AFTER_MINUTES,
 };
-pub use super::bot_reminder_store::{BotReminder, BotReminderKind};
+pub use super::bot_reminder_store::{
+    normalize_disk_space_thresholds, BotReminder, BotReminderKind, DISK_SPACE_THRESHOLDS_KEY,
+    MAX_DISK_SPACE_THRESHOLD_GB,
+};
 pub use super::bot_report_format_store::{BotReportFormat, REPORT_FORMAT_KEY};
 pub use super::bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};
 pub use super::bot_wake_limit_store::{BotWakeNotice, BOT_WAKES_A_DAY};

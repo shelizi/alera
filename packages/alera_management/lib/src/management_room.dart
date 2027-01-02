@@ -1216,6 +1216,7 @@ class ManagementRoomState {
     this.quotaAutoResume,
     this.quotaHandover,
     this.quotaHandoverAfterMinutes,
+    this.diskSpaceThresholds,
     this.leadOrder,
     this.dispatchOrder,
     this.restrictDispatch,
@@ -1265,6 +1266,13 @@ class ManagementRoomState {
       _ => null,
     },
     quotaHandoverAfterMinutes: json['quotaHandoverAfterMinutes'] as int?,
+    diskSpaceThresholds: switch (json['diskSpaceThresholds']) {
+      final Map<Object?, Object?> items => {
+        for (final MapEntry(:key, :value) in items.entries)
+          if (key is String && value is int && value > 0) key: value,
+      },
+      _ => null,
+    },
     leadOrder: switch (json['leadOrder']) {
       final List<Object?> items => [
         for (final item in managementItems(items))
@@ -1410,6 +1418,9 @@ class ManagementRoomState {
 
   /// Wait threshold in minutes before handing over. Null for an older Host.
   final int? quotaHandoverAfterMinutes;
+
+  /// Per-drive disk space reminder thresholds in GB. Null for an older Host.
+  final Map<String, int>? diskSpaceThresholds;
 
   /// Independent of worker dispatch. Empty disables automatic switching.
   final List<ManagementDispatchOrderEntry>? leadOrder;

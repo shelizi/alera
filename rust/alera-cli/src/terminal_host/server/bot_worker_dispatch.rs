@@ -102,22 +102,17 @@ impl ServerActor {
 
     #[cfg(windows)]
     fn observe_active_dispatch_disk(&self, workspace: &str) {
-        let Ok(setting) = std::env::var("ALERA_DISK_SPACE_THRESHOLDS_GB") else {
-            return;
-        };
-        let Ok(thresholds) =
-            serde_json::from_str::<std::collections::HashMap<String, u32>>(&setting)
-        else {
-            return;
-        };
-        if thresholds.values().all(|limit| *limit == 0) {
-            return;
-        }
         let store = self.runtime_store.clone();
         let workspace = workspace.to_owned();
         let tick = self.bot_wakes.tick.clone();
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
+            let Ok(thresholds) = store.disk_space_thresholds_gb().await else {
+                return;
+            };
+            if thresholds.is_empty() {
+                return;
+            }
             let Ok(Some((drive, available, threshold))) =
                 tokio::task::spawn_blocking(move || sample_active_disk(&workspace, &thresholds))
                     .await
@@ -581,7 +576,7 @@ impl ServerActor {
 #[cfg(windows)]
 fn sample_active_disk(
     workspace: &str,
-    thresholds: &std::collections::HashMap<String, u32>,
+    thresholds: &std::collections::BTreeMap<String, u32>,
 ) -> Option<(String, u64, u32)> {
     use std::path::{Component, Prefix};
     use windows::core::PCWSTR;

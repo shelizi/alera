@@ -14,6 +14,11 @@
     "新增 Agent",
     "Agent を追加"
   ],
+  "Add Drive": [
+    "新增磁碟",
+    "新增磁盘",
+    "ドライブを追加"
+  ],
   "Agent Report Format": [
     "Agent 回報格式",
     "Agent 回报格式",
@@ -314,6 +319,11 @@
     "未能启动",
     "起動失敗"
   ],
+  "Disk Space Reminders": [
+    "磁碟空間提醒",
+    "磁盘空间提醒",
+    "ディスク容量の通知"
+  ],
   "Dispatch Order": [
     "派工順序",
     "派工顺序",
@@ -323,6 +333,11 @@
     "文件管理員",
     "文档管理员",
     "ドキュメント担当"
+  ],
+  "Drive": [
+    "磁碟",
+    "磁盘",
+    "ドライブ"
   ],
   "Duplicate entries or invalid model/effort values cannot be saved.": [
     "重複項目或無效的模型／思考程度無法儲存。",
@@ -353,6 +368,11 @@
     "請輸入 1 秒到 30 天之間的倒數時間。",
     "请输入 1 秒到 30 天之间的倒计时。",
     "1 秒から 30 日の間で指定してください。"
+  ],
+  "Enter a drive letter (like C:) and a non-negative GB limit.": [
+    "請輸入磁碟代號（例如 C:）與非負的 GB 門檻。",
+    "请输入盘符（例如 C:）和非负的 GB 门槛。",
+    "ドライブ文字（例: C:）と 0 以上の GB しきい値を入力してください。"
   ],
   "Every Day": [
     "每天",
@@ -398,6 +418,11 @@
     "完整",
     "完整",
     "詳細"
+  ],
+  "GB": [
+    "GB",
+    "GB",
+    "GB"
   ],
   "Gets messages that name nobody": [
     "接收未指定對象的訊息",
@@ -714,10 +739,20 @@
     "发布助手",
     "リリース担当"
   ],
+  "Remind the lead when a drive drops below its GB limit while starting work.": [
+    "開始工作時，若磁碟剩餘空間低於設定的 GB 門檻就提醒組長。",
+    "开始工作时，若磁盘剩余空间低于设置的 GB 门槛就提醒组长。",
+    "作業開始時にドライブの空き容量が設定した GB を下回ったらリーダーに通知します。"
+  ],
   "Remove Chat": [
     "移除對話",
     "移除对话",
     "チャットを削除"
+  ],
+  "Remove Drive": [
+    "移除磁碟",
+    "移除磁盘",
+    "ドライブを削除"
   ],
   "Rename Chat": [
     "重新命名對話",

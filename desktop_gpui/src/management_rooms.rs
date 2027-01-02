@@ -161,6 +161,8 @@ pub struct RoomState {
     pub quota_handover: Option<String>,
     /// Threshold in minutes before handing over. None from an older Host.
     pub quota_handover_after_minutes: Option<u64>,
+    /// Per-drive disk space reminder thresholds in GB. None from an older Host.
+    pub disk_space_thresholds: Option<std::collections::BTreeMap<String, u32>>,
     /// An empty list disables lead failover. Older Hosts omit this field.
     pub lead_order: Option<Vec<alera_core::agent_order::AgentOrderEntry>>,
     /// Ordered fallback list when a worker is proposed without profileId.
@@ -258,6 +260,17 @@ impl RoomState {
             quota_handover_after_minutes: room
                 .get("quotaHandoverAfterMinutes")
                 .and_then(Value::as_u64),
+            disk_space_thresholds: room
+                .get("diskSpaceThresholds")
+                .and_then(Value::as_object)
+                .map(|map| {
+                    map.iter()
+                        .filter_map(|(k, v)| {
+                            let gb = u32::try_from(v.as_u64()?).ok()?;
+                            (gb > 0).then(|| (k.clone(), gb))
+                        })
+                        .collect()
+                }),
             lead_order: room
                 .get("leadOrder")
                 .and_then(|value| alera_core::agent_order::parse_agent_order(value).ok()),

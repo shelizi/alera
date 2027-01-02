@@ -79,6 +79,13 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   late final int? _knownQuotaHandoverAfterMinutes =
       widget.rooms.quotaHandoverAfterMinutes;
   late int? _quotaHandoverAfterMinutes = _knownQuotaHandoverAfterMinutes;
+  late final Map<String, int>? _knownDiskThresholds =
+      widget.rooms.diskSpaceThresholds;
+  late final List<(TextEditingController, TextEditingController)> _diskRows = [
+    for (final MapEntry(:key, :value)
+        in (_knownDiskThresholds ?? const <String, int>{}).entries)
+      (TextEditingController(text: key), TextEditingController(text: '$value')),
+  ];
   late final List<ManagementDispatchOrderEntry>? _knownOrder =
       widget.rooms.dispatchOrder;
   late final List<ManagementDispatchOrderRowDraft> _orderRows = [
@@ -106,6 +113,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   bool _saving = false;
   bool _failed = false;
   bool _invalidOrder = false;
+  bool _invalidDisk = false;
 
   @override
   void dispose() {
@@ -114,7 +122,39 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
     for (final row in [..._orderRows, ..._leadRows]) {
       row.dispose();
     }
+    for (final (drive, limit) in _diskRows) {
+      drive.dispose();
+      limit.dispose();
+    }
     super.dispose();
+  }
+
+  Map<String, int>? _parseDiskThresholds() {
+    final result = <String, int>{};
+    for (final (driveCtrl, limitCtrl) in _diskRows) {
+      final rawDrive = driveCtrl.text.trim();
+      final rawLimit = limitCtrl.text.trim();
+      if (rawDrive.isEmpty && rawLimit.isEmpty) continue;
+      final normalized = rawDrive.toUpperCase();
+      final letter = RegExp(r'^([A-Z]):?[\\/]?$').firstMatch(normalized);
+      final limit = int.tryParse(rawLimit);
+      if (letter == null || limit == null || limit < 0 || limit > 100000) {
+        return null;
+      }
+      final key = '${letter.group(1)}:';
+      if (result.containsKey(key)) return null;
+      if (limit > 0) result[key] = limit;
+    }
+    final sorted = result.keys.toList()..sort();
+    return {for (final key in sorted) key: result[key]!};
+  }
+
+  bool _sameDiskThresholds(Map<String, int> a, Map<String, int> b) {
+    if (a.length != b.length) return false;
+    for (final MapEntry(:key, :value) in a.entries) {
+      if (b[key] != value) return false;
+    }
+    return true;
   }
 
   void _addOrderRow(List<ManagementDispatchOrderRowDraft> rows, bool lead) {
@@ -166,6 +206,12 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
         _quotaAutoResume != _knownQuotaAutoResume ||
         _quotaHandover != _knownQuotaHandover ||
         _quotaHandoverAfterMinutes != _knownQuotaHandoverAfterMinutes ||
+        (_knownDiskThresholds != null &&
+            (() {
+              final next = _parseDiskThresholds();
+              return next == null ||
+                  !_sameDiskThresholds(next, _knownDiskThresholds);
+            })()) ||
         _restrictDispatch != _knownRestriction ||
         reordered(_knownOrder, _orderRows) ||
         reordered(_knownLeadOrder, _leadRows);
@@ -270,10 +316,23 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
       }
       if (!sameDispatchOrder(next, known)) leadUpdate = next;
     }
+    Map<String, int>? diskUpdate;
+    if (_knownDiskThresholds case final known?) {
+      final next = _parseDiskThresholds();
+      if (next == null) {
+        setState(() {
+          _invalidDisk = true;
+          _failed = false;
+        });
+        return;
+      }
+      if (!_sameDiskThresholds(next, known)) diskUpdate = next;
+    }
     setState(() {
       _saving = true;
       _failed = false;
       _invalidOrder = false;
+      _invalidDisk = false;
     });
     final saved = await widget.rooms.saveLead(
       instructions: _instructions.text.trim(),
@@ -290,6 +349,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
           _quotaHandoverAfterMinutes == _knownQuotaHandoverAfterMinutes
           ? null
           : _quotaHandoverAfterMinutes,
+      diskSpaceThresholds: diskUpdate,
       dispatchOrder: orderUpdate,
       restrictDispatch: _restrictDispatch == _knownRestriction
           ? null
@@ -480,6 +540,82 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                 : (value) => setState(() => _restrictDispatch = value),
           ),
         if (_knownOrder != null) _orderSummary(lead: false),
+        if (_knownDiskThresholds != null) ...[
+          const ManagementText(
+            'Disk Space Reminders',
+            style: TextStyle(fontWeight: FontWeight.w500),
+          ),
+          _hint(
+            context,
+            'Remind the lead when a drive drops below its GB limit while starting work.',
+          ),
+          for (var i = 0; i < _diskRows.length; i++)
+            Row(
+              children: [
+                SizedBox(
+                  width: 90,
+                  child: TextField(
+                    key: Key('management-disk-drive-$i'),
+                    controller: _diskRows[i].$1,
+                    enabled: !_saving,
+                    decoration: InputDecoration(
+                      labelText: managementText(context, 'Drive'),
+                      hintText: 'C:',
+                    ),
+                    onChanged: (_) => setState(() => _invalidDisk = false),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    key: Key('management-disk-limit-$i'),
+                    controller: _diskRows[i].$2,
+                    enabled: !_saving,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: managementText(context, 'GB'),
+                    ),
+                    onChanged: (_) => setState(() => _invalidDisk = false),
+                  ),
+                ),
+                IconButton(
+                  tooltip: managementText(context, 'Remove Drive'),
+                  onPressed: _saving
+                      ? null
+                      : () => setState(() {
+                          final (drive, limit) = _diskRows.removeAt(i);
+                          drive.dispose();
+                          limit.dispose();
+                          _invalidDisk = false;
+                        }),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                ),
+              ],
+            ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const Key('management-disk-add'),
+              onPressed: _saving
+                  ? null
+                  : () => setState(() {
+                      _diskRows.add((
+                        TextEditingController(),
+                        TextEditingController(),
+                      ));
+                      _invalidDisk = false;
+                    }),
+              icon: const Icon(Icons.add, size: 16),
+              label: const ManagementText('Add Drive'),
+            ),
+          ),
+          if (_invalidDisk)
+            ManagementText(
+              'Enter a drive letter (like C:) and a non-negative GB limit.',
+              key: const Key('management-disk-error'),
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+        ],
         ManagementFreshChatSettings(
           rooms: widget.rooms,
           sourceBlocked: _changed,

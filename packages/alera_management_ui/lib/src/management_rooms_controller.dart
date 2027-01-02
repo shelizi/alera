@@ -347,6 +347,7 @@ class ManagementRoomsController extends ChangeNotifier {
     bool? quotaAutoResume,
     String? quotaHandover,
     int? quotaHandoverAfterMinutes,
+    Map<String, int>? diskSpaceThresholds,
     List<ManagementDispatchOrderEntry>? dispatchOrder,
     bool? restrictDispatch,
     List<ManagementDispatchOrderEntry>? leadOrder,
@@ -358,6 +359,7 @@ class ManagementRoomsController extends ChangeNotifier {
     quotaAutoResume: quotaAutoResume,
     quotaHandover: quotaHandover,
     quotaHandoverAfterMinutes: quotaHandoverAfterMinutes,
+    diskSpaceThresholds: diskSpaceThresholds,
     dispatchOrder: dispatchOrder,
     restrictDispatch: restrictDispatch,
     leadOrder: leadOrder,
@@ -931,6 +933,9 @@ class ManagementRoomsController extends ChangeNotifier {
       offers('quotaHandover') ? (_state?.quotaHandover ?? 'auto') : null;
   int? get quotaHandoverAfterMinutes => offers('quotaHandover')
       ? (_state?.quotaHandoverAfterMinutes ?? 60)
+      : null;
+  Map<String, int>? get diskSpaceThresholds => offers('diskSpaceThresholds')
+      ? (_state?.diskSpaceThresholds ?? const {})
       : null;
 
   /// Null for an older Host.

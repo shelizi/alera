@@ -24,6 +24,43 @@ fn quota_handover_threshold_options(current: u64) -> Vec<u64> {
     options
 }
 
+pub(super) struct DiskThresholdRow {
+    pub drive: Entity<QuickOpenInput>,
+    pub limit_gb: Entity<QuickOpenInput>,
+}
+
+fn parse_disk_threshold_entries(
+    rows: &[(String, String)],
+) -> Result<std::collections::BTreeMap<String, u32>, &'static str> {
+    const ERR: &str = "Enter a drive letter (like C:) and a non-negative GB limit.";
+    let mut normalized = std::collections::BTreeMap::new();
+    for (drive, limit) in rows {
+        let d = drive.trim();
+        let l = limit.trim();
+        if d.is_empty() && l.is_empty() {
+            continue;
+        }
+        let letter = match d.as_bytes() {
+            [letter] if letter.is_ascii_alphabetic() => *letter,
+            [letter, b':'] if letter.is_ascii_alphabetic() => *letter,
+            [letter, b':', b'\\' | b'/'] if letter.is_ascii_alphabetic() => *letter,
+            _ => return Err(ERR),
+        };
+        let parsed = l.parse::<u32>().map_err(|_| ERR)?;
+        if parsed > 100_000 {
+            return Err(ERR);
+        }
+        let key = format!("{}:", char::from(letter.to_ascii_uppercase()));
+        if parsed == 0 {
+            continue;
+        }
+        if normalized.insert(key, parsed).is_some() {
+            return Err(ERR);
+        }
+    }
+    Ok(normalized)
+}
+
 pub(super) struct LeadForm {
     pub instructions: Entity<QuickOpenInput>,
     pub asks_first: bool,
@@ -37,6 +74,8 @@ pub(super) struct LeadForm {
     pub quota_handover: Option<String>,
     /// None from an older Host.
     pub quota_handover_after_minutes: Option<u64>,
+    /// None from an older Host.
+    pub disk_thresholds: Option<Vec<DiskThresholdRow>>,
     /// None from an older Host.
     pub lead_order: Option<Vec<dispatch_order::DispatchOrderRow>>,
     pub dispatch_order: Option<Vec<dispatch_order::DispatchOrderRow>>,
@@ -198,6 +237,30 @@ impl NativeManagementPanel {
         };
         let dispatch_order = self.dispatch_order().map(&mut drafts);
         let lead_order = self.lead_order().map(drafts);
+        let drive_hint = self.t("Drive");
+        let gb_hint = self.t("GB");
+        let disk_thresholds = self.disk_space_thresholds().map(|map| {
+            map.into_iter()
+                .map(|(drive, gb)| {
+                    let drive_input = cx.new(|cx| {
+                        let mut field =
+                            QuickOpenInput::automation_input(drive_hint.clone(), false, cx);
+                        field.set_query(&drive, cx);
+                        field
+                    });
+                    let limit_input = cx.new(|cx| {
+                        let mut field =
+                            QuickOpenInput::automation_input(gb_hint.clone(), false, cx);
+                        field.set_query(&gb.to_string(), cx);
+                        field
+                    });
+                    DiskThresholdRow {
+                        drive: drive_input,
+                        limit_gb: limit_input,
+                    }
+                })
+                .collect()
+        });
         self.rooms.lead_form = Some(LeadForm {
             restrict_dispatch: self
                 .rooms
@@ -212,6 +275,7 @@ impl NativeManagementPanel {
             quota_auto_resume: self.quota_auto_resume(),
             quota_handover: self.quota_handover(),
             quota_handover_after_minutes: self.quota_handover_after_minutes(),
+            disk_thresholds,
             dispatch_order,
         });
         let model_rows: Vec<_> = self
@@ -296,6 +360,37 @@ impl NativeManagementPanel {
             }
         }
         (request != json!({})).then_some(request)
+    }
+
+    fn disk_space_thresholds(&self) -> Option<std::collections::BTreeMap<String, u32>> {
+        let state = self.rooms.state.as_ref()?;
+        state
+            .disk_space_thresholds
+            .clone()
+            .filter(|_| state.can("diskSpaceThresholds"))
+    }
+
+    fn disk_thresholds_request(&self, cx: &gpui::App) -> Result<Option<Value>, &'static str> {
+        let Some(rows) = self
+            .rooms
+            .lead_form
+            .as_ref()
+            .and_then(|form| form.disk_thresholds.as_deref())
+        else {
+            return Ok(None);
+        };
+        let pairs: Vec<(String, String)> = rows
+            .iter()
+            .map(|row| {
+                (
+                    row.drive.read(cx).query().to_owned(),
+                    row.limit_gb.read(cx).query().to_owned(),
+                )
+            })
+            .collect();
+        let next = parse_disk_threshold_entries(&pairs)?;
+        Ok((self.disk_space_thresholds().as_ref() != Some(&next))
+            .then(|| json!({"thresholds": next})))
     }
 
     fn lead_order(&self) -> Option<Vec<AgentOrderEntry>> {
@@ -459,6 +554,13 @@ impl NativeManagementPanel {
         let report_format = self.report_format_request();
         let quota_auto_resume = self.quota_auto_resume_request();
         let quota_handover = self.quota_handover_request();
+        let disk_thresholds = match self.disk_thresholds_request(cx) {
+            Ok(req) => req,
+            Err(error) => {
+                self.rooms.error = Some(error);
+                return cx.notify();
+            }
+        };
         // The lead cannot change while it answers, but the limit, format, and order can.
         let same = self.known_lead().is_some_and(|lead| {
             request["instructions"] == lead.instructions.as_str()
@@ -470,6 +572,7 @@ impl NativeManagementPanel {
                 || report_format.is_some()
                 || quota_auto_resume.is_some()
                 || quota_handover.is_some()
+                || disk_thresholds.is_some()
                 || order.is_some())
         {
             self.rooms.lead_form = None;
@@ -484,6 +587,9 @@ impl NativeManagementPanel {
             }
             if let Some(quota_handover) = quota_handover {
                 self.change_checks("setBotQuotaHandover", quota_handover, cx);
+            }
+            if let Some(disk_thresholds) = disk_thresholds {
+                self.change_checks("setBotDiskSpaceThresholds", disk_thresholds, cx);
             }
             if let Some(order) = order {
                 self.change_checks("setBotDispatchOrder", order, cx);
@@ -511,6 +617,9 @@ impl NativeManagementPanel {
                 }
                 if let Some(quota_handover) = quota_handover {
                     panel.change_checks("setBotQuotaHandover", quota_handover, cx);
+                }
+                if let Some(disk_thresholds) = disk_thresholds {
+                    panel.change_checks("setBotDiskSpaceThresholds", disk_thresholds, cx);
                 }
                 if let Some(order) = order {
                     panel.change_checks("setBotDispatchOrder", order, cx);
@@ -731,6 +840,71 @@ impl NativeManagementPanel {
                     "When quota reset takes longer than the threshold (or 30 minutes with unknown reset time), hand the work over to another available Agent from Dispatch Order.",
                 )))
         });
+        let disk_section = form.disk_thresholds.as_deref().map(|rows| {
+            let entries = rows.iter().enumerate().map(|(index, row)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().w(px(80.)).child(row.drive.clone()))
+                    .child(div().flex_1().min_w_0().child(row.limit_gb.clone()))
+                    .child(
+                        icon_button(
+                            ("management-disk-remove", index),
+                            UiIcon::Delete,
+                            self.t("Remove Drive"),
+                            false,
+                        )
+                        .disabled(busy)
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            if let Some(rows) = panel
+                                .rooms
+                                .lead_form
+                                .as_mut()
+                                .and_then(|form| form.disk_thresholds.as_mut())
+                            {
+                                if index < rows.len() {
+                                    rows.remove(index);
+                                }
+                            }
+                            cx.notify();
+                        })),
+                    )
+            });
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(label("Disk Space Reminders"))
+                .child(caption(self.t(
+                    "Remind the lead when a drive drops below its GB limit while starting work.",
+                )))
+                .children(entries)
+                .child(
+                    div().flex().child(
+                        action("management-disk-add", self.t("Add Drive"), !busy)
+                            .xsmall()
+                            .on_click(cx.listener(|panel, _, _, cx| {
+                                let drive_hint = panel.t("Drive");
+                                let gb_hint = panel.t("GB");
+                                let drive = cx.new(|cx| {
+                                    QuickOpenInput::automation_input(drive_hint, false, cx)
+                                });
+                                let limit_gb = cx
+                                    .new(|cx| QuickOpenInput::automation_input(gb_hint, false, cx));
+                                if let Some(rows) = panel
+                                    .rooms
+                                    .lead_form
+                                    .as_mut()
+                                    .and_then(|form| form.disk_thresholds.as_mut())
+                                {
+                                    rows.push(DiskThresholdRow { drive, limit_gb });
+                                }
+                                cx.notify();
+                            })),
+                    ),
+                )
+        });
         let lead_order = form
             .lead_order
             .as_deref()
@@ -773,6 +947,7 @@ impl NativeManagementPanel {
             .children(quota_handover)
             .children(lead_order)
             .children(order)
+            .children(disk_section)
             .children(form.restrict_dispatch.map(|enabled| {
                 action("restrict-dispatch", self.t("Only Dispatch Listed Agents"), !busy)
                     .selected(enabled)
@@ -839,5 +1014,26 @@ mod tests {
             quota_handover_threshold_options(45),
             vec![15, 30, 45, 60, 120, 240]
         );
+    }
+
+    #[test]
+    fn disk_threshold_entries_normalize_and_reject_invalid() {
+        let ok = parse_disk_threshold_entries(&[
+            ("c".into(), "10".into()),
+            ("D:\\".into(), "25".into()),
+            ("".into(), "".into()),
+            ("e:".into(), "0".into()),
+        ])
+        .unwrap();
+        assert_eq!(ok.get("C:"), Some(&10));
+        assert_eq!(ok.get("D:"), Some(&25));
+        assert!(!ok.contains_key("E:"));
+        assert!(parse_disk_threshold_entries(&[("C:".into(), "-1".into())]).is_err());
+        assert!(parse_disk_threshold_entries(&[("1:".into(), "10".into())]).is_err());
+        assert!(parse_disk_threshold_entries(&[
+            ("c".into(), "5".into()),
+            ("C:".into(), "10".into()),
+        ])
+        .is_err());
     }
 }

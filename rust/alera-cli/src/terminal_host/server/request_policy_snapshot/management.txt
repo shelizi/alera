@@ -60,6 +60,7 @@ sendRoomMessageNow	messageId	-	-	Control,Review
 sessionHistory	managementSessionId,beforeSequence,afterSequence,limit	session	-	ReadOnly,Control,Review
 sessionStatus	managementSessionId	session	-	ReadOnly,Control,Review
 sessions	includeArchived	-	-	ReadOnly,Control,Review
+setBotDiskSpaceThresholds	thresholds	-	-	Control,Review
 setBotDispatchOrder	order,leadOrder	-	-	Control,Review
 setBotQuotaAutoResume	enabled	-	-	Control,Review
 setBotQuotaHandover	mode,afterMinutes	-	-	Control,Review

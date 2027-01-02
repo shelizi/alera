@@ -593,6 +593,14 @@ pub(super) const REQUESTS: &[Request] = &[
     .needs("mobileManagementRoomsV1")
     .on_desktop(),
     management(
+        "mobile.management.setBotDiskSpaceThresholds",
+        MOBILE,
+        Control,
+        &["thresholds"],
+    )
+    .needs("mobileManagementRoomsV1")
+    .on_desktop(),
+    management(
         "mobile.management.setBotReportFormat",
         MOBILE,
         Control,

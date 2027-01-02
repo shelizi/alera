@@ -73,6 +73,7 @@ sendRoomMessageNow	managementAgent.sendRoomMessageNow	15000	messageId	-
 sessionHistory	managementAgent.sessionHistory	15000	managementSessionId,beforeSequence,afterSequence,limit	managementSessionId
 sessionStatus	managementAgent.sessionStatus	15000	managementSessionId	managementSessionId
 sessions	managementAgent.sessions	15000	includeArchived	-
+setBotDiskSpaceThresholds	managementAgent.setBotDiskSpaceThresholds	15000	thresholds	-
 setBotDispatchOrder	managementAgent.setBotDispatchOrder	15000	order,leadOrder	-
 setBotQuotaAutoResume	managementAgent.setBotQuotaAutoResume	15000	enabled	-
 setBotQuotaHandover	managementAgent.setBotQuotaHandover	15000	mode,afterMinutes	-

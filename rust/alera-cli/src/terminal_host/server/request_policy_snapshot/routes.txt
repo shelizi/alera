@@ -210,6 +210,7 @@ managementAgent.sendRoomMessageNow	local	Core	Available	None	-
 managementAgent.sessionHistory	local	Core	Available	None	-
 managementAgent.sessionStatus	local	Core	Available	None	-
 managementAgent.sessions	local	Core	Available	None	-
+managementAgent.setBotDiskSpaceThresholds	local	Core	Available	None	-
 managementAgent.setBotDispatchOrder	local	Core	Available	None	-
 managementAgent.setBotQuotaAutoResume	local	Core	Available	None	-
 managementAgent.setBotQuotaHandover	local	Core	Available	None	-
@@ -336,6 +337,7 @@ mobile.management.sendRoomMessageNow	phone	Core	Conflicts	None	-
 mobile.management.sessionHistory	phone	Core	Available	None	-
 mobile.management.sessionStatus	phone	Core	Available	None	-
 mobile.management.sessions	phone	Core	Available	None	-
+mobile.management.setBotDiskSpaceThresholds	phone	Core	Available	None	-
 mobile.management.setBotDispatchOrder	phone	Core	Available	None	-
 mobile.management.setBotQuotaAutoResume	phone	Core	Available	None	-
 mobile.management.setBotQuotaHandover	phone	Core	Available	None	-

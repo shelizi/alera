@@ -148,6 +148,10 @@ extension ManagementCacheRequests on ManagementAgentClient {
         if (afterMinutes != null) 'afterMinutes': afterMinutes,
       });
 
+  /// Per-drive disk space reminder thresholds in GB.
+  Future<void> setBotDiskSpaceThresholds(Map<String, int> thresholds) =>
+      request('setBotDiskSpaceThresholds', {'thresholds': thresholds});
+
   Future<void> setLeadOrder(List<ManagementDispatchOrderEntry> order) =>
       request('setBotDispatchOrder', {
         'leadOrder': [for (final entry in order) entry.toJson()],

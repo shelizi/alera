@@ -2129,4 +2129,50 @@ void main() {
     ]);
     await close(tester);
   });
+
+  testWidgets('disk space thresholds can be added and saved per drive', (
+    tester,
+  ) async {
+    final saved = <Object?>[];
+    final rooms = Rooms()
+      ..lead = bot
+      ..leadSettings = {
+        'id': bot,
+        'name': 'Scout',
+        'instructions': 'Be brief.',
+        'provider': 'claude',
+        'asksFirst': false,
+      }
+      ..extra = {
+        'features': ['diskSpaceThresholds'],
+        'diskSpaceThresholds': {'D:': 20},
+      };
+    rooms.host.answers['setBotDiskSpaceThresholds'] = (request) {
+      saved.add(request['thresholds']);
+      rooms.extra = {
+        ...rooms.extra,
+        'diskSpaceThresholds': request['thresholds'],
+      };
+      return {'saved': true, 'thresholds': request['thresholds']};
+    };
+    await openRoom(tester, rooms);
+    await tester.tap(find.byKey(leadButton));
+    await tester.pumpAndSettle();
+    await tapSeen(tester, find.byKey(const Key('management-disk-add')));
+    await tester.enterText(
+      find.byKey(const Key('management-disk-drive-1')),
+      'c',
+    );
+    await tester.enterText(
+      find.byKey(const Key('management-disk-limit-1')),
+      '10',
+    );
+    await tester.pumpAndSettle();
+    await tapSeen(tester, find.byKey(saveButton));
+    await settle(tester);
+    expect(saved, [
+      {'C:': 10, 'D:': 20},
+    ]);
+    await close(tester);
+  });
 }
