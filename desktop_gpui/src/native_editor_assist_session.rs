@@ -5,7 +5,8 @@ use alera_gpui_desktop::editor_assist::editor_assist_ask;
 use alera_gpui_desktop::editor_assist_hunks::EditProposal;
 use alera_gpui_desktop::editor_assist_queue::{AssistOutcome, AssistQueue};
 use alera_gpui_desktop::editor_assist_run::{
-    run_assist, start_over, AssistAnswer, AssistChoice, AssistFailure, AssistJob, AssistProgress,
+    run_assist, start_over, warm_assist, AssistAnswer, AssistChoice, AssistFailure, AssistJob,
+    AssistProgress, WarmJob,
 };
 
 pub(super) struct AssistRequest {
@@ -50,6 +51,10 @@ pub(crate) struct AssistSession {
     pub(crate) missing_model: Option<String>,
     pub(crate) models: Vec<(String, String)>,
     pub(crate) model: Option<String>,
+    /// Those of `models` that cost nothing.
+    pub(crate) free: Vec<String>,
+    /// The user went on in the chat, so only a request takes it back.
+    pub(super) released: bool,
     /// Earlier requests, newest last.
     pub(crate) asked: Vec<String>,
     pub(crate) since: Instant,
@@ -79,7 +84,10 @@ impl AssistSession {
                 })
                 .await;
             let _ = session.update(cx, |session, cx| match result {
-                Ok(_) => cx.defer(open),
+                Ok(_) => {
+                    session.released = true;
+                    cx.defer(open)
+                }
                 Err(error) => {
                     session.error = Some(error.to_string());
                     cx.notify();
@@ -149,6 +157,7 @@ impl AssistSession {
                         session.missing_model = None;
                         session.model = None;
                         session.models.clear();
+                        session.free.clear();
                     }
                     Err(error) => session.error = Some(error.to_string()),
                 }
@@ -160,7 +169,61 @@ impl AssistSession {
         .detach();
     }
 
+    /// Opens the conversation when a box opens.
+    pub(super) fn warm(&mut self, file: Option<String>, cx: &mut Context<Self>) {
+        if self.busy() || self.released {
+            return;
+        }
+        let (events, received) = async_channel::unbounded();
+        let (relay, bridge, memory) =
+            (self.relay.clone(), self.bridge.clone(), self.memory.clone());
+        let (workspace_id, title) = (self.workspace_id.clone(), self.title.clone());
+        let seen = memory.requests();
+        std::thread::spawn(move || {
+            let (choice, _) = configured_choice(&bridge, None);
+            let job = WarmJob {
+                workspace_id,
+                title,
+                file,
+                choice,
+                seen,
+            };
+            warm_assist(
+                &|method, payload| relay.request(method, payload),
+                job,
+                &memory,
+                &|progress| {
+                    let _ = events.send_blocking(progress);
+                },
+            );
+        });
+        cx.spawn(async move |session, cx| {
+            while let Ok(progress) = received.recv().await {
+                let told = session.update(cx, |session, cx| {
+                    match progress {
+                        AssistProgress::Conversation(id) => session.conversation = Some(id),
+                        AssistProgress::Models {
+                            offered,
+                            current,
+                            free,
+                            ..
+                        } => {
+                            (session.models, session.free) = (offered, free);
+                            session.model = Some(current);
+                        }
+                    }
+                    cx.notify();
+                });
+                if told.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn ask(&mut self, request: AssistRequest, cx: &mut Context<Self>) {
+        self.released = false;
         self.asked.retain(|words| *words != request.words);
         self.asked.push(request.words.clone());
         let tab_id = request.tab_id.clone();
@@ -248,14 +311,18 @@ impl AssistSession {
                 offered,
                 current,
                 missing,
+                free,
             }) => {
+                self.free = free;
                 self.models = offered;
                 self.model = Some(current);
                 self.missing_model = missing;
             }
             Event::Done(result) => {
+                let mut problem = None;
                 let outcome = match result {
                     Ok(answer) if !cancelled => {
+                        problem = answer.problem;
                         match answer.proposal.zip(edit_id) {
                             Some((proposal, edit_id)) => self
                                 .proposals
@@ -275,7 +342,11 @@ impl AssistSession {
                     _ => AssistOutcome::Stopped,
                 };
                 self.running = None;
-                if self.queue.finish(tab_id, outcome) {
+                let archive = self.queue.finish(tab_id, outcome);
+                if problem.is_some() {
+                    self.error = problem;
+                }
+                if archive {
                     self.archive(cx);
                 } else {
                     self.start_next(cx);

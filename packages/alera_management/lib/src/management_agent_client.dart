@@ -255,11 +255,13 @@ class ManagementAgentClient {
     String id, {
     String? workspaceId,
     String? file,
+    String? model,
     bool release = false,
   }) => request('editorAssistant', {
     'managementSessionId': id,
     'workspaceId': ?workspaceId,
     'file': ?file,
+    'model': ?model,
     if (release) 'release': true,
   });
   Future<ManagementJson> status(String id) =>

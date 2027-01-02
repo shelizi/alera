@@ -64,6 +64,11 @@ const managementStrings = <String, List<String>>{
     '这项工作是组长派到另一台电脑的，请在电脑上操作。',
     'リードが別のコンピューターに出した作業です。コンピューターで操作してください。',
   ],
+  'A message can go to 10 Bots at most.': [
+    '一則訊息最多傳給 10 個 Bot。',
+    '一条消息最多发给 10 个 Bot。',
+    'メッセージは最大 10 個の Bot に送れます。',
+  ],
   'A message can go to at most 10 Bots.': [
     '一則訊息最多發給 10 個 Bot。',
     '一条消息最多发给 10 个 Bot。',
@@ -83,6 +88,11 @@ const managementStrings = <String, List<String>>{
     '訊息沒有送到 {agent}：{title}',
     '消息没有送到 {agent}：{title}',
     '{agent} にメッセージが届きませんでした：{title}',
+  ],
+  'A message to a worker can have 4096 bytes.': [
+    '給 Worker 的訊息最多 4096 位元組。',
+    '给 Worker 的消息最多 4096 字节。',
+    'Worker へのメッセージは 4096 バイトまでです。',
   ],
   'A message to another computer cannot be taken back once it left.': [
     '送出的訊息無法從另一台電腦收回。',
@@ -105,6 +115,7 @@ const managementStrings = <String, List<String>>{
         '现在还不能换新对话：组长正在工作、等待批准，或还有未处理的回报与未送达的消息。',
         'まだ新しい会話に移れません。リーダーが作業中か承認待ち、または未処理の報告や未達のメッセージがあります。',
       ],
+  'A note is for nobody.': ['備註不指定收件對象。', '备注不指定接收者。', 'メモには宛先がありません。'],
   'A report that an open todo waits for is handed over at once.': [
     '待辦正在等的回報會立刻交給組長。',
     '待办正在等的回报会立刻交给组长。',
@@ -222,6 +233,11 @@ const managementStrings = <String, List<String>>{
   'Agent': ['Agent', '代理', 'エージェント'],
   'Agent Default': ['Agent 預設值', '代理默认', 'Agent の既定'],
   'Agent Report Format': ['Agent 回報格式', 'Agent 回报格式', 'Agent の報告形式'],
+  'Agent availability could not be checked.': [
+    '無法確認 Agent 是否可用。',
+    '无法确认 Agent 是否可用。',
+    'Agent が利用できるか確認できませんでした。',
+  ],
   'Agent did not become ready; draft retained.': [
     'Agent 未就緒，草稿已保留。',
     '代理未就绪，草稿已保留。',
@@ -338,6 +354,11 @@ const managementStrings = <String, List<String>>{
         '另一台电脑的 Alera 还不能指定模型或思考程度。请在那边更新，或不要指定。',
         '相手のコンピューターの Alera はまだモデルや思考レベルを指定できません。そちらで更新するか、指定しないでください。',
       ],
+  'Alera on the other computer cannot send files back yet. Update it there.': [
+    '另一台電腦的 Alera 還不能回傳檔案，請在那台更新。',
+    '另一台电脑的 Alera 还不能回传文件，请在那台更新。',
+    '別のコンピューターの Alera はまだファイルを返送できません。そちらで更新してください。',
+  ],
   'Alera on {name} cannot send files back yet. Update it there, then try again.':
       [
         '{name} 的 Alera 還不能傳回檔案。請在那台更新後重試。',
@@ -372,6 +393,12 @@ const managementStrings = <String, List<String>>{
     'Host 版本较旧，只能在电脑上关闭 Agent。',
     'Host が古いため、Agent はパソコンでのみ閉じられます。',
   ],
+  'An Agent shows this question in its Terminal and waits for it, so it cannot be withdrawn. Only the user answers it.':
+      [
+        '有 Agent 在終端機顯示這個問題並等待回答，因此不能撤回，只能由使用者回答。',
+        '有 Agent 在终端显示这个问题并等待回答，因此不能撤回，只能由用户回答。',
+        'Agent がターミナルでこの質問の回答を待っているため、取り下げられません。回答できるのはユーザーだけです。',
+      ],
   'An Agent you add tells the chat when it finishes, asks or stops. It stays added when its conversation is resumed.':
       [
         '納入的 Agent 做完、提問或停止時，會回報到聊天室。之後重新開啟同一個對話，仍然保持納入。',
@@ -503,6 +530,11 @@ const managementStrings = <String, List<String>>{
   'Assignment not found': ['找不到這項工作。', '找不到这项工作。', 'この作業が見つかりません。'],
   'Attach Anyway': ['仍要附上', '仍要附加', 'それでも添付'],
   'Attach Files': ['附加檔案', '附加文件', 'ファイルを添付'],
+  'Attachments could not be read.': [
+    '無法讀取附件。',
+    '无法读取附件。',
+    '添付ファイルを読み込めませんでした。',
+  ],
   'Auto': ['自動', '自动', '自動'],
   'Auto-Resume After Quota Reset': [
     '額度恢復後自動繼續工作',
@@ -566,6 +598,12 @@ const managementStrings = <String, List<String>>{
     '已取消建立 Bot「{name}」。',
     '已取消创建 Bot“{name}”。',
     'Bot「{name}」の作成を取り消しました。',
+  ],
+  'Bot not found': ['找不到 Bot', '找不到 Bot', 'Bot が見つかりません'],
+  'Bot preview not found.': [
+    '找不到 Bot 預覽。',
+    '找不到 Bot 预览。',
+    'Bot プレビューが見つかりません。',
   ],
   'Bots': ['Bots', 'Bots', 'Bots'],
   'Browse Templates': ['瀏覽範本', '浏览模板', 'テンプレートを見る'],
@@ -962,6 +1000,12 @@ const managementStrings = <String, List<String>>{
     '详细信息与本轮工具调用匹配。',
     '詳細はこのターンのツール呼び出しと一致しています。',
   ],
+  'Devin could not be held in Ask mode without tools, so the editor assistant stopped. Nothing was written. Try again, or continue in chat.':
+      [
+        '無法讓 Devin 維持在沒有工具的 Ask 模式，編輯助手已停止。沒有寫入任何內容。請再試一次，或改用聊天繼續。',
+        '无法让 Devin 保持在没有工具的 Ask 模式，编辑助手已停止。没有写入任何内容。请重试，或改用聊天继续。',
+        'Devin をツールなしの Ask モードに保てなかったため、エディターアシスタントを停止しました。何も書き込まれていません。もう一度試すか、チャットで続けてください。',
+      ],
   'Diagram': ['圖表', '图表', '図'],
   'Did Not Start': ['未能啟動', '未能启动', '起動失敗'],
   'Disabled': ['停用', '禁用', '無効'],
@@ -1400,6 +1444,11 @@ const managementStrings = <String, List<String>>{
     '快取時間不明，依你的設定執行。',
     '缓存时间不明，按你的设置执行。',
     'キャッシュ時間は不明です。設定に従います。',
+  ],
+  'Its files are still on their way from the other computer.': [
+    '它的檔案仍在從另一台電腦傳送中。',
+    '它的文件仍在从另一台电脑传送中。',
+    'ファイルはまだ別のコンピューターから転送中です。',
   ],
   'Its worktree has {count} changes that are not committed.': [
     '它的 Worktree 有 {count} 項修改還沒提交。',
@@ -1908,12 +1957,28 @@ const managementStrings = <String, List<String>>{
   ],
   'On pace': ['進度正常', '进度正常', 'ペースは正常です'],
   'Once': ['一次', '一次', '1 回'],
+  'Only Bots can get a message together.': [
+    '只有 Bot 可以一起收到同一則訊息。',
+    '只有 Bot 可以一起收到同一条消息。',
+    '同じメッセージをまとめて受け取れるのは Bot だけです。',
+  ],
   'Only Dispatch Listed Agents': [
     '只派清單裡的 Agent',
     '只派给名单里的 Agent',
     '一覧にある Agent のみに割り当てる',
   ],
   'Only Mark': ['只標示', '仅标记', '表示のみ'],
+  'Only a worker can be interrupted.': [
+    '只有 Worker 可以中斷。',
+    '只有 Worker 可以中断。',
+    '中断できるのは Worker だけです。',
+  ],
+  'Only an Agent in a Terminal can be interrupted. The Bot gets the message by itself.':
+      [
+        '只有終端機中的 Agent 可以中斷，Bot 會自行收到訊息。',
+        '只有终端中的 Agent 可以中断，Bot 会自行收到消息。',
+        '中断できるのはターミナルの Agent だけです。Bot にはそのままメッセージが届きます。',
+      ],
   'Only one-time decisions are available.': [
     '僅允許一次性決定。',
     '仅允许一次性决定。',
@@ -1929,6 +1994,11 @@ const managementStrings = <String, List<String>>{
     '只显示这个文件的前面部分。',
     'このファイルの先頭部分だけを表示しています。',
   ],
+  'Only the lead can withdraw what others asked.': [
+    '只有 Lead 可以撤回其他人提出的問題。',
+    '只有 Lead 可以撤回其他人提出的问题。',
+    '他の人の質問を取り下げられるのは Lead だけです。',
+  ],
   'Only the other computer can send this again.': [
     '只有另一台電腦可以重新傳送這則訊息。',
     '只有另一台电脑可以重新发送这条消息。',
@@ -1938,6 +2008,11 @@ const managementStrings = <String, List<String>>{
     '只有已回報的工作可以驗收。',
     '只有已汇报的工作可以验收。',
     '報告済みの作業だけ受け入れできます。',
+  ],
+  'Only your own message to an Agent can be taken back.': [
+    '只能收回自己傳給 Agent 的訊息。',
+    '只能撤回自己发给 Agent 的消息。',
+    '取り消せるのは自分が Agent に送ったメッセージだけです。',
   ],
   'Open': ['開啟', '打开', '開く'],
   'Open Agent': ['開啟 Agent', '打开 Agent', 'エージェントを開く'],
@@ -2085,7 +2160,17 @@ const managementStrings = <String, List<String>>{
     '先前消息结果未知，请确认后再重试。',
     '前回の送信結果が不明です。確認してから再試行してください。',
   ],
+  'Private cloud is disabled. Explicitly enable your own server first.': [
+    '私有雲已停用。請先自行啟用你的伺服器。',
+    '私有云已停用。请先自行启用你的服务器。',
+    'プライベートクラウドは無効です。先にご自身のサーバーを有効にしてください。',
+  ],
   'Problem': ['問題', '问题', '問題'],
+  'Profile not allowed.': [
+    '不允許使用這個 Profile。',
+    '不允许使用这个 Profile。',
+    'この Profile は許可されていません。',
+  ],
   'Progress, Not the Result': [
     '進行中的進度，不是回報',
     '进行中的进度，不是汇报',
@@ -2116,6 +2201,7 @@ const managementStrings = <String, List<String>>{
     '用途／指令：{value}',
     '目的／指示：{value}',
   ],
+  'Question not found': ['找不到問題', '找不到问题', '質問が見つかりません'],
   'Question or Approval': ['提問或核准', '提问或批准', '質問または承認'],
   'Question {number}': ['第 {number} 題', '第 {number} 题', '質問 {number}'],
   'Question {number} of {total}': [
@@ -2522,6 +2608,11 @@ const managementStrings = <String, List<String>>{
   'Show one project only': ['只顯示一個專案的訊息', '只显示一个项目的消息', '1 つのプロジェクトだけを表示'],
   'Show work': ['顯示過程', '显示过程', '作業内容を表示'],
   'Show {count} More': ['再顯示 {count} 個', '再显示 {count} 个', 'さらに {count} 件を表示'],
+  'Sign in to Alera first.': [
+    '請先登入 Alera。',
+    '请先登录 Alera。',
+    '先に Alera にサインインしてください。',
+  ],
   'Sign in to Alera to reach the other computer.': [
     '登入 Alera 才能連到另一台電腦。',
     '登录 Alera 才能连接另一台电脑。',
@@ -2793,6 +2884,16 @@ const managementStrings = <String, List<String>>{
     'Agent 没有及时响应。请再试一次。',
     'Agent から時間内に応答がありませんでした。もう一度お試しください。',
   ],
+  'The Agent does not offer this choice.': [
+    'Agent 沒有提供這個選項。',
+    'Agent 没有提供这个选项。',
+    'Agent はこの選択肢を提供していません。',
+  ],
+  'The Agent has finished, so it cannot be asked any more.': [
+    'Agent 已結束，無法再向它提出要求。',
+    'Agent 已结束，无法再向它提出请求。',
+    'Agent は終了したため、もう依頼できません。',
+  ],
   'The Agent has not read the messages before this one yet.': [
     'Agent 還沒讀完前面的訊息，讀了就會送出這一則。',
     'Agent 还没读完前面的消息，读了就会发送这一条。',
@@ -2894,6 +2995,12 @@ const managementStrings = <String, List<String>>{
     'Agent 正在问别的问题，请查看终端。',
     'Agent が別の質問を表示しています。ターミナルを確認してください。',
   ],
+  'The Agent still shows this question in its Terminal. Answer it there or here.':
+      [
+        'Agent 的終端機仍顯示這個問題，請在那裡或這裡回答。',
+        'Agent 的终端仍显示这个问题，请在那里或这里回答。',
+        'Agent のターミナルにこの質問が表示されています。そちらかここで答えてください。',
+      ],
   'The Agent stopped before it finished.': [
     'Agent 在完成前停止了。',
     'Agent 在完成前停止了。',
@@ -2909,6 +3016,11 @@ const managementStrings = <String, List<String>>{
     'Agent 正在等你回答，之后才会发送这条消息。',
     'エージェントが回答を待っています。メッセージはその後に送信されます。',
   ],
+  'The Agent was already asked to ignore this message.': [
+    '已經請 Agent 忽略這則訊息。',
+    '已经请 Agent 忽略这条消息。',
+    'このメッセージを無視するよう Agent に依頼済みです。',
+  ],
   'The Agent working on it there is stopped.': [
     '那台電腦上正在做這項工作的 Agent 會停止。',
     '那台电脑上正在做这项工作的 Agent 会停止。',
@@ -2923,6 +3035,16 @@ const managementStrings = <String, List<String>>{
     'Agent 又在處理這件事。請等它下次回報後再標記完成。',
     'Agent 又在处理这件事。请等它下次回报后再标记完成。',
     'Agent がこの作業を再開しました。次の報告の後に完了にしてください。',
+  ],
+  'The Agent\'s model is no longer available. Nothing was created.': [
+    'Agent 的模型已無法使用，沒有建立任何項目。',
+    'Agent 的模型已无法使用，没有创建任何内容。',
+    'Agent のモデルが利用できないため、何も作成していません。',
+  ],
+  'The Agent\'s thinking level is no longer available. Nothing was created.': [
+    'Agent 的思考層級已無法使用，沒有建立任何項目。',
+    'Agent 的思考级别已无法使用，没有创建任何内容。',
+    'Agent の思考レベルが利用できないため、何も作成していません。',
   ],
   'The Agents could not be loaded. Try again.': [
     '無法載入 Agent 清單，請再試一次。',
@@ -2995,6 +3117,11 @@ const managementStrings = <String, List<String>>{
     'ターミナルがキー入力を受け付けませんでした。',
   ],
   'The Terminal is in use.': ['終端機正在使用中。', '终端正在使用中。', 'ターミナルは使用中です。'],
+  'The Terminal of the Agent did not open.': [
+    'Agent 的終端機沒有開啟。',
+    'Agent 的终端没有打开。',
+    'Agent のターミナルが開きませんでした。',
+  ],
   'The Terminal of this Agent was moved to another worktree.': [
     '這個 Agent 的終端機已移到另一個 Worktree。',
     '这个 Agent 的终端已移到另一个工作树。',
@@ -3010,6 +3137,12 @@ const managementStrings = <String, List<String>>{
     '使用中的会话会自动创建检查点。',
     '使用中のセッションは自動的にチェックポイントが作成されます。',
   ],
+  'The answer could not be read as a change, so nothing is proposed. Ask again.':
+      [
+        '無法把回覆讀成修改，因此沒有任何提案。請再問一次。',
+        '无法把回复读成修改，因此没有任何提案。请再问一次。',
+        '回答を変更として読み取れなかったため、提案はありません。もう一度依頼してください。',
+      ],
   'The answer could not be sent. The question may be closed.': [
     '無法送出回答，這個問題可能已結束。',
     '无法发送回答，这个问题可能已结束。',
@@ -3042,6 +3175,11 @@ const managementStrings = <String, List<String>>{
         'このチャットは Bot に表示されなくなります。この Bot 用に作られたものはアーカイブされます。',
       ],
   'The chat stayed busy.': ['聊天一直在忙。', '聊天一直在忙。', 'チャットが使用中のままでした。'],
+  'The choice could not be saved.': [
+    '無法儲存這個選擇。',
+    '无法保存这个选择。',
+    '選択を保存できませんでした。',
+  ],
   'The computer cannot draw diagrams right now.': [
     '電腦目前無法繪製圖表。',
     '电脑目前无法绘制图表。',
@@ -3105,11 +3243,22 @@ const managementStrings = <String, List<String>>{
     '无法加载差异。',
     '差分を読み込めませんでした。',
   ],
-  'The editor assistant can only limit Claude Code itself, with Alera\'s tools on. Update Claude Code, or continue in chat.':
+  'The editor assistant keeps Devin in Ask mode.': [
+    '編輯助手會讓 Devin 固定在 Ask 模式。',
+    '编辑助手会让 Devin 固定在 Ask 模式。',
+    'エディターアシスタントは Devin を Ask モードに固定します。',
+  ],
+  'The editor assistant works with Claude Code itself, with Alera\'s tools on, or with Devin. Update Claude Code, choose Devin, or continue in chat.':
       [
-        '編輯助手只能在開啟 Alera 工具時限制 Claude Code 本身。請更新 Claude Code，或改用聊天繼續。',
-        '编辑助手只能在开启 Alera 工具时限制 Claude Code 本身。请更新 Claude Code，或改用聊天继续。',
-        'エディターアシスタントが制限できるのは、Alera のツールを有効にした Claude Code 本体だけです。Claude Code を更新するか、チャットで続けてください。',
+        '編輯助手可用開啟 Alera 工具的 Claude Code 本身，或使用 Devin。請更新 Claude Code、選擇 Devin，或改用聊天繼續。',
+        '编辑助手可用开启 Alera 工具的 Claude Code 本身，或使用 Devin。请更新 Claude Code、选择 Devin，或改用聊天继续。',
+        'エディターアシスタントは、Alera のツールを有効にした Claude Code 本体、または Devin で使えます。Claude Code を更新するか、Devin を選ぶか、チャットで続けてください。',
+      ],
+  'The editor assistant works with Claude Code or Devin. Choose one of them for it.':
+      [
+        '編輯助手可用 Claude Code 或 Devin。請為它選擇其中一個。',
+        '编辑助手可用 Claude Code 或 Devin。请为它选择其中一个。',
+        'エディターアシスタントは Claude Code か Devin で使えます。どちらかを選んでください。',
       ],
   'The file changed on the other computer. Refresh the list.': [
     '另一台電腦上的檔案已變更。請重新整理清單。',
@@ -3288,6 +3437,11 @@ const managementStrings = <String, List<String>>{
     '訊息加上附件路徑超過 4096 位元組。',
     '消息加上附件路径超过 4096 字节。',
     'メッセージと添付のパスが 4096 バイトを超えています。',
+  ],
+  'The message cannot be sent now.': [
+    '目前無法傳送訊息。',
+    '目前无法发送消息。',
+    '今はメッセージを送信できません。',
   ],
   'The message could not be loaded. Try again.': [
     '無法載入這則訊息，請再試一次。',
@@ -3564,6 +3718,11 @@ const managementStrings = <String, List<String>>{
     '另一台电脑没有列出任何模型，工作会照那边的设置开始。',
     '相手のコンピューターはモデルを一覧にしていません。作業はあちらの設定で始まります。',
   ],
+  'The other computer may not give this work out any more.': [
+    '另一台電腦已不能再派出這項工作。',
+    '另一台电脑已不能再派出这项工作。',
+    '別のコンピューターはこの作業を依頼できなくなりました。',
+  ],
   'The other computer needs a newer Alera.': [
     '另一台電腦需要更新 Alera。',
     '另一台电脑需要更新 Alera。',
@@ -3614,6 +3773,12 @@ const managementStrings = <String, List<String>>{
     '无法显示这张图片。',
     '画像を表示できませんでした。',
   ],
+  'The proposed change does not fit the file, so nothing is proposed. Ask again.':
+      [
+        '提出的修改與檔案對不上，因此沒有任何提案。請再問一次。',
+        '提出的修改与文件对不上，因此没有任何提案。请再问一次。',
+        '提案された変更がファイルに合わないため、提案はありません。もう一度依頼してください。',
+      ],
   'The provider has probably dropped this conversation from its cache.': [
     '廠商的快取大概已經沒有這個對話了。',
     '厂商的缓存大概已经没有这个对话了。',
@@ -3701,12 +3866,28 @@ const managementStrings = <String, List<String>>{
     '搜索失败，请重试。',
     '検索できませんでした。もう一度お試しください。',
   ],
+  'The selected Agent is no longer available on this computer.': [
+    '選取的 Agent 在這台電腦上已無法使用。',
+    '所选 Agent 在这台电脑上已无法使用。',
+    '選択した Agent はこのコンピューターで利用できなくなりました。',
+  ],
+  'The selected Agent is no longer valid.': [
+    '選取的 Agent 已失效。',
+    '所选 Agent 已失效。',
+    '選択した Agent は無効になりました。',
+  ],
   'The server cannot be reached.': ['無法連到伺服器。', '无法连接服务器。', 'サーバーに接続できません。'],
   'The server needs an update for this.': [
     '伺服器需要更新才能使用這項功能。',
     '服务器需要更新才能使用这项功能。',
     'この機能を使うにはサーバーの更新が必要です。',
   ],
+  'The server was changed or turned off, so it is not known whether this arrived.':
+      [
+        '伺服器已更換或停用，無法得知這項內容是否送達。',
+        '服务器已更换或停用，无法得知这项内容是否送达。',
+        'サーバーが変更または無効化されたため、届いたかどうかは分かりません。',
+      ],
   'The setting could not be changed. Try again.': [
     '無法變更設定，請再試一次。',
     '无法更改设置，请重试。',
@@ -3887,6 +4068,12 @@ const managementStrings = <String, List<String>>{
     '这个 Agent 无法重新打开。',
     'この Agent は再び開けません。',
   ],
+  'This Agent cannot receive work from another computer as terminal input, so it was not started.':
+      [
+        '這個 Agent 無法以終端機輸入接收其他電腦派來的工作，因此未啟動。',
+        '这个 Agent 无法以终端输入接收其他电脑派来的工作，因此未启动。',
+        'この Agent は別のコンピューターの作業をターミナル入力で受け取れないため、開始しませんでした。',
+      ],
   'This Agent did not start, so there is no conversation to go on with.': [
     '這個 Agent 沒有啟動，所以沒有可以接續的對話。',
     '这个 Agent 没有启动，所以没有可以接续的对话。',
@@ -3951,6 +4138,11 @@ const managementStrings = <String, List<String>>{
     '这个 Bot 没有可以继续的对话。',
     'この Bot には続行できるチャットがありません。',
   ],
+  'This Bot is no longer available.': [
+    '這個 Bot 已無法使用。',
+    '这个 Bot 已无法使用。',
+    'この Bot は利用できなくなりました。',
+  ],
   'This Bot is paused after several workers failed in a row.': [
     '連續多個 worker 失敗，這個 Bot 已暫停派工。',
     '连续多个 worker 失败，这个 Bot 已暂停派工。',
@@ -3962,6 +4154,11 @@ const managementStrings = <String, List<String>>{
         '这个 Bot 在更新时失去了 Alera 工具。空闲时会重新启动它的程序，并继续原来的对话。',
         'この Bot は更新中に Alera のツールを失いました。待機状態になるとプログラムを再起動し、同じ会話を続けます。',
       ],
+  'This Bot preview needs the confirmation control in a supported app.': [
+    '這個 Bot 預覽需要在支援的 App 中使用確認按鈕。',
+    '这个 Bot 预览需要在支持的应用中使用确认按钮。',
+    'この Bot プレビューは対応アプリの確認ボタンが必要です。',
+  ],
   'This Bot reached its limit of automatic turns for today.': [
     '這個 Bot 今天的自動回合數已達上限。',
     '这个 Bot 今天的自动回合数已达上限。',
@@ -4006,6 +4203,16 @@ const managementStrings = <String, List<String>>{
     '这个 Host 一次只能发给一个 Bot。请分开发给每个 Bot。',
     'この Host は一度に 1 つの Bot にしか送れません。Bot ごとに送ってください。',
   ],
+  'This Terminal has not reported an Agent, so it is not closed.': [
+    '這個終端機沒有回報 Agent，因此未關閉。',
+    '这个终端没有汇报 Agent，因此未关闭。',
+    'このターミナルは Agent を報告していないため、閉じていません。',
+  ],
+  'This Terminal is not running there.': [
+    '那裡沒有正在執行的這個終端機。',
+    '那里没有正在运行的这个终端。',
+    'このターミナルはそこでは実行されていません。',
+  ],
   'This Terminal was moved from another worktree. Close its tab instead.': [
     '這個終端機是從別的 Worktree 移過來的，請改為關閉它的分頁。',
     '这个终端是从别的工作树移过来的，请改为关闭它的标签页。',
@@ -4039,6 +4246,11 @@ const managementStrings = <String, List<String>>{
         '这里无法对这项工作做这个操作，请更新另一台电脑的 Alera。',
         'ここからは操作できません。別のコンピューターの Alera を更新してください。',
       ],
+  'This card sends words to an Agent. Use its send button in a current app.': [
+    '這張卡片會傳送文字給 Agent，請用新版 App 的傳送按鈕。',
+    '这张卡片会向 Agent 发送文字，请用新版应用的发送按钮。',
+    'このカードは Agent に文章を送ります。最新アプリの送信ボタンを使ってください。',
+  ],
   'This chat has not started yet.': [
     '這個聊天還沒開始。',
     '这个对话尚未开始。',
@@ -4089,6 +4301,11 @@ const managementStrings = <String, List<String>>{
         '这台电脑已不再与另一台连接。请重新连接，以继续跟踪这项工作。',
         'このコンピューターは相手と接続されていません。この作業を追跡するには、もう一度接続してください。',
       ],
+  'This computer is not in the list.': [
+    '清單中沒有這台電腦。',
+    '列表中没有这台电脑。',
+    'このコンピューターは一覧にありません。',
+  ],
   'This conversation is already open in another tab.': [
     '這段對話已在另一個分頁開啟。',
     '这段对话已在另一个标签页打开。',
@@ -4108,6 +4325,11 @@ const managementStrings = <String, List<String>>{
     '這張圖太大，無法繪製。',
     '这张图太大，无法绘制。',
     'この図は大きすぎて描画できません。',
+  ],
+  'This difference is no longer kept.': [
+    '這份差異已不再保留。',
+    '这份差异已不再保留。',
+    'この差分は保持されていません。',
   ],
   'This file can run as a program, so it is not opened here. It can be found on the computer of this chat.':
       [
@@ -4160,6 +4382,11 @@ const managementStrings = <String, List<String>>{
     '这条消息已经发送。',
     'このメッセージはすでに送信されました。',
   ],
+  'This message never arrived, so there is nothing to take back.': [
+    '這則訊息沒有送達，因此沒有可收回的內容。',
+    '这条消息没有送达，因此没有可撤回的内容。',
+    'このメッセージは届いていないため、取り消すものがありません。',
+  ],
   'This message no longer exists. It was deleted or is too old to be kept.': [
     '這則訊息已不存在，可能已刪除，或因太舊而清除。',
     '这条消息已不存在，可能已删除，或因太旧而被清除。',
@@ -4181,6 +4408,11 @@ const managementStrings = <String, List<String>>{
         '此手机只能查看。如需更改，请在桌面版 Management Agent 设置中允许控制。',
         'このスマートフォンは閲覧のみです。変更するには、デスクトップ版の Management Agent 設定で操作を許可してください。',
       ],
+  'This question has fixed choices.': [
+    '這個問題只能從固定選項中選。',
+    '这个问题只能从固定选项中选择。',
+    'この質問は決まった選択肢から選びます。',
+  ],
   'This question is closed.': ['這個問題已結束。', '这个问题已结束。', 'この質問は終了しました。'],
   'This question was handled in the Terminal. Your answer was not sent.': [
     '這個問題已在終端機處理，你的回答沒有送出。',
@@ -4238,6 +4470,11 @@ const managementStrings = <String, List<String>>{
     '這項工作已不再等待附件。',
     '这项工作已不再等待附件。',
     'この作業はもう添付ファイルを待っていません。',
+  ],
+  'This work was given to the Agent in the group chat, so it stays there.': [
+    '這項工作是在群組聊天派給 Agent 的，因此留在那裡。',
+    '这项工作是在群聊中派给 Agent 的，因此留在那里。',
+    'この作業はグループチャットで Agent に依頼されたため、そこに残ります。',
   ],
   'This work was stopped, so there is nothing to accept.': [
     '這件工作已停止，沒有可以驗收的結果。',
@@ -4444,6 +4681,11 @@ const managementStrings = <String, List<String>>{
   ],
   'View Changes': ['檢視變更', '查看更改', '変更を表示'],
   'View Report': ['查看回報', '查看汇报', '報告を表示'],
+  'Wait for the current response, or cancel it, before changing the model.': [
+    '請等目前的回應完成或取消後，再更換模型。',
+    '请等当前的回复完成或取消后，再更换模型。',
+    'モデルを変える前に、現在の応答を待つか中止してください。',
+  ],
   'Wait for the current response, or cancel it, before starting a new conversation.':
       [
         '請等目前的回覆完成或取消後，再開始新對話。',
@@ -4519,10 +4761,20 @@ const managementStrings = <String, List<String>>{
     '等待另一条给这个 agent 的消息输入完成。',
     'このエージェントへの別のメッセージの入力が終わるまで待機します。',
   ],
+  'Waits until the Bot has finished what it does now.': [
+    '等 Bot 完成目前的工作後再送出。',
+    '等 Bot 完成当前的工作后再发送。',
+    'Bot が現在の作業を終えるまで待ちます。',
+  ],
   'Waits until the change of the worktree is done.': [
     '等待 worktree 變更完成。',
     '等待 worktree 变更完成。',
     'worktree の変更が終わるまで待機します。',
+  ],
+  'Waits until the reopened Agent says that it is ready.': [
+    '等重新開啟的 Agent 回報就緒後再送出。',
+    '等重新打开的 Agent 汇报就绪后再发送。',
+    '開き直した Agent の準備完了を待ちます。',
   ],
   'Waits until the worker is free.': [
     '等待 worker 空閒。',
@@ -4644,6 +4896,11 @@ const managementStrings = <String, List<String>>{
     '{duration} 実行中',
   ],
   'Working…': ['工作中…', '工作中…', '作業中…'],
+  'Workspace not found in this project.': [
+    '這個專案中找不到 Workspace。',
+    '这个项目中找不到工作区。',
+    'このプロジェクトに Workspace が見つかりません。',
+  ],
   'Worktree: {value}': [
     'Worktree：{value}',
     'Worktree：{value}',
@@ -5173,240 +5430,5 @@ const managementStrings = <String, List<String>>{
     '{title} 等 {count} 項',
     '{title} 等 {count} 项',
     '{title} ほか（全 {count} 件）',
-  ],
-  'Sign in to Alera first.': [
-    '請先登入 Alera。',
-    '请先登录 Alera。',
-    '先に Alera にサインインしてください。',
-  ],
-  'This computer is not in the list.': [
-    '清單中沒有這台電腦。',
-    '列表中没有这台电脑。',
-    'このコンピューターは一覧にありません。',
-  ],
-  'Private cloud is disabled. Explicitly enable your own server first.': [
-    '私有雲已停用。請先自行啟用你的伺服器。',
-    '私有云已停用。请先自行启用你的服务器。',
-    'プライベートクラウドは無効です。先にご自身のサーバーを有効にしてください。',
-  ],
-  'This Agent cannot receive work from another computer as terminal input, so it was not started.': [
-    '這個 Agent 無法以終端機輸入接收其他電腦派來的工作，因此未啟動。',
-    '这个 Agent 无法以终端输入接收其他电脑派来的工作，因此未启动。',
-    'この Agent は別のコンピューターの作業をターミナル入力で受け取れないため、開始しませんでした。',
-  ],
-  'Its files are still on their way from the other computer.': [
-    '它的檔案仍在從另一台電腦傳送中。',
-    '它的文件仍在从另一台电脑传送中。',
-    'ファイルはまだ別のコンピューターから転送中です。',
-  ],
-  'The other computer may not give this work out any more.': [
-    '另一台電腦已不能再派出這項工作。',
-    '另一台电脑已不能再派出这项工作。',
-    '別のコンピューターはこの作業を依頼できなくなりました。',
-  ],
-  'Alera on the other computer cannot send files back yet. Update it there.': [
-    '另一台電腦的 Alera 還不能回傳檔案，請在那台更新。',
-    '另一台电脑的 Alera 还不能回传文件，请在那台更新。',
-    '別のコンピューターの Alera はまだファイルを返送できません。そちらで更新してください。',
-  ],
-  'This work was given to the Agent in the group chat, so it stays there.': [
-    '這項工作是在群組聊天派給 Agent 的，因此留在那裡。',
-    '这项工作是在群聊中派给 Agent 的，因此留在那里。',
-    'この作業はグループチャットで Agent に依頼されたため、そこに残ります。',
-  ],
-  'A message to a worker can have 4096 bytes.': [
-    '給 Worker 的訊息最多 4096 位元組。',
-    '给 Worker 的消息最多 4096 字节。',
-    'Worker へのメッセージは 4096 バイトまでです。',
-  ],
-  'Attachments could not be read.': [
-    '無法讀取附件。',
-    '无法读取附件。',
-    '添付ファイルを読み込めませんでした。',
-  ],
-  'This difference is no longer kept.': [
-    '這份差異已不再保留。',
-    '这份差异已不再保留。',
-    'この差分は保持されていません。',
-  ],
-  'This Terminal is not running there.': [
-    '那裡沒有正在執行的這個終端機。',
-    '那里没有正在运行的这个终端。',
-    'このターミナルはそこでは実行されていません。',
-  ],
-  'This Terminal has not reported an Agent, so it is not closed.': [
-    '這個終端機沒有回報 Agent，因此未關閉。',
-    '这个终端没有汇报 Agent，因此未关闭。',
-    'このターミナルは Agent を報告していないため、閉じていません。',
-  ],
-  'Bot not found': [
-    '找不到 Bot',
-    '找不到 Bot',
-    'Bot が見つかりません',
-  ],
-  'The Terminal of the Agent did not open.': [
-    'Agent 的終端機沒有開啟。',
-    'Agent 的终端没有打开。',
-    'Agent のターミナルが開きませんでした。',
-  ],
-  'Waits until the Bot has finished what it does now.': [
-    '等 Bot 完成目前的工作後再送出。',
-    '等 Bot 完成当前的工作后再发送。',
-    'Bot が現在の作業を終えるまで待ちます。',
-  ],
-  'Waits until the reopened Agent says that it is ready.': [
-    '等重新開啟的 Agent 回報就緒後再送出。',
-    '等重新打开的 Agent 汇报就绪后再发送。',
-    '開き直した Agent の準備完了を待ちます。',
-  ],
-  'Wait for the current response, or cancel it, before changing the model.': [
-    '請等目前的回應完成或取消後，再更換模型。',
-    '请等当前的回复完成或取消后，再更换模型。',
-    'モデルを変える前に、現在の応答を待つか中止してください。',
-  ],
-  'The Agent does not offer this choice.': [
-    'Agent 沒有提供這個選項。',
-    'Agent 没有提供这个选项。',
-    'Agent はこの選択肢を提供していません。',
-  ],
-  'The choice could not be saved.': [
-    '無法儲存這個選擇。',
-    '无法保存这个选择。',
-    '選択を保存できませんでした。',
-  ],
-  'This Bot preview needs the confirmation control in a supported app.': [
-    '這個 Bot 預覽需要在支援的 App 中使用確認按鈕。',
-    '这个 Bot 预览需要在支持的应用中使用确认按钮。',
-    'この Bot プレビューは対応アプリの確認ボタンが必要です。',
-  ],
-  'This card sends words to an Agent. Use its send button in a current app.': [
-    '這張卡片會傳送文字給 Agent，請用新版 App 的傳送按鈕。',
-    '这张卡片会向 Agent 发送文字，请用新版应用的发送按钮。',
-    'このカードは Agent に文章を送ります。最新アプリの送信ボタンを使ってください。',
-  ],
-  'This question has fixed choices.': [
-    '這個問題只能從固定選項中選。',
-    '这个问题只能从固定选项中选择。',
-    'この質問は決まった選択肢から選びます。',
-  ],
-  'Question not found': [
-    '找不到問題',
-    '找不到问题',
-    '質問が見つかりません',
-  ],
-  'Bot preview not found.': [
-    '找不到 Bot 預覽。',
-    '找不到 Bot 预览。',
-    'Bot プレビューが見つかりません。',
-  ],
-  'The selected Agent is no longer valid.': [
-    '選取的 Agent 已失效。',
-    '所选 Agent 已失效。',
-    '選択した Agent は無効になりました。',
-  ],
-  'Agent availability could not be checked.': [
-    '無法確認 Agent 是否可用。',
-    '无法确认 Agent 是否可用。',
-    'Agent が利用できるか確認できませんでした。',
-  ],
-  'The selected Agent is no longer available on this computer.': [
-    '選取的 Agent 在這台電腦上已無法使用。',
-    '所选 Agent 在这台电脑上已无法使用。',
-    '選択した Agent はこのコンピューターで利用できなくなりました。',
-  ],
-  'The Agent\'s model is no longer available. Nothing was created.': [
-    'Agent 的模型已無法使用，沒有建立任何項目。',
-    'Agent 的模型已无法使用，没有创建任何内容。',
-    'Agent のモデルが利用できないため、何も作成していません。',
-  ],
-  'The Agent\'s thinking level is no longer available. Nothing was created.': [
-    'Agent 的思考層級已無法使用，沒有建立任何項目。',
-    'Agent 的思考级别已无法使用，没有创建任何内容。',
-    'Agent の思考レベルが利用できないため、何も作成していません。',
-  ],
-  'Only Bots can get a message together.': [
-    '只有 Bot 可以一起收到同一則訊息。',
-    '只有 Bot 可以一起收到同一条消息。',
-    '同じメッセージをまとめて受け取れるのは Bot だけです。',
-  ],
-  'Workspace not found in this project.': [
-    '這個專案中找不到 Workspace。',
-    '这个项目中找不到工作区。',
-    'このプロジェクトに Workspace が見つかりません。',
-  ],
-  'A message can go to 10 Bots at most.': [
-    '一則訊息最多傳給 10 個 Bot。',
-    '一条消息最多发给 10 个 Bot。',
-    'メッセージは最大 10 個の Bot に送れます。',
-  ],
-  'A note is for nobody.': [
-    '備註不指定收件對象。',
-    '备注不指定接收者。',
-    'メモには宛先がありません。',
-  ],
-  'This Bot is no longer available.': [
-    '這個 Bot 已無法使用。',
-    '这个 Bot 已无法使用。',
-    'この Bot は利用できなくなりました。',
-  ],
-  'Only your own message to an Agent can be taken back.': [
-    '只能收回自己傳給 Agent 的訊息。',
-    '只能撤回自己发给 Agent 的消息。',
-    '取り消せるのは自分が Agent に送ったメッセージだけです。',
-  ],
-  'This message never arrived, so there is nothing to take back.': [
-    '這則訊息沒有送達，因此沒有可收回的內容。',
-    '这条消息没有送达，因此没有可撤回的内容。',
-    'このメッセージは届いていないため、取り消すものがありません。',
-  ],
-  'The Agent has finished, so it cannot be asked any more.': [
-    'Agent 已結束，無法再向它提出要求。',
-    'Agent 已结束，无法再向它提出请求。',
-    'Agent は終了したため、もう依頼できません。',
-  ],
-  'The Agent was already asked to ignore this message.': [
-    '已經請 Agent 忽略這則訊息。',
-    '已经请 Agent 忽略这条消息。',
-    'このメッセージを無視するよう Agent に依頼済みです。',
-  ],
-  'The Agent still shows this question in its Terminal. Answer it there or here.': [
-    'Agent 的終端機仍顯示這個問題，請在那裡或這裡回答。',
-    'Agent 的终端仍显示这个问题，请在那里或这里回答。',
-    'Agent のターミナルにこの質問が表示されています。そちらかここで答えてください。',
-  ],
-  'Only the lead can withdraw what others asked.': [
-    '只有 Lead 可以撤回其他人提出的問題。',
-    '只有 Lead 可以撤回其他人提出的问题。',
-    '他の人の質問を取り下げられるのは Lead だけです。',
-  ],
-  'An Agent shows this question in its Terminal and waits for it, so it cannot be withdrawn. Only the user answers it.': [
-    '有 Agent 在終端機顯示這個問題並等待回答，因此不能撤回，只能由使用者回答。',
-    '有 Agent 在终端显示这个问题并等待回答，因此不能撤回，只能由用户回答。',
-    'Agent がターミナルでこの質問の回答を待っているため、取り下げられません。回答できるのはユーザーだけです。',
-  ],
-  'Profile not allowed.': [
-    '不允許使用這個 Profile。',
-    '不允许使用这个 Profile。',
-    'この Profile は許可されていません。',
-  ],
-  'Only a worker can be interrupted.': [
-    '只有 Worker 可以中斷。',
-    '只有 Worker 可以中断。',
-    '中断できるのは Worker だけです。',
-  ],
-  'Only an Agent in a Terminal can be interrupted. The Bot gets the message by itself.': [
-    '只有終端機中的 Agent 可以中斷，Bot 會自行收到訊息。',
-    '只有终端中的 Agent 可以中断，Bot 会自行收到消息。',
-    '中断できるのはターミナルの Agent だけです。Bot にはそのままメッセージが届きます。',
-  ],
-  'The message cannot be sent now.': [
-    '目前無法傳送訊息。',
-    '目前无法发送消息。',
-    '今はメッセージを送信できません。',
-  ],
-  'The server was changed or turned off, so it is not known whether this arrived.': [
-    '伺服器已更換或停用，無法得知這項內容是否送達。',
-    '服务器已更换或停用，无法得知这项内容是否送达。',
-    'サーバーが変更または無効化されたため、届いたかどうかは分かりません。',
   ],
 };

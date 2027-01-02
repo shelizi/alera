@@ -10,7 +10,13 @@ pub(super) const REQUESTS: &[Request] = &[
     desktop("managementAgent.checkRemoteWork", &["assignmentId"]),
     desktop(
         "managementAgent.editorAssistant",
-        &["managementSessionId", "workspaceId", "file", "release"],
+        &[
+            "managementSessionId",
+            "workspaceId",
+            "file",
+            "release",
+            "model",
+        ],
     ),
     desktop(
         "managementAgent.closeRoomWorker",

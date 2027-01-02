@@ -35,6 +35,9 @@ enum AiAssistOperation(this.key) {
 
 const String aiAssistCustomAgentId = 'custom';
 
+/// What the editor assistant asks Devin for unless its prompt names a model.
+const String devinEditorAssistModel = 'swe-2-flash-medium';
+
 String aiAssistAgentIdForType(AgentType type) => type.key;
 
 bool isCustomAiAssistAgentId(String? id) => id == aiAssistCustomAgentId;
@@ -194,6 +197,12 @@ class const AiAssistSettings({
       return override;
     }
     final agentType = agentTypeFor(operation);
+    // The model Devin uses elsewhere is not taken over by the editor
+    // assistant, which should answer fast and for free.
+    if (operation == AiAssistOperation.editorAssist &&
+        agentType == AgentType.devin) {
+      return devinEditorAssistModel;
+    }
     return agentType == null ? null : modelForType(agentType);
   }
 

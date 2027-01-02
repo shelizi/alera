@@ -80,7 +80,13 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
     // A change opened from the chat is not replaced by the last reply.
     if (widget.proposal != null) _seenProposal = widget.runner.proposalId;
     // A box that was closed while the answer came shows its change now.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _runnerChanged());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _runnerChanged();
+      // The first answer should not wait for the conversation to open.
+      if (mounted && widget.proposal == null) {
+        widget.runner.warm(_choice, widget.source.capture()?.text);
+      }
+    });
   }
 
   @override
@@ -160,6 +166,15 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
         ),
         // Without the context of the file there is nothing to change.
         file: context == null ? null : target?.text,
+        composeWhole: (key) => widget.source.composeWith(
+          words,
+          context,
+          target,
+          conversation: key,
+          assistant: true,
+          instructions: instructions,
+          wholeFile: true,
+        ),
         editId: () => widget.source.editors.editTargets.entries
             .where((entry) => identical(entry.value, target))
             .firstOrNull
@@ -300,7 +315,14 @@ class _EditorAssistBoxState extends State<EditorAssistBox> {
                     onSelected: (value) => setState(() => _model = value),
                     itemBuilder: (_) => [
                       for (final one in runner.models)
-                        PopupMenuItem(value: one.value, child: Text(one.name)),
+                        PopupMenuItem(
+                          value: one.value,
+                          child: Text(
+                            one.free
+                                ? '${one.name} · ${text('Free')}'
+                                : one.name,
+                          ),
+                        ),
                     ],
                     child: modelLabel,
                   )

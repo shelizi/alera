@@ -250,13 +250,22 @@ impl NativeAiAssistSnapshot {
     }
 
     pub fn effective_operation_model(&self, operation: NativeAiAssistOperation) -> Option<&str> {
-        self.operations.get(&operation).filter(|_| !self.operation_uses_fallback(operation))
-            .and_then(|p| p.model.as_deref())
+        let own = self.operations.get(&operation).filter(|_| !self.operation_uses_fallback(operation))
+            .and_then(|p| p.model.as_deref());
+        // The model Devin uses elsewhere is not taken over by the editor
+        // assistant, which should answer fast and for free.
+        if operation == NativeAiAssistOperation::EditorAssist && self.effective_operation_agent(operation) == "devin" {
+            return Some(own.filter(|model| !model.is_empty()).unwrap_or(DEVIN_EDITOR_MODEL));
+        }
+        own
             .or_else(|| self.selected_model_by_agent.get(self.effective_operation_agent(operation)).map(String::as_str))
     }
 }
 
 
+
+/// What the editor assistant asks Devin for unless its row names a model.
+pub const DEVIN_EDITOR_MODEL: &str = "swe-2-flash-medium";
 
 /// The Host generation defaults are shared here so the Native diagnostic
 /// identifies the exact saved model, including Pi's empty (CLI default) ID.
@@ -405,4 +414,26 @@ pub enum NativeAiAssistEdit {
     Generation { agent: String, model: String, thinking: String, timeout_seconds: u64 },
     Commit { agent: Option<String>, model: String, thinking: String, instructions: String },
     Operation { target: NativeAiAssistOperation, agent: Option<String>, model: String, thinking: String, instructions: String },
+}
+
+#[cfg(test)]
+mod editor_model_tests {
+    use super::*;
+
+    #[test]
+    fn devin_defaults_to_its_free_model_for_the_editor_assistant_only() {
+        let mut snapshot: NativeAiAssistSnapshot = serde_json::from_value(serde_json::json!({
+            "revision": 1, "initialized": true, "enabled": true, "autoGenerateAgentTitles": true,
+            "autoSummarizeAgentReports": false, "agent": "devin",
+            "selectedModelByAgent": {"devin": "swe-2-max"}, "selectedThinkingByModel": {},
+            "timeoutSeconds": 120, "commitAgent": null, "commitModel": null,
+            "commitThinkingByModel": {}, "commitInstructions": ""
+        }))
+        .unwrap();
+        let editor = NativeAiAssistOperation::EditorAssist;
+        assert_eq!(snapshot.effective_operation_model(editor), Some(DEVIN_EDITOR_MODEL));
+        assert_eq!(snapshot.effective_operation_model(NativeAiAssistOperation::AgentTitle), Some("swe-2-max"));
+        snapshot.operations.entry(editor).or_default().model = Some("swe-2-low".into());
+        assert_eq!(snapshot.effective_operation_model(editor), Some("swe-2-low"));
+    }
 }

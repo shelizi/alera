@@ -98,6 +98,8 @@ impl Workbench {
             missing_model: None,
             models: Vec::new(),
             model: None,
+            free: Vec::new(),
+            released: false,
             asked: Vec::new(),
             since: Instant::now(),
         });
@@ -258,6 +260,11 @@ impl Workbench {
             );
             return;
         };
+        // The first answer should not wait for the conversation to open.
+        if shown.is_none() {
+            let file = editor.read(cx).assist_text().to_owned();
+            session.update(cx, |session, cx| session.warm(Some(file), cx));
+        }
         let view = cx.entity().downgrade();
         let locale = self.settings_menu_locale;
         let shown_box = cx.new(|cx| {
