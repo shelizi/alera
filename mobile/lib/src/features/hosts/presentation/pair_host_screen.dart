@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/features/hosts/application/pairing_controller.d
 import 'package:alera_mobile/src/features/hosts/application/pairing_flow_state.dart';
 import 'package:alera_mobile/src/features/hosts/presentation/pairing/pairing_confirm_card.dart';
 import 'package:alera_mobile/src/features/hosts/presentation/pairing/pairing_manual_entry_sheet.dart';
+import 'package:alera_mobile/src/features/hosts/presentation/pairing/pairing_offer_source.dart';
 import 'package:alera_mobile/src/features/hosts/presentation/pairing/pairing_scanner_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -92,9 +93,15 @@ class const _ManualFirstEntry({required final VoidCallback onEnterManually})
             ),
             const SizedBox(height: AleraTokens.spaceSm),
             MobileText(
-              'Paste the offer from the alera mobile --json pairing create command.',
+              pairingOfferSource,
               textAlign: .center,
               style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: AleraTokens.spaceSm),
+            MobileText(
+              'Without the desktop app, use the offer from the alera mobile --json pairing create command.',
+              textAlign: .center,
+              style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: AleraTokens.spaceLg),
             FilledButton.icon(
@@ -193,15 +200,25 @@ class const _PairingFailureView({
             textAlign: .center,
             style: Theme.of(context).textTheme.bodyMedium,
           ),
-          // How reading the text failed says nothing about how to fix it.
-          if (reason != PairingFailureReason.invalidOffer) ...[
-            const SizedBox(height: AleraTokens.spaceSm),
-            Text(
-              detail,
-              textAlign: .center,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
+          const SizedBox(height: AleraTokens.spaceSm),
+          MobileText(
+            pairingOfferSource,
+            textAlign: .center,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          // What was reported stays at hand without leading the page.
+          ExpansionTile(
+            title: const MobileText('Details'),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            children: <Widget>[
+              SelectableText(
+                detail,
+                textAlign: .center,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
           const SizedBox(height: AleraTokens.spaceLg),
           FilledButton.icon(
             onPressed: onRetry,
