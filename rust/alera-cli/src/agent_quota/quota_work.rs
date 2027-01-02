@@ -610,40 +610,81 @@ impl QuotaPaceHistory {
         WorkEstimate::InsufficientSamples
     }
 
-    /// Computes historical error across completed assignments that kept both a
-    /// dispatch estimate and a measured weekly usage percentage.
+    /// Computes historical error across completed assignments by summing all
+    /// measured turns per `assignment_id` and comparing once against the
+    /// assignment's original dispatch estimate. `withinP80Percent` uses only
+    /// samples that recorded an upper-bound estimate as its denominator.
     pub(crate) fn work_estimate_accuracy(&self, agent: &str) -> Option<Value> {
-        let mut samples: i64 = 0;
-        let mut abs_error_sum = 0.0;
-        let mut within_p80: i64 = 0;
-        let mut seen = std::collections::HashSet::new();
+        #[derive(Default)]
+        struct Totals {
+            has_older_version: bool,
+            has_unmeasured_week: bool,
+            actual_week: f64,
+            estimated_week: Option<f64>,
+            estimated_p80_week: Option<f64>,
+        }
+        let mut by_assignment: std::collections::BTreeMap<&str, Totals> = Default::default();
         for work in &self.work {
             if work.agent != agent
                 || work
                     .assignment_id
                     .starts_with(alera_core::runtime::LEAD_USAGE_PREFIX)
-                || !seen.insert(work.assignment_id.as_str())
             {
                 continue;
             }
-            if let (Some(est), Some(actual)) = (work.estimated_week_percent, work.used.week_percent)
+            let entry = by_assignment
+                .entry(work.assignment_id.as_str())
+                .or_default();
+            if work.used.algorithm_version
+                != alera_core::runtime::WorkUse::CURRENT_ALGORITHM_VERSION
             {
-                samples += 1;
-                abs_error_sum += (actual - est).abs();
-                if let Some(p80) = work.estimated_p80_week_percent {
-                    if actual <= p80 {
-                        within_p80 += 1;
-                    }
+                entry.has_older_version = true;
+                continue;
+            }
+            let Some(week) = work.used.week_percent else {
+                entry.has_unmeasured_week = true;
+                continue;
+            };
+            entry.actual_week += week;
+            if entry.estimated_week.is_none() {
+                entry.estimated_week = work.estimated_week_percent;
+            }
+            if entry.estimated_p80_week.is_none() {
+                entry.estimated_p80_week = work.estimated_p80_week_percent;
+            }
+        }
+        let mut samples: i64 = 0;
+        let mut abs_error_sum = 0.0;
+        let mut p80_samples: i64 = 0;
+        let mut within_p80: i64 = 0;
+        for totals in by_assignment.into_values() {
+            if totals.has_older_version || totals.has_unmeasured_week {
+                continue;
+            }
+            let Some(est) = totals.estimated_week.filter(|v| v.is_finite()) else {
+                continue;
+            };
+            samples += 1;
+            abs_error_sum += (totals.actual_week - est).abs();
+            if let Some(p80) = totals.estimated_p80_week.filter(|v| v.is_finite()) {
+                p80_samples += 1;
+                if totals.actual_week <= p80 {
+                    within_p80 += 1;
                 }
             }
         }
-        (samples >= MIN_WORK_SAMPLES as i64).then(|| {
-            json!({
-                "samples": samples,
-                "meanAbsErrorPercent": two_decimals(abs_error_sum / samples as f64),
-                "withinP80Percent": ((within_p80 as f64 / samples as f64) * 100.0).round(),
-            })
-        })
+        if samples < MIN_WORK_SAMPLES as i64 {
+            return None;
+        }
+        let mut out = json!({
+            "samples": samples,
+            "meanAbsErrorPercent": two_decimals(abs_error_sum / samples as f64),
+        });
+        if p80_samples > 0 {
+            out["withinP80Percent"] =
+                json!(((within_p80 as f64 / p80_samples as f64) * 100.0).round());
+        }
+        Some(out)
     }
 
     /// The usual cost per model and thinking level, and how much more of it
@@ -1067,21 +1108,24 @@ mod quota_work_tests {
     #[test]
     fn work_estimate_accuracy_compares_estimated_against_actual() {
         let mut history = QuotaPaceHistory::default();
-        let with_est = |id: &str, est: f64, p80: f64, actual: f64| {
+        let with_est = |id: &str, est: f64, p80: Option<f64>, actual: f64| {
             let mut row = work(id, "opus", Some(actual));
             row.estimated_week_percent = Some(est);
-            row.estimated_p80_week_percent = Some(p80);
+            row.estimated_p80_week_percent = p80;
             row
         };
+        // Multi-turn assignment "e3": estimated 1.0 (p80 1.2), turns 0.2 + 0.9 = 1.1 (within p80,
+        // error 0.1 - NOT comparing 0.2 alone!). "e2" has no p80 so it is excluded from p80 denominator.
         history.add_measured_work([
-            with_est("e1", 0.2, 0.5, 0.1),
-            with_est("e2", 0.2, 0.5, 0.3),
-            with_est("e3", 0.2, 0.5, 0.7),
+            with_est("e1", 0.2, Some(0.5), 0.1),
+            with_est("e2", 0.2, None, 0.3),
+            with_est("e3", 1.0, Some(1.2), 0.2),
+            work("e3", "opus", Some(0.9)),
         ]);
         let acc = history.work_estimate_accuracy("claude").unwrap();
         assert_eq!(acc["samples"], 3);
-        assert_eq!(acc["withinP80Percent"], 67.0);
-        assert_eq!(acc["meanAbsErrorPercent"], 0.23);
+        assert_eq!(acc["withinP80Percent"], 100.0);
+        assert_eq!(acc["meanAbsErrorPercent"], 0.1);
     }
 
     #[test]

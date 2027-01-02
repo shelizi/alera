@@ -148,14 +148,6 @@ impl ServerActor {
             }
         }
         if used.tokens.is_some() {
-            if let (Some(est), Some(actual)) = (work.estimated_week_percent, used.week_percent) {
-                self.agent_quota_pace.calibration.note_work_estimate_result(
-                    &work.agent,
-                    est,
-                    work.estimated_p80_week_percent,
-                    actual,
-                );
-            }
             self.agent_quota_pace.add_measured_work([MeasuredWork {
                 assignment_id: work.assignment_id,
                 agent: work.agent,

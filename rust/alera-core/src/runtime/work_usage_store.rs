@@ -39,7 +39,7 @@ pub(super) const WORK_USAGE_SCHEMA: &[&str] = &[
 
 /// A turn that ended and was not measured yet. Times are milliseconds since
 /// the epoch.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EndedWork {
     pub id: i64,
     pub assignment_id: String,

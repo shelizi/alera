@@ -197,6 +197,45 @@ impl RuntimeStore {
 
     /// Updates threshold tracking for one period and queues an alert only when
     /// a lower threshold than previously alerted for this cycle is crossed.
+    /// Records an independent once-per-reset-cycle alert when a blocking period
+    /// is newly predicted to run out before its reset, even above 75% remaining.
+    pub async fn record_quota_run_out_alert(
+        &self,
+        check: &QuotaThresholdCheck,
+        bot_id: &str,
+        chat_id: &str,
+        body: impl FnOnce() -> String,
+        now: DateTime<Utc>,
+    ) -> Result<Option<QuotaThresholdAlert>> {
+        let dedupe_key = format!(
+            "{}:{}:{}:{}:runOut",
+            check.agent, check.account_key, check.period_label, check.reset_key
+        );
+        let id = Uuid::new_v4().to_string();
+        let text = body();
+        let at = format_timestamp(now);
+        let inserted = sqlx::query(
+            "INSERT OR IGNORE INTO quotaThresholdAlerts(id,botId,chatId,dedupeKey,body,state,createdAt) VALUES(?,?,?,?,?,'queued',?)",
+        )
+        .bind(&id)
+        .bind(bot_id)
+        .bind(chat_id)
+        .bind(&dedupe_key)
+        .bind(&text)
+        .bind(&at)
+        .execute(self.pool())
+        .await?
+        .rows_affected();
+        if inserted != 1 {
+            return Ok(None);
+        }
+        let row = sqlx::query("SELECT * FROM quotaThresholdAlerts WHERE id=?")
+            .bind(&id)
+            .fetch_one(self.pool())
+            .await?;
+        Ok(Some(alert_from_row(&row)?))
+    }
+
     /// Jumping across multiple thresholds queues only the lowest one.
     pub async fn record_quota_threshold_crossing(
         &self,

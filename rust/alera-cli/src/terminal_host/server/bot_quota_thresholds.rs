@@ -227,6 +227,7 @@ impl ServerActor {
         };
         let mut checks = Vec::new();
         let mut readings = Vec::new();
+        let mut run_outs = Vec::new();
         for row in rows {
             if row.get("status").and_then(Value::as_str) != Some("ok")
                 || row.get("estimated") == Some(&json!(true))
@@ -253,13 +254,34 @@ impl ServerActor {
                 else {
                     continue;
                 };
-                if !should_notify_threshold(period, remaining) {
-                    continue;
-                }
                 let label = period
                     .get("label")
                     .and_then(Value::as_str)
                     .unwrap_or("Quota");
+                let scope = period
+                    .get("scope")
+                    .and_then(Value::as_str)
+                    .unwrap_or("blocking");
+                if scope == "blocking"
+                    && remaining > 75.0
+                    && period["pace"]["runsOutBeforeReset"] == true
+                {
+                    run_outs.push((
+                        QuotaThresholdCheck {
+                            agent: agent.to_owned(),
+                            account_key: account_key.to_owned(),
+                            period_label: label.to_owned(),
+                            reset_key: reset_key_for_period(period),
+                            remaining_percent: remaining,
+                        },
+                        account_opt,
+                        period,
+                    ));
+                    continue;
+                }
+                if !should_notify_threshold(period, remaining) {
+                    continue;
+                }
                 checks.push(QuotaThresholdCheck {
                     agent: agent.to_owned(),
                     account_key: account_key.to_owned(),
@@ -294,6 +316,36 @@ impl ServerActor {
                             threshold,
                             check.remaining_percent,
                             period,
+                        )
+                    },
+                    now,
+                )
+                .await?;
+            if alert.is_some() {
+                queued += 1;
+            }
+        }
+        // Independent run-out warning when remaining is still above 75%.
+        for (check, account_opt, period) in run_outs {
+            let alert = self
+                .runtime_store
+                .record_quota_run_out_alert(
+                    &check,
+                    &input.lead,
+                    &input.chat,
+                    || {
+                        let owner = match account_opt {
+                            Some(name) if name != "default" => {
+                                format!("{} ({})", check.agent, line(name))
+                            }
+                            _ => check.agent.clone(),
+                        };
+                        format!(
+                            "{owner} {}: {} | runs out before reset (~{}) | resets {} | prefer another Agent",
+                            line(&check.period_label),
+                            format_remaining_percent(check.remaining_percent),
+                            format_pace(period),
+                            format_reset_time(period),
                         )
                     },
                     now,

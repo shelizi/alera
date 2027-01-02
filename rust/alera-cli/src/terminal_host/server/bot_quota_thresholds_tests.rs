@@ -621,3 +621,44 @@ async fn quota_threshold_alert_emits_management_session_changed_without_content(
     );
     assert!(!seen[0].to_string().contains("25% threshold"));
 }
+
+#[tokio::test]
+async fn early_run_out_above_75_percent_alerts_once_per_reset_cycle() {
+    let mut fixture = setup_lead(&["codex"]).await;
+    let now = Utc::now();
+    let reset_ms = (now + Duration::hours(4)).timestamp_millis();
+    // Rapid burn: 0% -> 20% in 15 minutes leaves 80% remaining (> 75%) while
+    // predicting exhaustion well before the 4-hour reset.
+    let read = |used: f64, at: DateTime<Utc>| {
+        json!([{
+            "provider": "codex",
+            "accountId": "default",
+            "status": "ok",
+            "updatedAt": at.timestamp_millis(),
+            "windows": [{"label": "5 Hour", "usedPercent": used, "resetsAt": reset_ms}]
+        }])
+    };
+    fixture
+        .actor
+        .note_quota_pace(&snapshot_payload(read(0.0, now - Duration::minutes(15))));
+    set_cache(&mut fixture, Instant::now(), read(20.0, now));
+    deliver_thresholds(&mut fixture, now).await;
+    let first = wake_texts(&fixture);
+    assert_eq!(first.len(), 1);
+    assert!(first[0].contains("runs out before reset"), "{}", first[0]);
+    assert!(first[0].contains("80%"), "{}", first[0]);
+
+    fixture
+        .actor
+        .management_agent
+        .test_end_turn(&fixture.generation);
+
+    // Same reset cycle must not repeat the run-out alert.
+    set_cache(
+        &mut fixture,
+        Instant::now(),
+        read(22.0, now + Duration::minutes(1)),
+    );
+    deliver_thresholds(&mut fixture, now + Duration::minutes(1)).await;
+    assert_eq!(wake_texts(&fixture).len(), 1);
+}

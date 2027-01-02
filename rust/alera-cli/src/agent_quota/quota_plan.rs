@@ -109,15 +109,29 @@ fn week_plan(
     Some(plan)
 }
 
+/// Pre-midnight and post-midnight readings further apart than this leave
+/// today's usage unknown instead of attributing yesterday's spend to today.
+const MAX_MIDNIGHT_BASELINE_GAP_MS: i64 = HOUR_MS;
+
 fn local_day_start_ms(now_ms: i64) -> Option<i64> {
     use chrono::TimeZone;
     let local = chrono::DateTime::from_timestamp_millis(now_ms)?.with_timezone(&chrono::Local);
-    let naive = local.date_naive().and_hms_opt(0, 0, 0)?;
-    let start = chrono::Local
-        .from_local_datetime(&naive)
-        .earliest()
-        .or_else(|| chrono::Local.from_local_datetime(&naive).latest())?;
-    Some(start.timestamp_millis())
+    let date = local.date_naive();
+    // If local 00:00 does not exist (DST spring-forward gap), pick the first
+    // valid local minute of that calendar date.
+    for minute in 0..=180 {
+        let Some(naive) = date.and_hms_opt(minute / 60, minute % 60, 0) else {
+            continue;
+        };
+        if let Some(start) = chrono::Local
+            .from_local_datetime(&naive)
+            .earliest()
+            .or_else(|| chrono::Local.from_local_datetime(&naive).latest())
+        {
+            return Some(start.timestamp_millis());
+        }
+    }
+    None
 }
 
 fn today_start_used(
@@ -128,15 +142,23 @@ fn today_start_used(
     if week_reset - WEEK_MS >= day_start_ms {
         return Some(0.0);
     }
-    week_points
-        .iter()
-        .rev()
-        .find(|point| {
+    let before = week_points.iter().rev().find(|point| {
+        same_reset_window(point.resets_at, Some(week_reset))
+            && point.fetched_at <= day_start_ms
+            && point.used_percent.is_some()
+    })?;
+    let before_gap = day_start_ms.saturating_sub(before.last_seen_at);
+    if before_gap > MAX_MIDNIGHT_BASELINE_GAP_MS {
+        let after = week_points.iter().find(|point| {
             same_reset_window(point.resets_at, Some(week_reset))
-                && point.fetched_at <= day_start_ms
+                && point.fetched_at >= day_start_ms
                 && point.used_percent.is_some()
-        })
-        .and_then(|point| point.used_percent)
+        })?;
+        if after.fetched_at.saturating_sub(before.last_seen_at) > MAX_MIDNIGHT_BASELINE_GAP_MS {
+            return None;
+        }
+    }
+    before.used_percent
 }
 
 fn attach_daily_target(
@@ -447,6 +469,30 @@ mod quota_plan_tests {
         assert_eq!(no_baseline["dailyTargetPercent"], one_decimal(72.0 / 3.5));
         assert!(no_baseline.get("todayUsedPercent").is_none());
         assert!(no_baseline.get("todayLeftPercent").is_none());
+
+        // Pre-midnight gap > 1 hour leaves today's usage unknown so stale
+        // yesterday spend is never charged to today.
+        let stale_before = [
+            QuotaPacePoint {
+                fetched_at: day_start - 2 * HOUR_MS,
+                last_seen_at: day_start - 2 * HOUR_MS,
+                used_percent: Some(20.0),
+                remaining_amount: None,
+                resets_at: Some(reset),
+            },
+            QuotaPacePoint {
+                fetched_at: day_start + 15 * 60_000,
+                last_seen_at: day_start + 15 * 60_000,
+                used_percent: Some(40.0),
+                remaining_amount: None,
+                resets_at: Some(reset),
+            },
+        ];
+        let mut gap_plan = json!({});
+        attach_daily_target(&mut gap_plan, NOW, day_start, week, &stale_before);
+        assert!(gap_plan.get("todayUsedPercent").is_none());
+        assert!(gap_plan.get("todayLeftPercent").is_none());
+        assert!(gap_plan.get("dailyTargetPercent").is_some());
 
         // Less than 1 day left clamps denominator to 1.0 (target = remaining).
         let mut last_day = json!({});
