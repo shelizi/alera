@@ -144,6 +144,7 @@ impl ServerActor {
             return;
         }
         self.rooms.enabled = true;
+        self.look_at_question_tabs().await;
         self.cleanup_orphan_report_pictures().await;
         self.cleanup_peer_files().await;
         self.handle_room_tick(Utc::now()).await;
