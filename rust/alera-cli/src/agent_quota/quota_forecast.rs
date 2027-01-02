@@ -151,6 +151,7 @@ fn snapshot_forecasts(
                 "dailyTargetPercent",
                 "todayUsedPercent",
                 "todayLeftPercent",
+                "usageBreakdown",
                 "fiveHourPeriodsLeft",
                 "usePerPeriodPercent",
                 "usualWork",

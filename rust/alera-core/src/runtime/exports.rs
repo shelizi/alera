@@ -172,7 +172,9 @@ pub use super::test_temp_dir::{
 pub use super::text_actions_validation::{validate_text_actions_settings, AI_ASSIST_AGENTS};
 pub use super::unaccepted_work_store::{LONG_RUNNING_AFTER_MINUTES, MAX_OPEN_REASON_CHARS};
 pub use super::work_title_store::{PendingWorkTitle, TitleGiven, TitledWork};
-pub use super::work_usage_store::{EndedWork, MeasuredWork, WorkTokens, WorkUse};
+pub use super::work_usage_store::{
+    EndedWork, MeasuredWork, WorkTokens, WorkUse, LEAD_USAGE_PREFIX,
+};
 pub use super::workbench_shared_state_models::*;
 pub use super::worker_report_summary::{
     clip_full_report, escape_worker_report_tags, extract_worker_summary, page_report,

@@ -220,6 +220,13 @@ fn attach_plan(
     if let Some(day_start_ms) = local_day_start_ms(now) {
         attach_daily_target(&mut plan, now, day_start_ms, week, week_points);
     }
+    if let Some(week_reset) = week.resets_at {
+        if let Some(breakdown) =
+            history.usage_breakdown(agent, account, week_reset - WEEK_MS, week.used)
+        {
+            plan["usageBreakdown"] = breakdown;
+        }
+    }
     let cannot_use = plan["cannotUsePercent"].as_f64().unwrap_or_default();
     let work = history.work_kinds(
         agent,

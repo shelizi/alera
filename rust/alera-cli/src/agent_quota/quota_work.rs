@@ -113,6 +113,73 @@ impl QuotaPaceHistory {
         rises
     }
 
+    /// Splits the current weekly cycle's used percentage into lead, dispatched
+    /// workers, and other (user's own chats) using already-recorded `workUsage`
+    /// rows (never rescanning transcript folders). Providers do not split
+    /// quota by caller natively, so the result is always marked `estimated`.
+    fn usage_breakdown(
+        &self,
+        agent: &str,
+        account: Option<&str>,
+        cycle_start_ms: i64,
+        week_used: f64,
+    ) -> Option<Value> {
+        if week_used <= 0.0 {
+            return None;
+        }
+        let account = account.unwrap_or("default");
+        let (mut lead_sum, mut has_lead) = (0.0, false);
+        let (mut workers_sum, mut has_workers) = (0.0, false);
+        for work in &self.work {
+            if work.used.algorithm_version
+                != alera_core::runtime::WorkUse::CURRENT_ALGORITHM_VERSION
+                || work.agent != agent
+                || work.used.account_key.as_deref() != Some(account)
+                || work.ended_at < cycle_start_ms
+            {
+                continue;
+            }
+            let Some(percent) = work
+                .used
+                .week_percent
+                .filter(|v| v.is_finite() && *v >= 0.0)
+            else {
+                continue;
+            };
+            if work
+                .assignment_id
+                .starts_with(alera_core::runtime::LEAD_USAGE_PREFIX)
+            {
+                lead_sum += percent;
+                has_lead = true;
+            } else {
+                workers_sum += percent;
+                has_workers = true;
+            }
+        }
+        let attributed = lead_sum + workers_sum;
+        let scale = if attributed > week_used && attributed > 0.0 {
+            week_used / attributed
+        } else {
+            1.0
+        };
+        let lead = has_lead.then(|| one_decimal(lead_sum * scale));
+        let workers = has_workers.then(|| one_decimal(workers_sum * scale));
+        let other =
+            one_decimal((week_used - (lead.unwrap_or(0.0) + workers.unwrap_or(0.0))).max(0.0));
+        let mut breakdown = json!({
+            "estimated": true,
+            "otherPercent": other,
+        });
+        if let Some(lead) = lead {
+            breakdown["leadPercent"] = json!(lead);
+        }
+        if let Some(workers) = workers {
+            breakdown["workersPercent"] = json!(workers);
+        }
+        Some(breakdown)
+    }
+
     /// The usual cost per model and thinking level, and how much more of it
     /// fits. `week_left` is what can still be used, `session_left` what the
     /// running five-hour period has left.
@@ -378,5 +445,47 @@ mod quota_work_tests {
         let kinds = history.work_kinds("claude", None, NOW, 15.0, None);
         assert_eq!(kinds[0]["samples"], 3);
         assert!(kinds[0].get("moreUntilReset").is_none());
+    }
+
+    #[test]
+    fn usage_breakdown_splits_lead_workers_and_other_and_scales_overflow() {
+        let mut history = QuotaPaceHistory::default();
+        let mut lead = work(
+            &format!("{}main", alera_core::runtime::LEAD_USAGE_PREFIX),
+            "opus",
+            Some(4.0),
+        );
+        lead.ended_at = NOW;
+        let mut worker = work("w1", "opus", Some(10.0));
+        worker.ended_at = NOW;
+        let mut old_cycle = work("old", "opus", Some(50.0));
+        old_cycle.ended_at = NOW - WEEK_MS - MINUTE;
+        history.add_measured_work([lead, worker, old_cycle]);
+
+        let split = history
+            .usage_breakdown("claude", None, NOW - WEEK_MS, 20.0)
+            .unwrap();
+        assert_eq!(split["estimated"], true);
+        assert_eq!(split["leadPercent"], 4.0);
+        assert_eq!(split["workersPercent"], 10.0);
+        assert_eq!(split["otherPercent"], 6.0);
+
+        // Overflow scales attributed shares down so total never exceeds week_used.
+        let capped = history
+            .usage_breakdown("claude", None, NOW - WEEK_MS, 7.0)
+            .unwrap();
+        assert_eq!(capped["leadPercent"], 2.0);
+        assert_eq!(capped["workersPercent"], 5.0);
+        assert_eq!(capped["otherPercent"], 0.0);
+
+        // Without lead records, leadPercent is omitted instead of guessed as 0.
+        let mut workers_only = QuotaPaceHistory::default();
+        workers_only.add_measured_work([work("w2", "opus", Some(8.0))]);
+        let only = workers_only
+            .usage_breakdown("claude", None, NOW - WEEK_MS, 20.0)
+            .unwrap();
+        assert!(only.get("leadPercent").is_none());
+        assert_eq!(only["workersPercent"], 8.0);
+        assert_eq!(only["otherPercent"], 12.0);
     }
 }

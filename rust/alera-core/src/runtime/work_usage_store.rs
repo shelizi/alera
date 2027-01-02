@@ -72,6 +72,10 @@ pub struct WorkUse {
     pub shared: bool,
 }
 
+/// Prefix marking `workUsage` rows that belong to the lead Bot itself rather
+/// than a dispatched worker assignment.
+pub const LEAD_USAGE_PREFIX: &str = "lead:";
+
 impl WorkUse {
     pub const CURRENT_ALGORITHM_VERSION: i64 = 1;
 }
