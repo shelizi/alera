@@ -156,6 +156,31 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn a_new_worker_assignment_records_project_dispatch_instructions() {
+    let mut fixture = Fixture::new(false).await;
+    fixture
+        .actor
+        .runtime_store
+        .upsert_project_config(
+            "project",
+            alera_core::runtime::ProjectConfig {
+                dispatch_instructions: Some("Keep the activity log.".into()),
+                ..Default::default()
+            },
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    let proposal = fixture.propose().await.unwrap();
+    fixture.approve(&proposal).await;
+    let assignments = fixture.assignments().await;
+    assert_eq!(assignments.len(), 1);
+    assert!(assignments[0]
+        .task
+        .ends_with("\n\nProject dispatch instructions:\nKeep the activity log."));
+}
+
+#[tokio::test]
 async fn a_worker_that_cannot_start_is_recorded_as_failed() {
     for auto_approve in [true, false] {
         let mut fixture = Fixture::new(auto_approve).await;

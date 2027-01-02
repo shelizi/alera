@@ -396,8 +396,22 @@ impl ServerActor {
         let name = bots
             .bot(&item.bot_id)
             .map_or_else(String::new, |bot| bot.name.clone());
+        let instructions = if !item.is_of_a_bot()
+            && (accepted || (item.profile_id == FOLLOWED_AGENT && title.is_some()))
+        {
+            self.dispatch_instructions(&item.project_id).await
+        } else {
+            None
+        };
         let message = store
-            .post_bot_instruction(&name, &item, text, about.as_deref(), Utc::now())
+            .post_bot_instruction_with_dispatch_note(
+                &name,
+                &item,
+                text,
+                about.as_deref(),
+                instructions.as_deref(),
+                Utc::now(),
+            )
             .await
             .map_err(stored)?;
         self.notice_room(message.project_id.as_deref());

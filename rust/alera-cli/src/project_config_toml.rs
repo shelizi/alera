@@ -13,10 +13,21 @@ pub(crate) fn parse_project_config_toml(contents: &str) -> Result<ProjectConfig>
     };
     let git_hosting_provider = parse_git_hosting_provider(root.get("git_hosting_provider"))?;
     let new_workspace = parse_new_workspace_config(root.get("new_workspace"))?;
+    let dispatch_instructions = root
+        .get("dispatch_instructions")
+        .map(|value| {
+            value
+                .as_str()
+                .map(str::trim)
+                .map(str::to_owned)
+                .ok_or_else(|| anyhow!("dispatch_instructions must be a string"))
+        })
+        .transpose()?;
     let Some(worktree) = root.get("worktree") else {
         return Ok(ProjectConfig {
             new_workspace,
             git_hosting_provider,
+            dispatch_instructions,
             ..ProjectConfig::default()
         });
     };
@@ -29,6 +40,7 @@ pub(crate) fn parse_project_config_toml(contents: &str) -> Result<ProjectConfig>
         worktree: alera_core::runtime::WorktreeSetupConfig { copy, setup },
         new_workspace,
         git_hosting_provider,
+        dispatch_instructions,
     })
 }
 

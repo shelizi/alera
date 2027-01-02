@@ -76,6 +76,10 @@ pub(super) const BOT_ASSIGNMENT_SCHEMA: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS botAssignmentBotIdx ON botAssignments(botId,createdAt);",
     "CREATE INDEX IF NOT EXISTS botAssignmentStateIdx ON botAssignments(state);",
     "CREATE INDEX IF NOT EXISTS botAssignmentSessionIdx ON botAssignments(sessionId) WHERE sessionId IS NOT NULL;",
+    "CREATE TABLE IF NOT EXISTS assignmentDispatchNotes (
+       assignmentId TEXT PRIMARY KEY REFERENCES botAssignments(id) ON DELETE CASCADE,
+       messageId TEXT
+    );",
     "CREATE TABLE IF NOT EXISTS botDispatchState (
         botId TEXT PRIMARY KEY,
         consecutiveFailures INTEGER NOT NULL DEFAULT 0,
@@ -536,6 +540,16 @@ impl RuntimeStore {
         new: NewBotAssignment,
         now: DateTime<Utc>,
     ) -> Result<BotAssignment> {
+        self.create_bot_assignment_with_dispatch_note(new, false, now)
+            .await
+    }
+
+    pub async fn create_bot_assignment_with_dispatch_note(
+        &self,
+        new: NewBotAssignment,
+        includes_dispatch_note: bool,
+        now: DateTime<Utc>,
+    ) -> Result<BotAssignment> {
         let mut tx = self.begin_write().await?;
         if find(&mut tx, &new.id).await?.is_some() {
             bail!("The assignment already exists");
@@ -550,6 +564,12 @@ impl RuntimeStore {
         refuse_dispatch(&mut tx, &new.bot_id, &new.workspace_id).await?;
         record_external_assignment(&mut tx, &new).await?;
         let created = insert(&mut tx, &new, now).await?;
+        if includes_dispatch_note {
+            sqlx::query("INSERT INTO assignmentDispatchNotes (assignmentId) VALUES (?)")
+                .bind(&created.id)
+                .execute(&mut *tx)
+                .await?;
+        }
         if created.is_external() {
             let from = created.state;
             post_assignment_event(&mut tx, &created, from, Unanswered::All, now).await?;

@@ -450,6 +450,8 @@ pub struct ProjectConfig {
     // means auto-detect.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_hosting_provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch_instructions: Option<String>,
 }
 
 impl ProjectConfig {
@@ -458,6 +460,10 @@ impl ProjectConfig {
             && self.worktree.setup.is_empty()
             && self.new_workspace.prompt_append.trim().is_empty()
             && self.git_hosting_provider.is_none()
+            && self
+                .dispatch_instructions
+                .as_deref()
+                .is_none_or(|text| text.trim().is_empty())
     }
 }
 

@@ -28,6 +28,62 @@ async fn project(store: &RuntimeStore) {
 }
 
 #[tokio::test]
+async fn queued_project_dispatch_note_is_claimed_once_and_released_on_cancel() {
+    let (_dir, store) = store().await;
+    project(&store).await;
+    let item = reach(&store, 1, 1, &[State::Running]).await;
+    let first = store
+        .post_bot_instruction_with_dispatch_note(
+            "Bot",
+            &item,
+            "Fix CI",
+            None,
+            Some("Keep the log."),
+            start(),
+        )
+        .await
+        .unwrap();
+    let second = store
+        .post_bot_instruction_with_dispatch_note(
+            "Bot",
+            &item,
+            "Check CI",
+            None,
+            Some("Keep the log."),
+            start(),
+        )
+        .await
+        .unwrap();
+    assert!(first
+        .text
+        .ends_with("Project dispatch instructions:\nKeep the log."));
+    assert_eq!(second.text, "Check CI");
+    store
+        .move_room_message(
+            &first.id,
+            RoomDelivery::Queued,
+            RoomDelivery::Cancelled,
+            None,
+        )
+        .await
+        .unwrap();
+    let retried = store
+        .post_bot_instruction_with_dispatch_note(
+            "Bot",
+            &item,
+            "Retry CI",
+            None,
+            Some("Keep the log."),
+            start(),
+        )
+        .await
+        .unwrap();
+    assert!(retried
+        .text
+        .ends_with("Project dispatch instructions:\nKeep the log."));
+}
+
+#[tokio::test]
 async fn every_instruction_is_a_requirement_that_only_the_bot_finishes() {
     let (_dir, store) = store().await;
     project(&store).await;

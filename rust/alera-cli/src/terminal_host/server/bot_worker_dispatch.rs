@@ -174,6 +174,22 @@ impl ServerActor {
         Ok(proposal)
     }
 
+    pub(super) async fn dispatch_instructions(&self, project_id: &str) -> Option<String> {
+        match crate::project_management::effective_project_config(&self.runtime_store, project_id)
+            .await
+        {
+            Ok(config) => config
+                .config
+                .dispatch_instructions
+                .map(|text| text.trim().to_owned())
+                .filter(|text| !text.is_empty()),
+            Err(error) => {
+                tracing::warn!(%error, "could not load project dispatch instructions");
+                None
+            }
+        }
+    }
+
     pub(super) async fn start_management_worker(
         &mut self,
         client_id: u64,
@@ -191,6 +207,12 @@ impl ServerActor {
                 .await
         {
             return failed("Workspace changed or is currently being mutated.");
+        }
+        let mut text = text;
+        let instructions = self.dispatch_instructions(&workspace.project_id).await;
+        if let Some(instructions) = &instructions {
+            text.push_str("\n\nProject dispatch instructions:\n");
+            text.push_str(instructions);
         }
         if target.profile_id.starts_with(EXTERNAL_PROFILE_PREFIX) {
             return self
@@ -249,7 +271,7 @@ impl ServerActor {
         };
         if let Err(error) = self
             .runtime_store
-            .create_bot_assignment(new, Utc::now())
+            .create_bot_assignment_with_dispatch_note(new, instructions.is_some(), Utc::now())
             .await
         {
             return failed(&refusal(&error));

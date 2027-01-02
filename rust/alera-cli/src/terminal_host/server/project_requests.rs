@@ -73,7 +73,14 @@ impl<'a> ProjectStoreRequestHandler<'a> {
                 None,
             ),
             "projectConfig.upsert" => {
-                let request: ProjectConfigUpsertRequest = parse_payload(payload)?;
+                let mut request: ProjectConfigUpsertRequest = parse_payload(payload)?;
+                if payload.pointer("/config/dispatchInstructions").is_none() {
+                    if let Ok(current) =
+                        effective_project_config(&self.runtime_store, &request.project_id).await
+                    {
+                        request.config.dispatch_instructions = current.config.dispatch_instructions;
+                    }
+                }
                 (
                     json_result(
                         self.runtime_store
