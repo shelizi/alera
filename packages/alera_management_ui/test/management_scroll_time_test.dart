@@ -45,7 +45,7 @@ class Chat {
               hasOlder: false,
               stampOf: (_) =>
                   (at: DateTime.now(), task: task, project: project),
-              older: SliverChildListDelegate(const []),
+              older: SliverChildBuilderDelegate((_, _) => null, childCount: 0),
               newer: SliverChildBuilderDelegate(
                 (context, index) => ManagementRowAnchor(
                   id: '$index',

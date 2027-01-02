@@ -6,6 +6,7 @@ import 'management_external_commands.dart';
 import 'management_external_work_lines.dart';
 import 'management_assignment_card.dart';
 import 'management_attachments.dart';
+import 'management_card_actions.dart';
 import 'management_close_question.dart';
 import 'management_colors.dart';
 import 'management_file_links.dart';
@@ -462,8 +463,9 @@ class ManagementRoomEntry extends StatelessWidget {
         onToggleQuote != null &&
         (_quote != null || message.alsoAnswers.isNotEmpty);
     final quotes = !compactCardAnswer && (!hides || quoteOpen);
-    // The buttons of a narrow card are all in one row.
-    final height = touch ? 44.0 : 32.0;
+    final height = ManagementCardActions.heightFor(touch);
+    // Without room for words the buttons of the worktree are icons.
+    final compact = width < _narrowBelow;
     final progress = kind == ManagementEntryKind.progress
         ? Flexible(
             flex: 3,
@@ -600,10 +602,26 @@ class ManagementRoomEntry extends StatelessWidget {
           ),
         ),
     ];
+    final reviews = folded || compactCardAnswer
+        ? null
+        : review?.buttons(context, height: height, labelled: !compact);
+    final agentCard =
+        !compactCardAnswer &&
+        (reviews != null || !_mine && (worker != null || open != null));
     final controls = [
       for (final (label, action) in buttons)
         TextButton(
           style: TextButton.styleFrom(
+            // Quiet, but seen to be a button.
+            foregroundColor: agentCard && action == actions.stop
+                ? colors.onSurfaceVariant
+                : null,
+            side: agentCard && action == actions.stop
+                ? BorderSide(color: colors.outlineVariant)
+                : null,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
             visualDensity: touch
                 ? VisualDensity.standard
                 : VisualDensity.compact,
@@ -821,7 +839,6 @@ class ManagementRoomEntry extends StatelessWidget {
               padding: const EdgeInsets.only(left: 20, top: 6),
               child: changes,
             ),
-          if (!narrow) ?review,
           if (current && ManagementRemoteState.of(worker))
             Padding(
               padding: const EdgeInsets.only(left: 20, top: 4),
@@ -904,14 +921,14 @@ class ManagementRoomEntry extends StatelessWidget {
         // Says the same as the problem, and what can be done about it.
         if (sent case final sent? when ManagementRemoteState.of(sent))
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 2),
             child: ManagementRemoteState(sent),
           )
         else if (message.problem case final problem?
             when !apart &&
                 !ManagementRemoteState.says(addedTo, message.id, problem))
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 2),
             child: ManagementText(problem, style: muted),
           ),
         if (copies ||
@@ -922,32 +939,15 @@ class ManagementRoomEntry extends StatelessWidget {
             actions.changedFiles != null ||
             actions.dispatchNow != null ||
             !inline && buttons.isNotEmpty ||
-            narrow && review != null)
+            reviews != null)
           Padding(
-            padding: narrow
+            padding: agentCard
                 ? const EdgeInsets.only(left: 20, top: 6)
-                : actions.accept == null
-                ? EdgeInsets.zero
-                : const EdgeInsets.only(left: 20, top: 8),
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: narrow ? 6 : 4,
-              runSpacing: narrow ? 6 : 0,
-              children: [
-                if (open != null)
-                  ManagementOpenAgentButton(
-                    touch: touch,
-                    height: narrow ? height : null,
-                    label: _remote
-                        ? 'Open On {name}'
-                        : message.terminal == null
-                        ? 'Open Agent'
-                        : 'Open Terminal',
-                    values: {'name': worker?.remote?.hostName ?? ''},
-                    onPressed: open,
-                  ),
-                if (actions.dispatchNow case final command?)
-                  ManagementDispatchNowButton(command: command, touch: touch),
+                : EdgeInsets.zero,
+            child: _buttonRow(
+              context,
+              agentCard: agentCard,
+              primary: [
                 if (actions.accept case final accept?
                     when worker?.remote != null)
                   ManagementMainButton(
@@ -973,8 +973,24 @@ class ManagementRoomEntry extends StatelessWidget {
                     onPressed: offline ? null : now,
                     child: const ManagementText('Handle Now'),
                   ),
-                if (narrow) ...?review?.icons(context, height),
-                if (!inline) ...became,
+                if (actions.dispatchNow case final command?)
+                  ManagementDispatchNowButton(command: command, touch: touch),
+              ],
+              open: open == null
+                  ? null
+                  : ManagementOpenAgentButton(
+                      touch: touch,
+                      height: height,
+                      label: _remote
+                          ? 'Open On {name}'
+                          : message.terminal == null
+                          ? 'Open Agent'
+                          : 'Open Terminal',
+                      values: {'name': worker?.remote?.hostName ?? ''},
+                      onPressed: open,
+                    ),
+              review: [
+                ...?reviews,
                 if (actions.changedFiles case final show?)
                   ManagementRemoteResultsButton(
                     key: ValueKey(
@@ -983,6 +999,9 @@ class ManagementRoomEntry extends StatelessWidget {
                     touch: touch,
                     onPressed: show,
                   ),
+              ],
+              others: [
+                if (!inline) ...became,
                 if (!inline) ...controls,
                 if (copies) ...tools,
               ],
@@ -1033,6 +1052,29 @@ class ManagementRoomEntry extends StatelessWidget {
       ),
     );
   }
+
+  /// The buttons of a card of an Agent share one row and height. Others keep
+  /// their own sizes.
+  Widget _buttonRow(
+    BuildContext context, {
+    required bool agentCard,
+    required List<Widget> primary,
+    required Widget? open,
+    required List<Widget> review,
+    required List<Widget> others,
+  }) => agentCard
+      ? ManagementCardActions(
+          touch: touch,
+          primary: primary,
+          open: open,
+          review: review,
+          others: others,
+        )
+      : Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 4,
+          children: [...primary, ?open, ...review, ...others],
+        );
 
   static const _mineShare = 0.85;
 

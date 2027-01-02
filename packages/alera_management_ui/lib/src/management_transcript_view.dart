@@ -1,3 +1,5 @@
+import 'dart:ui' show FlutterView;
+
 import 'package:flutter/material.dart';
 
 import 'management_end_viewport.dart';
@@ -5,7 +7,9 @@ import 'management_follow_scroll.dart';
 import 'management_held_list.dart';
 import 'management_localizations.dart';
 import 'management_message_rail.dart';
+import 'management_scroll_handle.dart';
 import 'management_scroll_time.dart';
+import 'management_transcript_pivot.dart';
 import 'management_transcript_scroll.dart';
 
 /// The rows of a chat with the rail and the button to the latest one. Whoever
@@ -17,6 +21,7 @@ class ManagementTranscriptView extends StatelessWidget {
     required this.id,
     required this.older,
     required this.newer,
+    this.leading = 0,
     this.hasOlder = true,
     this.hangsAtEnd = false,
     this.top = 16,
@@ -39,10 +44,13 @@ class ManagementTranscriptView extends StatelessWidget {
   final String id;
 
   /// Rows above a fixed place, the lowest first. They grow upwards.
-  final SliverChildDelegate older;
+  final SliverChildBuilderDelegate older;
 
   /// Rows below it, which grow downwards.
-  final SliverChildDelegate newer;
+  final SliverChildBuilderDelegate newer;
+
+  /// Rows above the first one of [scroll], such as a button for older ones.
+  final int leading;
 
   /// Whether there is any row in [older].
   final bool hasOlder;
@@ -83,6 +91,7 @@ class ManagementTranscriptView extends StatelessWidget {
     }
     if (scroll.scrolled(notification)) onUserScroll?.call();
     if (notification is ScrollUpdateNotification &&
+        !scroll.dragging &&
         (scroll.userScrolling || notification.dragDetails != null) &&
         notification.metrics.extentBefore < nearStart &&
         (notification.scrollDelta ?? 0) < 0) {
@@ -114,18 +123,12 @@ class ManagementTranscriptView extends StatelessWidget {
                   constraints.maxWidth < ManagementMessageRail.roomyWidth
               ? 36.0
               : 12.0;
-          // The desktop brings its own scrollbar. A finger gets one to hold.
-          final held = switch (Theme.of(context).platform) {
+          // The scrollbar of the framework counts in estimated pixels, so the
+          // chat has its own handle.
+          final touch = switch (Theme.of(context).platform) {
             TargetPlatform.android || TargetPlatform.iOS => true,
             _ => false,
           };
-          Widget grabbable(Widget child) => held
-              ? Scrollbar(
-                  controller: scroll.controller,
-                  interactive: true,
-                  child: child,
-                )
-              : child;
           return Stack(
             children: [
               if (behind case final behind?) Positioned.fill(child: behind),
@@ -135,49 +138,10 @@ class ManagementTranscriptView extends StatelessWidget {
                 right: railShown ? 44 : 14,
                 child: NotificationListener<ScrollNotification>(
                   onNotification: _onScroll,
-                  child: grabbable(
-                    ManagementChatScrollView(
-                      key: ValueKey('management-history-$id'),
-                      controller: scroll.controller,
-                      physics: ManagementFollowPhysics(() => scroll.following),
-                      keyboardDismissBehavior: dismissesKeyboard
-                          ? ScrollViewKeyboardDismissBehavior.onDrag
-                          : ScrollViewKeyboardDismissBehavior.manual,
-                      anchor: hangsAtEnd ? 1 : 0,
-                      center: center,
-                      holding: () => !scroll.restoring && !scroll.following,
-                      covered: () =>
-                          view.viewInsets.bottom / view.devicePixelRatio,
-                      slivers: [
-                        SliverPadding(
-                          padding: EdgeInsets.fromLTRB(
-                            12,
-                            hasOlder ? top : 0,
-                            side,
-                            0,
-                          ),
-                          sliver: ManagementHeldList(
-                            holding: () =>
-                                !scroll.restoring && !scroll.following,
-                            delegate: older,
-                          ),
-                        ),
-                        SliverPadding(
-                          key: center,
-                          padding: EdgeInsets.fromLTRB(
-                            12,
-                            hasOlder ? 0 : top,
-                            side,
-                            bottom,
-                          ),
-                          sliver: ManagementHeldList(
-                            holding: () =>
-                                !scroll.restoring && !scroll.following,
-                            delegate: newer,
-                          ),
-                        ),
-                      ],
-                    ),
+                  child: ValueListenableBuilder(
+                    valueListenable: scroll.pivot,
+                    builder: (context, pivot, _) =>
+                        _list(context, view, center, side, touch, pivot),
                   ),
                 ),
               ),
@@ -228,6 +192,84 @@ class ManagementTranscriptView extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _list(
+    BuildContext context,
+    FlutterView view,
+    ValueKey<String> center,
+    double side,
+    bool touch,
+    ManagementTranscriptPivot? pivot,
+  ) {
+    final count = older.childCount! + newer.childCount!;
+    final known = pivot == null ? -1 : scroll.rowKeys.indexOf(pivot.key);
+    final at = known < 0
+        ? null
+        : (known + leading + pivot!.offset).clamp(0, count);
+    final rows = at == null
+        ? (older: older, newer: newer)
+        : managementSplitRows(older, newer, at);
+    // Always the same once split, so older rows that arrive move nothing.
+    final above = at != null || hasOlder;
+    // Rows split anew are laid out anew, or old places would move them.
+    final split = at == null ? null : '${pivot!.key}:${pivot.offset}';
+    return ManagementScrollHandle(
+      scroll: scroll,
+      count: count,
+      leading: leading,
+      touch: touch,
+      top: top,
+      onRelease: () => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final position = scroll.position;
+        if (position != null && position.extentBefore < nearStart) {
+          onNearStart?.call();
+        }
+      }),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: ManagementChatScrollView(
+          key: ValueKey('management-history-$id'),
+          controller: scroll.controller,
+          physics: ManagementFollowPhysics(() => scroll.following),
+          scrollBehavior: ScrollConfiguration.of(context)
+              .copyWith(scrollbars: false),
+          keyboardDismissBehavior: dismissesKeyboard
+              ? ScrollViewKeyboardDismissBehavior.onDrag
+              : ScrollViewKeyboardDismissBehavior.manual,
+          anchor: at == null && hangsAtEnd ? 1 : 0,
+          placement: at == null
+              ? null
+              : (
+                  within: pivot!.within,
+                  lead: at == 0 ? top : 0,
+                  serial: pivot.serial,
+                ),
+          center: center,
+          holding: () => !scroll.restoring && !scroll.following,
+          covered: () => view.viewInsets.bottom / view.devicePixelRatio,
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(12, above ? top : 0, side, 0),
+              sliver: ManagementHeldList(
+                key: ValueKey(('older', split)),
+                holding: () => !scroll.restoring && !scroll.following,
+                delegate: rows.older,
+              ),
+            ),
+            SliverPadding(
+              key: center,
+              padding: EdgeInsets.fromLTRB(12, above ? 0 : top, side, bottom),
+              sliver: ManagementHeldList(
+                key: ValueKey(('newer', split)),
+                holding: () => !scroll.restoring && !scroll.following,
+                delegate: rows.newer,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

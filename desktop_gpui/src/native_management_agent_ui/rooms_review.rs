@@ -35,8 +35,10 @@ impl NativeManagementPanel {
         &self,
         message: &RoomMessage,
         cx: &mut Context<Self>,
-    ) -> Option<gpui::Div> {
-        let target = self.review_target(message)?;
+    ) -> Vec<gpui_kit::component::button::Button> {
+        let Some(target) = self.review_target(message) else {
+            return Vec::new();
+        };
         let button = |label: &'static str, kind, view| {
             let id = gpui::SharedString::from(format!("room-{label}-{}", message.id));
             let target = target.clone();
@@ -51,7 +53,6 @@ impl NativeManagementPanel {
         };
         let changes = button("View Changes", UiIcon::GitCompare, ReviewView::Changes);
         let graph = button("Git Graph", UiIcon::Graph, ReviewView::Graph);
-        let row = div().max_w_full().min_w_0().flex().flex_wrap().gap_1();
-        Some(row.child(changes).child(graph))
+        vec![changes, graph]
     }
 }

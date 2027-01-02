@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'management_localizations.dart';
+import 'management_scroll_handle.dart';
 import 'management_transcript_scroll.dart';
 
 /// What the label beside the scrollbar says about a row.
@@ -64,7 +65,12 @@ class ManagementScrollTime extends StatefulWidget {
   State<ManagementScrollTime> createState() => _ManagementScrollTimeState();
 }
 
-typedef _Shown = ({ManagementRowStamp stamp, double at, double thumb});
+typedef _Shown = ({
+  ManagementRowStamp stamp,
+  double at,
+  double thumb,
+  bool held,
+});
 
 class _ManagementScrollTimeState extends State<ManagementScrollTime> {
   final _shown = ValueNotifier<_Shown?>(null);
@@ -75,13 +81,55 @@ class _ManagementScrollTimeState extends State<ManagementScrollTime> {
   ScrollMetrics? _metrics;
 
   @override
+  void initState() {
+    super.initState();
+    widget.scroll.handle.addListener(_held);
+  }
+
+  @override
   void didUpdateWidget(ManagementScrollTime old) {
     super.didUpdateWidget(old);
-    if (old.scroll != widget.scroll) _hide();
+    if (old.scroll == widget.scroll) return;
+    old.scroll.handle.removeListener(_held);
+    widget.scroll.handle.addListener(_held);
+    _hide();
+  }
+
+  /// Beside the handle, once the rows it chose are laid out.
+  void _held() {
+    _timer?.cancel();
+    if (widget.scroll.handle.value == null) {
+      _timer = Timer(ManagementScrollTime.linger, () {
+        _visible.value = false;
+      });
+      return;
+    }
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        final at = mounted ? widget.scroll.handle.value : null;
+        if (at == null) return;
+        final stamp = widget.scroll.rowsInView
+            .map((row) => widget.stampOf?.call(row))
+            .nonNulls
+            .firstOrNull;
+        if (stamp == null || stamp.at == null) {
+          _visible.value = false;
+          return;
+        }
+        _shown.value = (
+          stamp: stamp,
+          at: at,
+          thumb: ManagementScrollHandle.height,
+          held: true,
+        );
+        _visible.value = true;
+      })
+      ..ensureVisualUpdate();
   }
 
   @override
   void dispose() {
+    widget.scroll.handle.removeListener(_held);
     _timer?.cancel();
     _shown.dispose();
     _visible.dispose();
@@ -106,6 +154,7 @@ class _ManagementScrollTimeState extends State<ManagementScrollTime> {
 
   bool _onScroll(ScrollNotification notification) {
     if (widget.stampOf == null ||
+        widget.scroll.dragging ||
         notification.depth != 0 ||
         notification.metrics.axis != Axis.vertical) {
       return false;
@@ -149,7 +198,7 @@ class _ManagementScrollTimeState extends State<ManagementScrollTime> {
 
   void _place() {
     final metrics = _metrics;
-    if (metrics == null) return;
+    if (metrics == null || widget.scroll.dragging) return;
     final stamp = widget.scroll.rowsInView
         .map((row) => widget.stampOf?.call(row))
         .nonNulls
@@ -164,7 +213,7 @@ class _ManagementScrollTimeState extends State<ManagementScrollTime> {
         ? 1.0
         : ((metrics.pixels - metrics.minScrollExtent) / range).clamp(0.0, 1.0);
     final thumb = (view * view / (view + range)).clamp(48.0, view);
-    _shown.value = (stamp: stamp, at: at, thumb: thumb);
+    _shown.value = (stamp: stamp, at: at, thumb: thumb, held: false);
     _visible.value = true;
   }
 
@@ -192,7 +241,10 @@ class _ManagementScrollTimeState extends State<ManagementScrollTime> {
                           delegate: _BesideThumb(
                             shown.at,
                             shown.thumb,
-                            widget.right,
+                            // Clear of the finger that holds the handle.
+                            shown.held
+                                ? ManagementScrollHandle.touchWidth + 8
+                                : widget.right,
                           ),
                           child: _Label(
                             stamp: shown.stamp,

@@ -49,11 +49,7 @@ extension _RoomViewEntries on _ManagementRoomViewState {
     );
     return target == null
         ? null
-        : ManagementReviewButtons(
-            target: target,
-            onOpen: open,
-            touch: widget.touch,
-          );
+        : ManagementReviewButtons(target: target, onOpen: open);
   }
 
   ManagementRoomEntryActions _actions(

@@ -1060,7 +1060,11 @@ impl NativeManagementPanel {
             .seek
             .as_ref()
             .is_some_and(RoomSeek::can_be_reached);
-        let wanted = near_top || seeks || self.rooms.reading.reaches();
+        // The list keeps the height it had when its scrollbar was taken, so
+        // older rows wait until it is let go.
+        let wanted = (near_top && !self.rooms.rows.is_scrollbar_dragging())
+            || seeks
+            || self.rooms.reading.reaches();
         if !self.rooms.page.has_more || !wanted || self.rooms.polling {
             return;
         }

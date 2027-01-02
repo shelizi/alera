@@ -340,6 +340,28 @@ impl NativeManagementPanel {
     }
 
     /// That a report waits for others, and the button that ends the wait.
+    /// When the lead gets a waiting report at the latest.
+    pub(super) fn merge_note(&self, item: &Assignment) -> Option<String> {
+        let until = chrono::DateTime::parse_from_rfc3339(item.merge_until.as_deref()?).ok()?;
+        let time = until
+            .with_timezone(&chrono::Local)
+            .format("%H:%M")
+            .to_string();
+        Some(self.tf(
+            "Waiting to be merged. The lead gets it by {time} at the latest.",
+            &[("time", &time)],
+        ))
+    }
+
+    /// Ends the wait from the buttons of a card of the group chat.
+    pub(super) fn hand_now_button(&self, item: &Assignment, cx: &mut Context<Self>) -> Button {
+        let id = item.id.clone();
+        let element = gpui::SharedString::from(format!("room-card-report-now-{id}"));
+        localized_action(self.locale, element, "Handle Now", !self.rooms.busy)
+            .xsmall()
+            .on_click(cx.listener(move |panel, _, _, cx| panel.hand_report_now(&id, false, cx)))
+    }
+
     /// `on_card` lets the time wrap, and `false` keeps the list to one line.
     pub(super) fn merge_wait(
         &self,
@@ -348,15 +370,7 @@ impl NativeManagementPanel {
         in_chat: bool,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
-        let until = chrono::DateTime::parse_from_rfc3339(item.merge_until.as_deref()?).ok()?;
-        let time = until
-            .with_timezone(&chrono::Local)
-            .format("%H:%M")
-            .to_string();
-        let note = self.tf(
-            "Waiting to be merged. The lead gets it by {time} at the latest.",
-            &[("time", &time)],
-        );
+        let note = self.merge_note(item)?;
         let id = item.id.clone();
         let now = div()
             .id(gpui::SharedString::from(format!("room-report-now-{id}")))
