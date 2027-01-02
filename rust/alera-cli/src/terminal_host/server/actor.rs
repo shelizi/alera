@@ -638,18 +638,42 @@ impl ServerActor {
             }
             ServerCommand::RunningWorkSampled {
                 assignment_id,
+                turn_id,
+                turn_started_at,
                 agent,
-                delta,
+                native_id,
+                result,
                 sampled_at,
-            } => self.finish_running_work_sample(assignment_id, agent, *delta, sampled_at),
+            } => {
+                self.finish_running_work_sample(
+                    assignment_id,
+                    turn_id,
+                    turn_started_at,
+                    agent,
+                    native_id,
+                    result,
+                    sampled_at,
+                )
+                .await
+            }
             ServerCommand::LeadTurnUsageRead {
                 chat_id,
                 agent,
+                native_id,
+                started_at,
                 ended_at,
-                delta,
+                result,
             } => {
-                self.finish_lead_turn_usage(chat_id, agent, ended_at, *delta, chrono::Utc::now())
-                    .await
+                self.finish_lead_turn_usage(
+                    chat_id,
+                    agent,
+                    native_id,
+                    started_at,
+                    ended_at,
+                    result,
+                    chrono::Utc::now(),
+                )
+                .await
             }
             ServerCommand::AgentQuotaClaudeTuiFinished {
                 client_id,

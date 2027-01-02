@@ -124,8 +124,9 @@ pub(crate) struct QuotaPaceHistory {
     agy_weekly: std::collections::BTreeMap<String, AgyWeeklyReading>,
     /// Oldest first.
     work: Vec<MeasuredWork>,
-    running_work: std::collections::HashMap<String, RunningWorkUsage>,
-    lead_cursors: std::collections::HashMap<String, TranscriptCursor>,
+    running_work: std::collections::HashMap<String, RunningWorkSnapshot>,
+    in_flight_sessions: std::collections::HashSet<String>,
+    lead_turn_starts: std::collections::HashMap<String, i64>,
     pub(crate) calibration: QuotaCalibrations,
 }
 

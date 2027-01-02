@@ -29,8 +29,8 @@ use self::transcripts::{
     might_carry_usage, parse_claude_line, parse_codex_line, CodexScanState, UsageRecord,
 };
 pub(crate) use self::work_usage::{
-    read_session_delta, read_session_use, AccountRise, QuotaRise, SessionDeltaUse, SessionUse,
-    TranscriptCursor,
+    read_session_use, read_turn_tokens, AccountRise, QuotaRise, SessionUse, TurnReadResult,
+    TurnTokens,
 };
 use super::{home_dir, shell_environment_value, ClaudeProfileRequest};
 

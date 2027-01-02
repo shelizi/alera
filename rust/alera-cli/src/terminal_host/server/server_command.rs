@@ -367,15 +367,20 @@ pub enum ServerCommand {
     WorkUseRead(Box<super::bot_work_usage::WorkUseRead>),
     RunningWorkSampled {
         assignment_id: String,
+        turn_id: i64,
+        turn_started_at: i64,
         agent: String,
-        delta: Box<crate::agent_quota::SessionDeltaUse>,
+        native_id: String,
+        result: crate::agent_quota::TurnReadResult,
         sampled_at: i64,
     },
     LeadTurnUsageRead {
         chat_id: String,
         agent: String,
+        native_id: String,
+        started_at: i64,
         ended_at: i64,
-        delta: Box<crate::agent_quota::SessionDeltaUse>,
+        result: crate::agent_quota::TurnReadResult,
     },
     QuotaCalibrated {
         generation: u64,

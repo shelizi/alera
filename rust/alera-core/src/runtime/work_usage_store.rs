@@ -35,6 +35,7 @@ pub(super) const WORK_USAGE_SCHEMA: &[&str] = &[
     );",
     "CREATE INDEX IF NOT EXISTS workUsageAssignmentIdx ON workUsage(assignmentId);",
     "CREATE INDEX IF NOT EXISTS workUsagePendingIdx ON workUsage(endedAt) WHERE measuredAt IS NULL;",
+    "CREATE UNIQUE INDEX IF NOT EXISTS workUsageLeadTurnIdx ON workUsage(assignmentId,startedAt) WHERE assignmentId LIKE 'lead:%';",
 ];
 
 /// A turn that ended and was not measured yet. Times are milliseconds since
@@ -366,7 +367,8 @@ impl RuntimeStore {
         Ok(Some(count))
     }
 
-    /// Stores a completed lead Bot turn directly under `lead:{chat_id}`.
+    /// Stores a completed lead Bot turn idempotently under `(lead:{chat_id}, started_at)`.
+    /// Returns `true` only when a new row was inserted so duplicate reads never double-count.
     pub async fn insert_lead_work_use(
         &self,
         assignment_id: &str,
@@ -375,10 +377,10 @@ impl RuntimeStore {
         ended_at: i64,
         used: &WorkUse,
         now: DateTime<Utc>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let tokens = used.tokens;
-        sqlx::query(
-            "INSERT INTO workUsage(assignmentId,agent,startedAt,endedAt,measuredAt,accountKey,model,effort,inputTokens,cachedInputTokens,cacheCreationTokens,outputTokens,weekPercent,sessionPercent,shared,algorithmVersion) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        let affected = sqlx::query(
+            "INSERT OR IGNORE INTO workUsage(assignmentId,agent,startedAt,endedAt,measuredAt,accountKey,model,effort,inputTokens,cachedInputTokens,cacheCreationTokens,outputTokens,weekPercent,sessionPercent,shared,algorithmVersion) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         )
         .bind(assignment_id)
         .bind(agent)
@@ -397,14 +399,18 @@ impl RuntimeStore {
         .bind(used.shared)
         .bind(used.algorithm_version)
         .execute(self.pool())
-        .await?;
-        Ok(())
+        .await?
+        .rows_affected();
+        Ok(affected == 1)
     }
 
-    /// Currently running local assignments with a readable native conversation ID.
-    pub async fn running_assignments_for_usage(&self) -> Result<Vec<(String, String, String)>> {
+    /// Currently running local assignments with their open `workUsage` turn ID,
+    /// start timestamp, and readable native conversation ID.
+    pub async fn running_assignments_for_usage(
+        &self,
+    ) -> Result<Vec<(i64, String, String, String, i64)>> {
         sqlx::query_as(
-            "SELECT a.id,a.agentType,c.nativeId FROM botAssignments a JOIN assignmentConversations c ON c.assignmentId=a.id WHERE a.state='running' AND a.profileId<>? AND a.workerBotId IS NULL AND a.hostId IS NULL",
+            "SELECT u.id,a.id,a.agentType,c.nativeId,u.startedAt FROM botAssignments a JOIN assignmentConversations c ON c.assignmentId=a.id JOIN workUsage u ON u.assignmentId=a.id AND u.endedAt IS NULL WHERE a.state='running' AND a.profileId<>? AND a.workerBotId IS NULL AND a.hostId IS NULL",
         )
         .bind(FOLLOWED_AGENT)
         .fetch_all(self.pool())

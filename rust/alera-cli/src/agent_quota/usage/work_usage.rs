@@ -247,18 +247,16 @@ fn session_use(
     })
 }
 
-/// Byte cursor for reading only newly appended lines from one session file.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct TranscriptCursor {
-    pub(crate) path: PathBuf,
-    pub(crate) account_key: String,
-    pub(crate) offset: u64,
-    pub(crate) model: String,
-}
+/// Byte cap shared across all files read in one turn-usage scan. Exceeding it
+/// returns `TooLarge` (no data) instead of emitting partial token counts.
+pub(crate) const MAX_TAIL_SCAN_BYTES: u64 = 16 * 1024 * 1024;
+const TAIL_CHUNK_BYTES: usize = 64 * 1024;
+const MTIME_SKEW_MS: i64 = 60_000;
 
-/// Token delta read strictly from bytes appended after a previous cursor.
+/// Token usage for one turn window `[from_ms..=until_ms]`, computed statelessly
+/// from the tail of main and subagent transcript files.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct SessionDeltaUse {
+pub(crate) struct TurnTokens {
     pub(crate) account_key: String,
     pub(crate) model: String,
     pub(crate) input: u64,
@@ -266,123 +264,323 @@ pub(crate) struct SessionDeltaUse {
     pub(crate) cache_creation: u64,
     pub(crate) output: u64,
     pub(crate) weight: f64,
-    pub(crate) cursor: TranscriptCursor,
 }
 
-fn read_appended_records(
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum TurnReadResult {
+    Tokens(TurnTokens),
+    TooLarge,
+    NoData,
+}
+
+/// Reads complete newline-terminated lines from the end of `path` moving
+/// backward in `TAIL_CHUNK_BYTES` chunks, charging every byte read against
+/// `budget`. Returns `Err(())` when `budget` would be exceeded.
+fn for_each_line_backward(
     path: &Path,
-    provider: UsageProvider,
-    from_offset: u64,
-) -> Option<(Vec<UsageRecord>, u64)> {
-    use std::io::{BufRead, Seek, SeekFrom};
-    let metadata = path.metadata().ok()?;
-    let len = metadata.len();
-    let start = if len < from_offset { 0 } else { from_offset };
-    if start == len {
-        return Some((Vec::new(), len));
+    budget: &mut u64,
+    mut on_line: impl FnMut(&str) -> bool,
+) -> Result<bool, ()> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).map_err(|_| ())?;
+    let file_len = file.metadata().map_err(|_| ())?.len();
+    let mut pos = file_len;
+    let mut remainder: Vec<u8> = Vec::new();
+    let mut reached_start = file_len == 0;
+    while pos > 0 {
+        let to_read = pos.min(TAIL_CHUNK_BYTES as u64);
+        if to_read > *budget {
+            return Err(());
+        }
+        *budget -= to_read;
+        pos -= to_read;
+        file.seek(SeekFrom::Start(pos)).map_err(|_| ())?;
+        let mut chunk = vec![0u8; to_read as usize];
+        file.read_exact(&mut chunk).map_err(|_| ())?;
+        if !remainder.is_empty() {
+            chunk.extend_from_slice(&remainder);
+            remainder.clear();
+        }
+        let mut lines = chunk.rsplit(|&b| b == b'\n');
+        let last_segment = if pos > 0 { lines.next() } else { None };
+        // Keep the trailing incomplete fragment only on the very first chunk
+        // if EOF has no newline; skip unfinished writes safely.
+        let mut stop = false;
+        for raw in lines {
+            if raw.is_empty() {
+                continue;
+            }
+            let Ok(text) = std::str::from_utf8(raw) else {
+                continue;
+            };
+            let line = text.trim_end_matches('\r');
+            if !line.is_empty() && !on_line(line) {
+                stop = true;
+                break;
+            }
+        }
+        if stop {
+            return Ok(false);
+        }
+        if let Some(frag) = last_segment {
+            remainder.extend_from_slice(frag);
+        }
+        if pos == 0 {
+            reached_start = true;
+            if !remainder.is_empty() {
+                if let Ok(text) = std::str::from_utf8(&remainder) {
+                    let line = text.trim_end_matches('\r');
+                    if !line.is_empty() {
+                        let _ = on_line(line);
+                    }
+                }
+            }
+        }
     }
-    let mut file = std::fs::File::open(path).ok()?;
-    file.seek(SeekFrom::Start(start)).ok()?;
-    let mut reader = std::io::BufReader::new(file);
-    let mut records = Vec::new();
-    let mut codex_state = CodexScanState::default();
-    let mut buf = String::new();
-    let mut consumed = start;
-    loop {
-        buf.clear();
-        let n = reader.read_line(&mut buf).ok()?;
-        if n == 0 {
-            break;
+    Ok(reached_start)
+}
+
+fn parse_codex_total_usage(line: &str) -> Option<(i64, UsageTokenTotals)> {
+    let record: Value = serde_json::from_str(line).ok()?;
+    if record.get("type").and_then(Value::as_str) != Some("event_msg") {
+        return None;
+    }
+    let payload = record.get("payload")?;
+    if payload.get("type").and_then(Value::as_str) != Some("token_count") {
+        return None;
+    }
+    let total = payload.get("info")?.get("total_token_usage")?;
+    let ts = chrono::DateTime::parse_from_rfc3339(record.get("timestamp")?.as_str()?)
+        .ok()?
+        .timestamp_millis();
+    let input = total
+        .get("input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    let cached = total
+        .get("cached_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    let cache_creation = total
+        .get("cache_write_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    let output = total
+        .get("output_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    Some((
+        ts,
+        UsageTokenTotals {
+            uncached_input_tokens: input.saturating_sub(cached.saturating_add(cache_creation)),
+            cached_input_tokens: cached,
+            cache_creation_tokens: cache_creation,
+            output_tokens: output,
+            reasoning_tokens: total
+                .get("reasoning_output_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or_default()
+                .min(output),
+        },
+    ))
+}
+
+fn read_codex_file_backward(
+    path: &Path,
+    from_ms: i64,
+    until_ms: i64,
+    budget: &mut u64,
+) -> Result<Option<(UsageTokenTotals, String)>, ()> {
+    let mut latest: Option<UsageTokenTotals> = None;
+    let mut baseline: Option<UsageTokenTotals> = None;
+    let mut model = String::new();
+    let reached_start = for_each_line_backward(path, budget, |line| {
+        if !might_carry_usage(line, UsageProvider::Codex) {
+            return true;
         }
-        // Only consume complete newline-terminated lines so partial writes are
-        // picked up on the next delta read.
-        if !buf.ends_with('\n') {
-            break;
+        if line.contains("\"turn_context\"") && model.is_empty() {
+            if let Ok(record) = serde_json::from_str::<Value>(line) {
+                if let Some(m) = record.pointer("/payload/model").and_then(Value::as_str) {
+                    model = m.to_string();
+                }
+            }
+            return true;
         }
-        consumed = consumed.saturating_add(n as u64);
-        let line = buf.trim_end_matches(&['\r', '\n'][..]);
-        if !might_carry_usage(line, provider) {
+        if let Some((ts, total)) = parse_codex_total_usage(line) {
+            if ts > until_ms {
+                return true;
+            }
+            if ts >= from_ms {
+                if latest.is_none() {
+                    latest = Some(total);
+                }
+                return true;
+            }
+            // First record strictly before `from_ms` while scanning backward is
+            // the baseline immediately preceding this turn.
+            baseline = Some(total);
+            return false;
+        }
+        true
+    })?;
+    let Some(latest) = latest else {
+        return Ok(None);
+    };
+    let base = match baseline {
+        Some(base) => base,
+        None if reached_start => UsageTokenTotals::default(),
+        // Without a baseline and without reaching start of file we cannot compute
+        // an exact cumulative delta.
+        None => return Ok(None),
+    };
+    Ok(Some((
+        UsageTokenTotals {
+            uncached_input_tokens: latest
+                .uncached_input_tokens
+                .saturating_sub(base.uncached_input_tokens),
+            cached_input_tokens: latest
+                .cached_input_tokens
+                .saturating_sub(base.cached_input_tokens),
+            cache_creation_tokens: latest
+                .cache_creation_tokens
+                .saturating_sub(base.cache_creation_tokens),
+            output_tokens: latest.output_tokens.saturating_sub(base.output_tokens),
+            reasoning_tokens: latest
+                .reasoning_tokens
+                .saturating_sub(base.reasoning_tokens),
+        },
+        model,
+    )))
+}
+
+fn read_turn_tokens_in_sources(
+    sources: &[UsageSourceConfig],
+    provider: UsageProvider,
+    session: &str,
+    from_ms: i64,
+    until_ms: i64,
+    rates: &pricing::RateTable,
+    max_bytes: u64,
+) -> TurnReadResult {
+    if session.len() < 8 {
+        return TurnReadResult::NoData;
+    }
+    let mut budget = max_bytes;
+    let mut seen: HashSet<String> = HashSet::new();
+    let mtime_cutoff = from_ms.saturating_sub(MTIME_SKEW_MS);
+    for source in sources {
+        if !source.directory.is_dir() {
             continue;
         }
-        match provider {
-            UsageProvider::Claude => records.extend(parse_claude_line(line)),
-            UsageProvider::Codex => records.extend(parse_codex_line(line, &mut codex_state)),
-            UsageProvider::Grok => records.extend(parse_grok_line(line)),
+        let (files, _) = list_transcript_files(&source.directory, mtime_cutoff, provider);
+        let own_files: Vec<PathBuf> = files
+            .into_iter()
+            .filter(|path| {
+                path.strip_prefix(&source.directory)
+                    .is_ok_and(|rel| rel.to_string_lossy().contains(session))
+            })
+            .collect();
+        if own_files.is_empty() {
+            continue;
         }
-    }
-    Some((records, consumed))
-}
-
-fn delta_from_file(
-    path: &Path,
-    provider: UsageProvider,
-    account_key: String,
-    from_offset: u64,
-    last_model: String,
-    rates: &pricing::RateTable,
-) -> Option<SessionDeltaUse> {
-    let (records, next_offset) = read_appended_records(path, provider, from_offset)?;
-    let mut totals = UsageTokenTotals::default();
-    let mut weight = 0.0;
-    let mut model = last_model;
-    for record in records {
-        totals.add(&record.totals);
-        weight += pricing::quota_weight(rates, &record)
-            .unwrap_or_else(|| fallback_weight(&record.totals));
-        if !record.model.is_empty() {
-            model = record.model;
+        let account_key = crate::agent_quota::history_account(&source.account_id)
+            .unwrap_or_else(|| "default".to_string());
+        let mut totals = UsageTokenTotals::default();
+        let mut weight = 0.0;
+        let mut models: HashMap<String, f64> = HashMap::new();
+        for path in &own_files {
+            if provider == UsageProvider::Codex {
+                match read_codex_file_backward(path, from_ms, until_ms, &mut budget) {
+                    Ok(Some((delta, model))) => {
+                        let w = fallback_weight(&delta);
+                        totals.add(&delta);
+                        weight += w;
+                        if !model.is_empty() {
+                            *models.entry(model).or_default() += w.max(1.0);
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(()) => return TurnReadResult::TooLarge,
+                }
+                continue;
+            }
+            let scan = for_each_line_backward(path, &mut budget, |line| {
+                if !might_carry_usage(line, provider) {
+                    return true;
+                }
+                let record = match provider {
+                    UsageProvider::Claude => parse_claude_line(line),
+                    UsageProvider::Grok => parse_grok_line(line),
+                    UsageProvider::Codex => None,
+                };
+                let Some(record) = record else {
+                    return true;
+                };
+                if record.timestamp_ms < from_ms {
+                    return false;
+                }
+                if record.timestamp_ms > until_ms {
+                    return true;
+                }
+                if record
+                    .dedupe_key
+                    .as_ref()
+                    .is_some_and(|key| !seen.insert(key.clone()))
+                {
+                    return true;
+                }
+                let w = pricing::quota_weight(rates, &record)
+                    .unwrap_or_else(|| fallback_weight(&record.totals));
+                totals.add(&record.totals);
+                weight += w;
+                if !record.model.is_empty() {
+                    *models.entry(record.model).or_default() += w.max(1.0);
+                }
+                true
+            });
+            if scan.is_err() {
+                return TurnReadResult::TooLarge;
+            }
         }
-    }
-    Some(SessionDeltaUse {
-        account_key: account_key.clone(),
-        model: model.clone(),
-        input: totals.uncached_input_tokens,
-        cached_input: totals.cached_input_tokens,
-        cache_creation: totals.cache_creation_tokens,
-        output: totals.output_tokens,
-        weight,
-        cursor: TranscriptCursor {
-            path: path.to_path_buf(),
+        if totals.total() == 0 {
+            return TurnReadResult::NoData;
+        }
+        let model = models
+            .into_iter()
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(m, _)| m)
+            .unwrap_or_default();
+        return TurnReadResult::Tokens(TurnTokens {
             account_key,
-            offset: next_offset,
             model,
-        },
-    })
+            input: totals.uncached_input_tokens,
+            cached_input: totals.cached_input_tokens,
+            cache_creation: totals.cache_creation_tokens,
+            output: totals.output_tokens,
+            weight,
+        });
+    }
+    TurnReadResult::NoData
 }
 
-/// Reads only newly appended bytes of a running worker or finished lead turn.
-/// Once a `TranscriptCursor` is known, no directory walk is performed.
-pub(crate) async fn read_session_delta(
+/// Statelessly computes token usage for `[from_ms..=until_ms]` across main and
+/// subagent files of one conversation by reading backward from EOF.
+pub(crate) async fn read_turn_tokens(
     agent: &str,
     claude_profiles: Value,
     session: String,
-    cursor: Option<TranscriptCursor>,
-) -> Option<SessionDeltaUse> {
-    let provider = [
+    from_ms: i64,
+    until_ms: i64,
+) -> TurnReadResult {
+    let Some(provider) = [
         UsageProvider::Claude,
         UsageProvider::Codex,
         UsageProvider::Grok,
     ]
     .into_iter()
-    .find(|provider| provider.as_str() == agent)?;
-    let (rates, _) = pricing::cached_rates_for_native_usage().await;
-    if let Some(existing) = cursor.filter(|c| c.path.is_file()) {
-        return tokio::task::spawn_blocking(move || {
-            delta_from_file(
-                &existing.path,
-                provider,
-                existing.account_key,
-                existing.offset,
-                existing.model,
-                &rates,
-            )
-        })
-        .await
-        .ok()?;
-    }
-    if session.len() < 8 {
-        return None;
-    }
+    .find(|provider| provider.as_str() == agent) else {
+        return TurnReadResult::NoData;
+    };
     let request = UsageRequest {
         since_day: String::new(),
         until_day: String::new(),
@@ -391,33 +589,24 @@ pub(crate) async fn read_session_delta(
         claude_default_enabled: true,
         claude_profiles: serde_json::from_value(claude_profiles).unwrap_or_default(),
     };
-    let mut sources = resolve_sources(&request).await.ok()?;
+    let Ok(mut sources) = resolve_sources(&request).await else {
+        return TurnReadResult::NoData;
+    };
     sources.retain(|source| source.provider == provider);
+    let (rates, _) = pricing::cached_rates_for_native_usage().await;
     tokio::task::spawn_blocking(move || {
-        for source in &sources {
-            if !source.directory.is_dir() {
-                continue;
-            }
-            let earliest = now_millis() - 24 * 60 * 60 * 1000;
-            let (files, _) = list_transcript_files(&source.directory, earliest, source.provider);
-            let Some(path) = files.into_iter().find(|path| {
-                path.strip_prefix(&source.directory)
-                    .is_ok_and(|rel| rel.to_string_lossy().contains(&session))
-            }) else {
-                continue;
-            };
-            let account_key = crate::agent_quota::history_account(&source.account_id)
-                .unwrap_or_else(|| "default".to_string());
-            if let Some(delta) =
-                delta_from_file(&path, provider, account_key, 0, String::new(), &rates)
-            {
-                return Some(delta);
-            }
-        }
-        None
+        read_turn_tokens_in_sources(
+            &sources,
+            provider,
+            &session,
+            from_ms,
+            until_ms,
+            &rates,
+            MAX_TAIL_SCAN_BYTES,
+        )
     })
     .await
-    .ok()?
+    .unwrap_or(TurnReadResult::NoData)
 }
 
 #[cfg(test)]
@@ -583,28 +772,100 @@ mod work_usage_tests {
     }
 
     #[test]
-    fn read_appended_records_reads_only_new_complete_lines_after_offset() {
+    fn tail_backward_reads_window_includes_subagents_dedupes_and_enforces_byte_cap() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("delta.jsonl");
+        let project = dir.path().join("project");
+        let subagents = project.join(OWN).join("subagents");
+        std::fs::create_dir_all(&subagents).unwrap();
         let start = now_millis() - 30_000;
-        let first = format!("{}\n", line(OWN, "m1", start, 100));
-        std::fs::write(&path, &first).unwrap();
+        let main_file = project.join(format!("{OWN}.jsonl"));
+        let sub_file = subagents.join("agent-1.jsonl");
+        std::fs::write(
+            &main_file,
+            [
+                line(OWN, "before", start - 5_000, 999),
+                line(OWN, "m1", start + 1_000, 100),
+                // Duplicate record key in main file must be counted once.
+                line(OWN, "m1", start + 1_000, 100),
+                line(OWN, "after", start + 20_000, 888),
+            ]
+            .join("\n")
+                + "\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &sub_file,
+            format!("{}\n", line(OWN, "s1", start + 2_000, 250)),
+        )
+        .unwrap();
+        let sources = [source(dir.path())];
+        let result = read_turn_tokens_in_sources(
+            &sources,
+            UsageProvider::Claude,
+            OWN,
+            start,
+            start + 10_000,
+            &Default::default(),
+            MAX_TAIL_SCAN_BYTES,
+        );
+        match result {
+            TurnReadResult::Tokens(t) => assert_eq!(t.output, 350),
+            other => panic!("expected Tokens, got {other:?}"),
+        }
+        // Exceeding byte cap must return TooLarge (no partial numbers).
+        let capped = read_turn_tokens_in_sources(
+            &sources,
+            UsageProvider::Claude,
+            OWN,
+            start,
+            start + 10_000,
+            &Default::default(),
+            16,
+        );
+        assert_eq!(capped, TurnReadResult::TooLarge);
+    }
 
-        let (r1, off1) = read_appended_records(&path, UsageProvider::Claude, 0).unwrap();
-        assert_eq!(r1.len(), 1);
-        assert_eq!(r1[0].totals.output_tokens, 100);
-        assert_eq!(off1, first.len() as u64);
-
-        // Appending a second line reads only the new line; a partial line waits.
-        let second = format!("{}\n{{\"type\":\"ass", line(OWN, "m2", start + 1000, 250));
-        let mut content = first.clone();
-        content.push_str(&second);
-        std::fs::write(&path, &content).unwrap();
-
-        let (r2, off2) = read_appended_records(&path, UsageProvider::Claude, off1).unwrap();
-        assert_eq!(r2.len(), 1);
-        assert_eq!(r2[0].totals.output_tokens, 250);
-        let expected_off2 = first.len() + format!("{}\n", line(OWN, "m2", start + 1000, 250)).len();
-        assert_eq!(off2, expected_off2 as u64);
+    #[test]
+    fn codex_backward_subtracts_baseline_before_turn_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = now_millis() - 30_000;
+        let event = |at: i64, input: u64, output: u64| {
+            let time = Utc.timestamp_millis_opt(at).unwrap().to_rfc3339();
+            json!({
+                "type": "event_msg",
+                "timestamp": time,
+                "payload": {
+                    "type": "token_count",
+                    "info": {
+                        "total_token_usage": {
+                            "input_tokens": input,
+                            "cached_input_tokens": 0,
+                            "output_tokens": output
+                        }
+                    }
+                }
+            })
+            .to_string()
+        };
+        let path = dir.path().join(format!("{OWN}.jsonl"));
+        std::fs::write(
+            &path,
+            [
+                event(start - 5_000, 1000, 200),
+                json!({"type": "turn_context", "timestamp": Utc.timestamp_millis_opt(start).unwrap().to_rfc3339(), "payload": {"model": "gpt-5"}}).to_string(),
+                event(start + 1_000, 1500, 260),
+                event(start + 2_000, 1800, 310),
+            ]
+            .join("\n")
+                + "\n",
+        )
+        .unwrap();
+        let mut budget = MAX_TAIL_SCAN_BYTES;
+        let (delta, model) = read_codex_file_backward(&path, start, start + 5_000, &mut budget)
+            .unwrap()
+            .unwrap();
+        assert_eq!(model, "gpt-5");
+        assert_eq!(delta.uncached_input_tokens, 800);
+        assert_eq!(delta.output_tokens, 110);
     }
 }

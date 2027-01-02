@@ -242,16 +242,16 @@ fn collect_assignments<'a>(
     kinds
 }
 
-/// In-memory cumulative usage sampled incrementally from a running assignment's
-/// open turn so single-turn workers show live progress without full rescans.
+/// Overwrite-only snapshot of an open turn's usage recomputed statelessly from
+/// `[turn_started_at..=now]`. Never accumulated across samples.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct RunningWorkUsage {
-    pub(crate) tokens: i64,
-    pub(crate) weight: f64,
-    pub(crate) account_key: Option<String>,
+pub(crate) struct RunningWorkSnapshot {
+    pub(crate) turn_id: i64,
+    pub(crate) turn_started_at: i64,
+    pub(crate) tokens: Option<i64>,
     pub(crate) week_percent: Option<f64>,
+    pub(crate) no_data: bool,
     pub(crate) sampled_at: i64,
-    pub(crate) cursor: Option<TranscriptCursor>,
 }
 
 impl QuotaPaceHistory {
@@ -261,29 +261,33 @@ impl QuotaPaceHistory {
         self.work.drain(..surplus);
     }
 
-    pub(crate) fn lead_cursor(&self, chat_id: &str) -> Option<TranscriptCursor> {
-        self.lead_cursors.get(chat_id).cloned()
+    pub(crate) fn try_begin_session_read(&mut self, native_session_id: &str) -> bool {
+        self.in_flight_sessions
+            .insert(native_session_id.to_string())
     }
 
-    pub(crate) fn set_lead_cursor(&mut self, chat_id: String, cursor: TranscriptCursor) {
-        self.lead_cursors.insert(chat_id, cursor);
+    pub(crate) fn finish_session_read(&mut self, native_session_id: &str) {
+        self.in_flight_sessions.remove(native_session_id);
     }
 
-    pub(crate) fn running_cursor(&self, assignment_id: &str) -> Option<TranscriptCursor> {
-        self.running_work
-            .get(assignment_id)
-            .and_then(|entry| entry.cursor.clone())
+    pub(crate) fn take_lead_turn_start(&mut self, chat_id: &str) -> Option<i64> {
+        self.lead_turn_starts.remove(chat_id)
+    }
+
+    pub(crate) fn set_lead_turn_start(&mut self, chat_id: String, started_at: i64) {
+        self.lead_turn_starts.entry(chat_id).or_insert(started_at);
     }
 
     pub(crate) fn running_sample_due(
         &self,
         assignment_id: &str,
+        turn_id: i64,
         now_ms: i64,
         min_interval_ms: i64,
     ) -> bool {
-        self.running_work
-            .get(assignment_id)
-            .is_none_or(|entry| now_ms.saturating_sub(entry.sampled_at) >= min_interval_ms)
+        self.running_work.get(assignment_id).is_none_or(|entry| {
+            entry.turn_id != turn_id || now_ms.saturating_sub(entry.sampled_at) >= min_interval_ms
+        })
     }
 
     /// Estimates weekly percentage per fallback-weighted token using historical
@@ -317,37 +321,61 @@ impl QuotaPaceHistory {
         (total_weight > 0.0 && total_pct > 0.0).then(|| total_pct / total_weight)
     }
 
-    pub(crate) fn record_running_delta(
+    /// Overwrites the running display snapshot for `assignment_id` with a fresh
+    /// full-turn recomputation. Never accumulates across samples.
+    pub(crate) fn set_running_snapshot(
         &mut self,
         assignment_id: &str,
+        turn_id: i64,
+        turn_started_at: i64,
         agent: &str,
-        delta: &SessionDeltaUse,
+        result: &TurnReadResult,
         now_ms: i64,
     ) {
-        let added_tokens = (delta.input as i64)
-            .saturating_add(delta.cached_input as i64)
-            .saturating_add(delta.cache_creation as i64)
-            .saturating_add(delta.output as i64);
-        let fallback_w = delta.input as f64
-            + delta.cache_creation as f64
-            + delta.cached_input as f64 * 0.1
-            + delta.output as f64 * 5.0;
-        let rate = self.week_percent_per_token(agent, Some(&delta.account_key));
-        let entry = self
-            .running_work
-            .entry(assignment_id.to_string())
-            .or_default();
-        entry.tokens = entry.tokens.saturating_add(added_tokens);
-        entry.weight += fallback_w;
-        entry.account_key = Some(delta.account_key.clone());
-        entry.sampled_at = now_ms;
-        entry.cursor = Some(delta.cursor.clone());
-        if let Some(rate) = rate {
-            entry.week_percent = Some(entry.weight * rate);
-        }
+        let snapshot = match result {
+            TurnReadResult::Tokens(delta) => {
+                let tokens = (delta.input as i64)
+                    .saturating_add(delta.cached_input as i64)
+                    .saturating_add(delta.cache_creation as i64)
+                    .saturating_add(delta.output as i64);
+                let fallback_w = delta.input as f64
+                    + delta.cache_creation as f64
+                    + delta.cached_input as f64 * 0.1
+                    + delta.output as f64 * 5.0;
+                let week_percent = self
+                    .week_percent_per_token(agent, Some(&delta.account_key))
+                    .map(|rate| fallback_w * rate);
+                RunningWorkSnapshot {
+                    turn_id,
+                    turn_started_at,
+                    tokens: Some(tokens),
+                    week_percent,
+                    no_data: false,
+                    sampled_at: now_ms,
+                }
+            }
+            TurnReadResult::TooLarge => RunningWorkSnapshot {
+                turn_id,
+                turn_started_at,
+                tokens: None,
+                week_percent: None,
+                no_data: true,
+                sampled_at: now_ms,
+            },
+            TurnReadResult::NoData => RunningWorkSnapshot {
+                turn_id,
+                turn_started_at,
+                tokens: None,
+                week_percent: None,
+                no_data: false,
+                sampled_at: now_ms,
+            },
+        };
+        self.running_work
+            .insert(assignment_id.to_string(), snapshot);
     }
 
-    /// Drops the live cursor when an assignment leaves the running state.
+    /// Drops the live snapshot when an assignment settles.
     pub(crate) fn clear_running_work(&mut self, assignment_id: &str) {
         self.running_work.remove(assignment_id);
     }
@@ -396,9 +424,15 @@ impl QuotaPaceHistory {
             }
         }
         if let Some(live) = self.running_work.get(assignment_id) {
-            if live.tokens > 0 {
+            if live.no_data {
+                return json!({
+                    "status": "noData",
+                    "reason": "transcriptTooLarge",
+                });
+            }
+            if let Some(live_tokens) = live.tokens.filter(|t| *t > 0) {
                 found = true;
-                tokens = tokens.saturating_add(live.tokens);
+                tokens = tokens.saturating_add(live_tokens);
             }
             if let Some(pct) = live.week_percent.filter(|v| v.is_finite() && *v >= 0.0) {
                 found = true;
@@ -1129,7 +1163,7 @@ mod quota_work_tests {
     }
 
     #[test]
-    fn running_work_delta_samples_every_five_minutes_and_combines_with_prior_turns() {
+    fn running_work_snapshot_overwrites_instead_of_accumulating_and_handles_too_large() {
         let mut history = QuotaPaceHistory::default();
         let mut prior = work("live-1", "opus", Some(0.2));
         prior.used.tokens = Some(WorkTokens {
@@ -1139,9 +1173,9 @@ mod quota_work_tests {
             output: 200,
         });
         history.add_measured_work([prior]);
-        assert!(history.running_sample_due("live-1", NOW, 5 * MINUTE));
+        assert!(history.running_sample_due("live-1", 10, NOW, 5 * MINUTE));
 
-        let delta = SessionDeltaUse {
+        let first = TurnReadResult::Tokens(TurnTokens {
             account_key: "default".into(),
             model: "opus".into(),
             input: 500,
@@ -1149,20 +1183,48 @@ mod quota_work_tests {
             cache_creation: 0,
             output: 100,
             weight: 1000.0,
-            cursor: TranscriptCursor {
-                path: std::path::PathBuf::from("session.jsonl"),
-                account_key: "default".into(),
-                offset: 128,
-                model: "opus".into(),
-            },
-        };
-        history.record_running_delta("live-1", "claude", &delta, NOW);
-        assert!(!history.running_sample_due("live-1", NOW + 4 * MINUTE, 5 * MINUTE));
-        assert!(history.running_sample_due("live-1", NOW + 5 * MINUTE, 5 * MINUTE));
+        });
+        history.set_running_snapshot("live-1", 10, NOW - MINUTE, "claude", &first, NOW);
+        assert!(!history.running_sample_due("live-1", 10, NOW + 4 * MINUTE, 5 * MINUTE));
+        assert!(history.running_sample_due("live-1", 10, NOW + 5 * MINUTE, 5 * MINUTE));
+        let refreshed = TurnReadResult::Tokens(TurnTokens {
+            account_key: "default".into(),
+            model: "opus".into(),
+            input: 750,
+            cached_input: 0,
+            cache_creation: 0,
+            output: 150,
+            weight: 1500.0,
+        });
+        history.set_running_snapshot(
+            "live-1",
+            10,
+            NOW - MINUTE,
+            "claude",
+            &refreshed,
+            NOW + 5 * MINUTE,
+        );
         let usage = history.assignment_cumulative_usage_json("live-1", "claude");
         assert_eq!(usage["status"], "estimated");
-        assert_eq!(usage["tokens"], 1800);
-        assert_eq!(usage["weekPercent"], 0.3);
+        assert_eq!(usage["tokens"], 2100);
+        assert_eq!(usage["weekPercent"], 0.35);
+
+        history.set_running_snapshot(
+            "live-1",
+            10,
+            NOW - MINUTE,
+            "claude",
+            &TurnReadResult::TooLarge,
+            NOW + 10 * MINUTE,
+        );
+        assert_eq!(
+            history.assignment_cumulative_usage_json("live-1", "claude")["status"],
+            "noData"
+        );
+        assert!(history.try_begin_session_read("sess-1"));
+        assert!(!history.try_begin_session_read("sess-1"));
+        history.finish_session_read("sess-1");
+        assert!(history.try_begin_session_read("sess-1"));
         history.clear_running_work("live-1");
     }
 }

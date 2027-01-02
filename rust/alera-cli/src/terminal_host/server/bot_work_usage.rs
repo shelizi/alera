@@ -1,11 +1,10 @@
-//! Measures what each piece of work used, after its Agent reported. Nothing
-//! waits for this, and a failure only leaves the work without data.
+//! Measures what each piece of work and lead turn used via stateless
+//! tail-backward reads bounded to `[turn_started_at..=turn_ended_at]`.
 use super::agent_model_switch::read_terminal_transcript_model;
 use super::deferred_admission::DeferredRequestClass;
 use super::{ServerActor, ServerCommand};
 use crate::agent_quota::{
-    quota_can_be_read, read_session_delta, read_session_use, AccountRise, SessionDeltaUse,
-    SessionUse,
+    quota_can_be_read, read_session_use, read_turn_tokens, AccountRise, SessionUse, TurnReadResult,
 };
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::{
@@ -17,7 +16,7 @@ use chrono::{DateTime, Duration, Utc};
 const READING_TAKES: Duration = Duration::minutes(40);
 /// When to look again for a reading.
 const LOOK_AGAIN: Duration = Duration::minutes(5);
-/// Minimum interval between incremental reads of a running worker's open turn.
+/// Minimum interval between stateless tail reads of a running worker's open turn.
 const RUNNING_SAMPLE_INTERVAL: Duration = Duration::minutes(5);
 
 pub(super) struct WorkUseRead {
@@ -90,9 +89,13 @@ impl ServerActor {
                 return Some(now + LOOK_AGAIN);
             }
         };
-        // A test must not read the transcripts of this computer.
         if cfg!(test) {
             return None;
+        }
+        if let Some(native_id) = work.native_id.as_deref() {
+            if !self.agent_quota_pace.try_begin_session_read(native_id) {
+                return Some(now + LOOK_AGAIN);
+            }
         }
         let store = self.runtime_store.clone();
         let inbox = self.inbox.clone();
@@ -113,6 +116,9 @@ impl ServerActor {
             },
         );
         if scheduled.is_err() {
+            if let Some(native_id) = work.native_id.as_deref() {
+                self.agent_quota_pace.finish_session_read(native_id);
+            }
             return Some(now + LOOK_AGAIN);
         }
         self.bot_wakes.measures_work = true;
@@ -122,12 +128,14 @@ impl ServerActor {
     pub(super) async fn finish_work_usage(&mut self, read: WorkUseRead, now: DateTime<Utc>) {
         self.bot_wakes.measures_work = false;
         let WorkUseRead { work, used, effort } = read;
+        if let Some(native_id) = work.native_id.as_deref() {
+            self.agent_quota_pace.finish_session_read(native_id);
+        }
         self.agent_quota_pace
             .clear_running_work(&work.assignment_id);
         let ran_build_or_test = used.as_ref().is_some_and(|u| u.ran_build_or_test);
         let used = work_use(used, effort);
         if let Err(error) = self.runtime_store.save_work_use(work.id, &used, now).await {
-            // The next tick of the queue tries again.
             tracing::warn!("the use of finished work was not stored: {error}");
             return;
         }
@@ -159,12 +167,11 @@ impl ServerActor {
                 used,
             }]);
         }
-        // More work may be waiting to be measured.
         self.schedule_quota_threshold_check();
     }
 
-    /// Samples only newly appended bytes of running workers' open turns at most
-    /// once every 5 minutes so single-turn jobs show live cumulative usage.
+    /// Recomputes open turn usage statelessly via tail-backward reading at most
+    /// once every 5 minutes, enforcing one concurrent read per native session.
     pub(super) async fn sample_running_work_usage(
         &mut self,
         now: DateTime<Utc>,
@@ -183,51 +190,96 @@ impl ServerActor {
         };
         let now_ms = now.timestamp_millis();
         let interval_ms = RUNNING_SAMPLE_INTERVAL.num_milliseconds();
-        for (assignment_id, agent, native_id) in running {
+        for (turn_id, assignment_id, agent, native_id, turn_started_at) in running {
             if !matches!(agent.as_str(), "claude" | "codex" | "grok")
-                || !self
-                    .agent_quota_pace
-                    .running_sample_due(&assignment_id, now_ms, interval_ms)
+                || !self.agent_quota_pace.running_sample_due(
+                    &assignment_id,
+                    turn_id,
+                    now_ms,
+                    interval_ms,
+                )
+                || !self.agent_quota_pace.try_begin_session_read(&native_id)
             {
                 continue;
             }
-            let cursor = self.agent_quota_pace.running_cursor(&assignment_id);
             let profiles = serde_json::json!(settings.claude_profiles);
             let inbox = self.inbox.clone();
-            let _ = self.deferred_admission.schedule(
+            let native_for_task = native_id.clone();
+            let scheduled = self.deferred_admission.schedule(
                 DeferredRequestClass::Bulk,
                 "botWorkUsage.sampleRunning",
                 None,
                 async move {
-                    if let Some(delta) =
-                        read_session_delta(&agent, profiles, native_id, cursor).await
-                    {
-                        let _ = inbox.send(ServerCommand::RunningWorkSampled {
-                            assignment_id,
-                            agent,
-                            delta: Box::new(delta),
-                            sampled_at: now_ms,
-                        });
-                    }
+                    let result = read_turn_tokens(
+                        &agent,
+                        profiles,
+                        native_for_task.clone(),
+                        turn_started_at,
+                        now_ms,
+                    )
+                    .await;
+                    let _ = inbox.send(ServerCommand::RunningWorkSampled {
+                        assignment_id,
+                        turn_id,
+                        turn_started_at,
+                        agent,
+                        native_id: native_for_task,
+                        result,
+                        sampled_at: now_ms,
+                    });
                 },
             );
+            if scheduled.is_err() {
+                self.agent_quota_pace.finish_session_read(&native_id);
+            }
         }
         Some(now + RUNNING_SAMPLE_INTERVAL)
     }
 
-    pub(super) fn finish_running_work_sample(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn finish_running_work_sample(
         &mut self,
         assignment_id: String,
+        turn_id: i64,
+        turn_started_at: i64,
         agent: String,
-        delta: SessionDeltaUse,
+        native_id: String,
+        result: TurnReadResult,
         sampled_at: i64,
     ) {
-        self.agent_quota_pace
-            .record_running_delta(&assignment_id, &agent, &delta, sampled_at);
+        self.agent_quota_pace.finish_session_read(&native_id);
+        // Reject stale results if the turn already ended or moved to a new turn.
+        let still_open = self
+            .runtime_store
+            .running_assignments_for_usage()
+            .await
+            .ok()
+            .is_some_and(|rows| {
+                rows.iter()
+                    .any(|(id, a_id, _, _, _)| *id == turn_id && a_id == &assignment_id)
+            });
+        if !still_open {
+            return;
+        }
+        self.agent_quota_pace.set_running_snapshot(
+            &assignment_id,
+            turn_id,
+            turn_started_at,
+            &agent,
+            &result,
+            sampled_at,
+        );
     }
 
-    /// Records the lead Bot's own turn usage under `lead:{chat_id}` using an
-    /// incremental byte-offset read. Non-lead Bots are skipped so they count
+    /// Notes when a lead Bot turn began (only used in memory for the active
+    /// turn; missed turns across Host restarts are not backfilled).
+    pub(super) fn note_lead_turn_start(&mut self, chat_id: &str, at: DateTime<Utc>) {
+        self.agent_quota_pace
+            .set_lead_turn_start(chat_id.to_string(), at.timestamp_millis());
+    }
+
+    /// Records the lead Bot's own turn usage idempotently under
+    /// `(lead:{chat_id}, started_at)`. Non-lead Bots are skipped so they count
     /// as "other".
     pub(super) async fn record_lead_turn_usage(
         &mut self,
@@ -241,6 +293,10 @@ impl ServerActor {
         if state.lead_bot_id.as_deref() != Some(bot_id) {
             return;
         }
+        let started_at = self
+            .agent_quota_pace
+            .take_lead_turn_start(chat_id)
+            .unwrap_or_else(|| ended_at.timestamp_millis());
         if cfg!(test) {
             return;
         }
@@ -256,44 +312,62 @@ impl ServerActor {
         let Some(native_id) = record.native_session_id else {
             return;
         };
+        if !self.agent_quota_pace.try_begin_session_read(&native_id) {
+            return;
+        }
         let Ok(settings) = self.runtime_store.agent_quota_settings().await else {
+            self.agent_quota_pace.finish_session_read(&native_id);
             return;
         };
-        let cursor = self.agent_quota_pace.lead_cursor(chat_id);
         let profiles = serde_json::json!(settings.claude_profiles);
         let inbox = self.inbox.clone();
         let chat_id = chat_id.to_string();
         let agent_owned = agent.to_string();
+        let native_for_task = native_id.clone();
         let ended_ms = ended_at.timestamp_millis();
-        let _ = self.deferred_admission.schedule(
+        let scheduled = self.deferred_admission.schedule(
             DeferredRequestClass::Bulk,
             "botWorkUsage.leadTurn",
             None,
             async move {
-                if let Some(delta) =
-                    read_session_delta(&agent_owned, profiles, native_id, cursor).await
-                {
-                    let _ = inbox.send(ServerCommand::LeadTurnUsageRead {
-                        chat_id,
-                        agent: agent_owned,
-                        ended_at: ended_ms,
-                        delta: Box::new(delta),
-                    });
-                }
+                let result = read_turn_tokens(
+                    &agent_owned,
+                    profiles,
+                    native_for_task.clone(),
+                    started_at,
+                    ended_ms,
+                )
+                .await;
+                let _ = inbox.send(ServerCommand::LeadTurnUsageRead {
+                    chat_id,
+                    agent: agent_owned,
+                    native_id: native_for_task,
+                    started_at,
+                    ended_at: ended_ms,
+                    result,
+                });
             },
         );
+        if scheduled.is_err() {
+            self.agent_quota_pace.finish_session_read(&native_id);
+        }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn finish_lead_turn_usage(
         &mut self,
         chat_id: String,
         agent: String,
+        native_id: String,
+        started_at: i64,
         ended_at: i64,
-        delta: SessionDeltaUse,
+        result: TurnReadResult,
         now: DateTime<Utc>,
     ) {
-        self.agent_quota_pace
-            .set_lead_cursor(chat_id.clone(), delta.cursor.clone());
+        self.agent_quota_pace.finish_session_read(&native_id);
+        let TurnReadResult::Tokens(delta) = result else {
+            return;
+        };
         let total_tokens = delta
             .input
             .saturating_add(delta.cached_input)
@@ -326,24 +400,29 @@ impl ServerActor {
             shared: false,
         };
         let assignment_id = format!("{LEAD_USAGE_PREFIX}{chat_id}");
-        if let Err(error) = self
+        let inserted = match self
             .runtime_store
-            .insert_lead_work_use(&assignment_id, &agent, ended_at, ended_at, &used, now)
+            .insert_lead_work_use(&assignment_id, &agent, started_at, ended_at, &used, now)
             .await
         {
-            tracing::warn!("lead turn usage was not stored: {error}");
-            return;
+            Ok(inserted) => inserted,
+            Err(error) => {
+                tracing::warn!("lead turn usage was not stored: {error}");
+                return;
+            }
+        };
+        if inserted {
+            self.agent_quota_pace.add_measured_work([MeasuredWork {
+                assignment_id,
+                agent,
+                started_at,
+                ended_at,
+                work_type: None,
+                estimated_week_percent: None,
+                estimated_p80_week_percent: None,
+                used,
+            }]);
         }
-        self.agent_quota_pace.add_measured_work([MeasuredWork {
-            assignment_id,
-            agent,
-            started_at: ended_at,
-            ended_at,
-            work_type: None,
-            estimated_week_percent: None,
-            estimated_p80_week_percent: None,
-            used,
-        }]);
     }
 }
 
@@ -390,7 +469,6 @@ mod tests {
         let actor = &mut fixture.actor;
         let next = actor.next_work_to_measure(start).await.unwrap();
         assert_eq!(next, Err(Some(start + LOOK_AGAIN)));
-        // Without any reading it is measured later all the same.
         let late = start + READING_TAKES;
         assert!(actor.next_work_to_measure(late).await.unwrap().is_ok());
 
@@ -441,7 +519,6 @@ mod tests {
         let start = Utc::now();
         report(&fixture, 1, "Done", start).await;
         let actor = &mut fixture.actor;
-        // Its quota is never read, so there is nothing to wait for.
         let work = actor.next_work_to_measure(start).await.unwrap().unwrap();
         let read = WorkUseRead {
             work,
@@ -455,11 +532,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn finish_lead_turn_usage_records_under_lead_prefix_and_updates_cursor() {
+    async fn lead_turn_usage_is_idempotent_per_chat_and_turn_start() {
         let mut fixture = setup_lead(&["claude"]).await;
         let now = Utc::now();
+        let start_ms = now.timestamp_millis() - 5_000;
+        let end_ms = now.timestamp_millis();
         let chat_id = fixture.chat.clone();
-        let delta = SessionDeltaUse {
+        let result = TurnReadResult::Tokens(crate::agent_quota::TurnTokens {
             account_key: "default".into(),
             model: "claude-opus-5".into(),
             input: 200,
@@ -467,32 +546,32 @@ mod tests {
             cache_creation: 0,
             output: 50,
             weight: 550.0,
-            cursor: crate::agent_quota::TranscriptCursor {
-                path: std::path::PathBuf::from("lead.jsonl"),
-                account_key: "default".into(),
-                offset: 512,
-                model: "claude-opus-5".into(),
-            },
-        };
+        });
         fixture
             .actor
             .finish_lead_turn_usage(
                 chat_id.clone(),
                 "claude".into(),
-                now.timestamp_millis(),
-                delta,
+                "native-lead".into(),
+                start_ms,
+                end_ms,
+                result.clone(),
                 now,
             )
             .await;
-        assert_eq!(
-            fixture
-                .actor
-                .agent_quota_pace
-                .lead_cursor(&chat_id)
-                .unwrap()
-                .offset,
-            512
-        );
+        // Repeating the same (chat_id, start_ms) must NOT double-count.
+        fixture
+            .actor
+            .finish_lead_turn_usage(
+                chat_id.clone(),
+                "claude".into(),
+                "native-lead".into(),
+                start_ms,
+                end_ms,
+                result,
+                now,
+            )
+            .await;
         let stored = fixture
             .actor
             .runtime_store
