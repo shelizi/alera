@@ -44,6 +44,14 @@ Two causes of a wake do not come from a state (`bot_worker_watch.rs`). `stalled`
 
 `alera.get_assignment_changes` reads the worktree since the assignment began: commits, changed files, what is not committed, and what no known remote branch holds. It never contacts a remote and cannot tell who made a change. Test results are only the words of the worker, and `deployment` is always `unknown`. `alera.get_health` returns versions, uptime, relay state, connected apps and phones, counts of Terminals and Agents, and at most 20 warnings and errors of the last day from the log of the Host, without addresses, servers or home folders. An app may send `appVersion` in its `hello`; without it the version is `unknown`. Both run away from the server actor with a deadline of 25 seconds.
 
+### Quota Pauses And Handover
+
+A worker that stops because its quota or rate limit is reached is paused (`bot_quota_recovery.rs`). Alera sends it one resume prompt when the quota is back, and never to another conversation or a plain shell. When the reset is further away than the handover threshold and the quota is not back, Alera may hand the work to another available Agent of `agents.dispatchOrder`, under the same checks as any new dispatch. It first ends the process of the original Agent and confirms that it is gone. The tab and the conversation stay and can be opened again. When the process cannot be ended, nothing is handed over and the lead is told. The old work is ended and linked to the new one, queued messages move with it, and `alera.message_worker` with the old ID writes to the new work and says so in the receipt. When somebody reopens the old conversation and it works again, the lead is told once. Work of an Agent that the user named, and followed Agents, are never handed over.
+
+### Downgrading After 1.40
+
+The Host database of 1.40 must not be used with an older Host: an older one cannot read the dispatch order with `excludedWorkTypes` or the new states. Restore the backup made before the upgrade instead. From this version on, a Host skips pauses, notices and merge checks of a kind it does not know, which covers a later downgrade to it.
+
 ### Merge Batches
 
 The lead can keep one persistent merge batch for branches that belong together (`merge_batch_store.rs`, `bot_merge_batches.rs`). `alera.create_merge_batch` starts it, `alera.add_merge_batch_branch` adds or updates a local branch with the integration worktree, an optional assignment and the checks it needs (`verification`, `review`, `test`), and `alera.record_merge_check` stores the result, the named actor and the exact commit. The actor is evidence entered by the lead, not an independently verified identity. The tables live in the Host database, so a batch survives a restart or an upgrade. `alera.get_merge_batch` gives a compact list of what is mergeable and what is missing, failed or stale; `details` adds the newest records. A new branch tip makes older evidence stale automatically.
