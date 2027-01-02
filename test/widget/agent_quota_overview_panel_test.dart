@@ -218,8 +218,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Codex'), findsOneWidget);
-    // One dash in the bar summary and one in the panel row.
-    expect(find.text('-'), findsNWidgets(2));
+    // The bar summary names the failure and the panel row shows a dash.
+    expect(find.text('Unavailable'), findsOneWidget);
+    expect(find.text('-'), findsOneWidget);
   });
 
   testWidgets('open panel reflects pin toggles immediately', (tester) async {

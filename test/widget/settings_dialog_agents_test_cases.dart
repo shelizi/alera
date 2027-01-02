@@ -29,8 +29,9 @@ void _registerSettingsDialogAgentsTests() {
     expect(find.text('Agent Executables'), findsOneWidget);
     expect(find.text('Devin Executable'), findsNothing);
     await tester.ensureVisible(find.text('Executable Paths'));
+    await tester.pump();
     await tester.tap(find.text('Executable Paths'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('Devin Executable'), findsOneWidget);
     expect(find.text('Git Bash Executable'), findsOneWidget);
 

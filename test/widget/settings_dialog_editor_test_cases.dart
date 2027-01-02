@@ -296,6 +296,7 @@ void _registerSettingsDialogEditorTests() {
         const ValueKey<String>('language-intelligence-csharp-parser'),
       );
       await tester.ensureVisible(csharpParserSwitch);
+      await tester.pump();
       expect(tester.widget<Switch>(csharpParserSwitch).value, isFalse);
       await tester.tap(csharpParserSwitch);
       await tester.pump();
@@ -373,6 +374,8 @@ void _registerSettingsDialogEditorTests() {
 
     expect(find.text('Language server missing'), findsOneWidget);
     await _openLanguageRow(tester, 'Rust');
+    // The status line reads its finished lookup one frame after it opens.
+    await tester.pump();
     expect(find.text('Status: Missing'), findsOneWidget);
     expect(find.textContaining('Install Node.js'), findsOneWidget);
     expect(find.text('Check Again'), findsOneWidget);
