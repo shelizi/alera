@@ -4,7 +4,7 @@ import 'dart:collection';
 const int kMinPeerConcurrent = 1;
 const int kMaxPeerConcurrent = 8;
 const int kMinPeerDailyLimit = 1;
-const int kMaxPeerDailyLimit = 200;
+const int kMaxPeerDailyLimit = 1000;
 
 enum PeerSourceState {
   allowed,
@@ -34,9 +34,13 @@ enum PeerActiveWorkDecision {
 class const PeerAccessSettings({
   final bool enabled = false,
   final Set<String> projectIds = const <String>{},
+
+  /// Every project or Agent, also those added later.
+  final bool allProjects = false,
+  final bool allAgents = false,
   final Map<String, Set<String>> profiles = const <String, Set<String>>{},
   final int maxConcurrent = 2,
-  final int dailyLimit = 20,
+  final int dailyLimit = 100,
 }) {
   factory fromJson(Map<String, Object?> json) {
     final enabled = json['enabled'];
@@ -64,6 +68,8 @@ class const PeerAccessSettings({
     }
     return PeerAccessSettings(
       enabled: enabled,
+      allProjects: json['allProjects'] == true,
+      allAgents: json['allAgents'] == true,
       projectIds: Set<String>.unmodifiable(
         SplayTreeSet<String>.from(projectIds),
       ),
@@ -78,11 +84,37 @@ class const PeerAccessSettings({
     );
   }
 
-  bool get isOpen => enabled && projectIds.isNotEmpty;
+  /// Computers may be paired before anything is offered to them.
+  bool get isOpen => enabled;
+
+  bool offersProject(String id) => allProjects || projectIds.contains(id);
+
+  /// Whether the user chose this Agent, confirmed or not.
+  bool choosesProfile(String id) => allAgents || profiles.containsKey(id);
+
+  /// As the Host decides it: one that acts without asking needs its own
+  /// confirmation, also when all Agents are allowed.
+  bool allowsProfile(PeerAccessProfile profile) {
+    final agreed = profiles[profile.id];
+    return agreed == null
+        ? allAgents && !profile.hasRisks
+        : profile.risks.every(agreed.contains);
+  }
+
+  /// Confirms every risk of [confirmed] at once.
+  PeerAccessSettings agreeingTo(Iterable<PeerAccessProfile> confirmed) =>
+      copyWith(
+        profiles: <String, Set<String>>{
+          ...profiles,
+          for (final profile in confirmed) profile.id: profile.risks.toSet(),
+        },
+      );
 
   PeerAccessSettings copyWith({
     bool? enabled,
     Set<String>? projectIds,
+    bool? allProjects,
+    bool? allAgents,
     Map<String, Set<String>>? profiles,
     int? maxConcurrent,
     int? dailyLimit,
@@ -91,6 +123,8 @@ class const PeerAccessSettings({
     final nextProfiles = profiles ?? this.profiles;
     return PeerAccessSettings(
       enabled: enabled ?? this.enabled,
+      allProjects: allProjects ?? this.allProjects,
+      allAgents: allAgents ?? this.allAgents,
       projectIds: Set<String>.unmodifiable(
         SplayTreeSet<String>.from(nextProjects),
       ),
@@ -116,6 +150,9 @@ class const PeerAccessSettings({
       },
       'maxConcurrent': maxConcurrent,
       'dailyLimit': dailyLimit,
+      // Left out when off, as an older Host knows neither.
+      if (allProjects) 'allProjects': true,
+      if (allAgents) 'allAgents': true,
     };
   }
 
@@ -128,6 +165,8 @@ class const PeerAccessSettings({
         enabled != other.enabled ||
         maxConcurrent != other.maxConcurrent ||
         dailyLimit != other.dailyLimit ||
+        allProjects != other.allProjects ||
+        allAgents != other.allAgents ||
         projectIds.length != other.projectIds.length ||
         profiles.length != other.profiles.length) {
       return false;
@@ -151,6 +190,8 @@ class const PeerAccessSettings({
     enabled,
     maxConcurrent,
     dailyLimit,
+    allProjects,
+    allAgents,
     Object.hashAll(SplayTreeSet<String>.from(projectIds)),
     Object.hashAll(
       SplayTreeSet<String>.from(profiles.keys).map(
@@ -363,6 +404,11 @@ class const PeerAccessStatus({
   final List<PeerAccessProfile> profiles = const <PeerAccessProfile>[],
   final List<PeerSource> sources = const <PeerSource>[],
   final PeerPairingQuestion? question,
+
+  /// Null with a Host that cannot rename this computer.
+  final String? computerName,
+  final String? customName,
+  final String? systemName,
 }) {
   factory fromJson(Map<String, Object?> json) {
     final rawSettings = json['settings'];
@@ -395,6 +441,9 @@ class const PeerAccessStatus({
       question: rawQuestion is Map
           ? PeerPairingQuestion.fromJson(Map<String, Object?>.from(rawQuestion))
           : null,
+      computerName: json['computerName'] as String?,
+      customName: json['customName'] as String?,
+      systemName: json['systemName'] as String?,
     );
   }
 
@@ -461,13 +510,12 @@ bool isPeerProfileConsentComplete(
   return profile.risks.every(agreed.contains);
 }
 
-/// Returns true when moving from [current] to [next] turns access off or
-/// removes the last allowed project while enabled.
+/// Returns true when moving from [current] to [next] turns access off.
 bool isPeerSettingsClosing(
   PeerAccessSettings current,
   PeerAccessSettings next,
 ) {
-  return (current.enabled && !next.enabled) || (current.isOpen && !next.isOpen);
+  return current.enabled && !next.enabled;
 }
 
 /// Human-readable localization key for a risk marker emitted by the Host.

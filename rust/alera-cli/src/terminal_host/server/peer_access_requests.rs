@@ -3,6 +3,7 @@
 //! neither a phone nor another computer nor a Bot can change a permission.
 use super::account_push_state::account_error;
 use super::deferred_admission::DeferredRequestClass;
+use super::remote_files::ask_turn;
 use super::dispatch_profiles::{dispatch_profiles, dispatch_profiles_now, is_saved};
 use super::request_payloads::parse_payload;
 use super::{ClientKind, ServerActor, ServerCommand};
@@ -213,6 +214,18 @@ pub(super) async fn look(
     target: PeerTarget,
 ) -> HostResult<Value> {
     let (id, key) = (target.runtime_id.as_str(), target.public_key.as_str());
+    // The apps look by themselves, and a question would cut off files that are
+    // on their way there.
+    let turn = ask_turn(&super::remote_work::key(account, &target)).await;
+    if turn.is_none() {
+        let state = if target.catalog.is_some() {
+            "allowed"
+        } else {
+            "busy"
+        };
+        return Ok(json!({"runtimeId":id,"state":state,"catalog":target.catalog,
+            "catalogAt":target.catalog_at}));
+    }
     let looked = async {
         let mut peer = PeerConnection::open(service, id, Some(key)).await?;
         let state = peer.hello(&host_name()).await?;

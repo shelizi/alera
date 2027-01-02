@@ -21,8 +21,10 @@ class const PeerHost({
   /// `new`, `confirmed`, `keyChanged` or `removed`.
   required final String state,
 
-  /// How many projects it offered at the last look, null before one.
+  /// How many projects and Agents it offered at the last look, null before
+  /// one.
   final int? offered,
+  final int? offeredAgents,
 }) {
   factory PeerHost.fromJson(Map<String, Object?> json) => PeerHost(
     runtimeId: json['runtimeId'] as String? ?? '',
@@ -30,20 +32,29 @@ class const PeerHost({
     online: json['online'] == true,
     state: json['state'] as String? ?? 'new',
     offered: offeredProjects(json['catalog']),
+    offeredAgents: offeredProfiles(json['catalog']),
   );
 
   static int? offeredProjects(Object? catalog) =>
       catalog is Map ? (catalog['projects'] as List?)?.length ?? 0 : null;
+
+  static int? offeredProfiles(Object? catalog) =>
+      catalog is Map ? (catalog['profiles'] as List?)?.length ?? 0 : null;
 
   /// Whether this computer keeps something about it that can be forgotten.
   bool get isKnown => state != 'new';
 }
 
 /// What `peerHosts.refresh` found out about a confirmed computer.
-class const PeerHostLook({required final String state, final int? offered}) {
+class const PeerHostLook({
+  required final String state,
+  final int? offered,
+  final int? offeredAgents,
+}) {
   factory PeerHostLook.fromJson(Map<String, Object?> json) => PeerHostLook(
     state: json['state'] as String? ?? '',
     offered: PeerHost.offeredProjects(json['catalog']),
+    offeredAgents: PeerHost.offeredProfiles(json['catalog']),
   );
 }
 

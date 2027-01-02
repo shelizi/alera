@@ -6,7 +6,15 @@ import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.
 import 'package:alera/src/shared/infra/runtime/runtime_change_coalescer.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_snapshot_stream.dart';
 
-const Set<String> _peerAccessEventNames = <String>{'peerAccessChanged'};
+// The status lists projects and Agents too.
+const Set<String> _peerAccessEventNames = <String>{
+  'peerAccessChanged',
+  'projectsChanged',
+  'agentProfilesChanged',
+  'mobileRelayChanged',
+  'privateCloudChanged',
+  'aleraAccountChanged',
+};
 
 class RuntimePeerAccessRepository(
   final RuntimeHostClient _client, {
@@ -15,6 +23,13 @@ class RuntimePeerAccessRepository(
   this : _coalescer = coalescer ?? RuntimeChangeCoalescer();
 
   final RuntimeChangeCoalescer _coalescer;
+
+  /// Something changed that the list of other computers may depend on.
+  Stream<void> get changes => _client.runtimeEvents.where(
+    (event) =>
+        event.name == aleraRuntimeHostConnectedEvent ||
+        _peerAccessEventNames.contains(event.name),
+  );
 
   Future<PeerAccessStatus> status() async {
     final payload = await _client.runtimeRequest('peerAccess.status');
@@ -29,6 +44,15 @@ class RuntimePeerAccessRepository(
       coalesceKey: 'peerAccessStatus',
       coalescer: _coalescer,
     );
+  }
+
+  /// An empty name goes back to the one of the system.
+  Future<PeerAccessStatus> setName(String name) async {
+    final payload = await _client.runtimeRequest(
+      'peerAccess.setName',
+      <String, Object?>{'name': name},
+    );
+    return PeerAccessStatus.fromJson(_mapFromPayload(payload));
   }
 
   Future<List<PeerAuditRecord>> audit() async {

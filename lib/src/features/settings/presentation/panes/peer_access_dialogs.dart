@@ -1,6 +1,5 @@
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
-import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/design_system/layout/alera_dialog.dart';
 import 'package:alera/src/features/peer_access/domain/peer_access_status.dart';
 import 'package:flutter/material.dart';
@@ -16,19 +15,6 @@ enum PeerCloseWorkChoice {
     PeerCloseWorkChoice.keep => PeerActiveWorkDecision.keep,
     PeerCloseWorkChoice.askInChat => null,
   };
-}
-
-Future<bool> confirmEnablePeerAccess(BuildContext context) async {
-  final agreed = await showDialog<bool>(
-    context: context,
-    builder: (_) => const AleraConfirmDialog(
-      title: 'Enable Access From Other Computers?',
-      message: 'Allowing other computers to dispatch work carries real risk. Agents run as the current user on this computer, and project limits are not a sandbox.',
-      confirmLabel: 'Enable Access',
-      destructive: true,
-    ),
-  );
-  return agreed == true;
 }
 
 Future<bool> confirmPeerProfileRisks(
@@ -215,21 +201,27 @@ class _PeerSourceLimitsDialog extends StatefulWidget {
 class _PeerSourceLimitsDialogState extends State<_PeerSourceLimitsDialog> {
   late bool _allProjects = widget.source.projectIds == null;
   late final Set<String> _selectedProjects = Set<String>.from(
-    widget.source.projectIds ?? widget.status.settings.projectIds,
+    widget.source.projectIds ??
+        widget.status.projects
+            .map((p) => p.id)
+            .where(widget.status.settings.offersProject),
   );
   late bool _allProfiles = widget.source.profileIds == null;
   late final Set<String> _selectedProfiles = Set<String>.from(
-    widget.source.profileIds ?? widget.status.settings.profiles.keys,
+    widget.source.profileIds ??
+        widget.status.profiles
+            .where(widget.status.settings.allowsProfile)
+            .map((p) => p.id),
   );
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final allowedProjects = widget.status.projects
-        .where((p) => widget.status.settings.projectIds.contains(p.id))
+        .where((p) => widget.status.settings.offersProject(p.id))
         .toList(growable: false);
     final allowedProfiles = widget.status.profiles
-        .where((p) => widget.status.settings.profiles.containsKey(p.id))
+        .where(widget.status.settings.allowsProfile)
         .toList(growable: false);
     return AleraDialog(
       maxWidth: 460,

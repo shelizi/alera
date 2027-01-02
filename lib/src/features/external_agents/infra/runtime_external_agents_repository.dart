@@ -11,6 +11,8 @@ class RuntimeExternalAgentsRepository(final RuntimeHostClient _client) {
   Stream<void> get changes => _client.runtimeEvents.where(
     (event) =>
         event.name == 'externalAccessChanged' ||
+        // The page shows whether the relay reaches this computer.
+        event.name == 'mobileRelayChanged' ||
         event.name == aleraRuntimeHostConnectedEvent,
   );
 

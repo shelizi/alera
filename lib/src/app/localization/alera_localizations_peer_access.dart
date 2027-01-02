@@ -249,6 +249,43 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
   'Connect to this computer first.': '請先連線到這台電腦。',
   'The other computer could not answer. Try again in a moment.':
       '另一台電腦暫時無法回應，請稍後再試。',
+  'Selected Projects Only': '只開放選取的專案',
+  'All Agents': '全部 Agent',
+  'Selected Agents Only': '只開放選取的 Agent',
+  'All projects are currently open, including those you add later.':
+      '目前開放全部專案，之後新增的專案也會包含在內。',
+  'All projects are currently open.': '目前開放全部專案。',
+  'All Agents are currently allowed.': '目前允許全部 Agent。',
+  'Open Selected Projects Only': '改成只開放選取的專案',
+  'Allow Selected Agents Only': '改成只開放選取的 Agent',
+  'Allow Agents That Act Without Asking?': '允許不經詢問就動作的 Agent？',
+  'These Agents act without asking for permission. Approved computers can run them on this computer without these safeguards:':
+      '以下 Agent 會略過權限詢問。已批准的電腦可以在沒有這些保護的情況下，在這台電腦執行它們：',
+  'Accepting work from other computers is off.': '尚未開啟接受其他電腦派工。',
+  'No project is open to other computers.': '沒有任何專案開放給其他電腦。',
+  'No Agent is allowed for other computers.': '沒有任何 Agent 允許給其他電腦使用。',
+  'Paired With {name}': '已與 {name} 配對',
+  'Nothing else is needed. You can change this at any time in these settings.':
+      '不需要再做其他設定。之後隨時可以在這裡調整。',
+  'Close': '關閉',
+  'Computer Name': '電腦名稱',
+  'Leave it empty to use the name of the system.': '留空則使用系統的電腦名稱。',
+  'Save Name': '儲存名稱',
+  'Installed Agents and your own profiles that other computers can run. One that skips permission prompts only runs after you confirm it.':
+      '其他電腦可以執行的已安裝 Agent 和你的 Profile。會略過權限詢問的，要你確認後才會執行。',
+  'Maximum remote tasks accepted per day (1 to 1000).':
+      '每天最多接受的遠端任務數量（1 到 1000）。',
+  'Other computers of your account. On each one, turn on Accept Work From Other Computers first.':
+      '你帳號中的其他電腦。請先在每台電腦開啟「接受來自其他電腦的派工」。',
+  'That computer offers no project yet. Allow one there under Settings, Other Computers.':
+      '那台電腦還沒有開放任何專案。請在那台電腦的「設定」「其他電腦」中允許。',
+  'That computer allows no Agent yet. Allow one there under Settings, Other Computers.':
+      '那台電腦還沒有允許任何 Agent。請在那台電腦的「設定」「其他電腦」中允許。',
+  'Turn on Accept Work From Other Computers there.': '請在那台電腦開啟「接受來自其他電腦的派工」。',
+  'Not updated since {time}. Trying again. {reason}':
+      '{time} 之後沒有更新，正在重試。{reason}',
+  'Save And Connect': '儲存並連線',
+  'Sign in to your Alera account to connect.': '請登入 Alera 帳號以連線。',
 };
 
 const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
@@ -498,6 +535,43 @@ const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
   'Connect to this computer first.': '请先连接到这台电脑。',
   'The other computer could not answer. Try again in a moment.':
       '另一台电脑暂时无法回应，请稍后再试。',
+  'Selected Projects Only': '仅开放选中的项目',
+  'All Agents': '全部 Agent',
+  'Selected Agents Only': '仅开放选中的 Agent',
+  'All projects are currently open, including those you add later.':
+      '当前开放全部项目，之后添加的项目也包括在内。',
+  'All projects are currently open.': '当前开放全部项目。',
+  'All Agents are currently allowed.': '当前允许全部 Agent。',
+  'Open Selected Projects Only': '改为仅开放选中的项目',
+  'Allow Selected Agents Only': '改为仅开放选中的 Agent',
+  'Allow Agents That Act Without Asking?': '允许不经询问就操作的 Agent？',
+  'These Agents act without asking for permission. Approved computers can run them on this computer without these safeguards:':
+      '以下 Agent 会跳过权限询问。已批准的电脑可以在没有这些保护的情况下在本机运行它们：',
+  'Accepting work from other computers is off.': '尚未开启接受其他电脑派工。',
+  'No project is open to other computers.': '没有任何项目向其他电脑开放。',
+  'No Agent is allowed for other computers.': '没有任何 Agent 允许其他电脑使用。',
+  'Paired With {name}': '已与 {name} 配对',
+  'Nothing else is needed. You can change this at any time in these settings.':
+      '无需其他设置。之后可随时在这里调整。',
+  'Close': '关闭',
+  'Computer Name': '电脑名称',
+  'Leave it empty to use the name of the system.': '留空则使用系统的电脑名称。',
+  'Save Name': '保存名称',
+  'Installed Agents and your own profiles that other computers can run. One that skips permission prompts only runs after you confirm it.':
+      '其他电脑可以运行的已安装 Agent 和你的 Profile。会跳过权限询问的，需要你确认后才会运行。',
+  'Maximum remote tasks accepted per day (1 to 1000).':
+      '每天最多接受的远程任务数量（1 到 1000）。',
+  'Other computers of your account. On each one, turn on Accept Work From Other Computers first.':
+      '你账号中的其他电脑。请先在每台电脑上开启“接受来自其他电脑的派工”。',
+  'That computer offers no project yet. Allow one there under Settings, Other Computers.':
+      '那台电脑尚未开放任何项目。请在那台电脑的“设置”“其他电脑”中允许。',
+  'That computer allows no Agent yet. Allow one there under Settings, Other Computers.':
+      '那台电脑尚未允许任何 Agent。请在那台电脑的“设置”“其他电脑”中允许。',
+  'Turn on Accept Work From Other Computers there.': '请在那台电脑上开启“接受来自其他电脑的派工”。',
+  'Not updated since {time}. Trying again. {reason}':
+      '自 {time} 起未更新，正在重试。{reason}',
+  'Save And Connect': '保存并连接',
+  'Sign in to your Alera account to connect.': '请登录 Alera 账号以连接。',
 };
 
 const Map<String, String> _japanesePeerAccess = <String, String>{
@@ -753,4 +827,43 @@ const Map<String, String> _japanesePeerAccess = <String, String>{
   'Connect to this computer first.': '先にこのコンピューターに接続してください。',
   'The other computer could not answer. Try again in a moment.':
       'もう一方のコンピューターが応答できません。しばらくしてから再試行してください。',
+  'Selected Projects Only': '選択したプロジェクトのみ',
+  'All Agents': 'すべての Agent',
+  'Selected Agents Only': '選択した Agent のみ',
+  'All projects are currently open, including those you add later.':
+      '現在すべてのプロジェクトを公開しています。後から追加するものも含まれます。',
+  'All projects are currently open.': '現在すべてのプロジェクトを公開しています。',
+  'All Agents are currently allowed.': '現在すべての Agent を許可しています。',
+  'Open Selected Projects Only': '選択したプロジェクトのみにする',
+  'Allow Selected Agents Only': '選択した Agent のみにする',
+  'Allow Agents That Act Without Asking?': '確認せずに動作する Agent を許可しますか？',
+  'These Agents act without asking for permission. Approved computers can run them on this computer without these safeguards:':
+      '次の Agent は許可を求めずに動作します。承認済みのコンピュータは、これらの保護なしでこのコンピュータ上で実行できます：',
+  'Accepting work from other computers is off.': '他のコンピュータからの作業の受け付けがオフです。',
+  'No project is open to other computers.': '他のコンピュータに公開しているプロジェクトがありません。',
+  'No Agent is allowed for other computers.': '他のコンピュータに許可している Agent がありません。',
+  'Paired With {name}': '{name} とペアリングしました',
+  'Nothing else is needed. You can change this at any time in these settings.':
+      '他に必要な設定はありません。この設定はいつでも変更できます。',
+  'Close': '閉じる',
+  'Computer Name': 'コンピュータ名',
+  'Leave it empty to use the name of the system.': '空欄にするとシステムの名前を使います。',
+  'Save Name': '名前を保存',
+  'Installed Agents and your own profiles that other computers can run. One that skips permission prompts only runs after you confirm it.':
+      '他のコンピュータが実行できるインストール済みの Agent と自分のプロファイルです。許可確認を省略するものは、確認した後にのみ実行されます。',
+  'Maximum remote tasks accepted per day (1 to 1000).':
+      '1日に受け付けるリモートタスクの上限（1～1000）。',
+  'Other computers of your account. On each one, turn on Accept Work From Other Computers first.':
+      'アカウント内の他のコンピュータです。まず各コンピュータで他のコンピュータからの作業の受け付けをオンにしてください。',
+  'That computer offers no project yet. Allow one there under Settings, Other Computers.':
+      'そのコンピュータはまだプロジェクトを公開していません。そちらの設定の「他のコンピュータ」で許可してください。',
+  'That computer allows no Agent yet. Allow one there under Settings, Other Computers.':
+      'そのコンピュータはまだ Agent を許可していません。そちらの設定の「他のコンピュータ」で許可してください。',
+  'Turn on Accept Work From Other Computers there.':
+      'そのコンピュータで他のコンピュータからの作業の受け付けをオンにしてください。',
+  'Not updated since {time}. Trying again. {reason}':
+      '{time} 以降更新されていません。再試行しています。{reason}',
+  'Save And Connect': '保存して接続',
+  'Sign in to your Alera account to connect.':
+      '接続するには Alera アカウントにサインインしてください。',
 };

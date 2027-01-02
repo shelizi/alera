@@ -71,12 +71,16 @@ class AleraAccountActions extends _$AleraAccountActions {
     return _run(() => ref.read(aleraAccountRepositoryProvider).signOut());
   }
 
-  Future<void> setPrivateCloudOrigin(String? origin) {
-    return _run(
-      () => ref
-          .read(aleraAccountRepositoryProvider)
-          .setPrivateCloudOrigin(origin),
-    );
+  /// [connect] enables the new server at once, for a user who asked for that
+  /// while the old one was enabled.
+  Future<void> setPrivateCloudOrigin(String? origin, {bool connect = false}) {
+    return _run(() async {
+      final repository = ref.read(aleraAccountRepositoryProvider);
+      final active = await repository.setPrivateCloudOrigin(origin);
+      if (connect && origin != null && active != null) {
+        await repository.setPrivateCloudEnabled(active, true);
+      }
+    });
   }
 
   Future<void> setPrivateCloudEnabled(String expectedOrigin, bool enabled) {

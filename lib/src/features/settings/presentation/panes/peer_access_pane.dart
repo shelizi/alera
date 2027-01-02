@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/badges/alera_badge.dart';
@@ -11,6 +13,7 @@ import 'package:alera/src/features/peer_access/domain/peer_access_status.dart';
 import 'package:alera/src/features/settings/presentation/panes/peer_access_choices.dart';
 import 'package:alera/src/features/settings/presentation/panes/peer_access_dialogs.dart';
 import 'package:alera/src/features/settings/presentation/panes/peer_access_sections.dart';
+import 'package:alera/src/features/settings/presentation/panes/peer_access_setup.dart';
 import 'package:alera/src/features/settings/presentation/panes/peer_hosts_group.dart';
 import 'package:alera/src/features/settings/presentation/rows/settings_rows.dart';
 import 'package:alera/src/features/settings/presentation/settings_search_target.dart';
@@ -43,6 +46,24 @@ class _PeerAccessSettingsPaneState
   bool _auditLoading = false;
   String? _auditError;
   List<PeerAuditRecord> _auditItems = const <PeerAuditRecord>[];
+
+  // Installed Agents come and go without an event while the page is open.
+  Timer? _rereads;
+
+  @override
+  void initState() {
+    super.initState();
+    _rereads = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => ref.invalidate(peerAccessStatusProvider),
+    );
+  }
+
+  @override
+  void dispose() {
+    _rereads?.cancel();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -133,15 +154,93 @@ class _PeerAccessSettingsPaneState
     if (!status.cloudEnabled || !status.signedIn) {
       return;
     }
-    final agreed = await confirmEnablePeerAccess(context);
-    if (!agreed || !mounted) {
+    final draft = _draft ?? status.settings;
+    final risky = <PeerAccessProfile>[
+      for (final profile in status.profiles)
+        if (profile.hasRisks && draft.choosesProfile(profile.id)) profile,
+    ];
+    final choice = await confirmPeerAccessRisks(
+      context,
+      settings: draft,
+      risky: risky,
+    );
+    if (choice == null || !mounted) {
       return;
     }
+    var next = draft.copyWith(enabled: true);
+    // Limiting first means the other one is not agreed to yet.
+    if (!choice.limitProjects && !choice.limitAgents) {
+      next = next.agreeingTo(risky);
+    }
     setState(() {
-      _draft = (_draft ?? status.settings).copyWith(enabled: true);
+      _draft = next;
       _error = null;
       _notice = null;
     });
+    if (choice.limitProjects) {
+      _setAllProjects(status, false);
+    }
+    if (choice.limitAgents) {
+      await _setAllAgents(status, false);
+    }
+  }
+
+  /// Limiting starts from what is open now, so nothing changes before a box
+  /// is unticked.
+  void _setAllProjects(PeerAccessStatus status, bool all) {
+    final draft = _draft ?? status.settings;
+    if (draft.allProjects == all) {
+      return;
+    }
+    setState(() {
+      _draft = draft.copyWith(
+        allProjects: all,
+        projectIds: all
+            ? null
+            : <String>{for (final project in status.projects) project.id},
+      );
+      _projectsOpen = _projectsOpen || !all;
+      _error = null;
+    });
+  }
+
+  Future<void> _setAllAgents(PeerAccessStatus status, bool all) async {
+    var draft = _draft ?? status.settings;
+    if (draft.allAgents == all) {
+      return;
+    }
+    if (!all) {
+      setState(() {
+        _draft = draft
+            .agreeingTo(status.profiles.where(draft.allowsProfile))
+            .copyWith(allAgents: false);
+        _agentsOpen = true;
+        _error = null;
+      });
+      return;
+    }
+    draft = draft.copyWith(allAgents: true);
+    setState(() {
+      _draft = draft;
+      _error = null;
+    });
+    final risky = <PeerAccessProfile>[
+      for (final profile in status.profiles)
+        if (!draft.allowsProfile(profile)) profile,
+    ];
+    if (!draft.enabled || risky.isEmpty) {
+      return;
+    }
+    final choice = await confirmPeerAccessRisks(
+      context,
+      settings: draft,
+      risky: risky,
+      accessAlreadyOn: true,
+    );
+    // Without agreeing only these stay stopped.
+    if (choice != null && mounted) {
+      setState(() => _draft = (_draft ?? draft).agreeingTo(risky));
+    }
   }
 
   Future<void> _disableNow(PeerAccessStatus status) async {
@@ -282,7 +381,45 @@ class _PeerAccessSettingsPaneState
         await _loadAudit();
       }
     });
+    if (agreed && mounted && _error == null) {
+      await _showPaired(question.name);
+    }
   }
+
+  /// Says at once what is still missing, with the boxes to check.
+  Future<void> _showPaired(String name) async {
+    final status = await ref.read(peerAccessRepositoryProvider).status();
+    if (!mounted) {
+      return;
+    }
+    final next = await showPeerPairedDialog(
+      context,
+      name: name,
+      status: status,
+    );
+    if (next == null || !mounted) {
+      return;
+    }
+    await _runMutation(() async {
+      final result = await ref
+          .read(peerAccessRepositoryProvider)
+          .update(expected: status.settings, settings: next);
+      if (!mounted) {
+        return;
+      }
+      _baseline = result.status.settings;
+      _draft = result.status.settings;
+      _applyActiveWorkNotice(context, result);
+    });
+  }
+
+  Future<void> _saveName(String name) => _runMutation(() async {
+    await ref.read(peerAccessRepositoryProvider).setName(name);
+    if (mounted) {
+      _notice = context.tr('Changes saved.');
+      _noticeIsWarning = false;
+    }
+  });
 
   Future<void> _limitSource(PeerAccessStatus status, PeerSource source) async {
     final limits = await editPeerSourceLimitsDialog(
@@ -440,6 +577,26 @@ class _PeerAccessSettingsPaneState
                 pairing,
                 const SizedBox(height: AleraTokens.space16),
               ],
+              // A paired computer can be given nothing until these are done.
+              if (status.sources.isNotEmpty)
+                for (final line in peerMissingSetup(status)) ...<Widget>[
+                  _buildBanner(
+                    context,
+                    message: context.tr(line),
+                    color: AleraTokens.warning,
+                    icon: AleraIcons.warning,
+                  ),
+                  const SizedBox(height: AleraTokens.space12),
+                ],
+              if (status.systemName case final systemName?) ...<Widget>[
+                PeerComputerName(
+                  customName: status.customName,
+                  systemName: systemName,
+                  busy: _busy,
+                  onSave: _saveName,
+                ),
+                const SizedBox(height: AleraTokens.space16),
+              ],
               KeyedSubtree(
                 key: widget.groupKeys['hosts'],
                 child: PeerHostsGroup(
@@ -461,6 +618,7 @@ class _PeerAccessSettingsPaneState
                   busy: _busy,
                   open: _agentsOpen,
                   onToggle: () => setState(() => _agentsOpen = !_agentsOpen),
+                  onAllChanged: (all) => _setAllAgents(status, all),
                   onToggleProfile: _toggleProfile,
                   onReviewProfileRisks: _reviewProfileRisks,
                 ),
@@ -653,9 +811,17 @@ class _PeerAccessSettingsPaneState
         ),
         AleraSettingRow(
           title: 'Relay Status',
-          description: status.settings.enabled && !status.open
+          description:
+              status.settings.enabled &&
+                  !status.projects.any(
+                    (project) => status.settings.offersProject(project.id),
+                  )
               ? 'Enabled, but no project is selected so nothing is offered.'
-              : relayDescription,
+              : switch (status.relay['lastError']) {
+                  final String error when status.relayState != 'connected' =>
+                    '${context.tr(relayDescription)} $error',
+                  _ => relayDescription,
+                },
           child: Row(
             mainAxisAlignment: .end,
             children: <Widget>[
@@ -678,7 +844,7 @@ class _PeerAccessSettingsPaneState
         ),
         SettingsIntegerRow(
           title: 'Daily Task Limit',
-          description: 'Maximum remote tasks accepted per day (1 to 200).',
+          description: 'Maximum remote tasks accepted per day (1 to 1000).',
           value: draft.dailyLimit,
           min: kMinPeerDailyLimit,
           max: kMaxPeerDailyLimit,
@@ -692,6 +858,8 @@ class _PeerAccessSettingsPaneState
               (id: project.id, name: project.name),
           ],
           selected: draft.projectIds,
+          all: draft.allProjects,
+          onAllChanged: (all) => _setAllProjects(status, all),
           busy: _busy,
           open: _projectsOpen,
           onToggle: () => setState(() => _projectsOpen = !_projectsOpen),

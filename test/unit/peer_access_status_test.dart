@@ -12,7 +12,24 @@ void main() {
     expect(settings.projectIds, isEmpty);
     expect(settings.profiles, isEmpty);
     expect(settings.maxConcurrent, 2);
-    expect(settings.dailyLimit, 20);
+    expect(settings.dailyLimit, 100);
+  });
+
+  test('all Agents leaves out one that was not confirmed', () {
+    const settings = PeerAccessSettings(allProjects: true, allAgents: true);
+    const safe = PeerAccessProfile(id: 'a', name: 'A', agentType: 'codex');
+    const risky = PeerAccessProfile(
+      id: 'b',
+      name: 'B',
+      agentType: 'codex',
+      risks: <String>['neverAsk'],
+    );
+    expect(settings.offersProject('added-later'), isTrue);
+    expect(settings.allowsProfile(safe), isTrue);
+    expect(settings.allowsProfile(risky), isFalse);
+    final agreed = settings.agreeingTo(<PeerAccessProfile>[risky]);
+    expect(agreed.allowsProfile(risky), isTrue);
+    expect(PeerAccessSettings.fromJson(agreed.toJson()), agreed);
   });
 
   test('round-trips PeerAccessSettings JSON deterministically', () {
@@ -263,7 +280,7 @@ void main() {
     expect(isPeerSettingsClosing(open, open.copyWith(enabled: false)), isTrue);
     expect(
       isPeerSettingsClosing(open, open.copyWith(projectIds: <String>{})),
-      isTrue,
+      isFalse,
     );
     expect(isPeerSettingsClosing(open, open.copyWith(dailyLimit: 10)), isFalse);
   });
