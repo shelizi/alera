@@ -45,6 +45,15 @@ void main() {
       ),
     );
     await tester.pump();
+    // The groups start closed.
+    for (final group in KeyboardActionGroup.values) {
+      final row = find.byKey(ValueKey<String>('keyboard-group-${group.name}'));
+      await tester.ensureVisible(row);
+      await tester.tap(
+        find.descendant(of: row, matching: find.byType(InkWell)).first,
+      );
+      await tester.pump();
+    }
     return container;
   }
 

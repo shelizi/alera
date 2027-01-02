@@ -20,6 +20,9 @@ class const AleraDisclosureRow({
   /// Opens the row, for example when a settings search points at its content.
   /// The user can still close it afterwards.
   final bool expand = false,
+
+  /// Called when the user opens or closes the row.
+  final ValueChanged<bool>? onOpenChanged,
 }) extends StatefulWidget {
   @override
   State<AleraDisclosureRow> createState() => _AleraDisclosureRowState();
@@ -46,6 +49,7 @@ class _AleraDisclosureRowState extends State<AleraDisclosureRow> {
       _open = !_open;
       _built = true;
     });
+    widget.onOpenChanged?.call(_open);
   }
 
   @override

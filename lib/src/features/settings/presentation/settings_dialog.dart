@@ -411,7 +411,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         icon: AleraIcons.keyboard,
         entries: keyboardSearchEntries,
         onReset: controller.resetKeyboardShortcuts,
-        builder: (_) => const KeyboardSettingsPane(),
+        builder: (_) => KeyboardSettingsPane(query: _query),
       ),
       SettingsSectionData(
         id: 'projects',

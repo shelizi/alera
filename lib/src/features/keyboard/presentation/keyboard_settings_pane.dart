@@ -6,6 +6,7 @@ import 'package:alera/src/design_system/buttons/alera_segmented_button.dart';
 import 'package:alera/src/design_system/chips/alera_chip.dart';
 import 'package:alera/src/design_system/forms/alera_setting_row.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
+import 'package:alera/src/design_system/layout/alera_disclosure_row.dart';
 import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/design_system/surfaces/alera_panel.dart';
 import 'package:alera/src/features/keyboard/application/keybinding_resolver.dart';
@@ -13,12 +14,14 @@ import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
 import 'package:alera/src/features/keyboard/domain/keyboard_shortcut_settings.dart';
 import 'package:alera/src/features/management_agent/presentation/management_floating_providers.dart';
+import 'package:alera/src/features/settings/presentation/settings_search_expand.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Settings pane for viewing and remapping keyboard shortcuts.
-class const KeyboardSettingsPane({super.key}) extends ConsumerStatefulWidget {
+class const KeyboardSettingsPane({super.key, final String query = ''})
+    extends ConsumerStatefulWidget {
   @override
   ConsumerState<KeyboardSettingsPane> createState() =>
       _KeyboardSettingsPaneState();
@@ -137,10 +140,13 @@ class _KeyboardSettingsPaneState extends ConsumerState<KeyboardSettingsPane> {
         crossAxisAlignment: .stretch,
         children: <Widget>[
           _behaviorGroup(settings),
-          for (final group in KeyboardActionGroup.values) ...<Widget>[
-            const SizedBox(height: AleraTokens.space16),
-            _actionGroup(group, settings, resolver),
-          ],
+          const SizedBox(height: AleraTokens.space16),
+          AleraPanel(
+            children: <Widget>[
+              for (final group in KeyboardActionGroup.values)
+                _actionGroup(group, settings, resolver),
+            ],
+          ),
         ],
       ),
     );
@@ -200,9 +206,45 @@ class _KeyboardSettingsPaneState extends ConsumerState<KeyboardSettingsPane> {
               definition.availableOn(KeyboardPlatform.current),
         )
         .toList(growable: false);
-    return _GroupCard(
+    final problem = definitions.any(
+      (definition) =>
+          _refused(definition) != null || _errors.containsKey(definition.id),
+    );
+    final changed = definitions
+        .where((definition) => settings.hasOverride(definition.id))
+        .length;
+    return AleraDisclosureRow(
+      key: ValueKey<String>('keyboard-group-${group.name}'),
       title: group.label,
-      description: null,
+      summary: <String>[
+        context.trTemplate('{count} shortcuts', <String, String>{
+          'count': '${definitions.length}',
+        }),
+        if (changed > 0)
+          context.trTemplate('{count} changed', <String, String>{
+            'count': '$changed',
+          }),
+        if (problem) context.tr('A shortcut needs attention'),
+      ].join(' · '),
+      needsAttention: problem,
+      // A shortcut that does not work is shown at once.
+      expand:
+          definitions.any((definition) => _refused(definition) != null) ||
+          settingsSearchOpens(context, widget.query, <String>[
+            group.label,
+            for (final definition in definitions) ...<String>[
+              definition.label,
+              definition.description,
+              ...definition.searchKeywords,
+            ],
+          ], sectionWords: 'keyboard shortcuts'),
+      onOpenChanged: (open) {
+        // Keys must not be captured for a row that is out of sight.
+        if (!open &&
+            definitions.any((definition) => definition.id == _recordingId)) {
+          _cancelRecording();
+        }
+      },
       children: <Widget>[
         for (final definition in definitions)
           _ShortcutBindingRow(

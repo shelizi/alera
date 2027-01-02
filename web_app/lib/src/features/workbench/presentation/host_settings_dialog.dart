@@ -5,6 +5,7 @@ import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/localization/language_choice.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/version/presentation/version_info.dart';
 import 'package:alera_web/src/features/workbench/application/host_settings.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_command.dart';
@@ -60,18 +61,21 @@ class _HostSettingsDialogState extends ConsumerState<HostSettingsDialog> {
           const AgentAlertSettings(),
           _title('Version'),
           VersionInfo(runtimeId: widget.runtimeId),
-          _title('Keyboard Shortcuts'),
-          for (final command in WorkbenchCommand.values)
-            if (command.shortcut(defaultTargetPlatform) case final shortcut?)
-              Row(
-                children: [
-                  Expanded(child: Tr(command.label)),
-                  Text(
-                    shortcut,
-                    style: const TextStyle(color: AleraTokens.foregroundMuted),
-                  ),
-                ],
+          // A finger has no use for the list, so it takes one line there.
+          if (isTouchDevice)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              shape: const Border(),
+              title: Tr(
+                'Keyboard Shortcuts',
+                style: Theme.of(context).textTheme.titleSmall,
               ),
+              children: _shortcuts(),
+            )
+          else ...[
+            _title('Keyboard Shortcuts'),
+            ..._shortcuts(),
+          ],
         ],
       ),
     ),
@@ -82,6 +86,20 @@ class _HostSettingsDialogState extends ConsumerState<HostSettingsDialog> {
       ),
     ],
   );
+
+  List<Widget> _shortcuts() => [
+    for (final command in WorkbenchCommand.values)
+      if (command.shortcut(defaultTargetPlatform) case final shortcut?)
+        Row(
+          children: [
+            Expanded(child: Tr(command.label)),
+            Text(
+              shortcut,
+              style: const TextStyle(color: AleraTokens.foregroundMuted),
+            ),
+          ],
+        ),
+  ];
 
   Widget _title(String title, {Widget? trailing}) => Padding(
     padding: const EdgeInsets.only(top: AleraTokens.space8),

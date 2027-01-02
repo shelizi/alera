@@ -14,6 +14,9 @@ const Map<String, String> _traditionalChineseSettingsFold = <String, String>{
   'Download failed': '下載失敗',
   'Language server missing': '找不到語言伺服器',
   'Language server failed': '語言伺服器失敗',
+  '{count} shortcuts': '{count} 個快速鍵',
+  '{count} changed': '已修改 {count} 個',
+  'A shortcut needs attention': '有快速鍵需要處理，請點開查看',
 };
 
 const Map<String, String> _simplifiedChineseSettingsFold = <String, String>{
@@ -30,6 +33,9 @@ const Map<String, String> _simplifiedChineseSettingsFold = <String, String>{
   'Download failed': '下载失败',
   'Language server missing': '找不到语言服务器',
   'Language server failed': '语言服务器失败',
+  '{count} shortcuts': '{count} 个快捷键',
+  '{count} changed': '已修改 {count} 个',
+  'A shortcut needs attention': '有快捷键需要处理，请点开查看',
 };
 
 const Map<String, String> _japaneseSettingsFold = <String, String>{
@@ -46,4 +52,7 @@ const Map<String, String> _japaneseSettingsFold = <String, String>{
   'Download failed': 'ダウンロードに失敗しました',
   'Language server missing': '言語サーバーが見つかりません',
   'Language server failed': '言語サーバーが失敗しました',
+  '{count} shortcuts': 'ショートカット {count} 件',
+  '{count} changed': '{count} 件変更済み',
+  'A shortcut needs attention': '対応が必要なショートカットがあります',
 };
