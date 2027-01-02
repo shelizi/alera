@@ -3,6 +3,9 @@ part of 'alera_localizations.dart';
 /// Synchronizing the lead and the group chat. Placeholders in {braces} are
 /// filled after lookup.
 const Map<String, String> _traditionalChineseLeadSettings = <String, String>{
+  'Combine Agent Reports': '整合 Agent 回報',
+  'Finished reports wait for each other, and the lead is woken once for them.':
+      '完工回報會互相等待，一起喚醒組長一次。',
   'Review': '檢視',
   'Your server is too old for the lead settings. Update it to synchronize them. Everything else is still synchronized.':
       '你的伺服器版本太舊，還不能同步組長設定。更新伺服器後即可使用，其他設定照常同步。',
@@ -86,6 +89,9 @@ const Map<String, String> _traditionalChineseLeadSettings = <String, String>{
 };
 
 const Map<String, String> _simplifiedChineseLeadSettings = <String, String>{
+  'Combine Agent Reports': '整合 Agent 回报',
+  'Finished reports wait for each other, and the lead is woken once for them.':
+      '完工回报会互相等待，一起唤醒组长一次。',
   'Review': '查看',
   'Your server is too old for the lead settings. Update it to synchronize them. Everything else is still synchronized.':
       '你的服务器版本太旧，还不能同步组长设置。更新服务器后即可使用，其他设置照常同步。',
@@ -169,6 +175,9 @@ const Map<String, String> _simplifiedChineseLeadSettings = <String, String>{
 };
 
 const Map<String, String> _japaneseLeadSettings = <String, String>{
+  'Combine Agent Reports': 'Agent の報告をまとめる',
+  'Finished reports wait for each other, and the lead is woken once for them.':
+      '完了報告はまとめて待ち、リーダーを一度だけ起こします。',
   'Review': '確認',
   'Your server is too old for the lead settings. Update it to synchronize them. Everything else is still synchronized.':
       'サーバーが古いため、リーダー設定を同期できません。サーバーを更新すると使えます。ほかの設定は引き続き同期されます。',

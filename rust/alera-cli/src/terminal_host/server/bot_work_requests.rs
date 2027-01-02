@@ -486,7 +486,11 @@ impl ServerActor {
             .collect();
         let quota_pauses = store.bot_quota_pauses(bot).await?;
         let mut listed = serde_json::to_value(&assignments)?;
+        let merging = self.waiting_reports_of_lead().await?;
         for (index, item) in assignments.iter().enumerate() {
+            if let Some(due) = merging.get(&item.id) {
+                listed[index]["mergeUntil"] = json!(due);
+            }
             if let Some(external) = self.external_work_view(item).await? {
                 listed[index]["external"] = external;
             }

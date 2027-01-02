@@ -1,7 +1,5 @@
 //! Workers of a Bot as cards in its chat, updated in place while they run.
-use super::{
-    center_tabs::BotChatEvent, reminder_lines::reminder_line, rooms_folded, *,
-};
+use super::{center_tabs::BotChatEvent, reminder_lines::reminder_line, rooms_folded, *};
 use alera_gpui_desktop::management_bot_work::{Assignment, AssignmentState};
 
 const NOT_STOPPED: &str = "The worker could not be stopped. Open its Terminal to check it.";
@@ -119,7 +117,11 @@ impl NativeManagementPanel {
     ) -> gpui::Div {
         let (glyph, tint) = look(item.state);
         // Only what waits for the user stands out.
-        let tint = if item.is_checked_by_bot() { MUTED } else { tint };
+        let tint = if item.is_checked_by_bot() {
+            MUTED
+        } else {
+            tint
+        };
         let open = local.chat.open_reports.contains(&item.id);
         let place = [&item.profile_name, &item.workspace_name]
             .into_iter()
@@ -198,7 +200,14 @@ impl NativeManagementPanel {
                     .chain(waiting)
                     .map(|note| below().child(note)),
             )
-            .children(self.evidence_line(item, None).map(|line| rooms_accept::evidence(line).pl(px(20.))))
+            .children(
+                self.evidence_line(item, None)
+                    .map(|line| rooms_accept::evidence(line).pl(px(20.))),
+            )
+            .children(
+                self.merge_wait(item, true, true, cx)
+                    .map(|line| line.pl(px(20.))),
+            )
             .children(self.external_lines(item).map(|lines| lines.pl(px(20.))))
             .children(
                 self.external_commands_view(item, cx)
@@ -218,15 +227,13 @@ impl NativeManagementPanel {
             let workspace = item.workspace_id.clone();
             let id = gpui::SharedString::from(format!("worker-open-{}", item.id));
             let open = rooms_folded::open_button(id, self.t("Open Agent"), true, true);
-            row = row.child(open.on_click(cx.listener(
-                move |panel, _, _, cx| {
-                    panel.error = None;
-                    cx.emit(BotChatEvent::OpenWorker {
-                        workspace: workspace.clone(),
-                        tab: tab.clone(),
-                    });
-                },
-            )));
+            row = row.child(open.on_click(cx.listener(move |panel, _, _, cx| {
+                panel.error = None;
+                cx.emit(BotChatEvent::OpenWorker {
+                    workspace: workspace.clone(),
+                    tab: tab.clone(),
+                });
+            })));
         }
         if self.view["record"]["archived"] != true {
             let title = item.title.clone();

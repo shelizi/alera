@@ -192,7 +192,8 @@ impl Workbench {
             .filter(|(path, _)| {
                 alera_core::desktop_settings_contract::extended_portable(path)
                     || alera_core::desktop_settings_contract::terminal_runtime_preference(path)
-                    || path.as_str()==alera_core::whisper_models::LOCAL_MODEL_PATH
+                    || alera_core::desktop_settings_contract::lead_wake_preference(path)
+                    || path.as_str() == alera_core::whisper_models::LOCAL_MODEL_PATH
                     || matches!(
                         path.as_str(),
                         "agents.quotaUnpinnedKeys"
@@ -214,19 +215,36 @@ impl Workbench {
         // silently rebased over a concurrent Classic update.
         let locale_path = "aiDictation.language";
         if let Some(next) = extended.get(locale_path) {
-            let draft = self.settings_dictation_language_input.read(cx).query().to_owned();
-            let old_text = self.settings_dictation_language_base.as_ref().and_then(serde_json::Value::as_str).unwrap_or("");
+            let draft = self
+                .settings_dictation_language_input
+                .read(cx)
+                .query()
+                .to_owned();
+            let old_text = self
+                .settings_dictation_language_base
+                .as_ref()
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
             let next_text = next.as_str().unwrap_or("");
-            if self.settings_dictation_language_base.is_none() || draft == old_text || draft == next_text {
-                if self.settings_dictation_language_input.update(cx, |input,cx| input.set_query(next_text,cx)) {
-                    self.settings_dictation_language_base=Some(next.clone());
+            if self.settings_dictation_language_base.is_none()
+                || draft == old_text
+                || draft == next_text
+            {
+                if self
+                    .settings_dictation_language_input
+                    .update(cx, |input, cx| input.set_query(next_text, cx))
+                {
+                    self.settings_dictation_language_base = Some(next.clone());
                 }
             }
         }
-        self.dictation_settings_changed(snapshot,cx);
+        self.dictation_settings_changed(snapshot, cx);
         self.settings_extra_values = extended;
         #[cfg(windows)]
-        if let Some(visible) = values.get("general.showTrayIcon").and_then(serde_json::Value::as_bool) {
+        if let Some(visible) = values
+            .get("general.showTrayIcon")
+            .and_then(serde_json::Value::as_bool)
+        {
             crate::native_tray::set_visible(visible);
         }
         if let Some(diagnostics) = snapshot
@@ -272,7 +290,10 @@ impl Workbench {
             .unwrap_or("Alera")
             .to_owned();
         for editor in self.all_editor_owners() {
-            editor.update(cx, |editor, cx| { editor.set_syntax_theme(&syntax_theme, cx); editor.set_locale(locale, cx); });
+            editor.update(cx, |editor, cx| {
+                editor.set_syntax_theme(&syntax_theme, cx);
+                editor.set_locale(locale, cx);
+            });
         }
         Ok(())
     }
@@ -341,17 +362,21 @@ impl Workbench {
                             // Existing Classic values win. A GPUI-only user's
                             // previous Explorer choices are imported once.
                             bridge.desktop_settings_migrate_explorer(old_hidden, old_ignored)?;
-                            bridge.desktop_settings_migrate_profile(old_native_profile.as_deref())?;
+                            bridge
+                                .desktop_settings_migrate_profile(old_native_profile.as_deref())?;
                             if let Some(enabled) = old_two_row {
                                 bridge.desktop_settings_migrate_two_row(enabled)?;
                             }
                         }
                         let snapshot = bridge.desktop_settings_snapshot()?;
                         if publish_local_paths {
-                            if let Some(Ok(saved)) = local_paths_store.as_ref().map(|store| store.read()) {
+                            if let Some(Ok(saved)) =
+                                local_paths_store.as_ref().map(|store| store.read())
+                            {
                                 // Older Hosts and temporary publication failures do
                                 // not prevent Native's local Settings from working.
-                                let _ = bridge.publish_agent_executables(&saved.agent_executable_paths);
+                                let _ =
+                                    bridge.publish_agent_executables(&saved.agent_executable_paths);
                             }
                         }
                         Ok::<_, std::io::Error>(snapshot)
@@ -408,8 +433,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.settings_shared_error.is_some() {
-            self.model
-                .set_error_status(tr(self.settings_menu_locale, "Settings are unavailable. Try again after the Runtime Host reconnects."));
+            self.model.set_error_status(tr(
+                self.settings_menu_locale,
+                "Settings are unavailable. Try again after the Runtime Host reconnects.",
+            ));
             cx.notify();
             return;
         }
@@ -420,14 +447,18 @@ impl Workbench {
             return;
         }
         if self.settings_shared_busy {
-            self.model
-                .set_info_status(tr(self.settings_menu_locale, "Settings are being saved. Try again in a moment."));
+            self.model.set_info_status(tr(
+                self.settings_menu_locale,
+                "Settings are being saved. Try again in a moment.",
+            ));
             cx.notify();
             return;
         }
         let Some(bridge) = self.runtime_bridge.clone() else {
-            self.model
-                .set_error_status(tr(self.settings_menu_locale, "Settings are unavailable. Try again after the Runtime Host reconnects."));
+            self.model.set_error_status(tr(
+                self.settings_menu_locale,
+                "Settings are unavailable. Try again after the Runtime Host reconnects.",
+            ));
             cx.notify();
             return;
         };
@@ -440,13 +471,18 @@ impl Workbench {
             || path == "agents.builtinMcpEnabled"
             || path == "terminal.loginShell"
             || alera_core::desktop_settings_contract::terminal_runtime_preference(path)
+            || alera_core::desktop_settings_contract::lead_wake_preference(path)
         {
             let valid = if path == alera_core::whisper_models::LOCAL_MODEL_PATH {
                 alera_core::whisper_models::valid_model_selection(&value)
             } else if path == "agents.builtinMcpEnabled" {
                 value.is_boolean()
             } else if alera_core::desktop_settings_contract::terminal_runtime_preference(path) {
-                alera_core::desktop_settings_contract::valid_terminal_runtime_preference(path,&value)
+                alera_core::desktop_settings_contract::valid_terminal_runtime_preference(
+                    path, &value,
+                )
+            } else if alera_core::desktop_settings_contract::lead_wake_preference(path) {
+                alera_core::desktop_settings_contract::valid_lead_wake_preference(path, &value)
             } else if path == "terminal.loginShell" {
                 value.is_null() || value.is_boolean()
             } else if path == "agents.quotaUnpinnedKeys" {
@@ -465,8 +501,10 @@ impl Workbench {
             match shared_setting_expected(path, &self.settings_extra_values) {
                 Some(value) => value,
                 None => {
-                    self.model
-                        .set_info_status(tr(self.settings_menu_locale, "Settings are still loading."));
+                    self.model.set_info_status(tr(
+                        self.settings_menu_locale,
+                        "Settings are still loading.",
+                    ));
                     cx.notify();
                     return;
                 }
@@ -513,14 +551,21 @@ impl Workbench {
                         }
                         Err(error) => {
                             view.settings_shared_error = Some(error.to_string());
-                            view.model
-                                .set_error_status(format!("{} {error}", tr(view.settings_menu_locale, "The setting could not be confirmed:")));
+                            view.model.set_error_status(format!(
+                                "{} {error}",
+                                tr(
+                                    view.settings_menu_locale,
+                                    "The setting could not be confirmed:"
+                                )
+                            ));
                         }
                     },
                     Err(error) => {
                         view.settings_shared_error = Some(error.to_string());
-                        view.model
-                            .set_error_status(format!("{} {error}", tr(view.settings_menu_locale, "The setting was not saved:")));
+                        view.model.set_error_status(format!(
+                            "{} {error}",
+                            tr(view.settings_menu_locale, "The setting was not saved:")
+                        ));
                         // Next housekeeping tick retries a fresh read after a
                         // stale CAS so the view cannot keep showing old values.
                         view.settings_shared_last_refresh = Instant::now()

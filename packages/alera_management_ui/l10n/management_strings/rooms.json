@@ -19,6 +19,11 @@
     "发出的消息无法从另一台电脑收回。",
     "別のコンピューターに送ったメッセージは取り戻せません。"
   ],
+  "A report that an open todo waits for is handed over at once.": [
+    "待辦正在等的回報會立刻交給組長。",
+    "待办正在等的回报会立刻交给组长。",
+    "Todo が待っている報告はすぐリーダーに渡します。"
+  ],
   "A user with room control must confirm this Bot setup.": [
     "這項 Bot 設定必須由具備聊天室控制權的使用者確認。",
     "这项 Bot 设置必须由具备聊天室控制权的用户确认。",
@@ -363,6 +368,11 @@
     "收合訊息",
     "收起消息",
     "メッセージを折りたたむ"
+  ],
+  "How the lead of the group chat is told about finished work.": [
+    "群組聊天室組長如何得知完工的工作。",
+    "群组聊天室组长如何得知完工的工作。",
+    "グループチャットのリーダーに完了した作業を知らせる方法です。"
   ],
   "Idle": [
     "閒置",
@@ -993,6 +1003,11 @@
     "無法設定組長，請在右下角選擇 Agent。",
     "无法设置组长，请在右下角选择 Agent。",
     "リーダーを設定できませんでした。右下で Agent を選んでください。"
+  ],
+  "The lead is woken as soon as this many reports wait.": [
+    "等待的回報達到這個件數就喚醒組長。",
+    "等待的回报达到这个件数就唤醒组长。",
+    "報告がこの件数たまるとリーダーを起こします。"
   ],
   "The lead of {host} takes care of this work now.": [
     "現在由 {host} 的組長處理這項工作。",

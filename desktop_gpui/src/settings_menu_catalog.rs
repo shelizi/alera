@@ -315,6 +315,12 @@ pub const SECTIONS: &[SettingsSection] = &[
                 row!("Agent Finished Notifications", "Also notify when an agent finishes. Most agents report the end of a turn, not the end of a task, so this notifies on every reply.", Toggle),
                 row!("Keep Computer Awake While Agents Are Working", "Keeps this computer and display awake while agents are working. Lid-close behavior follows this device's power settings.", Toggle),
             ]),
+            group!("Group Chat", "How the lead of the group chat is told about finished work." => [
+                row!("Combine Agent Reports", "Finished reports wait for each other, and the lead is woken once for them.", Toggle),
+                row!("Longest Wait in Minutes", "Counted from the first waiting report. Also applies to reminders that can wait.", Input),
+                row!("Send When This Many Reports Wait", "The lead is woken as soon as this many reports wait.", Input),
+                row!("Send at Once When a Todo Is Waiting", "A report that an open todo waits for is handed over at once.", Toggle),
+            ]),
         ],
     },
     SettingsSection {
@@ -643,6 +649,10 @@ pub fn shared_setting_row_path(section: &str, title: &str) -> Option<&'static st
         ("editor", "Autosave") => "editor.autosaveEnabled",
         ("editor", "Autosave Delay") => "editor.autosaveDelaySeconds",
         ("editor", "Excluded Directory Names") => "editor.quickOpenExcludedDirectories",
+        ("agents", "Combine Agent Reports") => "agents.combineWorkerReports",
+        ("agents", "Longest Wait in Minutes") => "agents.leadWakeMergeMinutes",
+        ("agents", "Send When This Many Reports Wait") => "agents.reportMergeCount",
+        ("agents", "Send at Once When a Todo Is Waiting") => "agents.sendReportsForWaitingTodos",
         ("agents", "Built-in Alera MCP") => "agents.builtinMcpEnabled",
         ("agents", "Show Tab Titles in Sidebar") => "agents.showTabTitlesInSidebar",
         ("agents", "Show Agent Task Summaries in Sidebar") => "agents.showTaskSummariesInSidebar",

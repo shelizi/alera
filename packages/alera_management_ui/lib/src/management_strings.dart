@@ -105,6 +105,11 @@ const managementStrings = <String, List<String>>{
         '现在还不能换新对话：组长正在工作、等待批准，或还有未处理的回报与未送达的消息。',
         'まだ新しい会話に移れません。リーダーが作業中か承認待ち、または未処理の報告や未達のメッセージがあります。',
       ],
+  'A report that an open todo waits for is handed over at once.': [
+    '待辦正在等的回報會立刻交給組長。',
+    '待办正在等的回报会立刻交给组长。',
+    'Todo が待っている報告はすぐリーダーに渡します。',
+  ],
   'A user with room control must confirm this Bot setup.': [
     '這項 Bot 設定必須由具備聊天室控制權的使用者確認。',
     '这项 Bot 设置必须由具备聊天室控制权的用户确认。',
@@ -1244,6 +1249,11 @@ const managementStrings = <String, List<String>>{
         '没有你参与时，每个 Bot 每天最多被通知几次。用完后等到第二天。',
         'あなたの操作なしで各 Bot に Agent の状況を知らせる 1 日の上限です。使い切ると翌日まで待ちます。',
       ],
+  'How the lead of the group chat is told about finished work.': [
+    '群組聊天室組長如何得知完工的工作。',
+    '群组聊天室组长如何得知完工的工作。',
+    'グループチャットのリーダーに完了した作業を知らせる方法です。',
+  ],
   'Idea': ['點子', '点子', 'アイデア'],
   'Idle': ['閒置', '空闲', '待機中'],
   'Idle Agent reminder': ['閒置 Agent 提醒', '闲置 Agent 提醒', '待機中の Agent のお知らせ'],
@@ -3160,6 +3170,11 @@ const managementStrings = <String, List<String>>{
     '組長還沒有記下任何規則。',
     '组长还没有记下任何规则。',
     'リーダーはまだルールを記録していません。',
+  ],
+  'The lead is woken as soon as this many reports wait.': [
+    '等待的回報達到這個件數就喚醒組長。',
+    '等待的回报达到这个件数就唤醒组长。',
+    '報告がこの件数たまるとリーダーを起こします。',
   ],
   'The lead of the group chat always stays.': [
     '群組聊天的組長會一直保留。',

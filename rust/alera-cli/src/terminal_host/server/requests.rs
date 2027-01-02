@@ -1,3 +1,4 @@
+use alera_core::desktop_settings_contract::lead_wake_preference;
 use alera_core::runtime::WorkspaceTabRecord;
 use serde_json::{json, Map, Value};
 
@@ -1144,6 +1145,12 @@ impl ServerActor {
                 self.apply_shared_terminal_host_settings(&result).await;
                 result["builtinMcpDiagnostics"] = self.builtin_mcp_diagnostics();
                 self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
+                if changes
+                    .iter()
+                    .any(|change| lead_wake_preference(&change.path))
+                {
+                    self.lead_wake_settings_changed();
+                }
                 Ok(result)
             }
             "desktopSettings.compareAndSet" => {
@@ -1165,6 +1172,9 @@ impl ServerActor {
                 self.apply_shared_terminal_host_settings(&result).await;
                 result["builtinMcpDiagnostics"] = self.builtin_mcp_diagnostics();
                 self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
+                if lead_wake_preference(path) {
+                    self.lead_wake_settings_changed();
+                }
                 Ok(result)
             }
             "mobile.gitFavorites.get" | "mobile.gitFavorites.compareAndSet" => {

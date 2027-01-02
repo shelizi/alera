@@ -307,7 +307,7 @@ impl Workbench {
             tr(locale, row.title),
             tr(locale, row.detail),
             checked,
-            self.shared_rows_editable(),
+            self.shared_rows_editable() && !self.report_setting_is_off(path),
             cx.listener(move |view, checked: &bool, _, cx| {
                 view.change_native_setting(path, serde_json::json!(*checked), cx);
             }),
@@ -1406,6 +1406,8 @@ impl Workbench {
             "editor.tabSize" => Some((1.0, 1.0, 8.0)),
             "editor.autosaveDelaySeconds" => Some((1.0, 1.0, 60.0)),
             "aiDictation.timeoutSeconds" => Some((5.0, 5.0, 300.0)),
+            "agents.leadWakeMergeMinutes" => Some((1.0, 0.0, 60.0)),
+            "agents.reportMergeCount" => Some((1.0, 1.0, 20.0)),
             _ => None,
         };
         if let Some((step, min, max)) = numeric {

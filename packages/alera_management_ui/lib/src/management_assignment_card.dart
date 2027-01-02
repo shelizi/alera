@@ -173,7 +173,11 @@ class ManagementAssignmentCard extends StatelessWidget {
     required this.expanded,
     required this.onExpanded,
     this.waitingReason,
+    this.handNow,
   });
+
+  /// Ends the wait of a report. Null for whoever may only read.
+  final VoidCallback? handNow;
   final ManagementAssignment item;
   final ManagementAssignmentActions actions;
   final bool expanded;
@@ -272,6 +276,25 @@ class ManagementAssignmentCard extends StatelessWidget {
               child: Text(note, style: muted),
             ),
           if (ManagementWorkEvidence.of(item)) ManagementWorkEvidence(item),
+          if (item.mergeUntil != null)
+            if (handNow case final now?)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 12, top: 4),
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 28),
+                    ),
+                    onPressed: ManagementLinkScope.offlineOf(context)
+                        ? null
+                        : now,
+                    child: const ManagementText('Handle Now'),
+                  ),
+                ),
+              ),
           if (actions.open != null ||
               buttons.any((button) => button.$2 != null))
             Padding(

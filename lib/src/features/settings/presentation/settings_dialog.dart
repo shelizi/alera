@@ -202,6 +202,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       SettingsGroupSpec(id: 'extraSkills', title: 'Extra Skills'),
       SettingsGroupSpec(id: 'hooks', title: 'Status Hooks'),
       SettingsGroupSpec(id: 'behavior', title: 'Behavior'),
+      SettingsGroupSpec(id: 'groupChat', title: 'Group Chat'),
     ];
     const quotaGroups = <SettingsGroupSpec>[
       SettingsGroupSpec(id: 'providers', title: 'Providers'),

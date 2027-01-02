@@ -203,11 +203,15 @@ async fn handing_a_report_over_now_sends_it() {
     report(&fixture, 1, "Done", start).await;
     let until = fixture.actor.waiting_reports_of_lead().await.unwrap();
     assert_eq!(until.get("work-1"), Some(&(start + Duration::minutes(5))));
+    let listed = fixture.actor.bot_work(&fixture.bot).await.unwrap();
+    assert!(listed.to_string().contains("mergeUntil"));
     let store = fixture.actor.runtime_store.clone();
     assert!(store.hurry_bot_report("work-1", start).await.unwrap());
     look(&mut fixture, start + Duration::seconds(5)).await;
     assert_eq!(texts(&fixture).len(), 1);
     assert!(!store.hurry_bot_report("work-1", start).await.unwrap());
+    let until = fixture.actor.waiting_reports_of_lead().await.unwrap();
+    assert!(until.is_empty());
 }
 
 #[tokio::test]

@@ -563,6 +563,10 @@ impl ServerActor {
                 .await
         };
         self.broadcast_authenticated_local(event("botWorkChanged", json!({"botId":claim.bot_id})));
+        if claim.has_wakes {
+            // Cards no longer say that their report waits.
+            self.notice_room(None);
+        }
         wakes.and(reminders).and(quota)
     }
 

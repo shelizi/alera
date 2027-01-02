@@ -47,11 +47,15 @@ impl ServerActor {
             .set_lead_report_delay(change)
             .await
             .map_err(|error| HostError::state(error.to_string()))?;
-        self.notice_room(None);
         self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
-        // Reports that wait follow the new settings at once.
-        self.ask_for_bot_wake_tick();
+        self.lead_wake_settings_changed();
         Ok(json!({"saved":true}))
+    }
+
+    /// Reports that wait follow the new settings at once.
+    pub(super) fn lead_wake_settings_changed(&self) {
+        self.notice_room(None);
+        self.ask_for_bot_wake_tick();
     }
 
     /// The user does not want to wait for the merge of a report.
@@ -64,6 +68,14 @@ impl ServerActor {
             .map_err(|error| HostError::state(error.to_string()))?;
         if !waited {
             return Err(HostError::state("This report does not wait any more."));
+        }
+        let work = self
+            .runtime_store
+            .bot_assignment(&request.assignment_id)
+            .await;
+        if let Ok(Some(work)) = work {
+            // Its card in the chat of the Bot shows the wait as well.
+            self.notice_bot_work(&work.bot_id);
         }
         self.notice_room(None);
         self.ask_for_bot_wake_tick();
