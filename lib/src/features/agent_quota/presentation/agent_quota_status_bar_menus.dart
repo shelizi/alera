@@ -163,7 +163,7 @@ class const _CollapsedQuotaBar({
           ),
         ),
         _QuotaRefreshButton(loading: loading, onRefresh: onRefresh),
-        trailing ?? const SizedBox.shrink(),
+        if (trailing != null) Flexible(flex: 3, fit: .loose, child: trailing!),
       ],
     );
   }

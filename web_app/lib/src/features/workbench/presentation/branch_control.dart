@@ -26,6 +26,7 @@ class const BranchControl({
   required final String runtimeId,
   required final WorkspaceSummary workspace,
   required final ValueChanged<String> onOpenWorkspace,
+  final VoidCallback? onOpenCommitGraph,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<BranchControl> createState() => _BranchControlState();
@@ -211,51 +212,95 @@ class _BranchControlState extends ConsumerState<BranchControl> {
         ),
       ),
     );
-    if (!canSwitch) return label;
-    final actions = WorkspaceBranchActions(
-      client: client,
-      workspaceId: widget.workspace.id,
-    );
-    return MouseRegion(
-      onEnter: (_) => _prepare(),
-      child: GestureDetector(
-        onSecondaryTapUp: (click) =>
-            unawaited(_showCurrent(click.globalPosition)),
-        child: AnchoredCard(
-          controller: _card,
-          onOpened: _refresh,
-          card: (_) => Consumer(
-            builder: (context, ref, _) {
-              final read = ref.watch(_catalog);
-              final favorites = ref.watch(_favorites).value;
-              final names = ref.watch(_names);
-              final known = read.value;
-              final catalog = _fresh(known, sync) ? known : null;
-              return BranchList(
-                listing: .merge(
-                  names: names.value,
-                  catalog: catalog,
-                  workspaces:
-                      ref
-                          .watch(hostCatalogProvider(runtimeId))
-                          .value
-                          ?.workspacesOf(widget.workspace.projectId) ??
-                      const [],
-                  favorites: favorites,
-                ),
-                error: read.isLoading ? null : read.error,
-                busy: _busy,
-                onOpen: (branch) => _open(actions, catalog, branch),
-                commands: catalog == null
-                    ? null
-                    : _commands(actions, catalog, favorites),
-                onClose: _card.hide,
-              );
-            },
+    final Widget branchControl;
+    if (!canSwitch) {
+      branchControl = label;
+    } else {
+      final actions = WorkspaceBranchActions(
+        client: client,
+        workspaceId: widget.workspace.id,
+      );
+      branchControl = MouseRegion(
+        onEnter: (_) => _prepare(),
+        child: GestureDetector(
+          onSecondaryTapUp: (click) =>
+              unawaited(_showCurrent(click.globalPosition)),
+          child: AnchoredCard(
+            controller: _card,
+            onOpened: _refresh,
+            card: (_) => Consumer(
+              builder: (context, ref, _) {
+                final read = ref.watch(_catalog);
+                final favorites = ref.watch(_favorites).value;
+                final names = ref.watch(_names);
+                final known = read.value;
+                final catalog = _fresh(known, sync) ? known : null;
+                return BranchList(
+                  listing: .merge(
+                    names: names.value,
+                    catalog: catalog,
+                    workspaces:
+                        ref
+                            .watch(hostCatalogProvider(runtimeId))
+                            .value
+                            ?.workspacesOf(widget.workspace.projectId) ??
+                        const [],
+                    favorites: favorites,
+                  ),
+                  error: read.isLoading ? null : read.error,
+                  busy: _busy,
+                  onOpen: (branch) => _open(actions, catalog, branch),
+                  commands: catalog == null
+                      ? null
+                      : _commands(actions, catalog, favorites),
+                  onClose: _card.hide,
+                );
+              },
+            ),
+            child: label,
           ),
-          child: label,
         ),
-      ),
+      );
+    }
+    final onOpenCommitGraph = widget.onOpenCommitGraph;
+    if (onOpenCommitGraph == null) return branchControl;
+    final graphLabel = context.tr('Open Commit Graph');
+    return Row(
+      mainAxisSize: .min,
+      children: [
+        Flexible(child: branchControl),
+        Semantics(
+          button: true,
+          label: graphLabel,
+          child: Tooltip(
+            message: graphLabel,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: const ValueKey<String>('workspace-git-graph-status'),
+                onTap: onOpenCommitGraph,
+                mouseCursor: WidgetStateMouseCursor.clickable,
+                child: Container(
+                  height: AleraWebTokens.statusBarHeight,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AleraTokens.space6,
+                  ),
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: AleraTokens.borderSubtle),
+                    ),
+                  ),
+                  child: const Icon(
+                    LucideIcons.gitGraph,
+                    size: AleraWebTokens.iconMd,
+                    color: AleraTokens.foregroundMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

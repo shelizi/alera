@@ -637,6 +637,8 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                       onManageHosts: _showHosts,
                       workspace: workspace,
                       onOpenWorkspace: _openWorkspace,
+                      onOpenCommitGraph: (workspaceId) =>
+                          _openDocument(workspaceId, .commitGraph),
                     ),
                   ],
                 ),

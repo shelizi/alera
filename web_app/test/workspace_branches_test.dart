@@ -311,4 +311,99 @@ void main() {
       },
     );
   }
+
+  testWidgets('hides Git Graph button when callback or branch is absent', (
+    tester,
+  ) async {
+    final client = _FakeClient();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostConnectionProvider.overrideWithBuild((_, _) async => client),
+          workspaceSyncStateProvider.overrideWith((_, _) async => null),
+          hostCatalogProvider.overrideWith(
+            (_, _) async =>
+                HostCatalog(projects: const [], workspaces: _workspaces),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                BranchControl(
+                  runtimeId: 'host',
+                  workspace: _workspace('here', 'main'),
+                  onOpenWorkspace: (_) {},
+                ),
+                BranchControl(
+                  runtimeId: 'host',
+                  workspace: WorkspaceSummary.fromJson({
+                    'id': 'nogit',
+                    'projectId': 'project',
+                    'name': 'nogit',
+                    'path': '/nogit',
+                    'status': 'active',
+                  }),
+                  onOpenWorkspace: (_) {},
+                  onOpenCommitGraph: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('workspace-git-graph-status')),
+      findsNothing,
+    );
+  });
+
+  testWidgets(
+    'opens Git Graph without opening branch list and survives narrow width',
+    (tester) async {
+      final client = _FakeClient();
+      var opened = 0;
+      const longBranch = 'feature/very-long-branch-name-for-narrow-status-bar';
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionProvider.overrideWithBuild((_, _) async => client),
+            workspaceSyncStateProvider.overrideWith((_, _) async => null),
+            hostCatalogProvider.overrideWith(
+              (_, _) async =>
+                  HostCatalog(projects: const [], workspaces: _workspaces),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomRight,
+                child: SizedBox(
+                  width: 96,
+                  child: BranchControl(
+                    runtimeId: 'host',
+                    workspace: _workspace('here', longBranch),
+                    onOpenWorkspace: (_) {},
+                    onOpenCommitGraph: () => opened += 1,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final graphButton = find.byKey(
+        const ValueKey<String>('workspace-git-graph-status'),
+      );
+      expect(graphButton, findsOneWidget);
+      await tester.tap(graphButton);
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+      expect(client.catalogs, 0);
+    },
+  );
 }

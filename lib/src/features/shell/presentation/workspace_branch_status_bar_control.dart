@@ -8,6 +8,7 @@ class const WorkspaceBranchStatusBarControl({
   final Future<void> Function(String branch)? onCompareWithCurrentBranch,
   final Future<void> Function(String oldBranch, String newBranch)?
   onRenameBranch,
+  final VoidCallback? onOpenCommitGraph,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceBranchStatusBarControl> createState() =>
@@ -698,7 +699,7 @@ class _WorkspaceBranchStatusBarControlState
       },
     };
 
-    return MenuAnchor(
+    final branchMenu = MenuAnchor(
       controller: _menu,
       menuChildren: <Widget>[
         SizedBox(
@@ -996,6 +997,46 @@ class _WorkspaceBranchStatusBarControlState
           ),
         ),
       ),
+    );
+    final onOpenCommitGraph = widget.onOpenCommitGraph;
+    if (onOpenCommitGraph == null) return branchMenu;
+    final graphLabel = context.tr('Open Commit Graph');
+    return Row(
+      mainAxisSize: .min,
+      children: <Widget>[
+        Flexible(child: branchMenu),
+        Semantics(
+          button: true,
+          label: graphLabel,
+          child: Tooltip(
+            message: graphLabel,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: const ValueKey<String>('workspace-git-graph-status'),
+                onTap: onOpenCommitGraph,
+                mouseCursor: WidgetStateMouseCursor.clickable,
+                child: Container(
+                  height: AleraTokens.statusBarHeight,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AleraTokens.space6,
+                  ),
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: AleraTokens.borderSubtle),
+                    ),
+                  ),
+                  child: const Icon(
+                    AleraIcons.gitGraph,
+                    size: 13,
+                    color: AleraTokens.foregroundMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

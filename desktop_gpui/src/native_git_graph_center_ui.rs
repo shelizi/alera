@@ -246,13 +246,16 @@ impl Workbench {
         &self, window: &Window, cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         use gpui_kit::component::popover::Popover;
+        let label = self.status_branch_label();
+        if label.trim().is_empty() {
+            return div().into_any_element();
+        }
         let mode = GitGraphBranchPickerMode::StatusSwitch;
         let generation = self.workspace_generation;
         let ticket = self.git_branch_picker_ticket;
         let viewport = self.git_status_branch_picker_viewport.clone();
         let open = self.git_branch_picker_mode == Some(mode)
             && viewport.as_ref().is_some_and(|viewport| viewport.is_active());
-        let label = self.status_branch_label();
         // Classic's branch menu is 288 x 300.
         let width = (f32::from(window.viewport_size().width) - 24.).clamp(1., 288.);
         let height = (f32::from(window.viewport_size().height) - 64.).clamp(120., 300.);
@@ -264,7 +267,8 @@ impl Workbench {
             .rounded(px(0.0))
             .h(px(STATUS_BAR_HEIGHT))
             .max_w(px(192.0))
-            .flex_shrink_0()
+            .min_w_0()
+            .flex_shrink(1.0)
             .px(px(6.0))
             .py_0()
             .border_l_1()
@@ -276,7 +280,7 @@ impl Workbench {
                     .items_center()
                     .min_w_0()
                     .gap(px(4.0))
-                    .child(icon(UiIcon::Branch, 13.0, MUTED))
+                    .child(icon(UiIcon::Branch, 13.0, MUTED).flex_shrink_0())
                     .child(
                         div()
                             .min_w_0()
@@ -289,7 +293,7 @@ impl Workbench {
                     .child(if switching {
                         Spinner::new().with_size(px(10.0)).color(rgb(MUTED).into()).into_any_element()
                     } else {
-                        icon(UiIcon::ChevronDown, 12.0, MUTED).into_any_element()
+                        icon(UiIcon::ChevronDown, 12.0, MUTED).flex_shrink_0().into_any_element()
                     }),
             );
         let mut popup = Popover::new("status-branch-anchored-popover")
@@ -331,11 +335,37 @@ impl Workbench {
                 ));
             }
         }
-        div()
+        let branch_control = div()
             .id("status-branch-context")
-            .flex_shrink_0()
+            .min_w_0()
+            .flex_shrink(1.0)
             .child(popup)
-            .context_menu(Self::status_branch_menu(cx.entity().downgrade(), label, generation))
+            .context_menu(Self::status_branch_menu(cx.entity().downgrade(), label, generation));
+        let graph_label = tr(self.settings_menu_locale, "Open Commit Graph");
+        let graph_button = Button::new("status-git-graph-button")
+            .ghost()
+            .compact()
+            .rounded(px(0.0))
+            .h(px(STATUS_BAR_HEIGHT))
+            .flex_shrink_0()
+            .px(px(6.0))
+            .py_0()
+            .border_l_1()
+            .border_color(rgb(BORDER))
+            .tooltip(graph_label.clone())
+            .accessibility_label(graph_label)
+            .child(icon(UiIcon::Graph, 13.0, MUTED))
+            .on_click(cx.listener(|view, _, _, cx| {
+                cx.stop_propagation();
+                view.open_center_git_graph(cx);
+            }));
+        div()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .flex_shrink(1.0)
+            .child(branch_control)
+            .child(graph_button)
             .into_any_element()
     }
 

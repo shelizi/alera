@@ -164,7 +164,16 @@ class const AgentQuotaStatusBarContent({
                   ),
                 ),
               ),
-              trailing ?? const SizedBox.shrink(),
+              if (trailing != null)
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: (constraints.maxWidth - 180).clamp(
+                      0.0,
+                      double.infinity,
+                    ),
+                  ),
+                  child: trailing!,
+                ),
             ],
           );
         },

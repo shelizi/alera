@@ -14,6 +14,7 @@ class const WorkbenchStatusBar({
   required final VoidCallback onManageHosts,
   required final WorkspaceSummary? workspace,
   required final ValueChanged<String> onOpenWorkspace,
+  final ValueChanged<String>? onOpenCommitGraph,
 }) extends StatelessWidget {
   static const _maxHostWidth = 200.0;
 
@@ -37,11 +38,17 @@ class const WorkbenchStatusBar({
           const VerticalDivider(width: 1, color: AleraTokens.borderSubtle),
           Expanded(child: QuotaBar(runtimeId: runtimeId)),
           if (workspace case final workspace?)
-            BranchControl(
-              key: ValueKey((runtimeId, workspace.id)),
-              runtimeId: runtimeId,
-              workspace: workspace,
-              onOpenWorkspace: onOpenWorkspace,
+            Flexible(
+              fit: .loose,
+              child: BranchControl(
+                key: ValueKey((runtimeId, workspace.id)),
+                runtimeId: runtimeId,
+                workspace: workspace,
+                onOpenWorkspace: onOpenWorkspace,
+                onOpenCommitGraph: onOpenCommitGraph == null
+                    ? null
+                    : () => onOpenCommitGraph!(workspace.id),
+              ),
             ),
         ],
       ),

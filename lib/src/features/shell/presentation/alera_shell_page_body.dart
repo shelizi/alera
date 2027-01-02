@@ -637,87 +637,99 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                       mainAxisSize: .min,
                       children: <Widget>[
                         if (workspace != null && sourceControlScope != null)
-                          WorkspaceBranchStatusBarControl(
-                            workspace: workspace,
-                            sourceControlScope: sourceControlScope,
-                            onRenameBranch: (oldBranch, newBranch) async {
-                              final path = sourceControlScope.path;
-                              final git = ref.read(gitBackendProvider);
-                              await git.renameBranch(
-                                path: path,
-                                oldName: oldBranch,
-                                newName: newBranch,
-                              );
-                              // Renaming the primary checkout's current
-                              // branch must also update Alera's Workspace
-                              // record, not merely the Git ref.
-                              if (sourceControlScope.isWorkspaceRoot &&
-                                  workspace.isMain &&
-                                  project?.isGitRepository == true &&
-                                  await git.currentBranch(path) == newBranch) {
-                                await ref
-                                    .read(workspaceServiceProvider)
-                                    .ensureMainWorkspace(project!);
-                              }
-                              controller.renameBranchFavorite(
-                                scopeKey: branchFavoritesScopeKey(
-                                  workspace.projectId,
-                                  sourceControlScope.relativeRoot,
-                                ),
-                                oldBranch: oldBranch,
-                                newBranch: newBranch,
-                              );
-                              ref.invalidate(
-                                workspaceSourceControlControllerProvider(path),
-                              );
-                            },
-                            onCompareWithCurrentBranch: (branch) async {
-                              final snapshot =
-                                  await BranchCompareCurrentService(
-                                    ref.read(gitBackendProvider),
-                                  ).prepare(
-                                    path: sourceControlScope.path,
-                                    compareBranch: branch,
-                                  );
-                              if (!mounted ||
-                                  ref
-                                          .read(workbenchControllerProvider)
-                                          .activeWorkspaceId !=
-                                      workspace.id) {
-                                return;
-                              }
-                              await controller.openGitBranchCompareTab(
-                                workspace: workspace,
-                                gitDiffRoot: sourceControlScope.relativeRoot,
-                                baseRef: snapshot.baseRef,
-                                headRef: snapshot.headRef,
-                                headOid: snapshot.headOid,
-                                mergeBaseOid: snapshot.mergeBaseOid,
-                              );
-                            },
-                            onSwitchBranch: (branch) async {
-                              if (sourceControlScope.isWorkspaceRoot) {
-                                await controller.switchBranchOrSelectWorktree(
-                                  project: project!,
+                          Flexible(
+                            fit: .loose,
+                            child: WorkspaceBranchStatusBarControl(
+                              workspace: workspace,
+                              sourceControlScope: sourceControlScope,
+                              onOpenCommitGraph: () => unawaited(
+                                controller.openGitHistoryTab(
                                   workspace: workspace,
-                                  branch: branch,
+                                  gitDiffRoot: sourceControlScope.relativeRoot,
+                                ),
+                              ),
+                              onRenameBranch: (oldBranch, newBranch) async {
+                                final path = sourceControlScope.path;
+                                final git = ref.read(gitBackendProvider);
+                                await git.renameBranch(
+                                  path: path,
+                                  oldName: oldBranch,
+                                  newName: newBranch,
                                 );
-                              } else {
-                                await ref
-                                    .read(gitBackendProvider)
-                                    .checkoutBranch(
-                                      path: sourceControlScope.path,
-                                      branch: branch,
-                                    );
-                              }
-                              if (mounted) {
+                                // Renaming the primary checkout's current
+                                // branch must also update Alera's Workspace
+                                // record, not merely the Git ref.
+                                if (sourceControlScope.isWorkspaceRoot &&
+                                    workspace.isMain &&
+                                    project?.isGitRepository == true &&
+                                    await git.currentBranch(path) ==
+                                        newBranch) {
+                                  await ref
+                                      .read(workspaceServiceProvider)
+                                      .ensureMainWorkspace(project!);
+                                }
+                                controller.renameBranchFavorite(
+                                  scopeKey: branchFavoritesScopeKey(
+                                    workspace.projectId,
+                                    sourceControlScope.relativeRoot,
+                                  ),
+                                  oldBranch: oldBranch,
+                                  newBranch: newBranch,
+                                );
                                 ref.invalidate(
                                   workspaceSourceControlControllerProvider(
-                                    sourceControlScope.path,
+                                    path,
                                   ),
                                 );
-                              }
-                            },
+                              },
+                              onCompareWithCurrentBranch: (branch) async {
+                                final snapshot =
+                                    await BranchCompareCurrentService(
+                                      ref.read(gitBackendProvider),
+                                    ).prepare(
+                                      path: sourceControlScope.path,
+                                      compareBranch: branch,
+                                    );
+                                if (!mounted ||
+                                    ref
+                                            .read(workbenchControllerProvider)
+                                            .activeWorkspaceId !=
+                                        workspace.id) {
+                                  return;
+                                }
+                                await controller.openGitBranchCompareTab(
+                                  workspace: workspace,
+                                  gitDiffRoot: sourceControlScope.relativeRoot,
+                                  baseRef: snapshot.baseRef,
+                                  headRef: snapshot.headRef,
+                                  headOid: snapshot.headOid,
+                                  mergeBaseOid: snapshot.mergeBaseOid,
+                                );
+                              },
+                              onSwitchBranch: (branch) async {
+                                if (sourceControlScope.isWorkspaceRoot) {
+                                  await controller.switchBranchOrSelectWorktree(
+                                    project: project!,
+                                    workspace: workspace,
+                                    branch: branch,
+                                  );
+                                } else {
+                                  await ref
+                                      .read(gitBackendProvider)
+                                      .checkoutBranch(
+                                        path: sourceControlScope.path,
+                                        branch: branch,
+                                      );
+                                }
+                                if (mounted) {
+                                  ref.invalidate(
+                                    workspaceSourceControlControllerProvider(
+                                      sourceControlScope.path,
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
                           ),
                         const LanguageIntelligenceStatusBarControl(),
                         const ResourceStatusBarControl(),
