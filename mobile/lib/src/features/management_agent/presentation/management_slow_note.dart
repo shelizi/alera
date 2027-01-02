@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 
 /// Says that the computer is slow while the page stays usable. The page keeps
 /// its place in the tree, so nothing typed is lost.
-class ManagementSlowNote({
+class const ManagementSlowNote({
   super.key,
   required final bool slow,
   required final Widget child,
