@@ -42,13 +42,27 @@ pub fn posix_shell_invocation(executable: &str, arguments: &[String]) -> ShellIn
 
 /// `/d` skips AutoRun scripts, and `/s` makes `cmd.exe` strip the outer quotes
 /// of the `/c` argument and take everything between them verbatim. That is what
-/// lets each token carry its own quotes without further escaping.
+/// lets each token carry its own quotes.
+///
+/// `cmd.exe` does not read `\"`, so an argument is quoted the way `cmd.exe`
+/// counts quotes, or its text could run as a command. Only a call of `cmd.exe`
+/// itself hands it a command line on purpose and keeps the old quoting.
 pub fn windows_shell_invocation(executable: &str, arguments: &[String]) -> ShellInvocation {
-    let mut line = String::from("/d /s /c \"");
+    let commands = is_command_shell(executable);
+    let delayed = arguments.iter().any(|argument| argument.contains('!'));
+    let mut line = String::from(if delayed && !commands {
+        "/d /v:off /s /c \""
+    } else {
+        "/d /s /c \""
+    });
     line.push_str(&double_quoted(executable));
     for argument in arguments {
         line.push(' ');
-        line.push_str(&double_quoted(argument));
+        if commands {
+            line.push_str(&double_quoted(argument));
+        } else {
+            line.push_str(&quote_cmd_prompt_argument(argument));
+        }
     }
     line.push('"');
     ShellInvocation::Windows {
@@ -60,20 +74,93 @@ pub fn windows_shell_invocation(executable: &str, arguments: &[String]) -> Shell
 #[cfg(windows)]
 pub use crate::executable_search::resolve_windows_executable;
 
-// A resolved native executable needs no cmd.exe wrapper for a literal version
-// query. A hidden shell does not guarantee that a console grandchild remains
-// hidden on Windows, and cmd.exe also expands percent-delimited path tokens.
-// Keep the shell for .cmd/.bat shims, unresolved commands and general calls.
+fn is_command_shell(executable: &str) -> bool {
+    let name = executable.rsplit(['/', '\\']).next().unwrap_or(executable);
+    name.eq_ignore_ascii_case("cmd") || name.eq_ignore_ascii_case("cmd.exe")
+}
+
+// A resolved native executable is started without cmd.exe, which would read its
+// arguments as commands and expand percent-delimited tokens. A hidden shell
+// does not guarantee a hidden console grandchild either. The shell stays for
+// .cmd/.bat shims, unresolved commands and cmd.exe itself.
 #[cfg(windows)]
-fn direct_native_version_probe(executable: &str, arguments: &[String]) -> bool {
+fn starts_without_shell(executable: &str) -> bool {
     let path = std::path::Path::new(executable);
-    arguments.len() == 1
-        && arguments[0] == "--version"
+    !is_command_shell(executable)
         && path.is_absolute()
         && path
             .extension()
             .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+            .is_some_and(|extension| {
+                extension.eq_ignore_ascii_case("exe") || extension.eq_ignore_ascii_case("com")
+            })
+}
+
+/// A batch line that hands its arguments to something that reads them again:
+/// PowerShell does not keep `""`, and CALL expands `%` a second time.
+#[cfg(windows)]
+fn reads_arguments_again(batch: &str) -> bool {
+    let lower = batch.to_ascii_lowercase();
+    if !(lower.ends_with(".cmd") || lower.ends_with(".bat")) {
+        return false;
+    }
+    std::fs::read(batch).is_ok_and(|bytes| {
+        String::from_utf8_lossy(&bytes).lines().any(|line| {
+            let line = line.to_ascii_lowercase();
+            (line.contains("%*") || line.contains("%1"))
+                && (line.contains("powershell")
+                    || line.contains("pwsh")
+                    || line.split_whitespace().any(|word| word == "call"))
+        })
+    })
+}
+
+#[cfg(windows)]
+fn batch_argument_problem(resolved: &str, arguments: &[String]) -> Option<&'static str> {
+    if starts_without_shell(resolved) || is_command_shell(resolved) {
+        return None;
+    }
+    let any = |characters: &[char]| arguments.iter().any(|value| value.contains(characters));
+    if any(&['\r', '\n', '\0']) {
+        Some("A batch file cannot receive text with line breaks.")
+    } else if any(&['"', '%']) && reads_arguments_again(resolved) {
+        Some("This batch file hands its arguments on in a way that cannot keep quotes or percent signs.")
+    } else {
+        None
+    }
+}
+
+/// Why `arguments` cannot reach `executable` unchanged through the shell of
+/// this system. A caller that holds the text can send it another way.
+pub fn unsafe_shell_argument(
+    executable: &str,
+    arguments: &[String],
+    environment_path: Option<&str>,
+) -> Option<&'static str> {
+    #[cfg(windows)]
+    {
+        let resolved = resolve_windows_executable(executable, environment_path);
+        if let Some(problem) = batch_argument_problem(&resolved, arguments) {
+            return Some(problem);
+        }
+        // cmd.exe takes a little over 8000 characters on one line.
+        let length: usize = arguments.iter().map(|value| value.chars().count()).sum();
+        (!starts_without_shell(&resolved) && length > 8000)
+            .then_some("The text is too long for cmd.exe.")
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (executable, arguments, environment_path);
+        None
+    }
+}
+
+/// A program that does not exist, so that a command that cannot be passed on
+/// safely fails to start.
+#[cfg(windows)]
+fn refused_program() -> std::path::PathBuf {
+    std::path::Path::new(&crate::executable_search::system_command_shell())
+        .with_file_name("alera-refused-batch-argument")
 }
 
 /// Builds a windowless asynchronous command, using the shell when needed.
@@ -94,10 +181,15 @@ pub fn windowless_async_shell_command(
     };
 
     #[cfg(windows)]
-    if direct_native_version_probe(&resolved, arguments) {
-        let mut command = crate::child_process::windowless_async_command(&resolved);
-        command.args(arguments);
-        return command;
+    {
+        if batch_argument_problem(&resolved, arguments).is_some() {
+            return crate::child_process::windowless_async_command(refused_program());
+        }
+        if starts_without_shell(&resolved) {
+            let mut command = crate::child_process::windowless_async_command(&resolved);
+            command.args(arguments);
+            return command;
+        }
     }
 
     match shell_invocation(&resolved, arguments) {
@@ -141,10 +233,15 @@ pub fn windowless_shell_command(
     };
 
     #[cfg(windows)]
-    if direct_native_version_probe(&resolved, arguments) {
-        let mut command = crate::child_process::windowless_command(&resolved);
-        command.args(arguments);
-        return command;
+    {
+        if batch_argument_problem(&resolved, arguments).is_some() {
+            return crate::child_process::windowless_command(refused_program());
+        }
+        if starts_without_shell(&resolved) {
+            let mut command = crate::child_process::windowless_command(&resolved);
+            command.args(arguments);
+            return command;
+        }
     }
 
     match shell_invocation(&resolved, arguments) {
@@ -264,9 +361,10 @@ mod windows_version_probe_tests {
         }
         for arguments in [vec![], vec!["--version".into(), "--help".into()]] {
             let command = windowless_shell_command(r"C:\Agents\agy.exe", &arguments, None, None);
-            assert!(command.get_program().to_string_lossy().ends_with("cmd.exe"));
+            assert_eq!(command.get_program(), r"C:\Agents\agy.exe");
         }
-        assert!(!direct_native_version_probe("agy.exe", &version));
+        assert!(!starts_without_shell("agy.exe"));
+        assert!(!starts_without_shell(r"C:\Windows\System32\cmd.exe"));
     }
 
     #[cfg(feature = "async-process")]

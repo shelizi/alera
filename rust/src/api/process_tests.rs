@@ -75,7 +75,7 @@ fn windows_shell_escapes_embedded_quotes() {
     };
     assert_eq!(
         raw_arguments,
-        "/d /s /c \"\"echo\" \"he said \\\"hi\\\"\"\""
+        "/d /s /c \"\"echo\" \"he said \"\"hi\"\"\"\""
     );
 }
 

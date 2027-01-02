@@ -54,6 +54,12 @@ windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Security"
 tempfile = "3.27.0"
 tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread"] }
 
+# Its own program prints the arguments it received, as an executable and from a
+# batch file.
+[[test]]
+name = "windows_shell_arguments"
+harness = false
+
 [[example]]
 name = "context_saving_compare"
 required-features = ["runtime"]

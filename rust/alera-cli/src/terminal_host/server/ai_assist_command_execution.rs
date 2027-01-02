@@ -1,7 +1,7 @@
 use super::ai_assist_failure_detail::ai_assist_failure_detail;
 use super::ai_assist_requests::AiAssistCommandPlan;
 use crate::terminal_host::host_error::{HostError, HostResult};
-use alera_core::process_shell::windowless_async_shell_command;
+use alera_core::process_shell::{unsafe_shell_argument, windowless_async_shell_command};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
@@ -41,6 +41,7 @@ pub(super) async fn run_command_capture(
         .remove(alera_core::executable_search::USER_COMMAND)
         .is_some();
     super::ai_assist_open_code::adapt_detected_generation(&mut plan).await;
+    keep_prompt_away_from_batch_files(&mut plan)?;
     let path = plan.environment.get("PATH").map(String::as_str);
     let mut command = windowless_async_shell_command(
         &plan.binary,
@@ -135,6 +136,33 @@ pub(super) async fn run_command_capture(
         let _ = std::fs::remove_dir_all(directory);
     }
     result
+}
+
+/// The prompt holds text of other people. Where the shell cannot pass it on
+/// unchanged, Copilot reads it from standard input and others are not started.
+fn keep_prompt_away_from_batch_files(plan: &mut AiAssistCommandPlan) -> HostResult<()> {
+    let path = plan.environment.get("PATH").cloned();
+    let problem =
+        |arguments: &[String]| unsafe_shell_argument(&plan.binary, arguments, path.as_deref());
+    if problem(&plan.arguments).is_none() {
+        return Ok(());
+    }
+    if plan.binary == "copilot" && plan.stdin_payload.is_none() {
+        if let Some(at) = plan.arguments.iter().position(|value| value == "--prompt") {
+            let mut arguments = plan.arguments.clone();
+            let prompt = arguments.drain(at..(at + 2).min(arguments.len())).nth(1);
+            if problem(&arguments).is_none() {
+                plan.arguments = arguments;
+                plan.stdin_payload = prompt;
+                return Ok(());
+            }
+        }
+    }
+    let reason = problem(&plan.arguments).unwrap_or_default();
+    Err(HostError::state(format!(
+        "{} cannot receive this prompt safely. {reason} Install its native program or choose an Agent that reads the prompt from standard input.",
+        plan.label
+    )))
 }
 
 #[cfg(test)]

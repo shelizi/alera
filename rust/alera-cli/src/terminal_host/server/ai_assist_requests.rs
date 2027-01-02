@@ -565,6 +565,15 @@ fn plan_custom_command(template: &str, prompt: &str) -> HostResult<AiAssistComma
         return Err(HostError::format("The custom AI Assist command is empty."));
     }
     let uses_placeholder = tokens.iter().any(|token| token.contains("{prompt}"));
+    let shell = tokens[0].rsplit(['/', '\\']).next().unwrap_or_default();
+    if cfg!(windows)
+        && uses_placeholder
+        && (shell.eq_ignore_ascii_case("cmd") || shell.eq_ignore_ascii_case("cmd.exe"))
+    {
+        return Err(HostError::format(
+            "cmd.exe would run the prompt as commands. Remove {prompt} so that it arrives on standard input.",
+        ));
+    }
     let values: Vec<String> = tokens
         .into_iter()
         .map(|token| token.replace("{prompt}", prompt))

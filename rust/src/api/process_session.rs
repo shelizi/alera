@@ -56,6 +56,9 @@ fn run_with_environment_mode(
     environment: Option<HashMap<String, String>>,
     include_parent_environment: bool,
 ) -> Result<ProcessRunResult, String> {
+    if let Some(reason) = refusal(&executable, &arguments, environment.as_ref()) {
+        return Err(format!("failed to run {executable}: {reason}"));
+    }
     let mut command = build_command(
         &executable,
         &arguments,
@@ -96,6 +99,10 @@ pub(super) fn start(
     include_parent_environment: bool,
     events: StreamSink<ProcessEvent>,
 ) {
+    if let Some(reason) = refusal(&executable, &arguments, environment.as_ref()) {
+        emit_failure(&events, format!("failed to start {executable}: {reason}"));
+        return;
+    }
     let mut command = build_command(
         &executable,
         &arguments,
@@ -237,6 +244,20 @@ pub(super) fn background_command_environment_path(
             })
             .map(String::as_str)
     })
+}
+
+/// Why the shell cannot pass these arguments on unchanged, so that the command
+/// is not started and the caller is told.
+fn refusal(
+    executable: &str,
+    arguments: &[String],
+    environment: Option<&HashMap<String, String>>,
+) -> Option<&'static str> {
+    alera_core::process_shell::unsafe_shell_argument(
+        executable,
+        arguments,
+        background_command_environment_path(environment),
+    )
 }
 
 fn build_command(

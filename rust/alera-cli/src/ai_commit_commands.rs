@@ -13,7 +13,7 @@ use alera_core::git::{prepare_staged_commit_prompt, verify_staged_commit_prompt}
 use alera_core::native_ai_assist_contract::{
     ai_assist_agent_label, ai_assist_default_model, is_supported_built_in_ai_assist_agent,
 };
-use alera_core::process_shell::windowless_async_shell_command;
+use alera_core::process_shell::{unsafe_shell_argument, windowless_async_shell_command};
 use alera_core::runtime::{validate_ai_assist_settings, RuntimeAiAssistSettings};
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
@@ -573,7 +573,7 @@ async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
             ]);
         }
     }
-    let stdin_prompt = match plan.prompt_delivery {
+    let mut stdin_prompt = match plan.prompt_delivery {
         PromptDelivery::Stdin if plan.program == "vibe" => {
             Some(alera_core::native_ai_assist_contract::guard_vibe_prompt(&prompt))
         }
@@ -600,6 +600,22 @@ async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
     // Match Classic's resolution of Windows .cmd/.bat Agent launchers.
     let cwd = isolated_dir.path().to_string_lossy();
     let path_env = env_value(&environment, "PATH").map(str::to_owned);
+    // The prompt holds text of other people, which a batch file may not pass on.
+    let unsafe_argument =
+        |args: &[String]| unsafe_shell_argument(&plan.program, args, path_env.as_deref());
+    if unsafe_argument(&plan.args).is_some() && plan.program == "copilot" {
+        if let Some(at) = plan.args.iter().position(|arg| arg == "--prompt") {
+            if at + 1 < plan.args.len() {
+                stdin_prompt = plan.args.drain(at..at + 2).nth(1);
+            }
+        }
+    }
+    if let Some(reason) = unsafe_shell_argument(&plan.program, &plan.args, path_env.as_deref()) {
+        bail!(
+            "{} cannot receive this prompt safely. {reason}",
+            plan.program
+        );
+    }
     let mut command = windowless_async_shell_command(
         &plan.program,
         &plan.args,
