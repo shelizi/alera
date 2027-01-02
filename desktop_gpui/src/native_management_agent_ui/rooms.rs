@@ -152,6 +152,8 @@ pub(super) struct NativeRooms {
     /// Deletes of the lead's todos. A task still waits out the time in which
     /// it can be undone; None is on its way to the Host.
     pub(super) deleting_todos: HashMap<String, Option<gpui::Task<()>>>,
+    /// The chat that was shown when the last one was deleted.
+    pub(super) deleted_in: Option<String>,
     pub(super) diffs: rooms_changes::RoomDiffs,
     /// Waits for the user before it closes an Agent.
     pub(super) closing: Option<RoomClosing>,
@@ -276,6 +278,7 @@ impl Default for NativeRooms {
             pins_open: false,
             expanded_todo: None,
             deleting_todos: Default::default(),
+            deleted_in: None,
             diffs: Default::default(),
             closing: None,
             left_behind: None,
@@ -322,8 +325,6 @@ impl NativeRooms {
     }
 }
 
-const TODO_UNDO_TIME: std::time::Duration = std::time::Duration::from_secs(6);
-const TODO_BUSY_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
 
 fn next_expanded_todo(current: Option<&str>, id: &str) -> Option<String> {
     (current != Some(id)).then(|| id.to_owned())
@@ -586,6 +587,8 @@ impl NativeManagementPanel {
         // A filter keeps the settings being edited, coming back does not.
         if id.is_none() || self.mode != Mode::Chat {
             self.rooms.lead_form = None;
+            self.rooms.standing_rules = None;
+            self.rooms.order_page = None;
             self.close_checks(cx);
             self.rooms.lead_menu = false;
             self.rooms.worker.menu = false;
@@ -842,6 +845,12 @@ impl NativeManagementPanel {
         let count = self.room_count();
         self.rooms.list = look.rooms;
         self.rooms.state = look.state;
+        // What was sent is forgotten once the Host no longer names it.
+        if let Some(state) = &self.rooms.state {
+            self.rooms.deleting_todos.retain(|id, waiting| {
+                waiting.is_some() || state.todos.iter().any(|todo| todo.id == *id)
+            });
+        }
         self.forget_answered(cx);
         if count != self.room_count() {
             cx.emit(ManagementAttentionChanged);
@@ -1106,59 +1115,6 @@ impl NativeManagementPanel {
             |_, _, _| {},
             cx,
         );
-    }
-
-    /// Only sent once it can no longer be undone. Until then the Host keeps
-    /// the item with its words, place and what it waits for.
-    pub(super) fn delete_room_todo(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.rooms.deleting_todos.contains_key(&id) {
-            return;
-        }
-        let waiting = id.clone();
-        let task = cx.spawn(async move |owner, cx| {
-            cx.background_executor().timer(TODO_UNDO_TIME).await;
-            // Another change of the chat may be on its way just now.
-            while owner
-                .update(cx, |panel, cx| panel.send_todo_delete(&waiting, cx))
-                .unwrap_or(false)
-            {
-                cx.background_executor().timer(TODO_BUSY_WAIT).await;
-            }
-        });
-        self.rooms.deleting_todos.insert(id, Some(task));
-        cx.notify();
-    }
-
-    pub(super) fn undo_delete_room_todo(&mut self, id: &str, cx: &mut Context<Self>) {
-        if matches!(self.rooms.deleting_todos.get(id), Some(Some(_))) {
-            self.rooms.deleting_todos.remove(id);
-            cx.notify();
-        }
-    }
-
-    /// Whether it has to be tried again.
-    fn send_todo_delete(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
-        if !self.rooms.deleting_todos.contains_key(id) {
-            return false;
-        }
-        if self.rooms.busy {
-            return true;
-        }
-        self.rooms.deleting_todos.insert(id.to_owned(), None);
-        let sent = id.to_owned();
-        self.change_room(
-            "deleteLeadTodo",
-            json!({"id": id}),
-            "Could not update the todo list. Try again.",
-            move |panel, done, _| {
-                // It is still there, so its buttons come back.
-                if done.is_none() {
-                    panel.rooms.deleting_todos.remove(&sent);
-                }
-            },
-            cx,
-        );
-        false
     }
 
     pub(super) fn change_room(
