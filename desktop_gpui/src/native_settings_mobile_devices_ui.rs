@@ -6,6 +6,7 @@ use crate::native_settings_row::{
     setting_switch_row, setting_text, CONTROL_WIDTH,
 };
 use alera_gpui_desktop::mobile_pairing::PairingGrant;
+use alera_gpui_desktop::settings_menu_catalog::{first_matching_group_index_localized, section};
 use gpui::SharedString;
 
 fn seconds_until(raw: &str) -> Option<i64> {
@@ -446,6 +447,16 @@ impl Workbench {
         divided_rows(rows).into_any_element()
     }
 
+    fn mobile_search_jumps_to(&self, title: &str, cx: &App) -> bool {
+        let query = self.settings_menu_search.read(cx).query().to_owned();
+        !query.trim().is_empty()
+            && section("mobileDevices").is_some_and(|entry| {
+                let found =
+                    first_matching_group_index_localized(entry, &query, self.settings_menu_locale);
+                found.is_some_and(|index| entry.groups[index].title == title)
+            })
+    }
+
     fn render_mobile_link(&self, snapshot: &Value, cx: &mut Context<Self>) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
         let state = &self.account_mobile_ui;
@@ -457,7 +468,31 @@ impl Workbench {
         {
             return self.render_pairing_grant(grant, cx);
         }
-        let mut rows = Vec::new();
+        let open = state.link_open || self.mobile_search_jumps_to("Link A Device", cx);
+        let toggle = native_components::action_button(
+            "mobile-link-toggle",
+            tr(
+                self.settings_menu_locale,
+                if open { "Hide" } else { "Show" },
+            ),
+            false,
+            false,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.account_mobile_ui.link_open = !open;
+            cx.notify();
+        }));
+        let toggle_row = setting_row(
+            tr(self.settings_menu_locale, "Add A New Device"),
+            tr(self.settings_menu_locale, "Opens the pairing form."),
+            CONTROL_WIDTH,
+            toggle,
+        )
+        .into_any_element();
+        if !open {
+            return divided_rows(vec![toggle_row]).into_any_element();
+        }
+        let mut rows = vec![toggle_row];
         let private_network = matches!(
             snapshot["gateway"]["endpointMode"].as_str(),
             Some("lan" | "tailscale" | "netbird")
@@ -668,15 +703,15 @@ impl Workbench {
 
     fn render_mobile_devices(&self, snapshot: &Value, cx: &mut Context<Self>) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
-        let mut rows = snapshot["devices"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|device| {
-                let id = device["id"].as_str()?;
-                Some(self.render_mobile_device(id, device, cx))
-            })
-            .collect::<Vec<_>>();
+        let devices = snapshot["devices"].as_array().into_iter().flatten();
+        let (revoked, paired): (Vec<_>, Vec<_>) =
+            devices.partition(|device| !device["revokedAt"].is_null());
+        let mut row_of = |device: &Value| {
+            let id = device["id"].as_str()?;
+            Some(self.render_mobile_device(id, device, cx))
+        };
+        let mut rows: Vec<gpui::AnyElement> = paired.into_iter().filter_map(&mut row_of).collect();
+        let revoked: Vec<gpui::AnyElement> = revoked.into_iter().filter_map(&mut row_of).collect();
         if rows.is_empty() {
             rows.push(
                 div()
@@ -687,6 +722,32 @@ impl Workbench {
                     ))
                     .into_any_element(),
             );
+        }
+        if !revoked.is_empty() {
+            let open = self.account_mobile_ui.revoked_open;
+            let label = tr(locale, "Revoked ({count})");
+            let label = label.replace("{count}", &revoked.len().to_string());
+            rows.push(
+                div()
+                    .p_4()
+                    .flex()
+                    .child(
+                        native_components::action_button(
+                            "mobile-revoked-toggle",
+                            label,
+                            false,
+                            false,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.account_mobile_ui.revoked_open = !open;
+                            cx.notify();
+                        })),
+                    )
+                    .into_any_element(),
+            );
+            if open {
+                rows.extend(revoked);
+            }
         }
         let remote = snapshot["connectedRelayDevices"].as_array();
         if let Some(remote) = remote.filter(|devices| !devices.is_empty()) {

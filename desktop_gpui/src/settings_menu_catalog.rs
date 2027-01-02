@@ -516,8 +516,8 @@ pub const SECTIONS: &[SettingsSection] = &[
         description: "Pair and manage the mobile companion app.",
         nav_group: SettingsNavGroup::Resources, show_group_chips: true,
         groups: &[
-            group!("Mobile Gateway", "WebSocket listener the mobile companion app connects to. Applying changes restarts the gateway and disconnects connected devices." => [
-                row!("Mobile Gateway", "Connect mobile companions.", Toggle),
+            group!("Paired Devices", "Devices that can connect to this runtime." => [
+                row!("Paired Devices", "Review linked devices.", Action),
             ]),
             group!("Link A Device", "Generates a one-time QR offer for the Alera mobile app. The QR is only shown at creation time." => [
                 row!("Link A Device", "Show the pairing flow.", Action),
@@ -525,8 +525,8 @@ pub const SECTIONS: &[SettingsSection] = &[
             group!("Active Pairing Offers", "Pending offers waiting to be claimed. The QR for an existing offer cannot be shown again - cancel it and generate a new one." => [
                 row!("Active Pairing Offers", "Review pending offers.", Action),
             ]),
-            group!("Paired Devices", "Devices that can connect to this runtime." => [
-                row!("Paired Devices", "Review linked devices.", Action),
+            group!("Mobile Gateway", "WebSocket listener the mobile companion app connects to. Applying changes restarts the gateway and disconnects connected devices." => [
+                row!("Mobile Gateway", "Connect mobile companions.", Toggle),
             ]),
         ],
     },

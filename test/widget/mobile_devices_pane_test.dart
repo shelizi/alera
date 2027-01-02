@@ -31,6 +31,13 @@ void main() {
     return client;
   }
 
+  Future<void> openLinkForm(WidgetTester tester) async {
+    final toggle = find.byKey(const ValueKey('mobile-link-toggle'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('renders gateway, offers, and device groups', (tester) async {
     await pumpPane(tester);
 
@@ -194,6 +201,12 @@ void main() {
       client.requestsOfType('mobile.device.revoke').single['id'],
       'device-1',
     );
+    expect(find.text('Revoked (1)'), findsOneWidget);
+    expect(find.byTooltip('Delete Device'), findsNothing);
+    final toggle = find.byKey(const ValueKey('mobile-revoked-toggle'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
     expect(find.text('Revoked'), findsOneWidget);
     expect(find.byTooltip('Delete Device'), findsOneWidget);
     expect(find.byTooltip('Revoke Device'), findsNothing);
@@ -206,6 +219,10 @@ void main() {
     final client = _FakeMobileRuntimeHostClient()..deviceRevoked = true;
     await pumpPane(tester, client: client);
 
+    final toggle = find.byKey(const ValueKey('mobile-revoked-toggle'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byTooltip('Delete Device'));
     await tester.tap(find.byTooltip('Delete Device'));
     await tester.pumpAndSettle();
@@ -242,6 +259,7 @@ void main() {
   ) async {
     final client = await pumpPane(tester);
 
+    await openLinkForm(tester);
     final endpointField = find.byWidgetPredicate(
       (widget) =>
           widget is TextField &&
@@ -267,7 +285,8 @@ void main() {
 
   testWidgets('generating an offer opens the QR dialog', (tester) async {
     final client = await pumpPane(tester);
-
+    expect(find.widgetWithText(FilledButton, 'Generate'), findsNothing);
+    await openLinkForm(tester);
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'Generate'));
     await tester.tap(find.widgetWithText(FilledButton, 'Generate'));
     await tester.pumpAndSettle();

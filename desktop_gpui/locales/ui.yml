@@ -2000,3 +2000,28 @@ _version: 2
   zh-TW: "✓ Alera"
   zh-CN: "✓ Alera"
   ja: "✓ Alera"
+"Add A New Device":
+  en: "Add A New Device"
+  zh-TW: "新增裝置"
+  zh-CN: "添加设备"
+  ja: "新しいデバイスを追加"
+"Opens the pairing form.":
+  en: "Opens the pairing form."
+  zh-TW: "展開配對表單。"
+  zh-CN: "展开配对表单。"
+  ja: "ペアリングのフォームを開きます。"
+"Revoked ({count})":
+  en: "Revoked ({count})"
+  zh-TW: "已撤銷（{count}）"
+  zh-CN: "已撤销（{count}）"
+  ja: "取り消し済み（{count}）"
+"Show":
+  en: "Show"
+  zh-TW: "展開"
+  zh-CN: "展开"
+  ja: "表示"
+"Hide":
+  en: "Hide"
+  zh-TW: "收合"
+  zh-CN: "收起"
+  ja: "隠す"
