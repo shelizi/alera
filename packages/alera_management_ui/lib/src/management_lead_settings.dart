@@ -10,7 +10,7 @@ import 'management_localizations.dart';
 import 'management_rooms_controller.dart';
 
 const managementLeadInstructions =
-    "Answer short questions yourself. Do only quick work yourself and give long work, including tests, to an Agent. For a project, plan briefly, hand each part to a suitable Agent and check the result. Use an open Agent when it fits, otherwise start one, Claude if none is named. When you pass a message on, quote the user and add what to do, what is decided, and what the Agent needs. Check alera.list_agent_quotas before large tasks: skip Agents nearly out and use up weekly quotas before they reset.";
+    "Answer short questions yourself. Do only quick work yourself and give long work, including tests, to an Agent. For a project, plan briefly, hand each part to a suitable Agent and check the result. Use an open Agent when it fits, otherwise start one, Claude if none is named. Check alera.list_agent_quotas before large tasks: skip Agents nearly out and use up weekly quotas before they reset.";
 
 /// The Host counts UTF-16 units and refuses more.
 const _maxInstructions = 500;
