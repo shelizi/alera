@@ -591,7 +591,16 @@ impl ServerActor {
         let store = self.runtime_store.clone();
         let inbox = self.inbox.clone();
         let payload = payload.clone();
-        tokio::spawn(async move {
+        let key = json!([
+            self.runtime_dir,
+            service.base_url(),
+            account,
+            target.runtime_id,
+            target.public_key
+        ])
+        .to_string();
+        let seen = inbox.clone();
+        let looked = super::peer_list_refresh::shared_look(key, async move {
             let runtime_id = target.runtime_id.clone();
             let looked = look(&service, &store, &account, target);
             // Without an answer in time the request goes on with what is known.
@@ -599,11 +608,15 @@ impl ServerActor {
                 Ok(Ok(seen)) => seen["state"].as_str().unwrap_or("offline").to_owned(),
                 _ => "offline".to_owned(),
             };
-            let _ = inbox.send(ServerCommand::RemoteHostSeen {
+            let _ = seen.send(ServerCommand::RemoteHostSeen {
                 account,
                 runtime_id,
-                state,
+                state: state.clone(),
             });
+            state
+        });
+        tokio::spawn(async move {
+            looked.await;
             let _ = inbox.send(ServerCommand::HeldPeerListRequest {
                 client_id,
                 request_id,

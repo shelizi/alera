@@ -241,6 +241,7 @@ mod peer_dispatch_shell;
 mod peer_file_writing;
 mod peer_files;
 mod peer_lead_work;
+mod peer_list_refresh;
 mod peer_model_choice;
 mod peer_pending_dispatch;
 mod peer_result_list;
